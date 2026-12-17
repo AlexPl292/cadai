@@ -47,6 +47,12 @@ def test_box_2x3x4_metrics():
     assert m["face_types"] == {"PLANE": 6}
 
 
+def test_solid_count():
+    # A box is one solid; two disjoint cubes are two (the benchmark requires one).
+    assert measure(FIXTURES / "box_2x3x4.py")["solids"] == 1
+    assert measure(FIXTURES / "two_boxes.py")["solids"] == 2
+
+
 def test_cylinder_r1_h2_metrics():
     m = measure(FIXTURES / "cylinder_r1_h2.py")
     # volume = pi * r^2 * h

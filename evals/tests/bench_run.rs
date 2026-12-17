@@ -284,6 +284,31 @@ fn limit_rotates_pairs_and_publishes_each_run() {
 }
 
 #[test]
+fn build123d_result_must_be_one_solid() {
+    // FAKE_AGENT_SOLIDS sets the solid count in the fake build123d measurement;
+    // `none` leaves the count out. Volume, bbox and faces still match the cube.
+    let root = fixture("solids");
+    for (date, solids) in [("2099-01-01", "2"), ("2099-01-02", "none")] {
+        let out = bench(
+            &root,
+            &["--suite", "tasks"],
+            &[("BENCH_DATE", date), ("FAKE_AGENT_SOLIDS", solids)],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            last_line(&out),
+            "tasks cadai 1/1, build123d 0/1",
+            "{solids}"
+        );
+        let rows = read(root.join(format!("bench/results/{date}.json")));
+        assert_eq!(rows[1]["backend"], "build123d");
+        assert_eq!(rows[1]["valid"], false, "{solids}: {}", rows[1]);
+        assert_eq!(rows[1]["volume"], true);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn invalid_arguments_fail_with_usage() {
     let root = fixture("usage");
     let out = bench(&root, &["--suite", "everything"], &[]);
