@@ -35,3 +35,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Decisions: script contract = global `result` (Shape or BuildPart); user errors are one line on stderr, no traceback; empty parts are rejected so zero metrics never become expected values.
 - Notes: commit 6c2273f (workflow, Codex support) landed from outside this iteration between orientation and the test commit; not touched.
 - Workflow change: next-task Verify phase now runs the oracle self-test when `oracle/` changes. Reason: the oracle is outside the gate, so a broken oracle would go unnoticed until a later task authors expected values with it.
+
+## 2026-12-17 T003 Kernel v0 - primitives, transforms, booleans, metrics — done
+- Built: cylinder/sphere/cone, translate/rotate, union/difference/intersection, one-call `metrics()`.
+- Checks: 18 in the test commit + 3 from review (each seen red first); provenance analytic, topology counts from the oracle.
+- Gate: green, ~3 s warm.
+- Review: 5 minor findings (hints, long numbers in errors, near-equal cone radii, invalid-result branch untested), all fixed with checks; operand naming in boolean errors deferred to the language layer.
+- Decisions: OCCT placement conventions at kernel level (box at corner, cylinder/cone on z=0, sphere centered); SimplifyResult after every boolean so face counts match build123d; empty boolean result = Err; degenerated edges not counted.
+- Lessons: the oracle caught an edge-count convention gap (degenerated edges) that analytic reasoning missed. Oracle scripts stay next to the tests so the values are reproducible.
+- Workflow change: Review phase now says how to fix a finding that needs a new check (red `test(TXXX)` commit first).

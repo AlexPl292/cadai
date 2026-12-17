@@ -1,7 +1,7 @@
 ---
 id: T003
 title: Kernel v0 - primitives, transforms, booleans, metrics
-status: in-progress
+status: done
 priority: 3
 depends: [T001]
 ---
@@ -40,3 +40,11 @@ apex cone (R2 = 0) is valid with 2 faces; rotation leaves ~1e-16 noise in bbox.
 Oracle provenance: scripts in `crates/cad-kernel/tests/oracle/*.py`, run with `oracle/measure.py`; analytic values agree.
 
 ## Result
+- Built: `Kernel` trait + OCCT impl: `make_box/cylinder/sphere/cone`, `translate`, `rotate` (degrees, axis through a point),
+  `union/difference/intersection` (BRepAlgoAPI + SimplifyResult), `metrics()` (valid, volume, area, exact bbox,
+  solids/faces/edges/vertices, face types). Every result passes BRepCheck_Analyzer or is an `Err`; empty boolean results are `Err`.
+- Checks: 21 in `crates/cad-kernel/tests/core_ops.rs`; volumes, areas, bboxes analytic; seam/pole topology counts from the oracle
+  (`tests/oracle/*.py`). All values match to 1e-9 relative.
+- Convention: edge counts skip degenerated edges (sphere poles, cone apex), same as build123d.
+- Known limits: boolean errors name the op but not the operands (the language layer adds line/col);
+  no check sees `metrics().valid == false`, because the API never returns an invalid shape.
