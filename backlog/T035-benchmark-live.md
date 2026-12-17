@@ -1,7 +1,7 @@
 ---
 id: T035
-title: Run and report paired benchmark sessions
-status: ready
+title: Account for Codex benchmark usage
+status: in-progress
 priority: 9
 depends: [T032]
 ---
@@ -10,11 +10,10 @@ depends: [T032]
 Measure agent performance on the T009 corpus.
 
 ## Acceptance criteria
-- Run each T032 job in a fresh headless agent (claude -p with cadai MCP or Codex equivalent) and repeat each prompt with build123d as baseline. Hide references and eval solutions.
-- Use T029 references. Record T026 verdicts, turns and tokens. Use T012 criteria for the mount.
-- Store results in bench/results/<date>.json and summarize them in the journal.
-- Verify Plan prioritizes failing benchmark cases.
+- Count completed turns and sum input and output tokens from Codex exec --json events. Ignore unrelated events and avoid double counting cached inputs.
+- Reject malformed events, missing or invalid usage, overflow, failed turns and empty or unfinished sessions with line or EOF context.
 
 ## Research
+Codex exec --json emits JSONL. Use turn.started/completed boundaries and integer usage fields instead of estimating from text. Count CLI turns separately from tool calls. Test synthetic streams before T038 integrates isolated execution, scoring and reporting for 30 sessions.
 
 ## Result

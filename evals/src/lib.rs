@@ -9,6 +9,7 @@ use cad_kernel::{BBox, FaceTypeCounts, Kernel, Metrics, OcctKernel};
 use serde_json::Value;
 
 pub mod mania_inputs;
+pub mod usage;
 
 #[derive(Debug, PartialEq)]
 pub enum Backend {
