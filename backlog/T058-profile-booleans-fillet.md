@@ -1,7 +1,7 @@
 ---
 id: T058
 title: Profile booleans and 2D corner fillets
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -50,5 +50,17 @@ a 2D fillet of profile corners let the agent write the outline from the drawing 
   (like `offset` → `offset2d`).
 - Rejected: `ChFi2d_FilletAPI` (works on two edges, not a face); merging with a 2D polygon
   library (curves are arcs, OCCT already has them).
+- Review: `MakeFillet2d` on a face with holes gives an invalid face, so each boundary is
+  rounded as its own region and the holes are cut afterwards. Faces with opposite normals do
+  not merge in a fuse, so `b` is turned to the normal of `a` first.
 
 ## Result
+- `profile + profile`, `-`, `&` (one profile, plane of the left operand);
+  `fillet2d(profile, r, at=)` [fillet_2d, sketch_fillet, round_corners]; `fillet`/`round` on
+  a profile dispatch to it.
+- Kernel: `Kernel::profile_boolean`, `Kernel::profile_corners`, `Kernel::fillet_profile`.
+- Checks: 21 language tests + 2 review checks, 1 CLI spec/skill test, golden part
+  `fillet2d_y_bracket` (build123d `BuildSketch` + `fillet`, V = 32302.045). Gate green, 19/19
+  evals, GBNF pytest 20/20.
+- Limits: a profile is one region (no multi-region profiles); `at=` picks a corner within
+  max(radius, 1); corners where more than two edges meet are not rounded.
