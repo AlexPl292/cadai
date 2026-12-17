@@ -311,6 +311,33 @@ fn protocol_errors_keep_the_server_running() {
 }
 
 #[test]
+fn review_invalid_requests() {
+    let mut s = Server::initialized();
+    // JSON-RPC 2.0 section 5: invalid request. A trailing ping bounds the read.
+    for line in [
+        r#"{"jsonrpc":"2.0","id":1,"method":42}"#,
+        r#"{"jsonrpc":"1.0","id":2,"method":"ping"}"#,
+    ] {
+        s.send_line(line);
+    }
+    s.send_line(r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#);
+    for id in [1, 2] {
+        let r = s.read();
+        assert_eq!(r["error"]["code"], -32600, "{r}");
+        assert_eq!(r["id"], id);
+    }
+    assert_eq!(s.read()["id"], 3);
+}
+
+#[test]
+fn review_arguments_must_be_an_object() {
+    let mut s = Server::initialized();
+    // MCP CallToolRequest specifies an object for arguments.
+    let r = s.request("tools/call", json!({"name":"inspect","arguments":[]}));
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+}
+
+#[test]
 fn end_of_input_stops_the_server() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_cad"))
         .arg("mcp")
