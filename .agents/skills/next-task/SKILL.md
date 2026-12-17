@@ -50,7 +50,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 
 ## 5. Verify
 
-1. Run `scripts/gate.sh`. If the iteration changed `oracle/`, also run `cd oracle && uv run pytest` (not in the gate; it needs `uv`). Treat its failure as red.
+1. Run `scripts/gate.sh`. If the iteration changed `oracle/`, also run `cd oracle && uv run pytest` (not in the gate; it needs `uv`). If it changed the language syntax, `grammar/` or `crates/cad-lang/src/{lexer,parser}.rs`, also run `cd grammar/check && uv run pytest` (GBNF under llama.cpp). Treat their failure as red.
 2. On red: diagnose the root cause, fix, rerun. Budget: 6 fix cycles.
 3. Budget spent: revert the implementation (keep the test commit), set the task `blocked`, write the cause and what to try next in the task and the journal, commit `chore(TXXX): mark blocked`. End the iteration.
 

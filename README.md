@@ -18,3 +18,11 @@ Goals and architecture: `docs/vision.md`. Agent workflow: `AGENTS.md`.
 1. Install `uv`: `brew install uv`
 2. Self-test: `cd oracle && uv run pytest`
 3. Measure a part: `uv run measure.py <script.py> [--step out.step]`. The script binds the part to `result`; the output is JSON (volume, area, bbox, counts, validity, face types).
+
+## GBNF check (constrained-decoding grammar)
+
+`grammar/check/` runs `grammar/cad.gbnf` under llama.cpp's own GBNF engine (`test-gbnf-validator`, pinned commit in `grammar/check/llama_gbnf.py`). It is not part of the gate.
+
+- Run: `cd grammar/check && uv run pytest`. The first run downloads llama.cpp and builds the validator into `grammar/check/.cache/` (needs network and a C++ compiler, ~30 s); later runs take under a second.
+- It accepts every `grammar/examples/*.cad` and rejects every `grammar/invalid/*.cad`. The gate test `grammar_invalid_programs_are_parse_errors` checks that the cadai parser rejects the same invalid programs.
+- After a change to the language syntax, update `grammar/cad.gbnf` and add the new syntax to an example.
