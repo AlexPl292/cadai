@@ -1,7 +1,7 @@
 ---
 id: T056
 title: Mirror and linear / circular patterns of a feature
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -60,4 +60,15 @@ An agent must write each copy by hand, which costs tokens and turns and gives er
   anyway); `BRepAlgoAPI_BuilderAlgo` for one-shot fuse (chain of fuses is enough for ≤ 1000).
 
 ## Result
-Filled when closing.
+- Built: `Kernel::mirror`; `mirror(shape, plane, keep=false)` [mirrored];
+  `pattern_linear(shape, direction, count, spacing)` [linear_pattern];
+  `pattern_circular(shape, count, angle=360, axis=Z, origin=[0, 0, 0])`
+  [circular_pattern, polar_pattern]. Copies keep tags. Union rule: a single solid joined with
+  a multi-solid pattern must stay one solid (own error that names the copies).
+- Checks: 23 language checks (`crates/cad-lang/tests/patterns.rs`), 1 CLI spec/skill check,
+  3 golden parts (`bolt_circle_plate` V = 100000 − 960π, `slot_row_plate` V = 13536 − 72π,
+  `mirrored_bracket` V = 10000 − 90π; build123d values equal the analytic ones).
+- Gate green, 17/17 evals.
+- Limits: `count` ≤ 1000; patterns fuse copies one by one (O(count) fuses); a single solid
+  cannot be added to a pattern tool unless the result is one solid (pattern the finished
+  feature instead).

@@ -400,3 +400,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: the first test commit had a clippy error (`3.14159` is `approx_constant`); my pipe to `tail` hid the exit code. Amended the local commit before any other commit.
 - Review: 1 major, 2 minor, all confirmed. A tiny negative angle gave sin = −1 (`rem_euclid` returns 360). `round(1e300, 15)` gave inf. `round(true)` gave a fillet error. Red checks c5805e4, then fixed.
 - No syntax change (calls are generic), so no GBNF run. Gate green, 14/14 evals. No workflow changes.
+
+## 2026-12-17 T056 Mirror and linear / circular patterns — done
+- Selection: T056 was the only ready task (priority 4). T051 stays blocked: `bench/results/` does not exist.
+- Built: `Kernel::mirror` (`gp_Trsf::SetMirror` + `BRepBuilderAPI_Transform`, tags kept). `mirror(shape, plane, keep=false)`, `pattern_linear`, `pattern_circular` (build123d `PolarLocations` steps) as copies + a chain of unions. Disjoint copies stay one multi-solid tool.
+- Decision: the old union rule (result solids ≤ max of the operands) accepted a pattern where only some copies touch the plate. New rule: a single solid joined with a pattern must stay one solid. Before patterns every shape was one solid, so nothing else changes.
+- Checks: 22 language checks + 1 CLI spec/skill check + 3 golden parts; all failed first on the `todo!()` stub. Provenance analytic; build123d oracle values equal the analytic volumes.
+- Review: 2 minor findings, both confirmed. A misplaced doc comment (fixed). A solid that overlaps one copy of a pattern got "does not touch the part" → red check e0d6e98, then a separate error that names the copies and says to pattern the finished feature.
+- No syntax change, so no GBNF run. Gate green, 17/17 evals. No workflow changes.
