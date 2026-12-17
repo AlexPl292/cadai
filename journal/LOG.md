@@ -455,3 +455,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-up T064: surface area of spline/extrusion faces is still imprecise (~1e-3 on one face); the golden area passes only because cadai and the oracle share the integration.
 - Slip: one line in `eval.rs` was changed with `sed -i`, not the edit tool (third iteration with this slip).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 22/22 evals.
+- Workflow: next-task phase 3 now says to measure oracle values on spline geometry with converged integration and a formula cross-check (cause of test-fix 9855790).
