@@ -1,10 +1,48 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub fn score_session(_year: &Value, _report: &Value) -> Result<[bool; 2], String> {
-    todo!()
-}
 use std::path::{Path, PathBuf};
+
+/// Each report phase supplies valid and mass_g. Answer tolerance is fractional.
+pub fn score_session(year: &Value, report: &Value) -> Result<[bool; 2], String> {
+    let id = year["year"]
+        .as_u64()
+        .ok_or("supply a numeric manifest year")?;
+    let score = |phase: &str| {
+        let context = format!("ModelMania {id} {phase}");
+        let answer = year["answers"][phase]
+            .as_array()
+            .and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|a| a["quantity"] == "mass" && a["unit"] == "g")
+            })
+            .ok_or_else(|| format!("{context}: supply an official mass in grams"))?;
+        let tolerance = answer
+            .get("tolerance")
+            .map(|v| {
+                v.as_f64()
+                    .ok_or_else(|| format!("{context}: supply a numeric tolerance fraction"))
+            })
+            .transpose()?;
+        let number = |v: &Value, field: &str| {
+            v[field]
+                .as_f64()
+                .ok_or_else(|| format!("{context}: supply numeric {field}"))
+        };
+        let valid = report[phase]["valid"]
+            .as_bool()
+            .ok_or_else(|| format!("{context}: supply boolean valid"))?;
+        crate::score_phase(
+            valid,
+            number(&report[phase], "mass_g")?,
+            number(answer, "value")?,
+            tolerance,
+        )
+        .map_err(|error| format!("{context}: {error}"))
+    };
+    Ok([score("phase1")?, score("phase2")?])
+}
 
 pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 
