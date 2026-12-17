@@ -1,0 +1,364 @@
+//! T013 acceptance checks: the ModelMania dataset (`bench/modelmania/`).
+//!
+//! These checks validate the shape and the rules of the dataset, not the answer values.
+//! Provenance of the answer values: each answer in `manifest.json` names its own source URL
+//! (official SolidWorks material or the community answer package). No value comes from cadai.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::Value;
+
+const FIRST_YEAR: u64 = 2000;
+/// Model Mania 2025 took place before this dataset was built, so the latest year is at least 2025.
+const MIN_LATEST_YEAR: u64 = 2025;
+const STATUSES: [&str; 3] = ["complete", "partial", "missing"];
+const QUANTITIES: [&str; 2] = ["mass", "volume"];
+const MASS_UNITS: [&str; 3] = ["g", "kg", "lb"];
+const VOLUME_UNITS: [&str; 3] = ["mm^3", "cm^3", "in^3"];
+const PROVENANCES: [&str; 2] = ["official", "community"];
+const PHASES: [&str; 2] = ["phase1", "phase2"];
+/// Two answers for the same quantity that differ by more than this (relative) are a disagreement.
+const AGREE_REL: f64 = 0.001;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn mm_dir() -> PathBuf {
+    repo().join("bench/modelmania")
+}
+
+fn manifest() -> Value {
+    let path = mm_dir().join("manifest.json");
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("manifest.json is not JSON: {e}"))
+}
+
+fn years(m: &Value) -> &Vec<Value> {
+    m["years"]
+        .as_array()
+        .expect("manifest.years must be an array")
+}
+
+fn year_of(y: &Value) -> u64 {
+    y["year"]
+        .as_u64()
+        .expect("year entry needs a numeric `year`")
+}
+
+fn str_field<'a>(v: &'a Value, key: &str, ctx: &str) -> &'a str {
+    v[key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{ctx}: `{key}` must be a string"))
+}
+
+fn is_https(s: &str) -> bool {
+    s.starts_with("https://") && s.len() > "https://".len() && !s.contains(char::is_whitespace)
+}
+
+fn drawings(y: &Value) -> Vec<&Value> {
+    y["sources"]["drawings"]
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+fn answers<'a>(y: &'a Value, phase: &str) -> Vec<&'a Value> {
+    y["answers"][phase]
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn manifest_lists_every_year_once_in_order() {
+    let m = manifest();
+    let latest = m["latest_year"]
+        .as_u64()
+        .expect("manifest needs `latest_year`");
+    assert!(
+        latest >= MIN_LATEST_YEAR,
+        "latest_year {latest} < {MIN_LATEST_YEAR}"
+    );
+    let got: Vec<u64> = years(&m).iter().map(year_of).collect();
+    let want: Vec<u64> = (FIRST_YEAR..=latest).collect();
+    assert_eq!(
+        got, want,
+        "years must be exactly {FIRST_YEAR}..={latest}, ascending"
+    );
+}
+
+#[test]
+fn every_year_has_a_status_with_a_reason() {
+    let m = manifest();
+    for y in years(&m) {
+        let ctx = format!("year {}", year_of(y));
+        let status = str_field(y, "status", &ctx);
+        assert!(STATUSES.contains(&status), "{ctx}: bad status `{status}`");
+        let reason = str_field(y, "status_reason", &ctx);
+        assert!(!reason.trim().is_empty(), "{ctx}: empty status_reason");
+    }
+}
+
+#[test]
+fn answers_are_well_formed_and_sourced() {
+    let m = manifest();
+    for y in years(&m) {
+        for phase in PHASES {
+            for a in answers(y, phase) {
+                let ctx = format!("year {} {phase} answer {a}", year_of(y));
+                let q = str_field(a, "quantity", &ctx);
+                assert!(QUANTITIES.contains(&q), "{ctx}: bad quantity `{q}`");
+                let unit = str_field(a, "unit", &ctx);
+                let units: &[&str] = if q == "mass" {
+                    &MASS_UNITS
+                } else {
+                    &VOLUME_UNITS
+                };
+                assert!(units.contains(&unit), "{ctx}: bad unit `{unit}` for {q}");
+                let v = a["value"].as_f64().expect("answer value must be a number");
+                assert!(v.is_finite() && v > 0.0, "{ctx}: value must be > 0");
+                let p = str_field(a, "provenance", &ctx);
+                assert!(PROVENANCES.contains(&p), "{ctx}: bad provenance `{p}`");
+                let src = str_field(a, "source", &ctx);
+                assert!(is_https(src), "{ctx}: source must be an https URL");
+            }
+        }
+    }
+}
+
+#[test]
+fn complete_years_have_drawings_material_units_and_both_answers() {
+    let m = manifest();
+    let mut complete = 0;
+    for y in years(&m) {
+        if y["status"] != "complete" {
+            continue;
+        }
+        complete += 1;
+        let ctx = format!("year {} (complete)", year_of(y));
+        assert!(!drawings(y).is_empty(), "{ctx}: no drawings");
+        for phase in PHASES {
+            assert!(!answers(y, phase).is_empty(), "{ctx}: no {phase} answer");
+        }
+        let material = str_field(&y["material"], "name", &ctx);
+        assert!(!material.trim().is_empty(), "{ctx}: empty material name");
+        let rho = y["material"]["density"]["value"].as_f64();
+        assert!(
+            rho.is_some_and(|r| r > 0.0),
+            "{ctx}: material.density.value must be > 0"
+        );
+        str_field(&y["material"]["density"], "unit", &ctx);
+        let length = str_field(&y["units"], "length", &ctx);
+        assert!(["mm", "in"].contains(&length), "{ctx}: bad length unit");
+    }
+    assert!(complete > 0, "no complete year at all");
+}
+
+#[test]
+fn drawing_entries_have_https_urls_and_safe_unique_file_names() {
+    let m = manifest();
+    for y in years(&m) {
+        let ctx = format!("year {}", year_of(y));
+        let mut names = BTreeSet::new();
+        for d in drawings(y) {
+            let url = str_field(d, "url", &ctx);
+            assert!(is_https(url), "{ctx}: drawing url `{url}` is not https");
+            let file = str_field(d, "file", &ctx);
+            assert!(
+                !file.is_empty()
+                    && !file.starts_with('.')
+                    && file
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)),
+                "{ctx}: unsafe drawing file name `{file}`"
+            );
+            assert!(names.insert(file), "{ctx}: duplicate drawing file `{file}`");
+            let phase = &d["phase"];
+            assert!(
+                phase == 1 || phase == 2 || phase == "both",
+                "{ctx}: drawing phase must be 1, 2 or \"both\", got {phase}"
+            );
+        }
+        for v in y["sources"]["solution_videos"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let url = v.as_str().expect("solution video must be a string");
+            assert!(is_https(url), "{ctx}: video url `{url}` is not https");
+        }
+    }
+}
+
+#[test]
+fn conflicting_answers_are_recorded_as_disagreements() {
+    let m = manifest();
+    for y in years(&m) {
+        let has_note = y["disagreements"].as_array().is_some_and(|a| {
+            a.iter()
+                .any(|d| d.as_str().is_some_and(|s| !s.trim().is_empty()))
+        });
+        for phase in PHASES {
+            let a = answers(y, phase);
+            for (i, x) in a.iter().enumerate() {
+                for z in &a[i + 1..] {
+                    if x["quantity"] != z["quantity"] || x["unit"] != z["unit"] {
+                        continue;
+                    }
+                    let (vx, vz) = (x["value"].as_f64().unwrap(), z["value"].as_f64().unwrap());
+                    let rel = (vx - vz).abs() / vx.abs().max(vz.abs());
+                    assert!(
+                        rel <= AGREE_REL || has_note,
+                        "year {} {phase}: answers {vx} and {vz} differ but `disagreements` is empty",
+                        year_of(y)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_year_has_a_task_file_pointing_at_its_local_drawings() {
+    let m = manifest();
+    for y in years(&m) {
+        let year = year_of(y);
+        let path = mm_dir().join(format!("{year}/task.md"));
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        if y["status"] != "missing" {
+            assert!(
+                text.contains("## Phase 1"),
+                "{year}: task.md lacks `## Phase 1`"
+            );
+            assert!(
+                text.contains("## Phase 2"),
+                "{year}: task.md lacks `## Phase 2`"
+            );
+        }
+        for d in drawings(y) {
+            let local = format!("data/{year}/{}", d["file"].as_str().unwrap());
+            assert!(
+                text.contains(&local),
+                "{year}: task.md does not point at `{local}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn task_files_do_not_reveal_the_answers() {
+    let m = manifest();
+    for y in years(&m) {
+        let year = year_of(y);
+        let Ok(text) = fs::read_to_string(mm_dir().join(format!("{year}/task.md"))) else {
+            panic!("{year}: task.md missing");
+        };
+        for phase in PHASES {
+            for a in answers(y, phase) {
+                let shown = a["value"].to_string();
+                // Short numbers (e.g. "12") also occur as dimensions; only longer ones identify an answer.
+                if shown.chars().filter(char::is_ascii_digit).count() >= 4 {
+                    assert!(
+                        !text.contains(&shown),
+                        "{year}: task.md contains the {phase} answer {shown}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn fetch(args: &[&str]) -> std::process::Output {
+    Command::new(repo().join("scripts/fetch-modelmania.sh"))
+        .args(args)
+        .current_dir(repo())
+        .output()
+        .expect("cannot run scripts/fetch-modelmania.sh")
+}
+
+#[test]
+fn fetch_script_dry_run_plans_every_drawing() {
+    let m = manifest();
+    let mut want = Vec::new();
+    for y in years(&m) {
+        for d in drawings(y) {
+            want.push(format!(
+                "{} -> bench/modelmania/data/{}/{}",
+                d["url"].as_str().unwrap(),
+                year_of(y),
+                d["file"].as_str().unwrap()
+            ));
+        }
+    }
+    assert!(!want.is_empty(), "manifest has no drawings");
+    let out = fetch(&["--dry-run"]);
+    assert!(
+        out.status.success(),
+        "dry run failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn fetch_script_dry_run_filters_by_year() {
+    let m = manifest();
+    let y = years(&m)
+        .iter()
+        .find(|y| !drawings(y).is_empty())
+        .expect("no year with drawings");
+    let year = year_of(y).to_string();
+    let out = fetch(&["--dry-run", &year]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.lines().count(), drawings(y).len());
+    assert!(stdout
+        .lines()
+        .all(|l| l.contains(&format!("/data/{year}/"))));
+}
+
+#[test]
+fn fetch_script_rejects_an_unknown_year() {
+    let out = fetch(&["--dry-run", "1999"]);
+    assert!(!out.status.success(), "year 1999 must be rejected");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("1999"), "error must name the year: {err}");
+}
+
+#[test]
+fn drawings_stay_out_of_git() {
+    let ignored = Command::new("git")
+        .args(["check-ignore", "-q", "bench/modelmania/data/2000/x.pdf"])
+        .current_dir(repo())
+        .status()
+        .expect("git");
+    assert!(
+        ignored.success(),
+        "bench/modelmania/data/ must be gitignored"
+    );
+    let tracked = Command::new("git")
+        .args(["ls-files", "bench/modelmania"])
+        .current_dir(repo())
+        .output()
+        .expect("git");
+    let binary = [
+        ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".zip", ".sldprt", ".sldasm", ".slddrw",
+    ];
+    for f in String::from_utf8_lossy(&tracked.stdout).lines() {
+        let lower = f.to_ascii_lowercase();
+        assert!(
+            !lower.contains("/data/") && !binary.iter().any(|b| lower.ends_with(b)),
+            "SolidWorks material must not be committed: {f}"
+        );
+    }
+}

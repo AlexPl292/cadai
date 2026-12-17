@@ -1,7 +1,7 @@
 ---
 id: T013
 title: ModelMania dataset - all years, drawings and official answers
-status: ready
+status: in-progress
 priority: 6
 depends: []
 ---
