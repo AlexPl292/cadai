@@ -115,7 +115,7 @@ fn spline_end_tangents_follow_the_given_directions() {
     let edges = OcctKernel.edges(shape).unwrap();
     let bottom = edges
         .iter()
-        .position(|e| e.kind == GeomKind::Spline && e.bbox.max[2].abs() < 1e-9)
+        .position(|e| e.kind == GeomKind::Spline && e.center[2].abs() < 1e-6)
         .expect("a spline edge at z = 0");
     let ends = OcctKernel.edge_ends(shape, bottom).unwrap();
     let at =
