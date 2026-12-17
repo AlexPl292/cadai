@@ -1,0 +1,44 @@
+(* cadai model language v0 — reference grammar (ISO EBNF).
+   The parser in crates/cad-lang/src/parser.rs implements this grammar.
+
+   A program is a feature history: one assignment per line. The output part is the
+   variable `result`, or else the last assigned shape. *)
+
+program     = { newline } , [ statement , { newline , { newline } , statement } ] , { newline } ;
+statement   = name , "=" , expr ;
+
+(* Precedence, lowest first: & (intersection), + - (union, difference), * /, unary -.
+   All binary operators are left associative. *)
+expr        = sum , { "&" , sum } ;
+sum         = term , { ( "+" | "-" ) , term } ;
+term        = unary , { ( "*" | "/" ) , unary } ;
+unary       = ( "-" | "+" ) , unary | postfix ;
+postfix     = primary , { "." , name , "(" , [ args ] , ")" } ;   (* a.f(x) = f(a, x) *)
+primary     = number
+            | name , [ "(" , [ args ] , ")" ]
+            | "(" , expr , ")"
+            | "[" , [ expr , { "," , expr } , [ "," ] ] , "]" ;
+args        = arg , { "," , arg } , [ "," ] ;   (* positional arguments come first *)
+arg         = [ name , "=" ] , expr ;
+
+name        = ( letter | "_" ) , { letter | digit | "_" } ;
+number      = ( digits , [ "." , [ digits ] ] | "." , digits ) , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ] ;
+digits      = digit , { digit } ;
+newline     = ? line feed; ignored inside ( ) and [ ] ? ;
+comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped *)
+
+(* Built-ins (function names are case-insensitive; aliases in brackets).
+   Shapes:
+     box(dx, dy, dz, center=false)          [cube, cuboid]     corner at the origin
+     cylinder(r, h, center=false)           [cyl]              axis Z, from z = 0 to h
+     cone(r1, r2, h, center=false)          [frustum]          r1 at z = 0, r2 at z = h
+     sphere(r)                              [ball]             centered at the origin
+     center=true centers the shape on all axes.
+   Transforms:
+     move(shape, x, y=0, z=0) | move(shape, [x, y, z])   [translate, moved, translated]
+     rotate(shape, angle, axis=Z, origin=[0, 0, 0])      [rotated, rot]   degrees, right-hand rule
+   Booleans (also operators + - &):
+     union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
+     intersection(a, b) [intersect, common]
+   Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
+   Constants: pi, X, Y, Z (unit vectors), true, false (also True, False). *)

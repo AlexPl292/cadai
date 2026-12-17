@@ -1,0 +1,10 @@
+# L-bracket with a mounting hole in each leg; shows variables, keywords, vectors and methods.
+t = 4          # wall thickness
+w = 30
+base = box(w, w, t)
+wall = box(w, t, w)
+hole = cylinder(r=2.5, h=t, center=true)
+bracket = base + wall
+bracket = bracket - hole.move(w / 2, w / 2, t / 2)
+bracket = bracket - hole.rotate(90, axis=X).move([w / 2, t / 2, w / 2])
+result = bracket

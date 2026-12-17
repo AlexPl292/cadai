@@ -1,0 +1,4 @@
+# Cube 20 centered at the origin, intersected with a sphere r=13 at the origin,
+# then rotated 30 degrees about the Z axis.
+cube = box(20, 20, 20, center=true)
+result = (cube & sphere(13)).rotate(30, axis=Z)

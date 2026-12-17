@@ -3,8 +3,13 @@
 //! A `.cad` file is a list of statements `name = expr`, one per line. See `grammar/cad.ebnf`.
 
 use std::fmt;
+use std::rc::Rc;
 
 use cad_kernel::Kernel;
+
+mod eval;
+mod lexer;
+mod parser;
 
 /// A language error at a source position. Written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,19 +36,81 @@ impl fmt::Display for LangError {
 
 impl std::error::Error for LangError {}
 
-/// Parsed program.
+/// 1-based source position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pos {
+    pub line: usize,
+    pub col: usize,
+}
+
+/// Parsed program: statements in source order.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Program {}
+pub struct Program {
+    pub statements: Vec<Stmt>,
+}
+
+/// `name = value`; `pos` is the position of `name`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stmt {
+    pub name: String,
+    pub pos: Pos,
+    pub value: Expr,
+}
+
+/// An expression. `pos`: the operator for binary ops, the name for calls and methods,
+/// the first character otherwise.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExprKind {
+    Num(f64),
+    Var(String),
+    Vector(Vec<Expr>),
+    Neg(Box<Expr>),
+    Bin(BinOp, Box<Expr>, Box<Expr>),
+    Call {
+        name: String,
+        args: Vec<Arg>,
+    },
+    /// `recv.name(args)`, evaluated as `name(recv, args)`.
+    Method {
+        recv: Box<Expr>,
+        name: String,
+        args: Vec<Arg>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    And,
+}
+
+/// A call argument; `keyword` is set for `name=value`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arg {
+    pub keyword: Option<String>,
+    pub pos: Pos,
+    pub value: Expr,
+}
 
 /// Parses a `.cad` source without evaluating it.
-pub fn parse(_src: &str) -> Result<Program, LangError> {
-    todo!()
+pub fn parse(src: &str) -> Result<Program, LangError> {
+    parser::parse(src)
 }
 
 /// Result of evaluating a `.cad` source.
 pub struct Model<S> {
     /// Named shapes in order of first assignment, each with its final value.
-    pub parts: Vec<(String, S)>,
+    /// Two names may share one shape (`b = a`).
+    pub parts: Vec<(String, Rc<S>)>,
     /// Name of the output part: `result` if assigned, else the last assigned shape.
     pub result_name: String,
 }
@@ -61,6 +128,6 @@ impl<S> Model<S> {
 }
 
 /// Parses and evaluates a `.cad` source with `kernel`.
-pub fn eval<K: Kernel>(_kernel: &K, _src: &str) -> Result<Model<K::Shape>, LangError> {
-    todo!()
+pub fn eval<K: Kernel>(kernel: &K, src: &str) -> Result<Model<K::Shape>, LangError> {
+    eval::run(kernel, &parse(src)?)
 }

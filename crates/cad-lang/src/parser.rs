@@ -1,0 +1,344 @@
+//! Recursive-descent parser. Grammar: `grammar/cad.ebnf`.
+
+use crate::lexer::{lex, Tok};
+use crate::{Arg, BinOp, Expr, ExprKind, LangError, Pos, Program, Stmt};
+
+/// Limit for the depth of an expression tree and for the parser's own recursion
+/// (parentheses, brackets, unary minus). Long operator and method chains build deep trees
+/// too. Deeper input is an error, so neither parsing, evaluating nor dropping the tree can
+/// overflow the stack.
+const MAX_DEPTH: usize = 100;
+
+/// An expression with the depth of its tree.
+type Parsed = Result<(Expr, usize), LangError>;
+
+pub(crate) fn parse(src: &str) -> Result<Program, LangError> {
+    let mut p = Parser {
+        toks: lex(src),
+        i: 0,
+        depth: 0,
+    };
+    let mut statements = Vec::new();
+    loop {
+        while p.peek() == &Tok::Newline {
+            p.i += 1;
+        }
+        if p.peek() == &Tok::Eof {
+            break;
+        }
+        statements.push(p.statement()?);
+        match p.peek() {
+            Tok::Newline | Tok::Eof => {}
+            t => {
+                return Err(p.error_here(
+                    format!("unexpected {} after the expression.", t.describe()),
+                    "Write one statement `name = expression` per line; join shapes with \
+                     `+`, `-` or `&`."
+                        .into(),
+                ))
+            }
+        }
+    }
+    Ok(Program { statements })
+}
+
+struct Parser {
+    toks: Vec<(Tok, Pos)>,
+    i: usize,
+    depth: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> &Tok {
+        self.toks.get(self.i).map(|(t, _)| t).unwrap_or(&Tok::Eof)
+    }
+
+    fn pos(&self) -> Pos {
+        self.toks
+            .get(self.i)
+            .or(self.toks.last())
+            .map(|(_, p)| *p)
+            .unwrap_or(Pos { line: 1, col: 1 })
+    }
+
+    fn bump(&mut self) -> (Tok, Pos) {
+        let pos = self.pos();
+        let tok = self.peek().clone();
+        if self.i < self.toks.len() {
+            self.i += 1;
+        }
+        (tok, pos)
+    }
+
+    fn error_here(&self, message: String, hint: String) -> LangError {
+        let pos = self.pos();
+        let (message, hint) = match self.peek() {
+            Tok::Invalid(c) => (
+                format!("unexpected character `{c}`."),
+                "Operators are `+` (union), `-` (difference), `&` (intersection), `*` and `/` \
+                 (numbers only); comments start with `#`."
+                    .into(),
+            ),
+            Tok::BadNum(s) => (
+                format!("malformed number `{s}`."),
+                "Write numbers like `5`, `2.5` or `1e-3`; multiply with `*`, e.g. `2 * x`.".into(),
+            ),
+            _ => (message, hint),
+        };
+        LangError {
+            line: pos.line,
+            col: pos.col,
+            message,
+            hint,
+        }
+    }
+
+    fn expect_sym(&mut self, c: char, context: &str) -> Result<(), LangError> {
+        if self.peek() == &Tok::Sym(c) {
+            self.i += 1;
+            return Ok(());
+        }
+        let found = self.peek().describe();
+        Err(self.error_here(
+            format!("expected `{c}` {context}, found {found}."),
+            format!("Add the missing `{c}`."),
+        ))
+    }
+
+    fn statement(&mut self) -> Result<Stmt, LangError> {
+        let pos = self.pos();
+        let assign_hint = "Every statement assigns a name: `name = expression`, e.g. \
+                           `result = box(10, 10, 10)`.";
+        let name = match self.peek().clone() {
+            Tok::Ident(n) => n,
+            t => {
+                return Err(self.error_here(
+                    format!("expected a statement `name = ...`, found {}.", t.describe()),
+                    assign_hint.into(),
+                ))
+            }
+        };
+        if self.toks.get(self.i + 1).map(|(t, _)| t) != Some(&Tok::Sym('=')) {
+            return Err(LangError {
+                line: pos.line,
+                col: pos.col,
+                message: format!(
+                    "this statement does not assign a name with `=` (starts with `{name}`)."
+                ),
+                hint: assign_hint.into(),
+            });
+        }
+        self.i += 2;
+        let (value, _) = self.expr()?;
+        Ok(Stmt { name, pos, value })
+    }
+
+    fn too_deep(pos: Pos) -> LangError {
+        LangError {
+            line: pos.line,
+            col: pos.col,
+            message: format!(
+                "expression is nested deeper than {MAX_DEPTH} levels (long operator or method \
+                 chains count as nesting)."
+            ),
+            hint: "Split it into several named statements, e.g. `a = p + q` then \
+                   `b = a + r`."
+                .into(),
+        }
+    }
+
+    /// Builds a node whose tree depth is `depth`; rejects trees deeper than `MAX_DEPTH`.
+    fn node(kind: ExprKind, pos: Pos, depth: usize) -> Parsed {
+        if depth > MAX_DEPTH {
+            return Err(Self::too_deep(pos));
+        }
+        Ok((Expr { kind, pos }, depth))
+    }
+
+    /// Runs `f` one parser recursion level deeper.
+    fn nested(&mut self, f: fn(&mut Parser) -> Parsed) -> Parsed {
+        if self.depth >= MAX_DEPTH {
+            return Err(Self::too_deep(self.pos()));
+        }
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        r
+    }
+
+    fn expr(&mut self) -> Parsed {
+        self.nested(Parser::and_expr)
+    }
+
+    fn binary(&mut self, ops: &[(char, BinOp)], next: fn(&mut Parser) -> Parsed) -> Parsed {
+        let (mut left, mut depth) = next(self)?;
+        while let Tok::Sym(c) = self.peek() {
+            let Some(&(_, op)) = ops.iter().find(|(s, _)| s == c) else {
+                break;
+            };
+            let (_, pos) = self.bump();
+            let (right, rd) = next(self)?;
+            (left, depth) = Self::node(
+                ExprKind::Bin(op, Box::new(left), Box::new(right)),
+                pos,
+                1 + depth.max(rd),
+            )?;
+        }
+        Ok((left, depth))
+    }
+
+    fn and_expr(&mut self) -> Parsed {
+        self.binary(&[('&', BinOp::And)], Parser::sum)
+    }
+
+    fn sum(&mut self) -> Parsed {
+        self.binary(&[('+', BinOp::Add), ('-', BinOp::Sub)], Parser::term)
+    }
+
+    fn term(&mut self) -> Parsed {
+        self.binary(&[('*', BinOp::Mul), ('/', BinOp::Div)], Parser::unary)
+    }
+
+    fn unary(&mut self) -> Parsed {
+        while self.peek() == &Tok::Sym('+') {
+            self.i += 1;
+        }
+        if self.peek() == &Tok::Sym('-') {
+            let (_, pos) = self.bump();
+            let (inner, d) = self.nested(Parser::unary)?;
+            return Self::node(ExprKind::Neg(Box::new(inner)), pos, d + 1);
+        }
+        self.postfix()
+    }
+
+    fn postfix(&mut self) -> Parsed {
+        let (mut e, mut depth) = self.primary()?;
+        while self.peek() == &Tok::Sym('.') {
+            self.i += 1;
+            let pos = self.pos();
+            let name = match self.peek().clone() {
+                Tok::Ident(n) => n,
+                t => {
+                    return Err(self.error_here(
+                        format!("expected a method name after `.`, found {}.", t.describe()),
+                        "Call a method like `part.move(1, 2, 3)`.".into(),
+                    ))
+                }
+            };
+            self.i += 1;
+            self.expect_sym('(', &format!("after method name `{name}`"))?;
+            let (args, ad) = self.args(&name)?;
+            (e, depth) = Self::node(
+                ExprKind::Method {
+                    recv: Box::new(e),
+                    name,
+                    args,
+                },
+                pos,
+                1 + depth.max(ad),
+            )?;
+        }
+        Ok((e, depth))
+    }
+
+    fn primary(&mut self) -> Parsed {
+        let pos = self.pos();
+        match self.peek().clone() {
+            Tok::Num(n) => {
+                self.i += 1;
+                Self::node(ExprKind::Num(n), pos, 1)
+            }
+            Tok::Ident(name) => {
+                self.i += 1;
+                if self.peek() == &Tok::Sym('(') {
+                    self.i += 1;
+                    let (args, ad) = self.args(&name)?;
+                    Self::node(ExprKind::Call { name, args }, pos, 1 + ad)
+                } else {
+                    Self::node(ExprKind::Var(name), pos, 1)
+                }
+            }
+            Tok::Sym('(') => {
+                self.i += 1;
+                let e = self.expr()?;
+                self.expect_sym(')', "to close `(`")?;
+                Ok(e)
+            }
+            Tok::Sym('[') => {
+                self.i += 1;
+                let mut items = Vec::new();
+                let mut depth = 0;
+                while self.peek() != &Tok::Sym(']') {
+                    let (item, d) = self.expr()?;
+                    items.push(item);
+                    depth = depth.max(d);
+                    if self.peek() == &Tok::Sym(',') {
+                        self.i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                self.expect_sym(']', "to close the vector `[`")?;
+                Self::node(ExprKind::Vector(items), pos, 1 + depth)
+            }
+            t => Err(self.error_here(
+                format!("expected a value, found {}.", t.describe()),
+                "A value is a number, a name, a call like `box(1, 2, 3)`, `[x, y, z]` or \
+                 `( ... )`."
+                    .into(),
+            )),
+        }
+    }
+
+    /// Arguments after the opening `(` up to and including `)`, with the deepest argument
+    /// tree depth.
+    fn args(&mut self, callee: &str) -> Result<(Vec<Arg>, usize), LangError> {
+        let mut args: Vec<Arg> = Vec::new();
+        let mut depth = 0;
+        while self.peek() != &Tok::Sym(')') {
+            let pos = self.pos();
+            let is_kw = matches!(self.peek(), Tok::Ident(_))
+                && self.toks.get(self.i + 1).map(|(t, _)| t) == Some(&Tok::Sym('='));
+            if is_kw {
+                let Tok::Ident(name) = self.peek().clone() else {
+                    unreachable!("checked by is_kw")
+                };
+                self.i += 2;
+                let (value, d) = self.expr()?;
+                depth = depth.max(d);
+                args.push(Arg {
+                    keyword: Some(name),
+                    pos,
+                    value,
+                });
+            } else {
+                if args.iter().any(|a| a.keyword.is_some()) {
+                    return Err(LangError {
+                        line: pos.line,
+                        col: pos.col,
+                        message: format!(
+                            "positional argument after a keyword argument in `{callee}(...)`."
+                        ),
+                        hint: "Put positional arguments first, or name this one too \
+                               (e.g. `h=2`)."
+                            .into(),
+                    });
+                }
+                let (value, d) = self.expr()?;
+                depth = depth.max(d);
+                args.push(Arg {
+                    keyword: None,
+                    pos,
+                    value,
+                });
+            }
+            if self.peek() == &Tok::Sym(',') {
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+        self.expect_sym(')', &format!("to close the arguments of `{callee}(`"))?;
+        Ok((args, depth))
+    }
+}
