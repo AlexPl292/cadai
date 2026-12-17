@@ -8,7 +8,7 @@ Each task: `bench/tasks/<name>/`
 
 Tasks:
 - Run in `tasks/order.txt` order, from primitives through multi-feature parts to the mount. Give the agent only the prompt. For single solids use mm, relative volume tolerance 1e-6, absolute bbox tolerance 1e-5 mm per coordinate and exact surface counts. An `oracle` field resolves relative to reference.json to the build123d measurement beside its oracle.py. Primitive references include their formulas.
-- `speaker-wall-mount` — hard, real: tilted wedge with plane cut, peg with countersunk head, countersunk screw holes, recesses on a tilted face, fillets, shell open to the wall, embossed decor, mirrored variants, STL export. Owner-provided reference.
+- `speaker-wall-mount` — hard, real: tilted wedge with plane cut, peg with countersunk head, countersunk screw holes, recesses on a tilted face, fillets, shell open to the wall, embossed decor, mirrored variants, STL export. Owner-provided reference. The agent gets the six STL names from `reference.json` `outputs`; the host scores them with `check_speaker_mount.sh <dir>` (rules in `evals/src/speaker_mount.rs`). Its row scores `valid`, `volume`, `bbox`, `orientation` (pz, normal, face angle), has `face_types: null` and per-file `outputs`.
 
 Live runs: `scripts/bench.sh [--suite tasks|modelmania|all] [--limit N]` (autopilot calls it between iterations).
 - Every session runs in a fresh temp dir with only its input. The host measures the saved model, scores it and publishes `results/<date>.json` (task rows) and `results/modelmania-<date>.json`, then commits only `results/`.

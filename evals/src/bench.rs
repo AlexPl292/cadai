@@ -15,6 +15,7 @@ use cad_kernel::{Kernel, OcctKernel};
 use serde_json::{json, Value};
 
 use crate::mania_inputs::{self, Sessions};
+use crate::speaker_mount;
 use crate::usage::{codex_usage, Usage};
 use crate::{benchmark_jobs, face_types_as_cadai, load_reference, score_solid, SolidMeasurement};
 
@@ -224,13 +225,19 @@ fn run_limited(
 }
 
 impl Config {
-    fn session(&self, suite: &str, backend: &str, job: &JobDir) -> Session {
+    /// `outputs`: STL files the task asks for (`BENCH_OUTPUTS`, space-separated); empty for a
+    /// single-model task.
+    fn session(&self, suite: &str, backend: &str, job: &JobDir, outputs: &[String]) -> Session {
         let mut command = Command::new(&self.agent_cmd);
         command
             .current_dir(job.work())
             .env("BENCH_AGENT", &self.agent)
             .env("BENCH_SUITE", suite)
-            .env("BENCH_BACKEND", backend);
+            .env("BENCH_BACKEND", backend)
+            .env_remove("BENCH_OUTPUTS");
+        if !outputs.is_empty() {
+            command.env("BENCH_OUTPUTS", outputs.join(" "));
+        }
         let out = job.base.join("events.jsonl");
         let start = Instant::now();
         let result = run_limited(command, self.timeout, &out, &job.base.join("agent.err"));
@@ -340,14 +347,7 @@ impl Config {
             }
             let count = |backend: &str| {
                 let of: Vec<_> = rows.iter().filter(|r| r["backend"] == backend).collect();
-                let passed = of
-                    .iter()
-                    .filter(|r| {
-                        ["valid", "volume", "bbox", "face_types"]
-                            .iter()
-                            .all(|k| r[*k] == true)
-                    })
-                    .count();
+                let passed = of.iter().filter(|r| row_passed(r)).count();
                 format!("{passed}/{}", of.len())
             };
             summary.push(format!(
@@ -454,7 +454,13 @@ impl Config {
             &job.task,
             &[("prompt.md".into(), job.prompt.clone().into_bytes())],
         )?;
-        let session = self.session("tasks", backend, &dir);
+        let reference = corpus.join(&job.task).join("reference.json");
+        if job.task == speaker_mount::TASK {
+            let outputs = speaker_mount::outputs(&reference)?;
+            let session = self.session("tasks", backend, &dir, &outputs);
+            return Ok(self.mount_row(job, &dir, file, &reference, session));
+        }
+        let session = self.session("tasks", backend, &dir, &[]);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let mut row = json!({
             "task": job.task, "backend": backend,
@@ -474,7 +480,6 @@ impl Config {
             match self.measure(&dir, file) {
                 Ok((valid, measured, source)) => {
                     row["source"] = json!(source);
-                    let reference = corpus.join(&job.task).join("reference.json");
                     match load_reference(&reference)
                         .and_then(|r| score_solid(valid, &normalized(&measured), &normalized(&r)))
                     {
@@ -501,6 +506,61 @@ impl Config {
             row["error"] = json!(errors.join("; "));
         }
         Ok(row)
+    }
+
+    /// The speaker-wall-mount row: the six STL outputs scored by `speaker_mount::check`.
+    /// `face_types` is null (STL has no B-Rep faces); `orientation` covers pz, normal and angle.
+    fn mount_row(
+        &self,
+        job: &crate::Job,
+        dir: &JobDir,
+        file: &str,
+        reference: &Path,
+        session: Session,
+    ) -> Value {
+        let mut errors: Vec<String> = session.error.iter().cloned().collect();
+        let mut row = json!({
+            "task": job.task, "backend": job.backend.name(),
+            "valid": false, "volume": false, "bbox": false, "orientation": false,
+            "face_types": null, "outputs": null,
+            "turns": null, "input_tokens": null, "output_tokens": null,
+            "wall_ms": session.wall.as_millis() as u64,
+            "source": fs::read_to_string(dir.work().join(file)).ok(), "error": null,
+        });
+        match self.usage(&session.events) {
+            Ok(u) => {
+                row["turns"] = json!(u.turns);
+                row["input_tokens"] = json!(u.input);
+                row["output_tokens"] = json!(u.output);
+            }
+            Err(e) => errors.push(format!("usage: {e}")),
+        }
+        if !session.timed_out {
+            match speaker_mount::check(reference, &dir.work()) {
+                Ok(score) => {
+                    for (key, value) in [
+                        ("valid", score.valid),
+                        ("volume", score.volume),
+                        ("bbox", score.bbox),
+                        ("orientation", score.orientation),
+                    ] {
+                        row[key] = json!(value);
+                    }
+                    errors.extend(
+                        score
+                            .outputs
+                            .iter()
+                            .filter_map(|o| o["error"].as_str().map(str::to_owned)),
+                    );
+                    row["outputs"] = json!(score.outputs);
+                }
+                Err(e) => errors.push(format!("score: {e}")),
+            }
+        }
+        if !errors.is_empty() {
+            row["error"] = json!(errors.join("; "));
+        }
+        row
     }
 
     /// Runs `years` with both backends, one session per year and backend (Phase 2 edits
@@ -569,7 +629,7 @@ impl Config {
     /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tokens`, `error`.
     /// An unscored phase (no official answer) is not measured and is `null`.
     fn mania_session(&self, row: &Value, backend: &str, dir: &JobDir) -> Value {
-        let session = self.session("modelmania", backend, dir);
+        let session = self.session("modelmania", backend, dir, &[]);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let (turns, tokens) = match self.usage(&session.events) {
             Ok(u) => (u.turns as u64, u.input + u.output),
@@ -617,6 +677,17 @@ impl Config {
         };
         report
     }
+}
+
+/// A task row passes when all its score flags are true. The speaker mount scores
+/// `orientation` instead of `face_types`.
+fn row_passed(row: &Value) -> bool {
+    let flags = if row["task"] == speaker_mount::TASK {
+        ["valid", "volume", "bbox", "orientation"]
+    } else {
+        ["valid", "volume", "bbox", "face_types"]
+    };
+    flags.iter().all(|k| row[*k] == true)
 }
 
 /// Grams per mm³ from the manifest material density in kg/m³ (1 kg/m³ = 1e-6 g/mm³).

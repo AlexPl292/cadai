@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts one benchmark agent session in the current directory (the job dir).
 # Called by bench_run with BENCH_AGENT (claude|codex|fake), BENCH_SUITE (tasks|modelmania)
-# and BENCH_BACKEND (cadai|build123d). stdout is the session event stream.
+# and BENCH_BACKEND (cadai|build123d); BENCH_OUTPUTS (space-separated STL names) for tasks
+# with several STL outputs. stdout is the session event stream.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 
@@ -20,7 +21,11 @@ esac
 
 case "$BENCH_SUITE" in
   tasks)
-    task="Read prompt.md in this directory and build that part. Save the final model as model.$ext in this directory."
+    if [[ -n "${BENCH_OUTPUTS:-}" ]]; then
+      task="Read prompt.md in this directory and build those parts. Save the model source as model.$ext and export each part as a separate STL file in this directory, with exactly these names: ${BENCH_OUTPUTS// /, }. Each STL file holds one closed solid."
+    else
+      task="Read prompt.md in this directory and build that part. Save the final model as model.$ext in this directory."
+    fi
     ;;
   modelmania)
     task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.$ext in this directory. Then, if the task has a Phase 2, edit that model for Phase 2 and save it as phase2.$ext."
@@ -37,6 +42,6 @@ case "$BENCH_AGENT" in
   codex)
     exec codex -p "${CODEX_PROFILE:-central}" exec --approve-for-me --skip-git-repo-check --json "$prompt"
     ;;
-  fake) exec "$here/bench-fake-agent.sh" ;;
+  fake) BENCH_PROMPT="$prompt" exec "$here/bench-fake-agent.sh" ;;
   *) echo "bench-agent: BENCH_AGENT must be claude, codex or fake" >&2; exit 2 ;;
 esac
