@@ -1285,6 +1285,9 @@ impl<K: Kernel> Ev<'_, K> {
                         )
                     })
             }
+            (BinOp::Add | BinOp::Sub | BinOp::And, Value::Selection(..), Value::Selection(..)) => {
+                todo!("T066: combine selections")
+            }
             (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
                 self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
             }

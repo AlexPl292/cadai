@@ -1,7 +1,7 @@
 ---
 id: T066
 title: Combine selections with + - &
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -29,5 +29,27 @@ so agents already write this form.
 - `cad spec`, the GBNF-relevant spec text, and the modeling skill mention it.
 
 ## Research
+- Approach: a new arm in `Ev::binary` for `(+|-|&, Selection, Selection)`. A selection value is
+  `Value::Selection(Rc<Selection>, Rc<shape>)`; the shape `Rc` is shared by every reference to
+  one variable, so "same part" = `Rc::ptr_eq` (the same test `fillet`/`shell` use against the
+  receiver). Items are identified by their index into `Kernel::edges`/`faces` of that shape.
+- Order: union keeps the left items, then the new right items; difference and intersection
+  keep the left order. No duplicates (index sets).
+- Empty result: `-` and `&` can leave nothing. A selector already errors on 0 matches, so an
+  empty set is an error at the operator ("no edges left after `-`"; "no edges in both sides
+  of `&`").
+- build123d `ShapeList` has `+` (concatenation, may duplicate), `-` (difference), `&`
+  (intersection); CadQuery `Workplane` `+`/`-`/`&` the same. cadai de-duplicates the union.
+- Rejected: a set-op method (`edges().minus(...)`): agents already write the operator form.
+  Rejected: comparing selections of different parts by geometry: an edge of a moved copy is a
+  different edge; the error names both parts.
+- Edge cases: edges with faces (error, names both kinds); selections of two parts (error,
+  names both); `edge(...)` (one item) combines like any selection; the old type error for
+  `selection - selection` would make a plain "is an error" check pass, so negative checks
+  assert the message.
+- Oracle: build123d `fillet(b.edges() - b.edges().filter_by(Axis.Z), 1)` on the 20×20×10
+  box: volume 3966.4306688196 (GProp eps 1e-6/1e-9/1e-11 agree to 3e-11). Analytic cross-
+  check: a mitred rim removes A·(centroid path), A = (1 − π/4)·r², centroid inset
+  d = r(10 − 3π)/(12 − 3π); 4000 − 2·A·(80 − 8d) = 3966.43067.
 
 ## Result

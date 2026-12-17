@@ -416,6 +416,22 @@ fn spec_and_skill_describe_slot_and_regular_polygon() {
     }
 }
 
+/// T066: the reference and the modeling skill show selections combined with `+ - &`.
+#[test]
+fn spec_and_skill_describe_selection_set_ops() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for text in ["edges() - part.edges(", "selection + selection"] {
+        assert!(spec.contains(text), "spec lacks {text}");
+        assert!(skill.contains(text), "cadai-modeling skill lacks {text}");
+    }
+}
+
 /// T058: the reference and the modeling skill name profile booleans and `fillet2d`.
 #[test]
 fn spec_and_skill_describe_profile_booleans_and_fillet2d() {
