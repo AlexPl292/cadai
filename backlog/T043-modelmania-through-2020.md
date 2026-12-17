@@ -1,17 +1,18 @@
 ---
 id: T043
 title: ModelMania official answers through 2020
-status: ready
+status: in-progress
 priority: 9
 depends: [T013]
 ---
 
 ## Goal
-Continue T016 for the remaining 16 videos.
+Recheck 2020. T046 covers the earlier 15 videos.
 
 ## Acceptance criteria
-Apply T016's Original scope through 2020. Record timestamps and sources for verified answers and document searches with no result. Keep T013 green.
+Document the unsuccessful 2020 Mass Properties search and exact official simulation timestamp. Keep both phases unscorable and T013 green.
 
 ## Research
+Split by year for independent frame review. Ten-second samples and half-second samples around the drawing change showed no Mass Properties dialog. Avoid inferring mass from geometry. The plot at 08:20 confirms the existing 3.1. No local community directory.
 
 ## Result

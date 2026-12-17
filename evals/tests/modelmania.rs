@@ -24,6 +24,23 @@ const PHASES: [&str; 2] = ["phase1", "phase2"];
 const AGREE_REL: f64 = 0.001;
 
 #[test]
+fn official_2020_search() {
+    let m = manifest();
+    let y = years(&m).iter().find(|y| year_of(y) == 2020).unwrap();
+    // SOLIDWORKS 2020 simulation annotation at 08:20.
+    let a = &y["other_answers"]["phase2"][0];
+    assert_eq!(a["quantity"], "factor_of_safety");
+    assert_eq!(a["value"], 3.1);
+    assert_eq!(a["provenance"], "official");
+    assert_eq!(a["source"], "https://www.youtube.com/watch?v=a_O9pxy-7PU");
+    assert!(a["where"].as_str().unwrap().contains("08:20"));
+    assert!(y["notes"].to_string().contains("Mass Properties"));
+    for phase in PHASES {
+        assert_eq!(y["benchmark_ready"][phase], false);
+    }
+}
+
+#[test]
 fn official_2021_results() {
     let m = manifest();
     let y = years(&m).iter().find(|y| year_of(y) == 2021).unwrap();
