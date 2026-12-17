@@ -341,3 +341,43 @@ fn real_reference_and_cli() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     fs::remove_dir_all(empty).unwrap();
 }
+
+#[test]
+fn wrong_height_fails_orientation() {
+    // Review: the top plane raised 5 mm in z has the right normal and angle, but
+    // pz = 75.29 + 5 = 80.29 is outside 3 % of 75.29.
+    let dir = temp_dir("height");
+    let reference = reference(&dir, 1.0);
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let raise = |tris: Vec<Tri>| -> Vec<Tri> {
+        tris.iter()
+            .map(|t| t.map(|p| [p[0], p[1], if p[2] > 0.0 { p[2] + 5.0 } else { 0.0 }]))
+            .collect()
+    };
+    write_outputs(&out, &raise(wedge(0.0)), &raise(mirror(&wedge(0.0))));
+    let score = check(&reference, &out).unwrap();
+    assert!(!score.orientation, "{:?}", score.outputs);
+    let pz = score.outputs[0]["pz"].as_f64().unwrap();
+    assert!((pz - (PZ + 5.0)).abs() < 1e-3, "{pz}");
+    // Volume and bbox stay out of the assertion: the raise also changes them.
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn equal_area_planes_pick_the_outer_one_every_time() {
+    // Review: two parallel top planes of equal area (wedges with the peg at x = 0 and
+    // x = 200). The plane offset n·P grows by nx·200, so the outer plane is the x = 200 one.
+    // The choice must not depend on hash order: measure many times.
+    let dir = temp_dir("tie");
+    let mut tris = wedge(0.0);
+    tris.extend(wedge(200.0));
+    let path = dir.join("two.stl");
+    fs::write(&path, binary_stl(&tris)).unwrap();
+    let want = n_a()[0] * 200.0 + n_a()[2] * PZ;
+    for _ in 0..32 {
+        let d = measure_stl(&path).unwrap().top_offset.unwrap();
+        assert!((d - want).abs() < 1e-3, "{d} != {want}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
