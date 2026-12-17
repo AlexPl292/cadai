@@ -237,3 +237,31 @@ fn a_face_plane_takes_no_normal_and_a_perpendicular_x_dir() {
     let e = err(&format!("{BOX}p = b.face(\">Z\").plane(x_dir=Z)\n"));
     assert_mentions_all(&e, &["x_dir", "perpendicular"]);
 }
+
+// ---- review checks --------------------------------------------------------------------------
+
+#[test]
+fn a_positional_x_axis_after_a_face_is_named_in_the_message() {
+    let e = err(&format!("{BOX}p = b.face(\">Z\").plane(Y)\n"));
+    assert!(e.message.contains("x_dir="), "message {:?}", e.message);
+}
+
+#[test]
+fn tilted_face_plane() {
+    // 45° chamfer of the top edge at x = 40: face from (38, y, 10) to (40, y, 8),
+    // n = (1, 0, 1)/√2, centre (39, 15, 9), c·n = 48/√2, origin = (24, 0, 24).
+    // x = Z × n normalized = +Y; y = n × x = (−1, 0, 1)/√2.
+    // rect(4, 2) corners origin + u·x + v·y, u ∈ [0, 4], v ∈ [0, 2], extruded 2 along n:
+    // x ∈ [24 − √2, 24 + √2], y ∈ [0, 4], z ∈ [24, 24 + 2√2].
+    let s2 = std::f64::consts::SQRT_2;
+    let m = metrics(&format!(
+        "{BOX}c = b.edges(\"|Y\", min_x=39, min_z=9).chamfer(2)\n\
+         s = rect(4, 2, plane=c.face(created_by=c)).extrude(2)\n"
+    ));
+    assert_close(m.volume, 16.0);
+    assert_bbox(
+        &m,
+        [24.0 - s2, 0.0, 24.0],
+        [24.0 + s2, 4.0, 24.0 + 2.0 * s2],
+    );
+}
