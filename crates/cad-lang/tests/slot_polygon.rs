@@ -242,3 +242,31 @@ fn polygon_sides_are_required() {
     let e = err("result = regular_polygon(10)\n");
     assert_mentions_all(&e, &["sides"]);
 }
+
+// Review checks: a huge side count must not hang; near-degenerate sizes get the builtin's
+// own error, not the kernel's "repeated point" advice (the user gave no points).
+
+#[test]
+fn polygon_with_a_huge_side_count_is_an_error() {
+    let e = err("result = regular_polygon(10, 1e12)\n");
+    assert_eq!((e.line, e.col), (1, 30), "{e}");
+    assert_mentions_all(&e, &["regular_polygon", "sides"]);
+}
+
+#[test]
+fn near_degenerate_sizes_get_the_builtin_error() {
+    for src in [
+        "result = slot(8.0000000001, 8)\n",
+        "result = slot_center(1e-12, 8)\n",
+        "result = regular_polygon(1e-9, 6)\n",
+    ] {
+        let e = err(src);
+        let text = e.to_string().to_lowercase();
+        assert!(!text.contains("repeated point"), "{src:?}: {text}");
+        assert_eq!(
+            (e.line, e.col),
+            (1, 10 + src[9..].find('(').unwrap() + 1),
+            "{e}"
+        );
+    }
+}
