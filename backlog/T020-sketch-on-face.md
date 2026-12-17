@@ -1,7 +1,7 @@
 ---
 id: T020
 title: Sketch on a selected planar face
-status: in-progress
+status: done
 priority: 7
 depends: [T017]
 ---
@@ -21,5 +21,23 @@ selected planar face be the sketch plane. Split from T017.
 - A non-planar face or a selection of more than one face gives a clear error.
 
 ## Research
+- Chosen: CadQuery `Workplane.workplane()` defaults, which LLMs know.
+  - normal = outward face normal (the face descriptor's normal honors orientation).
+  - origin = global origin projected onto the face plane (`centerOption="ProjectedOrigin"`), so local
+    coordinates on a top face equal global x, y, like the global `at` of `hole`.
+  - x_dir = Z × n (CadQuery `_computeXdir`), X when n = ±Z; so on side faces local y = +Z.
+- Surface: a face selection is accepted wherever a plane is (`plane=`, `offset`), plus
+  `face.plane(x_dir=...)` and `plane(face)`. No new kernel op; pad/pocket semantics of T017 already
+  give "pad grows out, pocket cuts in".
+- Rejected: build123d `Plane(face)` (origin = face centroid, x axis from the surface
+  parametrization: not predictable for an agent); a `center=true` option (not needed by the criteria).
+- Edge cases: edges, several faces, non-planar face, a normal argument, non-perpendicular x_dir,
+  tilted faces (origin projection uses the centre of mass, which lies on the plane).
 
 ## Result
+- Built: `face_plane` in `cad-lang` eval; plane args accept a one-face selection; `plane` of a face
+  with optional `x_dir=`; grammar doc + example `face_sketch.cad`; eval part `face_sketch_block`
+  (pad + 2 pockets on face planes, oracle build123d, analytic 47440 + 280π).
+- Checks: 13 in the test commit + 2 from review; evals 12/12.
+- Known limits: origin is always the projected global origin (no face-centre option); a face plane is
+  a snapshot of the face, it does not follow later edits of the part.

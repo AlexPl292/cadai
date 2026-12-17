@@ -135,3 +135,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor, all fixed. With checks: shell hint said "too large" for a tiny thickness; a hole of a multi-point call that removed nothing was reported at the call, not its point. Docs: `shelled` alias undocumented.
 - Decisions: hole is a revolved cross-section cut in the language layer (no new kernel op); CadQuery argument names (`cbore_diameter`, `csk_diameter`, `csk_angle` default 82 as CadQuery/build123d); `at` is a global 3D point on the face plane (2D face coordinates belong to T020); inner shell walls are tagged by "no history origin in the input", so the open-face rim is not.
 - Lessons / workflow changes: none to the workflow. One edit used `perl -pi` against AGENTS.md; it worked, but the Edit tool is the rule.
+
+## 2026-12-17 T020 Sketch on a selected planar face — done
+- Built: a selection of one planar face is a sketch plane wherever a plane is expected (`plane=`, `offset`, `face.plane(x_dir=...)`, `plane(face)`); grammar doc + example; eval part `face_sketch_block`.
+- Checks: 13 in the test commit + 2 from review; provenance analytic (tests) and oracle build123d with analytic cross-check (eval).
+- Gate: green, evals 12/12.
+- Review: 2 minor. Fixed with a check (seen red): `face.plane(Y)` reported "takes no normal" without naming `x_dir=`; the message now says a positional second argument is the normal and how to give the x axis. Coverage: a tilted (chamfer) face plane check added; it passed at once (coverage gap, not a defect).
+- Decisions: CadQuery `workplane()` defaults — origin = global origin projected onto the face, x_dir = Z × n (X on horizontal faces). Rejected build123d `Plane(face)` (centroid origin, parametrization-dependent x axis).
+- test-fix f773aa2 proof: the check expected the "more than one face" error at column 5 (`b` of `b.faces("|Z")`). The parser places a method-call expression at its method name (`parser.rs`, `ExprKind::Method` gets the position of the name), as for every other selection error, so the selection is at column 7. The intent — the error points at the selection, not at `.plane()` — is unchanged.
+- Lessons / workflow changes: none; the phases fit. Position checks must follow the parser's position convention (method call = method name).
