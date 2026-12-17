@@ -6,12 +6,13 @@ Every gate run builds each reference part with cadai and compares its metrics wi
 
 ```
 evals/parts/<name>/
-  model.rs        cadai model: `pub fn build<K: Kernel>(k: &K) -> Result<K::Shape, KernelError>`
+  model.cad       cadai model in the model language (grammar/cad.ebnf); output = `result`
   oracle.py       the same part in build123d; binds it to `result`
   expected.json   output of oracle/measure.py for oracle.py — never edited by hand, never from cadai
 ```
 
-Register each `model.rs` in `evals/src/parts.rs` under the directory name.
+The runner evaluates every part directory; there is no registry. To add a part, create the directory with the three files.
+A language error fails that part with `model.cad:LINE:COL: <message> Hint: <hint>`; the other parts still run.
 
 ## Run
 

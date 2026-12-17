@@ -1,21 +1,12 @@
-//! Golden part evals: build each part in `evals/parts/<name>/` with cadai and compare its
+//! Golden part evals: evaluate each `evals/parts/<name>/model.cad` with cadai and compare its
 //! metrics with `expected.json`, which the independent oracle (build123d) generates.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
 
-use cad_kernel::{BBox, FaceTypeCounts, KernelError, Metrics, OcctKernel, OcctShape};
+use cad_kernel::{BBox, FaceTypeCounts, Kernel, Metrics, OcctKernel};
 use serde_json::Value;
-
-mod parts;
-
-/// Builds a part with the OCCT kernel.
-pub type ModelFn = fn(&OcctKernel) -> Result<OcctShape, KernelError>;
-
-/// Registered part models: (directory name under `evals/parts/`, builder).
-pub fn models() -> &'static [(&'static str, ModelFn)] {
-    parts::MODELS
-}
 
 /// Reference metrics as printed by `oracle/measure.py`.
 #[derive(Debug, Clone, PartialEq)]
@@ -262,6 +253,60 @@ impl SuiteReport {
 /// compares the result with `expected.json`. A missing `model.cad`, `oracle.py` or
 /// `expected.json`, a language error or a metric mismatch is a failed part.
 pub fn run_suite(root: &Path) -> SuiteReport {
-    let _ = root;
-    todo!("T011: run model.cad files")
+    let mut names = BTreeSet::new();
+    if let Ok(entries) = fs::read_dir(root) {
+        for e in entries.flatten() {
+            if e.path().is_dir() {
+                names.insert(e.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let parts = names
+        .into_iter()
+        .map(|name| {
+            let outcome = run_part(&root.join(&name));
+            (name, outcome)
+        })
+        .collect();
+    SuiteReport { parts }
+}
+
+fn run_part(dir: &Path) -> PartOutcome {
+    let problems: Vec<String> = ["model.cad", "oracle.py", "expected.json"]
+        .iter()
+        .filter(|f| !dir.join(f).is_file())
+        .map(|f| {
+            let hint = match *f {
+                "expected.json" => "generate it with scripts/regen-expected.sh",
+                "oracle.py" => "write the part in build123d and bind it to `result`",
+                _ => "write the part in the cadai model language (grammar/cad.ebnf)",
+            };
+            format!("missing {f} in {}; {hint}", dir.display())
+        })
+        .collect();
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let expected = fs::read_to_string(dir.join("expected.json"))
+        .map_err(|e| e.to_string())
+        .and_then(|t| Expected::from_json(&t))
+        .map_err(|e| vec![format!("expected.json: {e}")])?;
+    let src = fs::read_to_string(dir.join("model.cad"))
+        .map_err(|e| vec![format!("model.cad: cannot read ({e})")])?;
+    let kernel = OcctKernel;
+    let model = cad_lang::eval(&kernel, &src).map_err(|e| {
+        vec![format!(
+            "model.cad:{}:{}: {} Hint: {}",
+            e.line, e.col, e.message, e.hint
+        )]
+    })?;
+    let metrics = kernel
+        .metrics(model.result())
+        .map_err(|e| vec![format!("metrics: {e}")])?;
+    let problems = compare(&metrics, &expected, &TOLERANCES);
+    if problems.is_empty() {
+        Ok(metrics)
+    } else {
+        Err(problems)
+    }
 }
