@@ -19,7 +19,9 @@
       "Bash(scripts/regen-expected.sh:*)",
       "Bash(./scripts/gate.sh:*)",
       "WebFetch",
-      "WebSearch"
+      "WebSearch",
+      "Bash(yt-dlp:*)",
+      "Bash(ffmpeg:*)"
     ],
     "deny": [
       "Bash(git push:*)",
