@@ -2448,7 +2448,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             Op::Path3d => Ok(Value::Path3(a.path3(0)?)),
             Op::Sweep | Op::SweepAdd | Op::SweepCut => self.sweep(a, op),
-            Op::Loft | Op::LoftAdd | Op::LoftCut => todo!("T063: loft"),
+            Op::Loft | Op::LoftAdd | Op::LoftCut => self.loft(a, op),
             Op::Shell => {
                 let part = a.shape(0)?;
                 let (faces, src, faces_pos) = a.faces(1)?;
@@ -3153,6 +3153,186 @@ impl<K: Kernel> Ev<'_, K> {
                 &tool,
                 "Start the path on the part (e.g. on a face, with the profile drawn on that \
                  face: `plane=part.face(\">Z\")`) so the swept solid shares a face with it.",
+            ),
+            (_, None) => Ok(Value::Shape(Rc::new(tool))),
+        }
+    }
+
+    /// `loft`, `loft_add` and `loft_cut`. Before the kernel, the sections are checked: no
+    /// holes, neighbours not on one plane and not crossing each other's plane, and no
+    /// section that goes back past the one before (the kernel returns valid but wrong solids
+    /// for these).
+    fn loft(&self, a: &Args<K::Shape>, op: Op) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let fname = a.b.names[0];
+        let what = format!("`{fname}`");
+        let (base, i) = if op == Op::Loft {
+            (None, 0)
+        } else {
+            (Some(a.shape(0)?), 1)
+        };
+        let ruled = a.bool(i + 1)?;
+        let items: &[(Value<K::Shape>, Pos)] = match a.slot(i) {
+            Some((Value::List(items), _)) => items,
+            Some((Value::Vector(v), _)) if v.is_empty() => &[],
+            Some((v, pos)) => return Err(a.type_err(i, "a list of profiles", v, *pos)),
+            None => unreachable!("loft sections are required"),
+        };
+        let mut secs = Vec::new();
+        for (v, pos) in items {
+            match v {
+                Value::Profile(face, pl) => secs.push((Rc::clone(face), *pl, *pos)),
+                v => {
+                    let mut e = a.type_err(i, "a list of profiles", v, *pos);
+                    e.message = format!(
+                        "every section of `{fname}` must be a profile (a closed planar face), \
+                         got {}.",
+                        v.type_name()
+                    );
+                    return Err(e);
+                }
+            }
+        }
+        if secs.len() < 2 {
+            return Err(err(
+                a.call,
+                format!("`{fname}` needs at least two profiles, got {}.", secs.len()),
+                "Give the sections in order, each on its own plane: \
+                 `loft([rect(20, 20, center=true), circle(8, plane=XY.offset(25))])`.",
+            ));
+        }
+        for (face, _, pos) in &secs {
+            let holes = k
+                .profile_holes(face)
+                .map_err(|e| kernel_err(*pos, &what, e))?;
+            if holes > 0 {
+                return Err(err(
+                    *pos,
+                    format!(
+                        "this section of `{fname}` has {holes} hole(s); a loft through \
+                         profiles with holes is not supported."
+                    ),
+                    "Loft the outer outlines, then cut the hole through the result: \
+                     `loft([...]).pocket(circle(3, plane=...), through=true)`, or `loft_cut` \
+                     a second loft through the hole outlines.",
+                ));
+            }
+        }
+        // Side of section `j` relative to the plane of section `p`: +1, −1, or 0 when it
+        // touches or crosses that plane. `None` when it lies on the plane.
+        let side = |j: usize, p: usize| -> Result<Option<i8>, LangError> {
+            let (face, _, pos) = &secs[j];
+            let pl = &secs[p].1;
+            let [lo, hi] = k
+                .extent(face, pl.origin, pl.normal)
+                .map_err(|e| kernel_err(*pos, &what, e))?;
+            let eps = 1e-6 * (hi - lo).abs().max(lo.abs()).max(hi.abs()).max(1.0);
+            Ok(if lo.abs() <= eps && hi.abs() <= eps {
+                None
+            } else if lo > eps {
+                Some(1)
+            } else if hi < -eps {
+                Some(-1)
+            } else {
+                Some(0)
+            })
+        };
+        // Side of each section relative to the plane of the one before / after it.
+        let mut before = vec![0i8; secs.len()];
+        let mut after = vec![0i8; secs.len()];
+        for j in 1..secs.len() {
+            let pos = secs[j].2;
+            let fwd = side(j, j - 1)?;
+            let back = side(j - 1, j)?;
+            if fwd.is_none() || back.is_none() {
+                return Err(err(
+                    pos,
+                    format!(
+                        "this section of `{fname}` lies on the same plane as the section \
+                         before it, so the loft between them has no volume."
+                    ),
+                    "Put each section on its own plane, e.g. `plane=XY.offset(20)` for the \
+                     next one along Z, or `plane=plane(origin=[x, y, z], normal=[...])`.",
+                ));
+            }
+            let (fwd, back) = (fwd.unwrap_or(0), back.unwrap_or(0));
+            if fwd == 0 || back == 0 {
+                return Err(err(
+                    pos,
+                    format!(
+                        "this section of `{fname}` and the section before it cross each \
+                         other's plane, so the loft between them would cut through itself."
+                    ),
+                    "Place the sections one after another along the loft: each section must \
+                     lie fully on one side of the plane of its neighbour (e.g. parallel \
+                     planes `XY`, `XY.offset(20)`, or planes that tilt only a little).",
+                ));
+            }
+            after[j - 1] = fwd;
+            before[j] = back;
+        }
+        for j in 1..secs.len() - 1 {
+            // The previous section lies on the `before[j]` side of plane j; the next one must
+            // lie on the other side.
+            if before[j] == after[j] {
+                return Err(err(
+                    secs[j + 1].2,
+                    format!(
+                        "this section of `{fname}` goes back to the same side of the previous \
+                         section's plane as the one before it, so the loft would fold back \
+                         over itself."
+                    ),
+                    "List the sections in the order the loft passes through them, e.g. by \
+                     increasing height: z 0, 10, 20.",
+                ));
+            }
+        }
+        let refs: Vec<&K::Shape> = secs.iter().map(|(f, _, _)| f.as_ref()).collect();
+        let tool = k
+            .loft(&refs, ruled)
+            .and_then(|s| k.tagged(&s, &self.stmt))
+            .map_err(|e| {
+                err(
+                    a.call,
+                    format!("`{fname}` in `{}` failed: {e}", self.stmt),
+                    "Check that the sections follow each other along the loft and do not \
+                     touch; try `ruled=true`, or fewer sections.",
+                )
+            })?;
+        // Empty when the volume is tiny against the bounding box (relative, so micro-scale
+        // lofts pass).
+        let m = k.metrics(&tool).map_err(|e| kernel_err(a.call, &what, e))?;
+        let volume = m.volume;
+        let bbox_volume: f64 = (0..3).map(|d| m.bbox.max[d] - m.bbox.min[d]).product();
+        if volume.is_nan() || volume <= 1e-9 * bbox_volume || volume <= 0.0 {
+            return Err(err(
+                a.call,
+                format!(
+                    "`{fname}` in `{}` gave a solid with volume {}; the sections do not \
+                     enclose material.",
+                    self.stmt,
+                    short(volume)
+                ),
+                "Place the sections one after another on separate planes, in order.",
+            ));
+        }
+        match (op, base) {
+            (Op::LoftCut, Some(part)) => self.cut_some(
+                a,
+                &part,
+                &tool,
+                "the loft",
+                "Check the section positions: the loft must overlap the part's material.",
+                "The loft cuts the part in two: make the sections smaller or move them so \
+                 that material remains around the loft.",
+            ),
+            (_, Some(part)) => self.fuse_connected(
+                a.call,
+                &what,
+                &part,
+                &tool,
+                "Start the loft on the part: draw the first section on a face of it (e.g. \
+                 `plane=part.face(\">Z\")`) so the loft shares a face with the part.",
             ),
             (_, None) => Ok(Value::Shape(Rc::new(tool))),
         }

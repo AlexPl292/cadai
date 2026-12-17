@@ -181,6 +181,18 @@ pub(crate) mod bridge {
             start: [f64; 3],
             path: &[RawPathSegment],
         ) -> Result<UniquePtr<Shape>>;
+        /// Number of holes of a planar face.
+        fn profile_holes(profile: &Shape) -> Result<usize>;
+        /// Smallest and largest `(p − origin) · dir` over the sampled edges of `s`.
+        fn extent(s: &Shape, origin: [f64; 3], dir: [f64; 3]) -> Result<[f64; 2]>;
+
+        type LoftSections;
+        /// Empty list of loft sections.
+        fn loft_new(ruled: bool) -> UniquePtr<LoftSections>;
+        /// Appends the outer wire of a planar face.
+        fn loft_push(l: Pin<&mut LoftSections>, profile: &Shape) -> Result<()>;
+        /// Solid through the sections, in order.
+        fn loft_build(l: &LoftSections) -> Result<UniquePtr<Shape>>;
         /// Inward thick solid of `s` with the faces at these indices into the `sub_shapes`
         /// face list removed; new faces and their edges get `tag` unless it is empty.
         fn shell(s: &Shape, faces: &[usize], thickness: f64, tag: &str)

@@ -159,6 +159,16 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        that starts along the profile plane.
      sweep_add(part, profile, path)  [pipe_add]   part + sweep
      sweep_cut(part, profile, path)  [pipe_cut]   part - sweep
+   Loft (the new solid and its faces get the statement name as tag):
+     loft(profiles, ruled=false)  [thru_sections, lofted, blend]   solid through two or more
+       closed profiles, in list order, each on its own plane: square to round neck
+       loft([rect(20, 20, center=true), circle(8, plane=XY.offset(25))]). ruled=true joins
+       neighbours with straight faces; otherwise the faces pass smoothly through all sections.
+       Errors: fewer than two profiles, a profile with a hole (not supported: loft the
+       outline, then cut the hole), two neighbours on one plane or crossing each other's
+       plane, a section that goes back past the one before (list them in order).
+     loft_add(part, profiles, ruled=false)   part + loft (start on a face of the part)
+     loft_cut(part, profiles, ruled=false)   part - loft (tapered pockets)
    Draft (the drafted faces get the statement name as tag):
      draft(part, faces, angle, neutral_plane)  [taper]   part.faces("#Z").draft(5, XY)
        tilts planar, cylindrical or conical faces by `angle` degrees (0 < |angle| < 90) about

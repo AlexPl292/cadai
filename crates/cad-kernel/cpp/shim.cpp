@@ -58,6 +58,7 @@
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -1411,6 +1412,81 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
       result = cut.Shape();
     }
     return std::make_unique<Shape>(Shape{result, TagMap()});
+  });
+}
+
+std::size_t profile_holes(const Shape &profile) {
+  return guarded([&] {
+    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+      throw UserError("the shape is not a profile (a planar face).");
+    }
+    std::size_t wires = 0;
+    for (TopExp_Explorer ex(profile.shape, TopAbs_WIRE); ex.More(); ex.Next()) {
+      ++wires;
+    }
+    return wires == 0 ? std::size_t(0) : wires - 1;
+  });
+}
+
+std::array<double, 2> extent(const Shape &s, std::array<double, 3> origin,
+                             std::array<double, 3> dir) {
+  return guarded([&] {
+    const gp_Pnt o(origin[0], origin[1], origin[2]);
+    const gp_Vec d(dir[0], dir[1], dir[2]);
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    for (TopExp_Explorer ex(s.shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+      const TopoDS_Edge &e = TopoDS::Edge(ex.Current());
+      if (BRep_Tool::Degenerated(e)) {
+        continue;
+      }
+      const BRepAdaptor_Curve c(e);
+      const double u0 = c.FirstParameter(), u1 = c.LastParameter();
+      constexpr int n = 1024;
+      for (int i = 0; i <= n; ++i) {
+        const double t = gp_Vec(o, c.Value(u0 + (u1 - u0) * i / n)).Dot(d);
+        lo = std::min(lo, t);
+        hi = std::max(hi, t);
+      }
+    }
+    if (lo > hi) {
+      throw UserError("the shape has no edges.");
+    }
+    return std::array<double, 2>{lo, hi};
+  });
+}
+
+std::unique_ptr<LoftSections> loft_new(bool ruled) {
+  return std::make_unique<LoftSections>(LoftSections{ruled, {}});
+}
+
+void loft_push(LoftSections &l, const Shape &profile) {
+  guarded([&] {
+    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+      throw UserError("a loft section is not a profile (a planar face).");
+    }
+    l.wires.push_back(BRepTools::OuterWire(TopoDS::Face(profile.shape)));
+    return 0;
+  });
+}
+
+std::unique_ptr<Shape> loft_build(const LoftSections &l) {
+  return guarded([&] {
+    if (l.wires.size() < 2) {
+      throw UserError("a loft needs at least two sections.");
+    }
+    // As build123d `loft`: a solid, default compatibility check.
+    BRepOffsetAPI_ThruSections mk(Standard_True, l.ruled ? Standard_True
+                                                         : Standard_False);
+    for (const TopoDS_Shape &w : l.wires) {
+      mk.AddWire(TopoDS::Wire(w));
+    }
+    mk.Build();
+    if (!mk.IsDone()) {
+      throw UserError("BRepOffsetAPI_ThruSections could not build a solid "
+                      "through the sections.");
+    }
+    return std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
   });
 }
 

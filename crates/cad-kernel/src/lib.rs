@@ -1175,21 +1175,34 @@ impl Kernel for OcctKernel {
         }
     }
 
-    fn profile_holes(&self, _profile: &OcctShape) -> Result<usize, KernelError> {
-        todo!("T063: loft")
+    fn profile_holes(&self, profile: &OcctShape) -> Result<usize, KernelError> {
+        ffi::bridge::profile_holes(profile.inner())
+            .map_err(|e| user_or_occt_err("profile_holes".into(), e, ""))
     }
 
     fn extent(
         &self,
-        _shape: &OcctShape,
-        _origin: [f64; 3],
-        _dir: [f64; 3],
+        shape: &OcctShape,
+        origin: [f64; 3],
+        dir: [f64; 3],
     ) -> Result<[f64; 2], KernelError> {
-        todo!("T063: loft")
+        let op = format!("extent(origin {origin:?}, dir {dir:?})");
+        check_finite(&op, "origin", &origin)?;
+        check_finite(&op, "dir", &dir)?;
+        ffi::bridge::extent(shape.inner(), origin, dir).map_err(|e| user_or_occt_err(op, e, ""))
     }
 
-    fn loft(&self, _profiles: &[&OcctShape], _ruled: bool) -> Result<OcctShape, KernelError> {
-        todo!("T063: loft")
+    fn loft(&self, profiles: &[&OcctShape], ruled: bool) -> Result<OcctShape, KernelError> {
+        let op = format!("loft({} sections, ruled={ruled})", profiles.len());
+        let mut sections = ffi::bridge::loft_new(ruled);
+        for p in profiles {
+            ffi::bridge::loft_push(sections.pin_mut(), p.inner())
+                .map_err(|e| user_or_occt_err(op.clone(), e, ""))?;
+        }
+        match ffi::bridge::loft_build(&sections) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(op, e, "")),
+        }
     }
 
     fn shell(

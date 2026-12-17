@@ -125,6 +125,24 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
                              std::array<double, 3> start,
                              rust::Slice<const RawPathSegment> path);
 
+// Number of inner boundaries (holes) of a planar face.
+std::size_t profile_holes(const Shape &profile);
+
+// Smallest and largest (p - origin) . dir over 1024 samples per edge of `s`.
+std::array<double, 2> extent(const Shape &s, std::array<double, 3> origin,
+                             std::array<double, 3> dir);
+
+// Sections of a loft, collected one by one (outer wires of planar faces).
+struct LoftSections {
+  bool ruled;
+  std::vector<TopoDS_Shape> wires;
+};
+
+std::unique_ptr<LoftSections> loft_new(bool ruled);
+void loft_push(LoftSections &l, const Shape &profile);
+// Solid through the collected sections (BRepOffsetAPI_ThruSections). No tags.
+std::unique_ptr<Shape> loft_build(const LoftSections &l);
+
 // Thick solid of `s` with walls `thickness` inward from its faces; the faces
 // with the given indices into the sub_shapes face list are removed (open).
 // Faces of the result that neither are nor come from (history: modified)
