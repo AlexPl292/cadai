@@ -138,6 +138,9 @@ pub(crate) mod bridge {
         fn export_step(s: &Shape, path: &str) -> Result<()>;
         fn import_step(path: &str) -> Result<UniquePtr<Shape>>;
         fn mesh(s: &Shape, tolerance: f64) -> Result<RawMesh>;
+
+        fn test_null_handle_deref() -> Result<()>;
+        fn signal_handlers_installed() -> bool;
     }
 }
 

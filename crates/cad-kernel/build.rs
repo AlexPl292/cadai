@@ -55,6 +55,9 @@ fn main() {
         .file("cpp/shim.cpp")
         .include(&include)
         .std("c++17")
+        // Must match the OCCT build (Homebrew OCCT has it: libTKernel exports
+        // Standard_ErrorHandler::Callback::Callback). Enables OCC_CATCH_SIGNALS in guarded().
+        .define("OCC_CONVERT_SIGNALS", None)
         .flag_if_supported("-Wno-deprecated-declarations")
         .compile("cadai_occt_shim");
 

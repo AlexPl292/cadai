@@ -2,6 +2,9 @@
 #include "cad-kernel/src/ffi.rs.h"
 
 #include <algorithm>
+#include <csignal>
+#include <signal.h>
+#include <utility>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -51,6 +54,8 @@
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <OSD.hxx>
+#include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
@@ -77,11 +82,40 @@ struct UserError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+// Installs OCCT's handlers for the fault signals SIGSEGV, SIGBUS, SIGILL and
+// SIGFPE once per process. OSD::SetSignal also takes SIGINT, SIGHUP and more,
+// which would make Ctrl-C a no-op; those get their previous handlers back.
+// Floating-point traps stay off: NaN and inf propagate as usual.
+void install_signal_handlers() {
+  static const bool done = [] {
+    auto fault = [](int sig) {
+      return sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE;
+    };
+    std::vector<std::pair<int, struct sigaction>> kept;
+    for (int sig = 1; sig < NSIG; ++sig) {
+      struct sigaction old {};
+      if (!fault(sig) && sigaction(sig, nullptr, &old) == 0) {
+        kept.emplace_back(sig, old);
+      }
+    }
+    OSD::SetSignal(OSD_SignalMode_Set, Standard_False);
+    for (const auto &[sig, old] : kept) {
+      sigaction(sig, &old, nullptr);
+    }
+    return true;
+  }();
+  (void)done;
+}
+
 // Runs `f` and converts any C++ or OCCT exception into std::runtime_error
 // with the text "<OCCT exception type>: <message>" (a UserError keeps its
-// message, prefixed with USER_ERROR).
+// message, prefixed with USER_ERROR). A hardware signal inside `f` jumps back
+// to OCC_CATCH_SIGNALS of this thread and arrives as OSD_SIGSEGV etc.; C++
+// destructors between the fault and this point do not run.
 template <typename F> auto guarded(F f) -> decltype(f()) {
+  install_signal_handlers();
   try {
+    OCC_CATCH_SIGNALS
     return f();
   } catch (const UserError &e) {
     throw std::runtime_error(std::string("USER_ERROR: ") + e.what());
@@ -868,6 +902,22 @@ void silence_messages() {
 }
 
 } // namespace
+
+void test_null_handle_deref() {
+  guarded([&] {
+    // volatile hides the null from the compiler, so it emits a real load
+    // (SIGSEGV) and not a trap instruction.
+    Standard_Transient *volatile raw = nullptr;
+    const Handle(Standard_Transient) h(raw);
+    if (h->DynamicType().IsNull()) {
+      throw std::runtime_error("unreachable: null handle was dereferenced");
+    }
+  });
+}
+
+bool signal_handlers_installed() {
+  return OSD::SignalMode() == OSD_SignalMode_Set;
+}
 
 void export_step(const Shape &s, rust::Str path) {
   guarded([&] {

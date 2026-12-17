@@ -15,12 +15,13 @@ pub mod testing {
     /// Calls a virtual method through a null OCCT handle inside the shim's exception
     /// guard. The hardware signal must come back as `Err`.
     pub fn null_handle_deref() -> Result<(), KernelError> {
-        todo!()
+        crate::ffi::bridge::test_null_handle_deref()
+            .map_err(|e| crate::occt_err("null_handle_deref()".to_string(), e, ""))
     }
 
     /// True when OCCT's signal handlers (`OSD::SetSignal`) are installed in this process.
     pub fn signal_handlers_installed() -> bool {
-        todo!()
+        crate::ffi::bridge::signal_handlers_installed()
     }
 }
 

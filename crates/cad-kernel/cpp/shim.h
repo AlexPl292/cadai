@@ -104,4 +104,9 @@ std::unique_ptr<Shape> import_step(rust::Str path);
 // triangles wind outward. The caller checks the tolerance.
 RawMesh mesh(const Shape &s, double tolerance);
 
+// Test hook: calls a virtual method through a null handle inside guarded().
+void test_null_handle_deref();
+// True when OSD::SetSignal installed OCCT's signal handlers in this process.
+bool signal_handlers_installed();
+
 } // namespace cadai
