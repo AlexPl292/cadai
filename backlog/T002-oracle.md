@@ -1,7 +1,7 @@
 ---
 id: T002
 title: Independent oracle (build123d)
-status: in-progress
+status: done
 priority: 2
 depends: [T001]
 ---
@@ -25,3 +25,8 @@ A reference implementation that produces expected values for checks, independent
 - Self-test: `cd oracle && uv run pytest` (not part of `scripts/gate.sh`).
 
 ## Result
+- Built: `oracle/` uv project (Python 3.12, `build123d==0.14.0`, OCCT 8.0.1 via `cadquery-ocp-novtk`), `oracle/measure.py`, README section.
+- Output: JSON with `volume`, `area`, `bbox {min,max}`, `face_count`, `edge_count`, `vertex_count`, `is_valid`, `face_types`. `--step <path>` writes STEP.
+- Self-test: 10 pytest checks, all analytic (box 2×3×4: V=24, A=52, 6/12/8; cylinder r=1 h=2: V=2π, A=6π, 3 faces; STEP read-back; 6 error cases). Run: `cd oracle && uv run pytest` (~10 s).
+- Rejects: missing script, no `result`, non-Shape `result`, empty part (no solid), script exception, `sys.exit()`, failed STEP write.
+- Known limits: the oracle and cadai share the OCCT kernel family (different versions, 8.0.1 vs 7.9.3). A kernel-level bug common to both would not be caught; analytic values remain the stronger provenance where they exist.

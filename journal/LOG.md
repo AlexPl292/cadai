@@ -26,3 +26,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The test commit cannot pass the full gate (checks must be red). Clarified: test commit needs fmt + clippy green and only the new checks failing.
   - The stub returned `Err("not implemented")`, so the negative check `is_err()` passed before any implementation (reviewer finding). The check was strengthened after the fact (asserts the error names the argument). Workflow now asks stubs to `todo!()` so every new check fails first.
 - Follow-ups: T010 (OCCT signal safety).
+
+## 2026-12-17 T002 Independent oracle (build123d) — done
+- Built: `oracle/` uv project pinned to build123d 0.14.0, `measure.py` (JSON metrics + STEP export), README section.
+- Checks: 10 pytest checks (7 in the test commit, 3 added after review), provenance analytic.
+- Gate: green; oracle self-test ~10 s, not in the gate (per criteria).
+- Review: 3 findings (STEP write failure gave a traceback, `sys.exit()` in a script escaped, empty part accepted as reference), 3 fixed, each with a new check seen red first.
+- Decisions: script contract = global `result` (Shape or BuildPart); user errors are one line on stderr, no traceback; empty parts are rejected so zero metrics never become expected values.
+- Notes: commit 6c2273f (workflow, Codex support) landed from outside this iteration between orientation and the test commit; not touched.
