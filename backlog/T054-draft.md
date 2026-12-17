@@ -1,7 +1,7 @@
 ---
 id: T054
 title: Draft angle on selected faces
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -60,4 +60,16 @@ either Phase 2. Both phases have official masses, so this feature unblocks two s
   gives a plausible but wrong mass); `Flag=false` (build123d uses true).
 
 ## Result
-Filled when closing.
+- Built: kernel `draft` (shim over `BRepOffsetAPI_DraftAngle`, `Flag=true`), language
+  `draft(part, faces, angle, neutral_plane)` [taper] with the selection receiver form; spec and
+  modeling skill document the sign rule.
+- Golden parts: `drafted_box` V = 21631.9629, `drafted_pocket` V = 41552.3510 (build123d
+  `draft()`, equal to the analytic prismatoid values). Evals 14/14.
+- Checks: 13 in `crates/cad-lang/tests/draft.rs` (+5°, −5°, face plane, offset hinge, cylinder →
+  cone, tags, bad angles at the argument, sphere face, parallel face, edges / other shape,
+  missing plane, docs, failing face named by centre).
+- Tags: OCCT `Modified()` misses drafted faces (wire correction after the draft); the shim
+  follows `ModifiedShape()`, so drafted faces keep their earlier tags and get the statement name.
+- Known limits: no per-face angles in one call (use two `draft` statements); no
+  parting-line / step draft; a cylinder drafted about a plane that does not cut it fails with
+  OCCT's message.

@@ -383,3 +383,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor finding, confirmed. Inside brackets the GBNF rejected a leading-dot chain (`(b\n  .g())`) that the parser accepts. Red check 0cf38d7 (`method_chain.cad`), then fixed.
 - Slip: the close commit 215eba0 missed this entry (failed edit); added in a follow-up docs commit.
 - Gate green, 12/12 evals, GBNF pytest 20/20. No workflow changes.
+
+## 2026-12-17 Plan T054–T056, T054 Draft angle — done
+- Plan: no ready task; `bench/results/` does not exist, so no failure lists. Read the ModelMania drawings: 2024 and 2025 Phase 2 need draft (both scored); 2025/2026 need angles and repeated features. New tasks: T054 draft (prio 3), T055 trig functions (prio 4), T056 mirror and patterns (prio 4).
+- Built: `draft(part, faces, angle, neutral_plane)` [taper] over `BRepOffsetAPI_DraftAngle`, same call as build123d `draft()`. Sign rule from the OCCT doc, written in the spec and the skill.
+- Checks: 12 first; 11 failed on the `todo!()` stub. `draft_needs_a_neutral_plane` passed on the stub: the builtin table (part of the stub) already makes the argument required. Two golden parts; build123d values equal the analytic prismatoid values (21631.9629, 41552.3510).
+- Finding: OCCT `Modified()` does not return the drafted faces; `ModifiedShape()` does. Without it the drafted faces lost all tags.
+- Review: 2 minor findings, both confirmed. Errors did not name the failing face → red check 9e30eed, fixed (face centre in the message). One hint for every kernel failure → reworded (no behavior change).
+- Gate green, 14/14 evals, GBNF pytest 20/20. No workflow changes.
