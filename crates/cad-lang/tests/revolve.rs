@@ -210,3 +210,12 @@ fn a_solid_is_not_a_profile() {
     let e = err("b = box(5, 5, 5)\ns = revolve(b)\n");
     assert_mentions(&e, &["profile"]);
 }
+
+#[test]
+fn axis_off_an_offset_plane_names_the_distance_and_origin() {
+    // Profile on XZ moved 2 along its normal (−Y): the default axis through the origin is
+    // 2 away from the profile plane; `origin=[0, -2, 0]` fixes it.
+    let e = err("s = revolve(rect(10, 5, plane=XZ.offset(2)))\n");
+    assert!(e.message.contains(" 2 "), "message lacks the distance: {e}");
+    assert!(e.hint.contains("origin"), "hint lacks `origin`: {}", e.hint);
+}
