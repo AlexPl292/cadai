@@ -359,3 +359,65 @@ fn drawings_stay_out_of_git() {
         );
     }
 }
+
+/// Runs the fetch script on a scratch manifest whose drawings are local `file://` sources.
+/// Returns the script output and the scratch data dir.
+fn fetch_scratch(name: &str, sources: &[(&str, &[u8])]) -> (std::process::Output, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("cadai-mm-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut drawings = Vec::new();
+    for (file, bytes) in sources {
+        let src = dir.join(format!("src-{file}"));
+        fs::write(&src, bytes).unwrap();
+        drawings.push(serde_json::json!({
+            "phase": 1, "url": format!("file://{}", src.display()), "file": file
+        }));
+    }
+    let manifest = serde_json::json!({
+        "latest_year": 2000,
+        "years": [{"year": 2000, "sources": {"drawings": drawings}}]
+    });
+    let manifest_path = dir.join("manifest.json");
+    fs::write(&manifest_path, manifest.to_string()).unwrap();
+    let data = dir.join("data");
+    let out = Command::new(repo().join("scripts/fetch-modelmania.sh"))
+        .env("MODELMANIA_MANIFEST", &manifest_path)
+        .env("MODELMANIA_DATA", &data)
+        .current_dir(repo())
+        .output()
+        .expect("cannot run scripts/fetch-modelmania.sh");
+    (out, data)
+}
+
+#[test]
+fn fetch_script_does_not_keep_an_html_page_as_a_drawing() {
+    // A host that answers 200 with an HTML page (login, quota, virus-scan notice) instead of the file.
+    let html = b"<!DOCTYPE html><html><body>Google Drive - can't scan this file</body></html>";
+    let (out, data) = fetch_scratch("html", &[("phase1.pdf", html)]);
+    assert!(
+        !out.status.success(),
+        "an HTML download must fail the fetch"
+    );
+    assert!(
+        !data.join("2000/phase1.pdf").exists(),
+        "the HTML page must not be saved as the drawing"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("phase1.pdf"),
+        "error must name the file: {err}"
+    );
+}
+
+#[test]
+fn fetch_script_keeps_a_real_drawing() {
+    let pdf = b"%PDF-1.4\n%fake but typed as pdf\n";
+    let (out, data) = fetch_scratch("pdf", &[("phase1.pdf", pdf)]);
+    assert!(
+        out.status.success(),
+        "fetch failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::read(data.join("2000/phase1.pdf")).unwrap(), pdf);
+}
