@@ -1,7 +1,7 @@
 ---
 id: T024
 title: PNG preview of a part
-status: in-progress
+status: done
 priority: 8
 depends: [T008]
 ---
@@ -42,3 +42,14 @@ No GPU, no window, no OCCT visualization toolkit (V3d needs an OpenGL context).
   view, e.g. a face seen edge-on) → a line, no division by zero; indices out of range → error.
 
 ## Result
+- Built: `cad_kernel::preview` — `render` (RGB `Image`), `encode_png`, `write_png`;
+  `Layout::Single(View)` (front, top, right, iso) and `Layout::FourView` (third-angle 2×2 sheet,
+  shared scale for orthographic views). Z-buffer raster, flat Lambert shading, feature edges
+  (open boundaries and creases > 30°, points welded so seams and tangent borders are hidden).
+- Checks: 7 in the test commit + 3 review checks (2 seen red, iso orientation passed at once:
+  coverage). Provenance analytic (projection + framing rule).
+- Numbers: 400 px four-view sheet of a plate with hole and boss ≈ 9 KB PNG; full kernel suite
+  unchanged; evals 12/12.
+- Known limits: no anti-aliasing; no view labels in the sheet (layout documented instead);
+  silhouette lines of curved faces are not drawn (shading shows them); depth slack of 2 px may
+  show an edge that lies just behind a face.

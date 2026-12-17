@@ -187,3 +187,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-17 — workflow: edit-tool rule stated in the skill
 - Reason: T008, T021, T023 and one earlier iteration each edited files with `sed -i`/`perl -pi`/`>>` for small edits despite the AGENTS.md rule. The skill now states the rule next to the first such edit (status flip in Select).
+
+## 2026-12-17 T024 PNG preview — done
+- Selection: T024 and T025 priority 8; T025 depends on T024.
+- Built: `cad_kernel::preview` (`render`, `encode_png`, `write_png`): pure-Rust z-buffer raster of the T023 `Mesh`, views front/top/right/iso, four-view third-angle sheet, feature edges; `png` 0.18 dependency.
+- Checks: 7 in the test commit + 3 review checks. Provenance analytic (documented projection + framing rule); PNG decoded by the `png` decoder.
+- Gate: green, evals 12/12.
+- Review: 3 minor, all handled. Fixed with checks (seen red): white pinholes on shared diagonals of one-layer meshes (edge function now uses a fixed endpoint order); a 4096-px-cell sheet needed ~740 MB (four-view cell now ≤ 2048). Coverage: iso orientation check added (passed at once).
+- Decisions: own rasterizer over OCCT V3d (no GPU/window, deterministic); pixel-center coverage, no anti-aliasing, so silhouettes are analytic; points welded by position so cylinder seams are not drawn.
+- Lessons / workflow changes: none; the phases fit. All edits used the Edit tool.
