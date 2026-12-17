@@ -63,5 +63,5 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major (long `+`/method chains overflowed the stack and aborted the process), 3 minor (misleading kernel-error hint naming a non-existent `metrics`, vector overflow reported at the wrong place, test-fix proof missing in journal). All fixed; the last one by this entry.
 - test-fix 7283428 proof: `parts_are_named_shapes_in_order` expected 4 − π/4, but the hole cylinder (axis z through the origin) sits on the box edge x = y = 0, so only the quadrant x, y ≥ 0 is inside the box: removed volume π·0.5²·1/4, expected 4 − π/16.
 - test-fix 9fb9c77 proof: the review check required an error for `x = ++…+1` (20000 `+`). Unary `+` is the identity (Python `++1 == 1`) and builds no tree node; the defect was only the stack overflow. The check now asserts no overflow for that input; the two chain inputs still must be errors.
-- Follow-ups: T012 (machine-check the GBNF).
+- Follow-ups: T013 (machine-check the GBNF; renumbered from T012 because commit 52c2fbb took T012 in parallel).
 - Lessons / workflow changes: both test-fixes were over-specified expectations: one ignored placement in an analytic formula, one asserted a specific remedy instead of the absence of the defect. Review phase now says: a review check asserts that the defect is gone, not one chosen fix.
