@@ -1,7 +1,7 @@
 ---
 id: T035
 title: Account for Codex benchmark usage
-status: in-progress
+status: done
 priority: 9
 depends: [T032]
 ---
@@ -17,3 +17,4 @@ Measure agent performance on the T009 corpus.
 Codex exec --json emits JSONL. Use turn.started/completed boundaries and integer usage fields instead of estimating from text. Count CLI turns separately from tool calls. Test synthetic streams before T038 integrates isolated execution, scoring and reporting for 30 sessions.
 
 ## Result
+codex_usage counts completed CLI turns and input/output tokens with line and EOF diagnostics. Two synthetic tests passed. Live validation remains in T038.
