@@ -112,6 +112,26 @@ pub struct SubShape {
     pub bbox: BBox,
 }
 
+/// A sketch plane. Local 2D point `[u, v]` is `origin + u·x_dir + v·(normal × x_dir)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plane {
+    pub origin: [f64; 3],
+    /// Unit local x axis, perpendicular to `normal`.
+    pub x_dir: [f64; 3],
+    /// Unit normal; extrusions with a positive distance go this way.
+    pub normal: [f64; 3],
+}
+
+/// One piece of a profile path, in plane coordinates. Each piece starts where the previous
+/// one ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Segment {
+    /// Straight line to the point.
+    Line([f64; 2]),
+    /// Circular arc through `through` to `to`.
+    Arc { through: [f64; 2], to: [f64; 2] },
+}
+
 /// Operations a geometry kernel provides. Every constructive operation validates its result.
 ///
 /// Placement: a box has one corner at the origin; a cylinder and a cone stand on the plane
@@ -203,6 +223,27 @@ pub trait Kernel {
         distance: f64,
         tag: &str,
     ) -> Result<Self::Shape, KernelError>;
+
+    /// Planar face bounded by the closed path that starts at `start` and follows `segments`
+    /// on `plane`. The last segment must end at `start`. An open, self-intersecting or
+    /// zero-area path is an error.
+    fn make_profile(
+        &self,
+        plane: &Plane,
+        start: [f64; 2],
+        segments: &[Segment],
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Planar disk of `radius` centered at `center` on `plane`.
+    fn make_circle_profile(
+        &self,
+        plane: &Plane,
+        center: [f64; 2],
+        radius: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Solid swept by the planar face `profile` along `vector`.
+    fn extrude(&self, profile: &Self::Shape, vector: [f64; 3]) -> Result<Self::Shape, KernelError>;
 }
 
 /// Kernel backed by OpenCASCADE.
@@ -532,6 +573,28 @@ impl Kernel for OcctKernel {
         tag: &str,
     ) -> Result<OcctShape, KernelError> {
         self.edge_feature(shape, edges, distance, true, tag)
+    }
+
+    fn make_profile(
+        &self,
+        _plane: &Plane,
+        _start: [f64; 2],
+        _segments: &[Segment],
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T017: make_profile")
+    }
+
+    fn make_circle_profile(
+        &self,
+        _plane: &Plane,
+        _center: [f64; 2],
+        _radius: f64,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T017: make_circle_profile")
+    }
+
+    fn extrude(&self, _profile: &OcctShape, _vector: [f64; 3]) -> Result<OcctShape, KernelError> {
+        todo!("T017: extrude")
     }
 }
 

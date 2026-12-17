@@ -1,0 +1,6 @@
+# Plate 60 x 30 x 8 centered on the origin in XY, a boss r=8 h=10 on top at the centre,
+# a slot pocket 4 deep in the top face: straight part x 15..25, width 8, round ends r=4.
+plate = rect(60, 30, center=true).extrude(8)
+boss = plate.pad(circle(8, plane=XY.offset(8)), 10)
+slot = polyline([[15, -4], [25, -4], arc([29, 0], [25, 4]), [15, 4], arc([11, 0], [15, -4])], plane=XY.offset(8))
+result = boss.pocket(slot, 4)

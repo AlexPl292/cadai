@@ -1,0 +1,7 @@
+# L bracket: L profile on XZ (base 40 x 5, leg 5 x 30) extruded 20 symmetric about y = 0.
+# Through hole r=3 in the leg from the plane x = 5 (cuts toward -X),
+# through hole r=4 in the base from the plane z = 5 (cuts toward -Z).
+profile = polygon([[0, 0], [40, 0], [40, 5], [5, 5], [5, 30], [0, 30]], plane=XZ)
+bracket = profile.extrude(20, symmetric=true)
+leg_hole = bracket.pocket(circle(3, at=[0, 20], plane=YZ.offset(5)), through=true)
+result = leg_hole.pocket(circle(4, at=[25, 0], plane=XY.offset(5)), through=true)
