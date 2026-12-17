@@ -11,13 +11,36 @@ use serde_json::Value;
 pub mod mania_inputs;
 pub mod usage;
 
-pub fn publish_reports(
-    _root: &Path,
-    _dir: &Path,
-    _date: &str,
-    _rows: &[Value],
-) -> Result<(), String> {
-    todo!()
+/// Publish trusted host reports after checking the complete corpus sequence.
+pub fn publish_reports(root: &Path, dir: &Path, date: &str, rows: &[Value]) -> Result<(), String> {
+    use std::io::Write;
+    if date.is_empty() || date.contains(['/', '\\']) {
+        return Err("supply a date without path separators".into());
+    }
+    let jobs = benchmark_jobs(root)?;
+    if rows.len() != jobs.len() {
+        return Err(format!(
+            "expected {} reports, got {}",
+            jobs.len(),
+            rows.len()
+        ));
+    }
+    for (i, (job, row)) in jobs.iter().zip(rows).enumerate() {
+        let backend = job.backend.name();
+        if row["task"] != job.task || row["backend"] != backend {
+            return Err(format!(
+                "report {}: expected {} ({backend})",
+                i + 1,
+                job.task
+            ));
+        }
+    }
+    let path = dir.join(format!("{date}.json"));
+    let bytes = serde_json::to_vec(rows).map_err(|e| format!("serialize reports: {e}"))?;
+    fs::create_dir_all(dir)
+        .and_then(|_| fs::File::create_new(&path))
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(|e| format!("publish {}: {e}", path.display()))
 }
 
 /// Score a trusted benchmark_jobs entry on the host, outside the agent workspace.
@@ -28,10 +51,7 @@ pub fn session_report(
     valid: bool,
     actual: &SolidMeasurement,
 ) -> Result<Value, String> {
-    let backend = match job.backend {
-        Backend::Cadai => "cadai",
-        Backend::Build123d => "build123d",
-    };
+    let backend = job.backend.name();
     let context = |error: String| format!("{} ({backend}): {error}", job.task);
     let usage = usage::codex_usage(events).map_err(context)?;
     let path = root.join(&job.task).join("reference.json");
@@ -49,6 +69,15 @@ pub fn session_report(
 pub enum Backend {
     Cadai,
     Build123d,
+}
+
+impl Backend {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Cadai => "cadai",
+            Self::Build123d => "build123d",
+        }
+    }
 }
 
 #[derive(Debug)]
