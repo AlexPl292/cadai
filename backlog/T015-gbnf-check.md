@@ -1,7 +1,7 @@
 ---
 id: T015
 title: Machine-check the GBNF grammar
-status: in-progress
+status: done
 priority: 11
 depends: [T005]
 ---
@@ -23,3 +23,8 @@ depends: [T005]
 - Edge cases: a grammar parse error must raise, never count as "rejected" (else the negative checks pass vacuously). The UTF-8 `°` in a comment of `turned_shaft.cad`. Long runs of spaces before trailing comments (several adjacent `ws` rules).
 
 ## Result
+- Built: `grammar/check/` (uv project). `llama_gbnf.py` downloads llama.cpp at commit `7b923e6` (tag v1.2.0), builds `test-gbnf-validator` with PyPI cmake/ninja into `.cache/`, and runs it. Shared negative fixtures `grammar/invalid/{missing_equals,unclosed_paren,stray_at}.cad`.
+- Checks: 16 pytest (9 examples accepted, 3 invalid rejected, fixture set, broken grammar raises, trivial-grammar sanity, non-ASCII rejection without a crash) + gate test `grammar_invalid_programs_are_parse_errors`.
+- Numbers: first run ~23 s (download + build), later runs ~0.3 s. `cad.gbnf` needed no change: all 9 examples passed on the first run.
+- Docs: README section "GBNF check"; `next-task` Verify step runs it after syntax changes.
+- Known limits: needs network on the first run; no tarball checksum (commit-addressed URL). Drift found: the parser accepts newlines inside `( )`/`[ ]`, the GBNF does not → T053.

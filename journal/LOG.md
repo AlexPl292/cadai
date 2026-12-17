@@ -363,3 +363,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - A non-string `_meta` version appeared as `` in the error. I added a red check (10bf989), then fixed it: the error now shows the raw value and "must be a string".
   - This entry holds the test-fix proof.
 - Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T015 GBNF machine check — done
+- Selection: T015 was the only ready task (priority 11). T051 stays blocked because `bench/results/` does not exist.
+- Engine: llama.cpp's own `test-gbnf-validator`, pinned at commit 7b923e6 (v1.2.0), built with cmake/ninja from PyPI into `grammar/check/.cache/`. I rejected llguidance (it uses lexer semantics), xgrammar (it pulls torch) and llama-cpp-python (its grammar API is unexported C++).
+- Checks: 15 pytest checks plus 1 gate test. 14 failed first on the `NotImplementedError` stub. The fixture-set check and the Rust parser check passed on the stub, because they check preconditions (the parser already rejects the 3 invalid programs).
+- `cad.gbnf` needed no change. It accepts all 9 examples and rejects the 3 invalid programs.
+- Review: 2 minor findings, both confirmed and fixed.
+  - The pin was the annotated tag object, not the commit.
+  - A rejected non-ASCII input crashed the output decoder (UnicodeDecodeError). I added a red check (b7e57be), then fixed it with `errors="replace"`.
+- Follow-up T053: the parser accepts newlines inside `( )`, but the GBNF rejects them (found with the new check).
+- Workflow: the next-task Verify step now runs the GBNF check after syntax changes. This is part of the criterion "documented how to run". Gate green, 12/12 evals.
