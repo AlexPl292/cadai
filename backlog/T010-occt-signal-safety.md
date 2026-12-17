@@ -1,7 +1,7 @@
 ---
 id: T010
 title: OCCT hardware signals become Err
-status: in-progress
+status: done
 priority: 10
 depends: [T001]
 ---
@@ -38,3 +38,16 @@ OCCT can turn hardware signals into `Standard_Failure` exceptions via `OSD::SetS
   clang emits a trap (SIGTRAP) instead of a load.
 
 ## Result
+- Built: `guarded()` in `cpp/shim.cpp` installs `OSD::SetSignal` once per process (FP traps
+  off) and runs every call under `OCC_CATCH_SIGNALS`; the shim compiles with
+  `-DOCC_CONVERT_SIGNALS`. A null-handle call returns `Err` "OCCT raised OSD_SIGSEGV: ...".
+- `OSD::SetSignal` also takes SIGINT, SIGHUP, SIGQUIT and others (Ctrl-C would do nothing).
+  The shim saves every non-fault disposition before the call and restores it after; only
+  SIGSEGV, SIGBUS, SIGILL and SIGFPE keep OCCT's handler.
+- Checks: `tests/signals.rs` (Err names the signal, process continues, 8 threads × 20 calls
+  mixing faults and boxes), `tests/signals_install.rs` (own binary: not installed before the
+  first call, installed after, 6 non-fault dispositions unchanged).
+- Known limits: a fault outside `guarded()` makes OCCT `exit(1)`; Rust's stack-overflow
+  message is lost (OCCT's handler has no `SA_ONSTACK`); destructors between fault and guard
+  do not run (leak). Only macOS/Homebrew OCCT verified; a Linux OCCT built without
+  `OCC_CONVERT_SIGNALS` would mismatch the shim's define.

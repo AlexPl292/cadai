@@ -326,3 +326,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor findings, all confirmed: no check that the unscored phase is skipped, no check for the readiness edge cases, a leftover block. Added both checks (no behavior change, so they went with the feat commit) and flattened the block.
 - Slip: appended one review check with a shell heredoc instead of the edit tool. Content unaffected.
 - No workflow changes.
+
+## 2026-12-17 T010 OCCT hardware signals become Err — done
+- Selection: T010 and T012 tie at priority 10; took the lower id.
+- Built: `guarded()` installs `OSD::SetSignal` once (FP traps off) and wraps calls in `OCC_CATCH_SIGNALS`; shim built with `-DOCC_CONVERT_SIGNALS` (Homebrew OCCT 7.9.3 is built with it). Null-handle call → `Err` "OSD_SIGSEGV".
+- Checks: 3 in `tests/signals.rs` + 1 review check in `tests/signals_install.rs`; provenance analytic (box volumes). All failed first (stub `todo!()`; review check on SIGHUP disposition).
+- Gate: green, ~11 s, 12/12 evals.
+- Review: 3 findings. Fixed 2: `SetSignal` also captured SIGINT/SIGHUP/... (Ctrl-C would no longer stop `cad mcp`), now non-fault dispositions are restored; install test could pass via another test, now in its own binary. Accepted 1: Rust stack-overflow message lost (documented limit).
+- No workflow changes.
