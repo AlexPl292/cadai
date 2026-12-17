@@ -1,0 +1,103 @@
+"""Self-test of the oracle CLI. Expected values are analytic (formulas next to each value)."""
+
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ORACLE = Path(__file__).resolve().parent.parent
+MEASURE = ORACLE / "measure.py"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+REL = 1e-9
+
+
+def run(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(MEASURE), *map(str, args)],
+        capture_output=True,
+        text=True,
+        cwd=ORACLE,
+    )
+
+
+def measure(*args: str) -> dict:
+    proc = run(*args)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_box_2x3x4_metrics():
+    m = measure(FIXTURES / "box_2x3x4.py")
+    # volume = 2*3*4
+    assert m["volume"] == pytest.approx(24.0, rel=REL)
+    # area = 2*(2*3 + 2*4 + 3*4)
+    assert m["area"] == pytest.approx(52.0, rel=REL)
+    # Align.MIN puts the min corner at the origin
+    assert m["bbox"]["min"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert m["bbox"]["max"] == pytest.approx([2.0, 3.0, 4.0], abs=1e-6)
+    # a box has 6 faces, 12 edges, 8 vertices
+    assert m["face_count"] == 6
+    assert m["edge_count"] == 12
+    assert m["vertex_count"] == 8
+    assert m["is_valid"] is True
+    assert m["face_types"] == {"PLANE": 6}
+
+
+def test_cylinder_r1_h2_metrics():
+    m = measure(FIXTURES / "cylinder_r1_h2.py")
+    # volume = pi * r^2 * h
+    assert m["volume"] == pytest.approx(2 * math.pi, rel=1e-6)
+    # area = 2*pi*r^2 + 2*pi*r*h
+    assert m["area"] == pytest.approx(6 * math.pi, rel=1e-6)
+    assert m["bbox"]["min"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert m["bbox"]["max"] == pytest.approx([2.0, 2.0, 2.0], abs=1e-6)
+    # 2 caps + 1 lateral face (OCCT keeps one periodic face with a seam)
+    assert m["face_count"] == 3
+    assert m["face_types"] == {"PLANE": 2, "CYLINDER": 1}
+    assert m["is_valid"] is True
+
+
+def test_step_export_roundtrip(tmp_path):
+    step = tmp_path / "box.step"
+    m = measure(FIXTURES / "box_2x3x4.py", "--step", step)
+    assert m["volume"] == pytest.approx(24.0, rel=REL)
+    text = step.read_text()
+    assert text.startswith("ISO-10303-21;")
+    # The exported STEP reads back as the same solid.
+    from build123d import import_step
+
+    back = import_step(step)
+    assert back.volume == pytest.approx(24.0, rel=1e-6)
+
+
+def test_missing_result_is_clear_error():
+    proc = run(FIXTURES / "no_result.py")
+    assert proc.returncode != 0
+    assert "result" in proc.stderr
+    assert "no_result.py" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+def test_script_exception_is_reported():
+    proc = run(FIXTURES / "raises.py")
+    assert proc.returncode != 0
+    assert "boom from user script" in proc.stderr
+    assert "raises.py" in proc.stderr
+
+
+def test_result_not_a_shape_is_clear_error():
+    proc = run(FIXTURES / "result_not_shape.py")
+    assert proc.returncode != 0
+    assert "int" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+def test_missing_script_file():
+    proc = run(FIXTURES / "does_not_exist.py")
+    assert proc.returncode != 0
+    assert "does_not_exist.py" in proc.stderr
+    assert "Traceback" not in proc.stderr
