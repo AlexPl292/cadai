@@ -11,6 +11,7 @@ Prove cadai on a real, owner-provided part: `bench/tasks/speaker-wall-mount/`. T
 
 ## Acceptance criteria
 - A fresh agent session gets only `prompt.md` plus the cadai docs/MCP, and produces the 6 STL files with cadai.
+  The session runs in the outer loop: `scripts/bench.sh` already runs the `speaker-wall-mount` job (constitution rule 9; an iteration never launches it). This task makes the host score that job: the bench prompt asks for the STL files, and `bench_run` calls the checker below for this task instead of the single-solid score. Today its row has `error` "invalid or missing volume".
 - Every output is a valid closed solid.
 - Metrics match `reference.json` within 3%: pz, normal, face angle, bbox of A (B mirrored), volumes of shell, skeleton, full.
 - An automated checker (`bench/check_speaker_mount.*`) compares outputs with `reference.json`; it reads only `reference.json`, never cadai internals.

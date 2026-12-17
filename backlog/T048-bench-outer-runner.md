@@ -1,7 +1,7 @@
 ---
 id: T048
 title: Outer-loop live benchmark runner (scripts/bench.sh)
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -44,3 +44,19 @@ Rejected:
 Edge cases: agent writes no model; model eval error; timeout; usage stream truncated (turns/tokens 0, error set); missing drawings (suite fails, the other suite still publishes); speaker-wall-mount has no single-solid reference (row with error; T012 scores it).
 
 ## Result
+Built:
+- `scripts/bench.sh` → `bench_run run <suite>` (`evals/src/bench.rs`): per session a temp dir with only the input, agent in its own process group with `BENCH_TIMEOUT`, host measurement in a subprocess (`bench_run measure-cad`, `scripts/bench-measure.sh` → `oracle/measure.py`), scoring with `score_solid` / `score_session`, publication, commit of `bench/results/` only.
+- `scripts/bench-agent.sh` (claude, codex, fake), `scripts/bench-fake-agent.sh`, `scripts/bench-path/bench-python`.
+- `claude_usage` for Claude `stream-json`; `oracle/measure.py` now prints `solids` and keeps script prints out of its JSON.
+- 9 bench tests (fake agent, synthetic repo) + 2 oracle tests. Smoke on the real corpus with the fake agent: 2023 drawings and `uv` measurement work.
+
+Deviations from the criteria:
+- Result files keep the names the existing publishers and Plan use: `bench/results/<date>.json`, `bench/results/modelmania-<date>.json` (not `<date>-<suite>.json`).
+- `--limit` caps sessions of the whole run and rotates (owner commit 7f1261a makes autopilot always pass `--limit 12`), so most files are partial. The Plan phase text now reads several recent files.
+- ModelMania covers only complete years: T049.
+
+Known limits:
+- The ModelMania summary line counts cadai; build123d is in the JSON.
+- The build123d measurement runs the agent's script in the measuring process, so a script can forge its output (e.g. print JSON and `os._exit`). The agent's `PATH` names the repo (`cad`, `bench-python`). Isolation is a clean job dir, not a sandbox.
+- The timeout kills the agent's process group; helpers that start their own session survive.
+- `speaker-wall-mount` gets a row with an error until T012 adds its checker.

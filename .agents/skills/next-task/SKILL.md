@@ -84,17 +84,22 @@ Ask: did the workflow itself cause waste or a bad result in this iteration (uncl
 
 # Plan (when no task is ready)
 
+`scripts/bench.sh` (outer loop) publishes the files below. Autopilot runs it with `--limit`,
+so each file holds only the tasks or years of that run (`bench/README.md`). Read the
+recent files until every task and year is covered once; the newest result of an item wins.
+
 First, if bench/results contains dated modelmania-<date>.json publications, run
-`cargo run -q -p cad-evals --bin mania_failures -- <latest-file>` on the newest date.
+`cargo run -q -p cad-evals --bin mania_failures -- <file>` on the recent dates.
 Inspect each listed year and phase against its drawing, report and journal triage.
 Give unresolved cadai failures first priority when creating tasks. Avoid duplicates
 and distinguish agent mistakes and ambiguous drawings from engine defects.
 Investigate malformed results before treating the list as empty.
 
-For the newest bench/results/YYYY-MM-DD.json, if present, run
-`cargo run -q -p cad-evals --bin bench_failures -- <latest-file>`.
-Check publication completeness against tasks/order.txt under bench and inspect
-speaker-wall-mount separately against T012. Investigate malformed reports.
+For the recent bench/results/YYYY-MM-DD.json files, if present, run
+`cargo run -q -p cad-evals --bin bench_failures -- <file>` on each.
+Check that together they cover tasks/order.txt under bench (a single partial file is
+normal) and inspect speaker-wall-mount separately against T012. Each row has `error`
+and `source`: read them first. Investigate malformed reports.
 Compare listed failures with prompts, references and baseline results. Give
 unresolved cadai defects the same first priority as ModelMania failures.
 

@@ -308,3 +308,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Workflow changes: constitution rule 8 (max two splits per goal, no duplicate goals) and rule 9 (no nested agents; live benchmark runs in the outer loop via `scripts/bench.sh`, which `scripts/autopilot.sh` runs every BENCH_EVERY iterations). Task files must be self-contained.
 - Backlog: T044, T045, T047 blocked as superseded; new T048 (outer-loop runner) at priority 1.
 - Gate green, 12/12 evals.
+
+## 2026-12-17 T048 Outer-loop live benchmark runner — done
+- Built: `scripts/bench.sh` + `bench_run` (cad-evals): isolated temp job dirs, timeout with process-group kill, host measurement in a subprocess, scoring of both backends, publication and a commit of `bench/results/` only. Agents: claude, codex, fake.
+- Checks: 9 bench tests with the fake agent on a synthetic git repo, 2 oracle tests; provenance analytic (10 mm cube, density × volume).
+- Gate: green. Oracle pytest 12/12. Smoke on the real corpus with the fake agent and real `uv` measurement.
+- Review: 2 rounds, 14 findings. Fixed: limited runs never published (owner commit 7f1261a passes `--limit 12` always), build123d skipped the one-solid check, agent prints broke the build123d JSON, `oracle` link in a measurement, cursor advanced before a run succeeded, repo path in the prompt. Rest are known limits in the task Result.
+- test-fix f31732a: the first `--limit` check required no publication. That contradicts 7f1261a: autopilot would never write results. Replaced by a rotation check.
+- Also fixed a fixture flake: test git repos inherited the host's gpg signing.
+- Decisions: kept file names `<date>.json` / `modelmania-<date>.json`; one run per day; ModelMania complete years only (T049). T012 now states that bench.sh runs its session and the iteration wires the checker.
+- Workflow: Plan phase reads several recent partial result files (next-task skill).
