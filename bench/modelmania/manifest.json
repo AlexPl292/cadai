@@ -612,10 +612,10 @@
     },
     {
       "year": 2024,
-      "status": "partial",
-      "status_reason": "Drawings available; answers only in the winners video, not reached.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
-      "units": {"length": "mm", "mass": null},
+      "status": "complete",
+      "status_reason": "Both drawings and official results slide available.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
+      "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
         "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
@@ -624,7 +624,14 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=g-Ug-AsdfAI&t=2600s"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 155.58, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=g-Ug-AsdfAI&t=2600s", "where": "Results slide at 49:38"}
+        ],
+        "phase2": [
+          {"quantity": "mass", "value": 201.62, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=g-Ug-AsdfAI&t=2600s", "where": "Results slide at 49:38"}
+        ]
+      },
       "disagreements": [],
       "notes": [
         "One PDF: sheet 1 is Phase 1, sheet 2 is Phase 2.",
