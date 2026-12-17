@@ -1,7 +1,7 @@
 ---
 id: T022
 title: A cut that splits the part into separate solids gives a clear error
-status: ready
+status: in-progress
 priority: 8
 depends: [T021]
 ---
@@ -20,5 +20,19 @@ later unions too (T021 review). Close the gap at the source.
   existing eval parts.
 
 ## Research
+- Chosen: check in the language layer, as T021: after every cut compare solid counts; an
+  error if the result has more solids than the part (the first operand). One helper,
+  `check_not_split`, called by `-`, `difference`, `cut_some` (pocket, groove, hole), `shell`
+  and `&`/`intersection`. `&` is not in the criteria, but it splits a part the same way and
+  costs one call; leaving it would keep the gap the goal wants closed.
+- Rejected: `solids > 1` alone (same result today, but wrong for a multi-solid operand);
+  kernel-level check (no statement name).
+- Hole: the error is reported at its point (T019 convention), via `cut_some`.
+- Shell: probes show OCCT `MakeThickSolid` fails ("did not finish") instead of returning
+  separate walls (box with 4 side faces open; cylinder with its side open). So no red check
+  exists for shell; its check is a guard of the current error, and the rule is still applied
+  to the shell result.
+- Edge cases: a cutter that leaves the part touching itself only along an edge gives 2 solids
+  in OCCT → error, consistent with T021.
 
 ## Result
