@@ -43,6 +43,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Booleans (also operators + - &):
      union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
      intersection(a, b) [intersect, common]
+   Edge features (edges = a selection of edges of the same part; faces they create get the
+   statement name as tag, so `created_by=<name>` selects them):
+     fillet(part, edges, radius)     [round]   part.edges("|Z").fillet(3)
+     chamfer(part, edges, distance)  [bevel]   part.edges(">Z").chamfer(1)   equal distances
    Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error

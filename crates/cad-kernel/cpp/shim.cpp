@@ -19,6 +19,8 @@
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -483,6 +485,96 @@ rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces) {
       out.push_back(std::move(r));
     }
     return out;
+  });
+}
+
+namespace {
+
+// Non-degenerated edges in the order of sub_shapes.
+std::vector<TopoDS_Edge> listed_edges(const TopoDS_Shape &s) {
+  std::vector<TopoDS_Edge> out;
+  TopTools_IndexedMapOfShape subs;
+  TopExp::MapShapes(s, TopAbs_EDGE, subs);
+  for (int i = 1; i <= subs.Extent(); ++i) {
+    const TopoDS_Edge &edge = TopoDS::Edge(subs(i));
+    if (!BRep_Tool::Degenerated(edge)) {
+      out.push_back(edge);
+    }
+  }
+  return out;
+}
+
+// Builds `mk` (a fillet or chamfer maker with its edges added), moves the
+// tags of `s` through its history and tags the faces generated from the
+// picked edges and their vertices, plus the edges of those faces.
+template <typename Maker>
+std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
+                                           const std::vector<TopoDS_Edge> &picked,
+                                           rust::Str tag, const char *name) {
+  mk.Build();
+  if (!mk.IsDone()) {
+    throw std::runtime_error(std::string(name) + " did not finish");
+  }
+  auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+  out->tags = propagate(mk, {&s}, out->shape);
+  if (tag.empty()) {
+    return out;
+  }
+  const std::vector<std::string> tags{std::string(tag)};
+  TopTools_IndexedMapOfShape present;
+  TopExp::MapShapes(out->shape, TopAbs_FACE, present);
+  auto tag_generated = [&](const TopoDS_Shape &from) {
+    const TopTools_ListOfShape &generated = mk.Generated(from);
+    for (TopTools_ListOfShape::Iterator g(generated); g.More(); g.Next()) {
+      const TopoDS_Shape &face = g.Value();
+      if (face.ShapeType() != TopAbs_FACE || !present.Contains(face)) {
+        continue;
+      }
+      add_tags(out->tags, face, tags);
+      TopTools_IndexedMapOfShape face_edges;
+      TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+      for (int i = 1; i <= face_edges.Extent(); ++i) {
+        add_tags(out->tags, face_edges(i), tags);
+      }
+    }
+  };
+  for (const TopoDS_Edge &edge : picked) {
+    tag_generated(edge);
+    TopTools_IndexedMapOfShape vertices;
+    TopExp::MapShapes(edge, TopAbs_VERTEX, vertices);
+    for (int i = 1; i <= vertices.Extent(); ++i) {
+      tag_generated(vertices(i));
+    }
+  }
+  return out;
+}
+
+} // namespace
+
+std::unique_ptr<Shape> edge_feature(const Shape &s,
+                                    rust::Slice<const std::size_t> edges,
+                                    double size, bool chamfer, rust::Str tag) {
+  return guarded([&]() -> std::unique_ptr<Shape> {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    std::vector<TopoDS_Edge> picked;
+    for (std::size_t index : edges) {
+      if (index >= all.size()) {
+        throw std::runtime_error("edge index out of range");
+      }
+      picked.push_back(all[index]);
+    }
+    if (chamfer) {
+      BRepFilletAPI_MakeChamfer mk(s.shape);
+      for (const TopoDS_Edge &edge : picked) {
+        mk.Add(size, edge);
+      }
+      return finish_edge_feature(mk, s, picked, tag, "BRepFilletAPI_MakeChamfer");
+    }
+    BRepFilletAPI_MakeFillet mk(s.shape);
+    for (const TopoDS_Edge &edge : picked) {
+      mk.Add(size, edge);
+    }
+    return finish_edge_feature(mk, s, picked, tag, "BRepFilletAPI_MakeFillet");
   });
 }
 

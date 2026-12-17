@@ -516,22 +516,90 @@ impl Kernel for OcctKernel {
 
     fn fillet(
         &self,
-        _shape: &OcctShape,
-        _edges: &[usize],
-        _radius: f64,
-        _tag: &str,
+        shape: &OcctShape,
+        edges: &[usize],
+        radius: f64,
+        tag: &str,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T006 fillet")
+        self.edge_feature(shape, edges, radius, false, tag)
     }
 
     fn chamfer(
         &self,
-        _shape: &OcctShape,
-        _edges: &[usize],
-        _distance: f64,
-        _tag: &str,
+        shape: &OcctShape,
+        edges: &[usize],
+        distance: f64,
+        tag: &str,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T006 chamfer")
+        self.edge_feature(shape, edges, distance, true, tag)
+    }
+}
+
+impl OcctKernel {
+    /// Fillet (`chamfer = false`, `size` = radius) or chamfer (`size` = distance).
+    fn edge_feature(
+        &self,
+        shape: &OcctShape,
+        edges: &[usize],
+        size: f64,
+        chamfer: bool,
+        tag: &str,
+    ) -> Result<OcctShape, KernelError> {
+        let (name, size_name) = if chamfer {
+            ("chamfer", "distance")
+        } else {
+            ("fillet", "radius")
+        };
+        let mut picked = edges.to_vec();
+        picked.sort_unstable();
+        picked.dedup();
+        let plural = if picked.len() == 1 { "" } else { "s" };
+        let op = format!(
+            "{name}({size_name} {size:?}, {} edge{plural})",
+            picked.len()
+        );
+        let fail = |message: String| KernelError {
+            op: op.clone(),
+            message,
+        };
+        if !size.is_finite() || size <= 0.0 {
+            return Err(fail(format!(
+                "{size_name} = {size:?} is not valid. The {size_name} must be a positive finite \
+                 number."
+            )));
+        }
+        if picked.is_empty() {
+            return Err(fail(format!(
+                "no edges given. Select the edges to {name}, e.g. the vertical edges `|Z`."
+            )));
+        }
+        let count = self.edges(shape)?.len();
+        if let Some(&bad) = picked.iter().find(|&&i| i >= count) {
+            return Err(fail(format!(
+                "edge index {bad} is out of range; the shape has {count} edges \
+                 (indices 0 to {}).",
+                count.saturating_sub(1)
+            )));
+        }
+        let hint = format!(
+            "The {size_name} is likely too large for the faces next to the selected edges, or \
+             the edges meet at a corner the {name} cannot blend. Try a smaller {size_name} or \
+             fewer edges."
+        );
+        match ffi::bridge::edge_feature(shape.inner(), &picked, size, chamfer, tag) {
+            Ok(ptr) => {
+                let valid = !ptr.is_null() && ffi::bridge::is_valid(&ptr).unwrap_or(false);
+                if valid {
+                    Ok(OcctShape(ptr))
+                } else {
+                    Err(fail(format!(
+                        "the result fails BRepCheck_Analyzer (invalid topology or geometry). \
+                         {hint}"
+                    )))
+                }
+            }
+            Err(e) => Err(occt_err(op.clone(), e, &hint)),
+        }
     }
 }
 

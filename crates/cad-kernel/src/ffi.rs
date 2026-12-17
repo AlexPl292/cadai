@@ -77,6 +77,16 @@ pub(crate) mod bridge {
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
         /// Faces (`faces = true`) or non-degenerated edges.
         fn sub_shapes(s: &Shape, faces: bool) -> Result<Vec<RawSub>>;
+
+        /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
+        /// distance) of the edges with these indices into the `sub_shapes` edge list.
+        fn edge_feature(
+            s: &Shape,
+            edges: &[usize],
+            size: f64,
+            chamfer: bool,
+            tag: &str,
+        ) -> Result<UniquePtr<Shape>>;
     }
 }
 

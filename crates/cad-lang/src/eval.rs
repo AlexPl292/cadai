@@ -13,7 +13,8 @@ enum Value<S> {
     Str(String),
     Vector(Vec<f64>),
     Shape(Rc<S>),
-    Selection(Rc<Selection>),
+    /// Picked faces or edges and the shape they were picked from.
+    Selection(Rc<Selection>, Rc<S>),
 }
 
 impl<S> Clone for Value<S> {
@@ -24,7 +25,7 @@ impl<S> Clone for Value<S> {
             Value::Str(s) => Value::Str(s.clone()),
             Value::Vector(v) => Value::Vector(v.clone()),
             Value::Shape(s) => Value::Shape(Rc::clone(s)),
-            Value::Selection(s) => Value::Selection(Rc::clone(s)),
+            Value::Selection(s, src) => Value::Selection(Rc::clone(s), Rc::clone(src)),
         }
     }
 }
@@ -37,7 +38,7 @@ impl<S> Value<S> {
             Value::Str(_) => "a string",
             Value::Vector(_) => "a vector",
             Value::Shape(_) => "a shape",
-            Value::Selection(_) => "a selection",
+            Value::Selection(..) => "a selection",
         }
     }
 }
@@ -61,6 +62,8 @@ enum Kind {
     Shape,
     /// A number, or a vector that stands for this and the following numeric parameters.
     NumOrVec3,
+    /// A selection of edges of the shape in parameter 0.
+    Edges,
 }
 
 #[derive(Clone, Copy)]
@@ -89,6 +92,8 @@ enum Op {
     Union,
     Difference,
     Intersection,
+    Fillet,
+    Chamfer,
     Sqrt,
     Abs,
     Min,
@@ -113,6 +118,7 @@ const fn p(names: &'static [&'static str], kind: Kind, default: Default) -> Para
 const REQ: Default = Default::Required;
 const CENTER: Param = p(&["center", "centered"], Kind::Bool, Default::Bool(false));
 const SHAPE: Param = p(&["shape", "part"], Kind::Shape, REQ);
+const EDGES: Param = p(&["edges", "edge", "selection"], Kind::Edges, REQ);
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
     p(&["b", "tool", "other"], Kind::Shape, REQ),
@@ -199,6 +205,20 @@ const BUILTINS: &[Builtin] = &[
         names: &["intersection", "intersect", "common"],
         params: AB,
         op: Op::Intersection,
+    },
+    Builtin {
+        names: &["fillet", "round", "rounded", "filleted"],
+        params: &[SHAPE, EDGES, p(&["radius", "r"], Kind::Num, REQ)],
+        op: Op::Fillet,
+    },
+    Builtin {
+        names: &["chamfer", "bevel", "chamfered"],
+        params: &[
+            SHAPE,
+            EDGES,
+            p(&["distance", "d", "length", "size"], Kind::Num, REQ),
+        ],
+        op: Op::Chamfer,
     },
     Builtin {
         names: &["sqrt"],
@@ -399,7 +419,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
     for (n, v) in ev.env {
         match v {
             Value::Shape(s) => parts.push((n, s)),
-            Value::Selection(s) => selections.push((n, Rc::unwrap_or_clone(s))),
+            Value::Selection(s, _) => selections.push((n, Rc::unwrap_or_clone(s))),
             _ => {}
         }
     }
@@ -411,6 +431,21 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
 }
 
 impl<K: Kernel> Ev<'_, K> {
+    /// "`name`" of the variables that hold `shape`, or "an unnamed shape".
+    fn name_of(&self, shape: &Rc<K::Shape>) -> String {
+        let names: Vec<String> = self
+            .env
+            .iter()
+            .filter(|(_, v)| matches!(v, Value::Shape(s) if Rc::ptr_eq(s, shape)))
+            .map(|(n, _)| format!("`{n}`"))
+            .collect();
+        if names.is_empty() {
+            "an unnamed shape".to_string()
+        } else {
+            names.join(" / ")
+        }
+    }
+
     fn eval(&self, e: &Expr) -> Result<Value<K::Shape>, LangError> {
         match &e.kind {
             ExprKind::Num(n) => Ok(Value::Num(*n)),
@@ -776,7 +811,7 @@ impl<K: Kernel> Ev<'_, K> {
             select::select(entity, &all, &steps)
         };
         picked
-            .map(|s| Value::Selection(Rc::new(s)))
+            .map(|s| Value::Selection(Rc::new(s), Rc::clone(&shape)))
             .map_err(|e| err(pos, format!("`{fname}(...)`: {}", e.message), e.hint))
     }
 
@@ -819,9 +854,31 @@ impl<K: Kernel> Ev<'_, K> {
         // Bind arguments to parameters.
         let mut slots: Vec<Option<(Value<K::Shape>, Pos)>> = vec![None; b.params.len()];
         let mut positional = 0;
-        if let Some(r) = recv {
-            slots[0] = Some(r);
-            positional = 1;
+        let takes_edges = b.params.get(1).is_some_and(|p| p.kind == Kind::Edges);
+        let mut recv = recv;
+        let mut args = args;
+        // `fillet(part.edges(...), r)`: a selection as first argument stands for the receiver.
+        if recv.is_none() && takes_edges {
+            if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
+                let v = self.eval(&first.value)?;
+                recv = Some((v, first.pos));
+                args = &args[1..];
+            }
+        }
+        let mut from_selection = false;
+        match recv {
+            // `part.edges(...).fillet(r)`: the selection brings its shape.
+            Some((Value::Selection(sel, src), rpos)) if takes_edges => {
+                slots[0] = Some((Value::Shape(Rc::clone(&src)), rpos));
+                slots[1] = Some((Value::Selection(sel, src), rpos));
+                positional = 2;
+                from_selection = true;
+            }
+            Some(r) => {
+                slots[0] = Some(r);
+                positional = 1;
+            }
+            None => {}
         }
         let given = positional + args.len();
         for a in args {
@@ -830,6 +887,18 @@ impl<K: Kernel> Ev<'_, K> {
                 None => {
                     let i = positional;
                     positional += 1;
+                    if i >= b.params.len() && from_selection {
+                        let rest: Vec<&str> = b.params[2..].iter().map(|p| p.names[0]).collect();
+                        return Err(err(
+                            a.pos,
+                            format!(
+                                "`edges(...).{fname}(...)` takes only {}; the part comes from \
+                                 the selection.",
+                                rest.join(", ")
+                            ),
+                            format!("Write it as `part.edges(\"|Z\").{fname}(1)`."),
+                        ));
+                    }
                     if i >= b.params.len() {
                         let n = b.params.len();
                         let plural = if n == 1 { "" } else { "s" };
@@ -964,6 +1033,46 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Union => shape(k.union(&*a.shape(0)?, &*a.shape(1)?)),
             Op::Difference => shape(k.difference(&*a.shape(0)?, &*a.shape(1)?)),
             Op::Intersection => shape(k.intersection(&*a.shape(0)?, &*a.shape(1)?)),
+            Op::Fillet | Op::Chamfer => {
+                let part = a.shape(0)?;
+                let (edges, src, edges_pos) = a.edges(1)?;
+                if !Rc::ptr_eq(&src, &part) {
+                    return Err(err(
+                        edges_pos,
+                        format!(
+                            "the edges were selected from another shape ({}), but `{fname}` \
+                             changes {}.",
+                            self.name_of(&src),
+                            self.name_of(&part)
+                        ),
+                        format!(
+                            "Select edges of the part you change: \
+                             `part.{fname}(part.edges(\">Z\"), 1)`."
+                        ),
+                    ));
+                }
+                let size = a.num(2)?;
+                let built = if op == Op::Fillet {
+                    k.fillet(&part, &edges.indices, size, &self.stmt)
+                } else {
+                    k.chamfer(&part, &edges.indices, size, &self.stmt)
+                };
+                built.map(|s| Value::Shape(Rc::new(s))).map_err(|e| {
+                    err(
+                        a.call,
+                        format!(
+                            "`{fname}` in `{}` failed on {}: {e}",
+                            self.stmt,
+                            describe_edges(&edges)
+                        ),
+                        format!(
+                            "Change the {} or the edge selection as the message says, e.g. \
+                             `part.edges(\"|Z\").{fname}(1)`.",
+                            a.b.params[2].names[0]
+                        ),
+                    )
+                })
+            }
             Op::Sqrt => {
                 let x = a.num(0)?;
                 if x < 0.0 {
@@ -979,6 +1088,41 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Min => Ok(Value::Num(a.num(0)?.min(a.num(1)?))),
             Op::Max => Ok(Value::Num(a.num(0)?.max(a.num(1)?))),
         }
+    }
+}
+
+/// "3 edges [line (length 10) at (0, 0, 5), ...]", at most 6 listed.
+fn describe_edges(s: &Selection) -> String {
+    const SHOWN: usize = 6;
+    let n = s.items.len();
+    let mut parts: Vec<String> = s
+        .items
+        .iter()
+        .take(SHOWN)
+        .map(|e| {
+            let [x, y, z] = e.center.map(short);
+            let size = match e.radius {
+                Some(r) => format!("radius {}", short(r)),
+                None => format!("length {}", short(e.size)),
+            };
+            format!("{} ({size}) at ({x}, {y}, {z})", e.kind.name())
+        })
+        .collect();
+    if n > SHOWN {
+        parts.push(format!("and {} more", n - SHOWN));
+    }
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{n} edge{plural} [{}]", parts.join(", "))
+}
+
+/// A number with at most 4 decimals, without trailing zeros.
+fn short(v: f64) -> String {
+    let s = format!("{v:.4}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" {
+        "0".to_string()
+    } else {
+        s.to_string()
     }
 }
 
@@ -1008,6 +1152,7 @@ impl<S> Args<S> {
             Kind::Vec3 => "a vector like `[0, 0, 1]` or `X`, `Y`, `Z`",
             Kind::Shape => "a shape like `box(1, 2, 3)` or a part name",
             Kind::NumOrVec3 => "numbers `x, y, z` or a vector `[x, y, z]`",
+            Kind::Edges => "edges of the part like `part.edges(\"|Z\")`",
         };
         err(
             pos,
@@ -1073,6 +1218,33 @@ impl<S> Args<S> {
             Some((Value::Shape(s), _)) => Ok(Rc::clone(s)),
             Some((v, pos)) => Err(self.type_err(i, "a shape", v, *pos)),
             None => unreachable!("shape arguments are required"),
+        }
+    }
+
+    /// Parameter `i`: a selection of edges, with the shape it was picked from and its position.
+    #[allow(clippy::type_complexity)]
+    fn edges(&self, i: usize) -> Result<(Rc<Selection>, Rc<S>, Pos), LangError> {
+        let fname = self.b.names[0];
+        let hint = format!("Select edges of the same part: `part.{fname}(part.edges(\">Z\"), 1)`.");
+        match self.slot(i) {
+            Some((Value::Selection(sel, src), pos)) => {
+                if sel.entity != Entity::Edge {
+                    return Err(err(
+                        *pos,
+                        format!(
+                            "`{fname}` works on edges, but the selection has {}.",
+                            sel.entity.plural()
+                        ),
+                        format!(
+                            "Use `edges(...)` instead of `faces(...)`; e.g. `part.edges(\">Z\")` \
+                             picks the edges of the top face. {hint}"
+                        ),
+                    ));
+                }
+                Ok((Rc::clone(sel), Rc::clone(src), *pos))
+            }
+            Some((v, pos)) => Err(self.type_err(i, "a selection of edges", v, *pos)),
+            None => unreachable!("edge arguments are required"),
         }
     }
 

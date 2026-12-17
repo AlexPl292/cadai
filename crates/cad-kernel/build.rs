@@ -18,6 +18,7 @@ const OCCT_LIBS: &[&str] = &[
     "TKShHealing",
     "TKBO",
     "TKBool",
+    "TKFillet",
 ];
 
 fn occt_prefix() -> PathBuf {

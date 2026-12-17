@@ -54,4 +54,11 @@ std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
 // Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.
 rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces);
 
+// Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
+// distance) of the edges with the given indices into the sub_shapes edge
+// list. The new faces and their edges get `tag` unless it is empty.
+std::unique_ptr<Shape> edge_feature(const Shape &s,
+                                    rust::Slice<const std::size_t> edges,
+                                    double size, bool chamfer, rust::Str tag);
+
 } // namespace cadai
