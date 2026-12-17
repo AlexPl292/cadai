@@ -570,8 +570,8 @@
     {
       "year": 2022,
       "status": "partial",
-      "status_reason": "Virtual event, single phase: asks mass in grams and factor of safety; the official mass is not found in text (only in the solution video).",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Single-phase virtual event with official mass and volume. No Phase 2.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
@@ -581,7 +581,13 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=2nJeZwyj4b0"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 128.69, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=2nJeZwyj4b0", "where": "Mass Properties at 06:42"},
+          {"quantity": "volume", "value": 16498.09, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=2nJeZwyj4b0", "where": "Mass Properties at 06:42"}
+        ],
+        "phase2": []
+      },
       "other_answers": {
         "phase1": [{"quantity": "factor_of_safety", "value": 2.5, "provenance": "community", "source": "https://kirillknyshev.webflow.io/work/model-mania", "where": "second-hand report of the official video"}],
         "phase2": []
