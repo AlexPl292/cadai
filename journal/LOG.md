@@ -271,3 +271,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T036 ModelMania session summaries — done
 - Lowest eligible priority 9 ID. Joined T030 output to T033 scoring by year. Split CLI isolation and publication into T039 for separate adapter verification. No live sessions ran.
 - Two checks failed on the stub. Independent local review identified equal phase counts in the fixture. A third check caught a deliberate duplicate-count mutation. Restored correct counting and passed the gate, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T037 Model Mania 2022 — done
+- Lowest eligible priority 9 ID. Split 17 earlier video searches into T040 for separate verification. No local community copy.
+- Read 128.69 g and 16498.09 mm³ in the official Mass Properties frame at 06:42. Single phase, so still partial.
+- New check failed on empty answers first. Gate green, 12/12 evals. Used local review after prior external review denial. No findings. Reviewer checked density consistency without viewing the video. No workflow changes.
