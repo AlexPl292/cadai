@@ -397,7 +397,7 @@ impl Config {
         Ok(Outcome::Ran(summary.join("; ")))
     }
 
-    /// The manifest and the agent bundles of the complete ModelMania years.
+    /// The manifest and the agent bundles of the ModelMania years with at least one scored phase.
     fn mania_data(&self) -> Result<(Value, BTreeMap<u64, mania_inputs::Bundle>), String> {
         let dataset = self.root.join("bench/modelmania");
         let bytes = fs::read(dataset.join("manifest.json"))
@@ -515,6 +515,7 @@ impl Config {
         let mut sessions =
             BTreeMap::from([("cadai", Sessions::new()), ("build123d", Sessions::new())]);
         let mut counts = [0usize; 2];
+        let mut totals = [0usize; 2];
         let mut rows = Vec::new();
         for year in years {
             let row = manifest["years"]
@@ -531,9 +532,13 @@ impl Config {
                 let dir = JobDir::new(&year.to_string(), &files)?;
                 let mut report = self.mania_session(row, backend, &dir);
                 if backend == "cadai" {
-                    let passed = mania_inputs::score_session(row, &report)?;
-                    counts[0] += usize::from(passed[0]);
-                    counts[1] += usize::from(passed[1]);
+                    let passed = mania_inputs::score_year(row, &report)?;
+                    for (i, pass) in passed.into_iter().enumerate() {
+                        if let Some(pass) = pass {
+                            counts[i] += usize::from(pass);
+                            totals[i] += 1;
+                        }
+                    }
                 }
                 let wall = Duration::from_millis(report["wall_ms"].as_u64().unwrap_or(0));
                 if let Some(map) = report.as_object_mut() {
@@ -555,12 +560,14 @@ impl Config {
                 &sessions["build123d"],
             )?;
         }
-        let [a, b] = counts;
-        let n = years.len();
-        Ok(format!("modelmania phase1 {a}/{n}, phase2 {b}/{n}"))
+        Ok(format!(
+            "modelmania {}",
+            mania_inputs::phase_summary(counts, totals)
+        ))
     }
 
     /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tokens`, `error`.
+    /// An unscored phase (no official answer) is not measured and is `null`.
     fn mania_session(&self, row: &Value, backend: &str, dir: &JobDir) -> Value {
         let session = self.session("modelmania", backend, dir);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
@@ -576,7 +583,11 @@ impl Config {
         let mut report = json!({
             "turns": turns, "tokens": tokens, "wall_ms": session.wall.as_millis() as u64,
         });
-        for phase in ["phase1", "phase2"] {
+        for phase in mania_inputs::PHASES {
+            if !mania_inputs::scored(row, phase) {
+                report[phase] = Value::Null;
+                continue;
+            }
             let mut result =
                 json!({"valid": false, "mass_g": null, "volume_mm3": null, "source": null});
             if !session.timed_out {

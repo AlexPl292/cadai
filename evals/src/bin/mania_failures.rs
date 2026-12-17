@@ -6,15 +6,18 @@ fn failures(run: &Value) -> Result<String, String> {
         .ok_or("check cadai.years in the paired result")?;
     let mut output = String::new();
     for (year, row) in years {
-        let passed: [bool; 2] = serde_json::from_value(row["passed"].clone())
+        // `null` is a phase without an official answer: not scored, not a failure.
+        let passed: [Option<bool>; 2] = serde_json::from_value(row["passed"].clone())
             .map_err(|e| format!("{year}: check passed flags: {e}"))?;
-        let phases = match passed {
-            [true, true] => continue,
-            [false, true] => "phase1",
-            [true, false] => "phase2",
-            [false, false] => "phase1 phase2",
-        };
-        output.push_str(&format!("{year} {phases}\n"));
+        let failed: Vec<&str> = ["phase1", "phase2"]
+            .into_iter()
+            .zip(passed)
+            .filter(|(_, pass)| *pass == Some(false))
+            .map(|(phase, _)| phase)
+            .collect();
+        if !failed.is_empty() {
+            output.push_str(&format!("{year} {}\n", failed.join(" ")));
+        }
     }
     Ok(output)
 }

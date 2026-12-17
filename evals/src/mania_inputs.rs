@@ -3,49 +3,77 @@ use std::collections::BTreeMap;
 
 use std::path::{Path, PathBuf};
 
+pub const PHASES: [&str; 2] = ["phase1", "phase2"];
+
+/// Phase `phase` of a manifest year has an official answer to score against: the year is
+/// complete or the phase is `benchmark_ready`.
+pub fn scored(year: &Value, phase: &str) -> bool {
+    year["status"] == "complete" || year["benchmark_ready"][phase] == true
+}
+
+/// The year has at least one scored phase, so the benchmark runs it.
+pub fn runnable(year: &Value) -> bool {
+    PHASES.iter().any(|phase| scored(year, phase))
+}
+
+/// Like `score_session`, but an unscored phase (see `scored`) is `None` and is not read.
+pub fn score_year(year: &Value, report: &Value) -> Result<[Option<bool>; 2], String> {
+    let mut passed = [None; 2];
+    for (slot, phase) in passed.iter_mut().zip(PHASES) {
+        if scored(year, phase) {
+            *slot = Some(score_phase_of(year, report, phase)?);
+        }
+    }
+    Ok(passed)
+}
+
 /// Each report phase supplies valid and mass_g. Answer tolerance is fractional.
 pub fn score_session(year: &Value, report: &Value) -> Result<[bool; 2], String> {
+    Ok([
+        score_phase_of(year, report, "phase1")?,
+        score_phase_of(year, report, "phase2")?,
+    ])
+}
+
+fn score_phase_of(year: &Value, report: &Value, phase: &str) -> Result<bool, String> {
     let id = year["year"]
         .as_u64()
         .ok_or("supply a numeric manifest year")?;
-    let score = |phase: &str| {
-        let context = format!("ModelMania {id} {phase}");
-        let answer = year["answers"][phase]
-            .as_array()
-            .and_then(|entries| {
-                entries
-                    .iter()
-                    .find(|a| a["quantity"] == "mass" && a["unit"] == "g")
-            })
-            .ok_or_else(|| format!("{context}: supply an official mass in grams"))?;
-        let tolerance = answer
-            .get("tolerance")
-            .map(|v| {
-                v.as_f64()
-                    .ok_or_else(|| format!("{context}: supply a numeric tolerance fraction"))
-            })
-            .transpose()?;
-        let number = |v: &Value, field: &str| {
-            v[field]
-                .as_f64()
-                .ok_or_else(|| format!("{context}: supply numeric {field}"))
-        };
-        let valid = report[phase]["valid"]
-            .as_bool()
-            .ok_or_else(|| format!("{context}: supply boolean valid"))?;
-        // A failed session has no measurement: the phase fails.
-        if !valid && report[phase]["mass_g"].is_null() {
-            return Ok(false);
-        }
-        crate::score_phase(
-            valid,
-            number(&report[phase], "mass_g")?,
-            number(answer, "value")?,
-            tolerance,
-        )
-        .map_err(|error| format!("{context}: {error}"))
+    let context = format!("ModelMania {id} {phase}");
+    let answer = year["answers"][phase]
+        .as_array()
+        .and_then(|entries| {
+            entries
+                .iter()
+                .find(|a| a["quantity"] == "mass" && a["unit"] == "g")
+        })
+        .ok_or_else(|| format!("{context}: supply an official mass in grams"))?;
+    let tolerance = answer
+        .get("tolerance")
+        .map(|v| {
+            v.as_f64()
+                .ok_or_else(|| format!("{context}: supply a numeric tolerance fraction"))
+        })
+        .transpose()?;
+    let number = |v: &Value, field: &str| {
+        v[field]
+            .as_f64()
+            .ok_or_else(|| format!("{context}: supply numeric {field}"))
     };
-    Ok([score("phase1")?, score("phase2")?])
+    let valid = report[phase]["valid"]
+        .as_bool()
+        .ok_or_else(|| format!("{context}: supply boolean valid"))?;
+    // A failed session has no measurement: the phase fails.
+    if !valid && report[phase]["mass_g"].is_null() {
+        return Ok(false);
+    }
+    crate::score_phase(
+        valid,
+        number(&report[phase], "mass_g")?,
+        number(answer, "value")?,
+        tolerance,
+    )
+    .map_err(|error| format!("{context}: {error}"))
 }
 
 pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
@@ -79,10 +107,11 @@ pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String>
     let rows = manifest["years"].as_array().ok_or("check manifest years")?;
     let mut years = serde_json::Map::new();
     let mut counts = [0usize; 2];
-    for row in rows.iter().filter(|row| row["status"] == "complete") {
-        let id = row["year"].as_u64().ok_or("check complete year number")?;
+    let mut totals = [0usize; 2];
+    for row in rows.iter().filter(|row| runnable(row)) {
+        let id = row["year"].as_u64().ok_or("check runnable year number")?;
         if years.contains_key(&id.to_string()) {
-            return Err(format!("remove duplicate complete year {id}"));
+            return Err(format!("remove duplicate runnable year {id}"));
         }
         let (bytes, elapsed) = sessions
             .get(&id)
@@ -94,9 +123,12 @@ pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String>
                 return Err(format!("{id}: supply nonnegative integer {field}"));
             }
         }
-        let passed = score_session(row, &report)?;
-        for (count, pass) in counts.iter_mut().zip(passed) {
-            *count += usize::from(pass);
+        let passed = score_year(row, &report)?;
+        for ((count, total), pass) in counts.iter_mut().zip(&mut totals).zip(passed) {
+            if let Some(pass) = pass {
+                *count += usize::from(pass);
+                *total += 1;
+            }
         }
         years.insert(
             id.to_string(),
@@ -110,9 +142,16 @@ pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String>
             return Err(format!("remove unexpected session {id}"));
         }
     }
-    let n = years.len();
-    let summary = format!("phase1 {}/{n}, phase2 {}/{n}", counts[0], counts[1]);
+    let summary = phase_summary(counts, totals);
     Ok(serde_json::json!({"years": years, "summary": summary}))
+}
+
+/// `phase1 a/n1, phase2 b/n2`: passes out of the years that score each phase.
+pub fn phase_summary(counts: [usize; 2], totals: [usize; 2]) -> String {
+    format!(
+        "phase1 {}/{}, phase2 {}/{}",
+        counts[0], totals[0], counts[1], totals[1]
+    )
 }
 
 pub fn run_sessions(
@@ -167,8 +206,8 @@ pub fn prepare(root: &Path) -> Result<BTreeMap<u64, Bundle>, String> {
         .map_err(|e| format!("check manifest.json: {e}"))?;
     let years = manifest["years"].as_array().ok_or("check manifest years")?;
     let mut bundles = BTreeMap::new();
-    for row in years.iter().filter(|row| row["status"] == "complete") {
-        let year = row["year"].as_u64().ok_or("check complete year number")?;
+    for row in years.iter().filter(|row| runnable(row)) {
+        let year = row["year"].as_u64().ok_or("check runnable year number")?;
         let drawings = row["sources"]["drawings"]
             .as_array()
             .filter(|d| !d.is_empty())

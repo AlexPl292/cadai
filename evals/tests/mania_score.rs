@@ -141,3 +141,21 @@ fn contextual_errors() {
     let error = score_session(&year, &fixture().1).unwrap_err();
     assert!(error.contains("2025") && error.contains("phase1"));
 }
+
+#[test]
+fn scored_phases_follow_readiness() {
+    // T049: a partial year scores only its `benchmark_ready` phases; without any, it does not run.
+    use cad_evals::mania_inputs::{runnable, score_year};
+    let (mut year, mut report) = fixture();
+    year["status"] = json!("partial");
+    assert!(!runnable(&year));
+    year["benchmark_ready"] = json!({"phase1": false, "phase2": true});
+    assert!(runnable(&year));
+    // Phase 1 is unscored, so its missing measurement is not read.
+    report["phase1"] = Value::Null;
+    assert_eq!(score_year(&year, &report).unwrap(), [None, Some(true)]);
+    year["benchmark_ready"] = json!({"phase1": true, "phase2": false});
+    report["phase1"] = json!({"valid": true, "mass_g": 101});
+    report["phase2"] = Value::Null;
+    assert_eq!(score_year(&year, &report).unwrap(), [Some(false), None]);
+}

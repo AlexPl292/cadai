@@ -236,6 +236,8 @@ fn phase1_only_year_runs_and_scores_phase1() {
         let measured = year["report"]["phase1"]["mass_g"].as_f64().unwrap();
         assert!((measured - 1.0).abs() < 1e-9, "{backend}: {measured}");
         assert!(year["report"]["error"].is_null(), "{backend}: {year}");
+        // The fake agent writes phase2 anyway; an unscored phase is not measured.
+        assert!(year["report"]["phase2"].is_null(), "{backend}: {year}");
     }
     fs::remove_dir_all(root).unwrap();
 }

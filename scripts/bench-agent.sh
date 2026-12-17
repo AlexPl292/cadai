@@ -23,7 +23,7 @@ case "$BENCH_SUITE" in
     task="Read prompt.md in this directory and build that part. Save the final model as model.$ext in this directory."
     ;;
   modelmania)
-    task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.$ext in this directory. Then edit that model for Phase 2 and save it as phase2.$ext."
+    task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.$ext in this directory. Then, if the task has a Phase 2, edit that model for Phase 2 and save it as phase2.$ext."
     ;;
   *) echo "bench-agent: unknown BENCH_SUITE $BENCH_SUITE" >&2; exit 2 ;;
 esac
