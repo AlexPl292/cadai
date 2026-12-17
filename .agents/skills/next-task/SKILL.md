@@ -108,6 +108,7 @@ unresolved cadai defects the same first priority as ModelMania failures.
 0. Constitution rules 8 and 9 apply: no new task with the goal of an existing open or blocked task; no task that needs this iteration to launch agent sessions (that is `scripts/bench.sh` in the outer loop).
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
+   No fresh benchmark results: model one scorable ModelMania year yourself with `cad eval` in a scratch dir outside the repo (never commit the model: it is a solution). Every point where cadai blocks or misleads you is a candidate task.
 3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Commit `docs: plan tasks TXXX-TYYY`.
 
 # Task finish checklist
