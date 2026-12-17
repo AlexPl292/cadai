@@ -1,7 +1,7 @@
 ---
 id: T055
 title: Trigonometric and angle number functions
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -26,8 +26,23 @@ compute such numbers by hand, which costs turns and gives errors.
 - `cad spec` lists the functions and states "degrees".
 
 ## Research
-Filled in phase 2. Look at how `sqrt`/`min` are dispatched in `crates/cad-lang/src/eval.rs`.
-Decide whether `tan(90)` checks `cos` against a tolerance.
+- Approach: new `Builtin` rows with `Kind::Num` params in `crates/cad-lang/src/eval.rs`, same
+  dispatch as `sqrt`. Arity and type errors come from the shared argument binder; domain errors
+  point at the call (the function name), like `sqrt` of a negative number.
+- Degrees in, degrees out (`grammar/cad.ebnf` uses degrees for every angle: revolve, rotate,
+  draft, csk_angle). `radians`/`degrees` convert for formulas taken from other sources.
+- `sin`/`cos`/`tan` reduce the angle to [0, 360) first and return exact values at multiples
+  of 90°, so `sin(180)` is 0, not 1.2e-16 (a hole at `r*sin(180)` lands exactly on the axis).
+- `tan(90 + k·180)`: an error when the reduced angle is a multiple of 90 with odd quotient.
+  Exact check after reduction; rejected: `|cos| < tol`, which also rejects valid steep angles.
+- `asin`/`acos`: |x| > 1 + 1e-12 is a domain error; values within 1e-12 of ±1 clamp (round-off
+  of `sqrt(2)/2*sqrt(2)` must not fail).
+- `atan2(0, 0)`: an error (no direction); Rust returns 0, which hides a mistake.
+- `round(x, digits=0)`: digits must be a whole number in 0..=15 (f64 precision).
+- `pow(x, y)`: a non-finite result (e.g. `pow(-8, 1/3)`, `pow(0, -1)`) is an error.
+- Rejected: a generic `math.` namespace (the language has no modules); radians as default
+  (the rest of the language uses degrees, an agent would mix units).
+- Grammar: function calls are generic in the parser and GBNF; no syntax change.
 
 ## Result
 Filled when closing.

@@ -178,6 +178,19 @@ enum Op {
     Abs,
     Min,
     Max,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Atan2,
+    Radians,
+    Degrees,
+    Round,
+    Floor,
+    Ceil,
+    Pow,
 }
 
 struct Builtin {
@@ -519,7 +532,85 @@ const BUILTINS: &[Builtin] = &[
         params: &[p(&["a"], Kind::Num, REQ), p(&["b"], Kind::Num, REQ)],
         op: Op::Max,
     },
+    Builtin {
+        names: &["sin"],
+        params: &[ANGLE_DEG],
+        op: Op::Sin,
+    },
+    Builtin {
+        names: &["cos"],
+        params: &[ANGLE_DEG],
+        op: Op::Cos,
+    },
+    Builtin {
+        names: &["tan"],
+        params: &[ANGLE_DEG],
+        op: Op::Tan,
+    },
+    Builtin {
+        names: &["asin"],
+        params: &[NUM_X],
+        op: Op::Asin,
+    },
+    Builtin {
+        names: &["acos"],
+        params: &[NUM_X],
+        op: Op::Acos,
+    },
+    Builtin {
+        names: &["atan"],
+        params: &[NUM_X],
+        op: Op::Atan,
+    },
+    Builtin {
+        names: &["atan2"],
+        params: &[p(&["y"], Kind::Num, REQ), p(&["x"], Kind::Num, REQ)],
+        op: Op::Atan2,
+    },
+    Builtin {
+        names: &["radians"],
+        params: &[ANGLE_DEG],
+        op: Op::Radians,
+    },
+    Builtin {
+        names: &["degrees"],
+        params: &[p(&["rad", "radians", "x"], Kind::Num, REQ)],
+        op: Op::Degrees,
+    },
+    Builtin {
+        names: &["round"],
+        params: &[
+            NUM_X,
+            p(
+                &["digits", "ndigits", "places"],
+                Kind::Num,
+                Default::Num(0.0),
+            ),
+        ],
+        op: Op::Round,
+    },
+    Builtin {
+        names: &["floor"],
+        params: &[NUM_X],
+        op: Op::Floor,
+    },
+    Builtin {
+        names: &["ceil", "ceiling"],
+        params: &[NUM_X],
+        op: Op::Ceil,
+    },
+    Builtin {
+        names: &["pow", "power"],
+        params: &[
+            p(&["x", "base"], Kind::Num, REQ),
+            p(&["y", "exponent", "exp"], Kind::Num, REQ),
+        ],
+        op: Op::Pow,
+    },
 ];
+
+const NUM_X: Param = p(&["x"], Kind::Num, REQ);
+const ANGLE_DEG: Param = p(&["angle", "deg", "degrees", "x"], Kind::Num, REQ);
 
 const CONSTANTS: &[&str] = &[
     "pi", "X", "Y", "Z", "XY", "XZ", "YZ", "true", "false", "True", "False",
@@ -1118,7 +1209,30 @@ impl<K: Kernel> Ev<'_, K> {
         if let Some(&(fname, entity, one)) = SELECTORS.iter().find(|(n, _, _)| *n == lower) {
             return self.select(fname, entity, one, recv, args, pos);
         }
-        let Some(b) = find_builtin(name) else {
+        let mut recv = recv;
+        let mut args = args;
+        let found = if lower == "round" {
+            // `round` is both the number function and a fillet alias: the first argument
+            // decides. A number (or `x=`) rounds it; a shape or selection fillets.
+            if recv.is_none() {
+                if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
+                    recv = Some((self.eval(&first.value)?, first.pos));
+                    args = &args[1..];
+                }
+            }
+            let number = match &recv {
+                Some((v, _)) => matches!(v, Value::Num(_)),
+                None => args.iter().any(|a| a.keyword.as_deref() == Some("x")),
+            };
+            if number {
+                BUILTINS.iter().find(|b| matches!(b.op, Op::Round))
+            } else {
+                find_builtin(name)
+            }
+        } else {
+            find_builtin(name)
+        };
+        let Some(b) = found else {
             let message = format!("unknown function `{name}`.");
             if self.env.iter().any(|(n, _)| n == name) {
                 return Err(err(
@@ -1157,8 +1271,6 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             "edges"
         };
-        let mut recv = recv;
-        let mut args = args;
         // `fillet(part.edges(...), r)`: a selection as first argument stands for the receiver.
         if recv.is_none() && takes_selection {
             if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
@@ -1707,6 +1819,19 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Abs => Ok(Value::Num(a.num(0)?.abs())),
             Op::Min => Ok(Value::Num(a.num(0)?.min(a.num(1)?))),
             Op::Max => Ok(Value::Num(a.num(0)?.max(a.num(1)?))),
+            Op::Sin
+            | Op::Cos
+            | Op::Tan
+            | Op::Asin
+            | Op::Acos
+            | Op::Atan
+            | Op::Atan2
+            | Op::Radians
+            | Op::Degrees
+            | Op::Round
+            | Op::Floor
+            | Op::Ceil
+            | Op::Pow => todo!("T055 number functions"),
         }
     }
 }

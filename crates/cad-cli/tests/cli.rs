@@ -281,6 +281,28 @@ fn spec_prints_the_language_reference() {
     );
 }
 
+/// T055: the reference lists the number functions and their angle unit.
+#[test]
+fn spec_lists_the_number_functions_in_degrees() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let out = stdout(&o);
+    let line = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("Numbers:"))
+        .expect("spec has a `Numbers:` section");
+    let start = out.find(line).unwrap();
+    let section = &out[start..start + out[start..].find("Selectors").unwrap_or(out.len() - start)];
+    for f in [
+        "sin(", "cos(", "tan(", "asin(", "acos(", "atan(", "atan2(", "radians(", "degrees(",
+        "round(", "floor(", "ceil(", "pow(",
+    ] {
+        assert!(section.contains(f), "Numbers section lacks {f}: {section}");
+    }
+    // The unit statement, not just the `degrees(` function name.
+    assert!(section.contains("in degrees"), "{section}");
+}
+
 #[test]
 fn usage_errors_list_the_commands() {
     for args in [
