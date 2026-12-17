@@ -126,3 +126,13 @@ fn shell_rejects_no_faces_and_bad_indices() {
     let e = K.shell(&b, &[6], 2.0, "").err().expect("an error");
     assert!(e.message.contains("out of range"), "{e}");
 }
+
+/// Review: a failure on a tiny thickness must not blame a too large thickness.
+#[test]
+fn shell_failure_on_a_tiny_thickness_does_not_say_too_large() {
+    let b = K.make_box(60.0, 40.0, 10.0).unwrap();
+    let top = face_with_normal(&b, [0.0, 0.0, 1.0]);
+    if let Err(e) = K.shell(&b, &[top], 1e-6, "") {
+        assert!(!e.message.contains("too large"), "{e}");
+    }
+}

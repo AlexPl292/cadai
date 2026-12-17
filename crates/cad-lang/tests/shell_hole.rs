@@ -338,3 +338,15 @@ fn hole_face_of_another_shape_is_an_error() {
     ));
     assert_mentions(&e, &["another shape"]);
 }
+
+/// Review: with several points, a hole that removes nothing is reported at its own point.
+#[test]
+fn hole_that_removes_nothing_names_its_point() {
+    let line =
+        "result = plate.hole(top, at=[[15, 20, 10], [15, 20, 10]], diameter=8, through=true)";
+    let e = err(&format!("{PLATE}{line}\n"));
+    // Column of the second point in the line (1-based).
+    let col = line.rfind("[15, 20, 10]").unwrap() + 1;
+    assert_eq!((e.line, e.col), (3, col), "{e}");
+    assert_mentions(&e, &["[15, 20, 10]"]);
+}
