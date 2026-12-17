@@ -1,0 +1,4 @@
+# 40 x 20 x 5 plate, corner at the origin, two through holes r=3 at (10,10) and (30,10).
+plate = box(40, 20, 5)
+hole = cylinder(3, 5)
+result = plate - hole.move(10, 10, 0) - hole.move(30, 10, 0)

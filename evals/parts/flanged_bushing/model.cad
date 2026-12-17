@@ -1,0 +1,5 @@
+# Flange r=12 h=4 on z=0, coaxial hub r=6 from z=4 to z=20, through bore r=3.
+flange = cylinder(12, 4)
+hub = cylinder(6, 16).move(0, 0, 4)
+bore = cylinder(3, 20)
+result = flange + hub - bore

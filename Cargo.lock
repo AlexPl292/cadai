@@ -21,6 +21,7 @@ name = "cad-evals"
 version = "0.1.0"
 dependencies = [
  "cad-kernel",
+ "cad-lang",
  "serde_json",
 ]
 
@@ -35,6 +36,9 @@ dependencies = [
 [[package]]
 name = "cad-lang"
 version = "0.1.0"
+dependencies = [
+ "cad-kernel",
+]
 
 [[package]]
 name = "cc"
