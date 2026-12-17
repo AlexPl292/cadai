@@ -204,3 +204,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - test-fix 3df8082 proof: the original prefix filters included the required headers “faces 7” and “edges N” because they start with f and e. Seven face items plus the header therefore counted as eight. Requiring a digit after the prefix excludes both headers and preserves the analytic item counts.
 - Review: fixed invalid JSON-RPC requests that could be dropped or accepted, rejected non-object tool arguments before dispatch, and recorded the missing proof above.
 - Lessons / workflow changes: none. The existing resume procedure worked.
+
+## 2026-12-17 T009 Benchmark corpus — done
+- Lowest ID among eligible priority 9 tasks. Split agent execution, baseline, scoring and reporting into T026 to verify the data independently.
+- 15 tasks across five estimated difficulty tiers. Two analytic solids, twelve T004 build123d references and the unchanged owner mount.
+- Missing order failed first. Gate green with 12/12 evals. Review found one major and two minor test gaps. Added coverage for units and multiple numbers, tier order, provenance and analytic metrics. Prompt semantics still require human or agent judgment.
+- No benchmark sessions yet. No workflow changes.
