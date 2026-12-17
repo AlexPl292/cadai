@@ -1,7 +1,7 @@
 ---
 id: T012
 title: Real-world acceptance - speaker wall mount
-status: in-progress
+status: done
 priority: 10
 depends: [T006, T008, T025]
 ---
@@ -41,6 +41,17 @@ Rejected:
 - Reading `model.cad`/`model.py`: the criterion forbids cadai internals; STL is backend-neutral.
 - Locating the peg from the mesh: the cone/head are small and the offset is fixed by the prompt; the footprint centre is robust.
 
-Edge cases: missing file (error names it), open mesh, two solids, inward winding, ASCII vs binary, mirrored B with A's normal, multiple top-normal planes (recess floors, peg head) — largest offset bin wins.
+Edge cases: missing file (error names it), open mesh, two solids, inward winding, ASCII vs binary, mirrored B with A's normal, multiple top-normal planes (recess floors, peg head) — largest offset bin wins; equal areas → outermost plane.
 
 ## Result
+Built:
+- `evals/src/speaker_mount.rs`: STL reader (binary/ASCII), closed-solid validation, volume, bbox, footprint centre, top-plane detection, `check()` against `reference.json`. CLI `check_speaker_mount` (exit 0 pass / 1 fail / 2 usage or reference error), wrapper `bench/check_speaker_mount.sh <dir>`.
+- `bench_run`: the mount job gets `BENCH_OUTPUTS` (six names from `reference.json`); `bench-agent.sh` asks for those STL files plus `model.<ext>`. The row has `valid`, `volume`, `bbox`, `orientation`, `face_types: null`, per-file `outputs`; the summary counts it with these four flags. The old "invalid or missing volume" error is gone.
+- Checks: 9 checker tests (analytic wedge mesh), 1 bench integration test (fake agent writes a cube STL per prompt name). Smoke: a real `cad export` STL (filleted_plate) welds to a valid solid, 9025.6 vs 9026.2 mm³ exact.
+
+Moved to T051 (rule 9: the live session runs only in `scripts/bench.sh`): record turns, tokens, failures of the first live run and create a task per missing feature.
+
+Known limits:
+- No self-intersection check; welding needs bit-identical shared vertices (OCCT writers do this).
+- The bbox check skips the skeleton (prompt gives no envelope). Peg y is taken as 0, not located in the mesh.
+- Normal and face angle are coupled (angle = acos nz); a wrong angle also fails the normal.

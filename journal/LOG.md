@@ -334,3 +334,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: green, ~11 s, 12/12 evals.
 - Review: 3 findings. Fixed 2: `SetSignal` also captured SIGINT/SIGHUP/... (Ctrl-C would no longer stop `cad mcp`), now non-fault dispositions are restored; install test could pass via another test, now in its own binary. Accepted 1: Rust stack-overflow message lost (documented limit).
 - No workflow changes.
+
+## 2026-12-17 T012 Speaker-mount host scoring — done (live triage split to T051)
+- Selection: T012 lowest ready (priority 10). T050 appeared in parallel from another session.
+- Built: Rust STL checker `evals/src/speaker_mount.rs` + `bench/check_speaker_mount.sh`; `bench_run` asks for the six STL names from `reference.json` and scores the mount row (`valid`, `volume`, `bbox`, `orientation`). Peg-centred bbox handles the x=0 vs x=−40 inconsistency.
+- Checks: 8 first, all red (stub `todo!()`; old "invalid or missing volume" row). Provenance analytic (prism cut by the prompt plane). Smoke: real cadai STL export welds to a valid solid.
+- Review: 3 findings, all confirmed. pz had no solo negative check → added (no behavior change). Top-plane choice depended on HashMap order on equal areas → red check (32 repeats), fixed with ordered maps. Live criteria not doable in an iteration → split.
+- Split 1 of the goal: T051 (triage of the first live row: turns, tokens, failures → tasks), `blocked` until bench publishes the row.
+- Slip: my first pz check had a wrong analytic value (5/nz instead of 5 for a vertical raise); fixed before its commit.
+- Retro: a task can wait for outer-loop data with no unblock step. Select step 0 now reopens such tasks when `bench/results/` has the data.
+- Gate green, 12/12 evals.
