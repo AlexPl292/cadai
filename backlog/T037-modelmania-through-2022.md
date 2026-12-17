@@ -1,17 +1,18 @@
 ---
 id: T037
 title: ModelMania official answers through 2022
-status: ready
+status: in-progress
 priority: 9
 depends: [T013]
 ---
 
 ## Goal
-Continue T016 for the remaining 18 videos.
+Continue T016 for 2022. T040 covers the remaining 17 videos.
 
 ## Acceptance criteria
-Apply T016's Original scope through 2022. Record timestamps and sources for verified answers and document searches with no result. Keep T013 green.
+Verify 2022 mass and volume with timestamps and source. Update readiness and README. Keep T013 green.
 
 ## Research
+Split by year for independent video verification. Captions omit volume, so use Mass Properties at 06:42. No local community package. Single phase means partial under T013.
 
 ## Result

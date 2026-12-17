@@ -24,6 +24,26 @@ const PHASES: [&str; 2] = ["phase1", "phase2"];
 const AGREE_REL: f64 = 0.001;
 
 #[test]
+fn official_2022_results() {
+    let m = manifest();
+    let y = years(&m).iter().find(|y| year_of(y) == 2022).unwrap();
+    // SOLIDWORKS 2022 solution, Mass Properties at 06:42.
+    for (quantity, value, unit) in [("mass", 128.69, "g"), ("volume", 16498.09, "mm^3")] {
+        assert!(answers(y, "phase1").iter().any(|a| {
+            a["quantity"] == quantity
+                && a["value"] == value
+                && a["unit"] == unit
+                && a["provenance"] == "official"
+                && a["source"] == "https://www.youtube.com/watch?v=2nJeZwyj4b0"
+                && a["where"].as_str().unwrap_or_default().contains("06:42")
+        }));
+    }
+    assert_eq!(y["benchmark_ready"]["phase1"], true);
+    assert_eq!(y["benchmark_ready"]["phase2"], false);
+    assert_eq!(y["status"], "partial");
+}
+
+#[test]
 fn official_2023_results() {
     let m = manifest();
     let y = years(&m).iter().find(|y| year_of(y) == 2023).unwrap();
