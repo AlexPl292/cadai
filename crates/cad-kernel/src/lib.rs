@@ -488,6 +488,14 @@ pub struct OcctKernel;
 pub struct OcctShape(cxx::UniquePtr<ffi::bridge::Shape>);
 
 impl OcctShape {
+    /// Surface area as in `metrics`, with `budget` Gauss-Kronrod rules per face instead of
+    /// the default. Test hook for the path where the work budget runs out.
+    #[doc(hidden)]
+    pub fn area_with_budget(&self, budget: i64) -> Result<f64, KernelError> {
+        let _ = budget;
+        todo!()
+    }
+
     fn inner(&self) -> &ffi::bridge::Shape {
         self.0
             .as_ref()

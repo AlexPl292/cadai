@@ -31,6 +31,29 @@ fn within<T: Send + 'static>(secs: u64, what: &str, f: impl FnOnce() -> T + Send
     }
 }
 
+/// Review check: when the work budget runs out, the area is still a finite best estimate
+/// and the face does not keep splitting. Budget 0: every integral takes one Gauss-Kronrod
+/// rule per piece; 1000: the budget runs out on the blend face.
+#[test]
+fn exhausted_budget_still_gives_an_estimate_in_time() {
+    for budget in [0_i64, 1000] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/blend_rib.step");
+        let area = within(10, "area with a small budget", move || {
+            let k = OcctKernel;
+            k.import_step(&path)
+                .expect("import_step")
+                .area_with_budget(budget)
+                .expect("area_with_budget")
+        });
+        assert!(area.is_finite(), "budget {budget}: area {area}");
+        let rel = (area - BLEND_RIB_AREA).abs() / BLEND_RIB_AREA;
+        assert!(
+            rel <= 1e-3,
+            "budget {budget}: area {area} expected {BLEND_RIB_AREA} (relative error {rel:e}, allowed 1e-3)"
+        );
+    }
+}
+
 #[test]
 fn blend_rib_area_finishes_and_is_precise() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/blend_rib.step");

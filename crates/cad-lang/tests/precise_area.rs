@@ -88,7 +88,10 @@ fn blend_rib_metrics_finish_in_time() {
     let m = rx
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("eval and metrics of the blend rib did not finish in 10 s");
-    assert!(m.area > 0.0);
+    // Review check. Oracle: `oracle/tests/fixtures/blend_rib.py` (the same part in
+    // build123d), `BRepGProp.SurfaceProperties_s` eps 1e-10 on the in-memory part
+    // (eps 1e-9 / 1e-11 agree to 8e-12 relative).
+    assert_rel(m.area, 6_543.449_177_011_235, 1e-6);
 }
 
 #[test]
