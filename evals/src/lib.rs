@@ -10,6 +10,7 @@ use serde_json::Value;
 
 pub mod bench;
 pub mod mania_inputs;
+pub mod speaker_mount;
 pub mod usage;
 
 /// Publish trusted host reports after checking the complete corpus sequence.

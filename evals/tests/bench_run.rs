@@ -373,6 +373,43 @@ fn failed_run_keeps_the_cursor() {
 }
 
 #[test]
+fn speaker_mount_is_scored_from_its_stl_outputs() {
+    // T012: the prompt names the six STL outputs of the real reference; the fake agent writes a
+    // 10 mm cube STL for each name it finds in the prompt. A cube is a valid closed solid, but
+    // its 1 cm³ volume, its box and its missing tilted face match nothing in the reference.
+    let root = fixture("mount");
+    let task = root.join("bench/tasks/speaker-wall-mount");
+    fs::create_dir_all(&task).unwrap();
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench/tasks/speaker-wall-mount");
+    for file in ["prompt.md", "reference.json"] {
+        fs::copy(real.join(file), task.join(file)).unwrap();
+    }
+    fs::write(root.join("bench/tasks/order.txt"), "speaker-wall-mount\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "mount"]);
+
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 0/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    for (row, backend) in rows.as_array().unwrap().iter().zip(["cadai", "build123d"]) {
+        assert_eq!(row["task"], "speaker-wall-mount");
+        assert_eq!(row["backend"], backend);
+        assert_eq!(row["valid"], true, "{row}");
+        for flag in ["volume", "bbox", "orientation"] {
+            assert_eq!(row[flag], false, "{flag}: {row}");
+        }
+        assert!(row["face_types"].is_null(), "{row}");
+        let outputs = row["outputs"].as_array().expect("per-output details");
+        assert_eq!(outputs.len(), 6, "{row}");
+        let error = row["error"].as_str().unwrap_or_default();
+        assert!(!error.contains("invalid or missing volume"), "{error}");
+        assert_eq!(row["turns"], 1);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build123d_result_must_be_one_solid() {
     // FAKE_AGENT_SOLIDS sets the solid count in the fake build123d measurement;
     // `none` leaves the count out. Volume, bbox and faces still match the cube.
