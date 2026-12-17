@@ -233,3 +233,27 @@ fn non_number_argument() {
     let e = err("result = box(1, 1, 1).move(floor(true), 0, 0)");
     assert_mentions(&e, &["floor", "number"]);
 }
+
+// ---- review checks ----------------------------------------------------------------------
+
+#[test]
+fn tiny_negative_angle_is_near_zero_degrees() {
+    // 0.3 − 0.1·3 = −5.6e-17 in f64: an angle of about 0°, so sin ≈ 0, cos ≈ 1, tan ≈ 0.
+    let a = "(0.3 - 0.1 * 3)";
+    assert_num(&format!("sin({a})"), 0.0);
+    assert_num(&format!("cos({a})"), 1.0);
+    assert_num(&format!("tan({a})"), 0.0);
+}
+
+#[test]
+fn round_of_a_huge_number_stays_finite() {
+    // 1e300 is already a whole number at 15 digits: round returns it, ratio 1 → unit box.
+    let v = metrics("result = box(round(1e300, 15) / 1e300, 1, 1)").volume;
+    assert!((v - 1.0).abs() < 1e-9, "volume {v}, expected 1");
+}
+
+#[test]
+fn round_of_a_non_shape_names_the_number_function() {
+    let e = err("result = box(1, 1, 1).move(round(true), 0, 0)");
+    assert_mentions(&e, &["round", "number"]);
+}
