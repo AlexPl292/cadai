@@ -110,6 +110,8 @@ enum Kind {
     Items,
     /// A string like `"arc"`.
     Str,
+    /// A 3D sweep path: a `path3d(...)` value or its list of 3D points and arcs.
+    Path3,
 }
 
 #[derive(Clone, Copy)]
@@ -211,6 +213,10 @@ enum Op {
     Revolve,
     Revolution,
     Groove,
+    Path3d,
+    Sweep,
+    SweepAdd,
+    SweepCut,
     Shell,
     Draft,
     Hole,
@@ -276,6 +282,7 @@ const REV_ORIGIN: Param = p(
     Kind::Vec3,
     Default::Vec3([0.0, 0.0, 0.0]),
 );
+const SWEEP_PATH: Param = p(&["path", "spine", "along", "route"], Kind::Path3, REQ);
 // Distance and corner join of `offset2d` and `inset`.
 const OFFSET_DISTANCE: Param = p(&["distance", "d", "amount", "by"], Kind::Num, REQ);
 const OFFSET_KIND: Param = p(&["kind", "join", "corners"], Kind::Str, Default::Absent);
@@ -626,6 +633,26 @@ const BUILTINS: &[Builtin] = &[
         names: &["groove", "revolve_cut", "cut_revolve"],
         params: &[SHAPE, PROFILE, REV_ANGLE, REV_AXIS, REV_ORIGIN],
         op: Op::Groove,
+    },
+    Builtin {
+        names: &["path3d", "path_3d", "spine", "sweep_path", "polyline3d"],
+        params: &[p(&["points", "pts", "segments"], Kind::Path3, REQ)],
+        op: Op::Path3d,
+    },
+    Builtin {
+        names: &["sweep", "pipe", "swept"],
+        params: &[PROFILE, SWEEP_PATH],
+        op: Op::Sweep,
+    },
+    Builtin {
+        names: &["sweep_add", "pipe_add", "add_sweep"],
+        params: &[SHAPE, PROFILE, SWEEP_PATH],
+        op: Op::SweepAdd,
+    },
+    Builtin {
+        names: &["sweep_cut", "pipe_cut", "cut_sweep"],
+        params: &[SHAPE, PROFILE, SWEEP_PATH],
+        op: Op::SweepCut,
     },
     Builtin {
         names: &["shell", "hollow", "shelled"],
@@ -2353,6 +2380,7 @@ impl<K: Kernel> Ev<'_, K> {
                     (_, None) => Ok(Value::Shape(Rc::new(tool))),
                 }
             }
+            Op::Path3d | Op::Sweep | Op::SweepAdd | Op::SweepCut => todo!("T062: sweep"),
             Op::Shell => {
                 let part = a.shape(0)?;
                 let (faces, src, faces_pos) = a.faces(1)?;
@@ -3474,6 +3502,10 @@ impl<S> Args<S> {
                 "a list of circles and 2D points like `[circle(20), circle(8, at=[80, 0])]`"
             }
             Kind::Str => "a string like `\"arc\"`",
+            Kind::Path3 => {
+                "a 3D path like `path3d([[0, 0, 0], [0, 0, 15], arc([2.93, 0, 22.07], [10, 0, \
+                 25])])`"
+            }
         };
         err(
             pos,

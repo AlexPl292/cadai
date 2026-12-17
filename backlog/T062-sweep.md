@@ -1,7 +1,7 @@
 ---
 id: T062
 title: Sweep a profile along a path
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
@@ -31,5 +31,38 @@ align by hand. build123d `sweep()`, CadQuery `sweep()` and FreeCAD Sweep are the
 - `cad spec` and the modeling skill mention it.
 
 ## Research
+- Path: a new builtin `path3d(points)` [path_3d, spine, sweep_path, polyline3d] returns an open
+  3D path value: 3D points and `arc(through, to)` items with 3D points. Reason: `polyline`
+  (alias `path`) closes into a planar face in plane coordinates; a sweep path is open and 3D,
+  so one name for both would mix two value types. `arc` gives a 3D arc when both points have 3
+  numbers. `sweep` also takes the item list directly (`sweep(c, [[0, 0, 0], [0, 0, 15]])`).
+- Kernel: `Kernel::sweep(profile, start, &[PathSegment])` builds the wire (lines,
+  `GC_MakeArcOfCircle`) and sweeps like build123d `Solid.sweep`: `BRepOffsetAPI_MakePipeShell`,
+  `SetMode(false)` (corrected Frenet: the profile keeps its angle to the path, least twist),
+  `Transformed` transitions, `Add(wire, false, false)`, `MakeSolid`; outer wire and each hole
+  wire separately, holes cut from the outer solid. Result validated (`checked`).
+- Probe (build123d, OCCT 8.0.1; `Gauss-Kronrod` volume): circle r 3 along line 15:
+  424.115008 (= 135π); along quarter arc R 10: 444.132198 (= 45π²); line 15 + quarter arc:
+  868.247206; annulus r 3/2 along line 15: 235.619449 (= 75π). Faces analytic (cylinder,
+  torus, plane caps).
+- build123d returns a *valid* solid for two silent-wrong cases, so cadai checks them before
+  the kernel, in the language (it knows the item positions):
+  - sharp corner (line then line at 90°): build123d volume 424.1 = only the first leg.
+    cadai: unit tangents at each join must agree within 1e-6, else an error at the corner
+    item with "round the corner with an `arc`".
+  - profile r 12 along a bend R 10: BRepCheck valid, volume 13892 (self-overlapping).
+    cadai: the profile reach (largest distance from the path start to its boundary) must be
+    below every arc radius; else an error at the arc item. Reach from the profile edges:
+    circle edges |c − p| + r, other edges their end points and bbox corners (conservative:
+    can reject a profile that only just fits).
+- Further checks: path needs a start point and at least one more item; repeated points;
+  collinear arc points; 2D points in `path3d` / 3D arc in `polyline`; profile plane parallel
+  to the path start (|n · t| < 1e-3 sweeps to no volume).
+- Rejected: `BRepOffsetAPI_MakePipe` (sweeps a face in one go, but a different algorithm than
+  the oracle's); pure Frenet (twists on non-planar paths); splines and helices in the path
+  (not needed for `pipe_elbow`; follow-up if a bench case needs them); moving the profile to
+  the path start automatically (build123d does not; an offset profile is a valid use).
+- Edge cases: open profile (polyline not closed → existing error); a closed path (left to
+  the validity check); a path given as a 2D list.
 
 ## Result

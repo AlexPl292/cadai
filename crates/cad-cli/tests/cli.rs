@@ -365,6 +365,22 @@ fn spec_and_skill_describe_spline() {
     }
 }
 
+/// T062: the reference and the modeling skill name `sweep`, its add/cut forms and `path3d`.
+#[test]
+fn spec_and_skill_describe_sweep() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for word in ["sweep(", "sweep_add(", "sweep_cut(", "path3d("] {
+        assert!(spec.contains(word), "spec lacks {word}");
+        assert!(skill.contains(word), "cadai-modeling skill lacks {word}");
+    }
+}
+
 /// T060: the reference and the modeling skill name `slot`, `slot_center`, `regular_polygon`.
 #[test]
 fn spec_and_skill_describe_slot_and_regular_polygon() {

@@ -1,0 +1,6 @@
+# Plate 40 × 30 × 6 with a tube (outer r 3, inner r 2) swept from the top face at (10, 15):
+# straight up 15, a quarter bend of radius 10 toward +X (centre (20, 15, 21)), then 10 along +X.
+top = XY.offset(6)
+ring = circle(3, at=[10, 15], plane=top) - circle(2, at=[10, 15], plane=top)
+route = path3d([[10, 15, 6], [10, 15, 21], arc([20 - 10 * cos(45), 15, 21 + 10 * sin(45)], [20, 15, 31]), [30, 15, 31]])
+result = box(40, 30, 6).sweep_add(ring, route)

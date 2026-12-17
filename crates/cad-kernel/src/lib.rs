@@ -178,6 +178,25 @@ impl Segment {
     }
 }
 
+/// One piece of a 3D sweep path, in global coordinates. Each piece starts where the previous
+/// one ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PathSegment {
+    /// Straight line to the point.
+    Line([f64; 3]),
+    /// Circular arc through `through` to `to`.
+    Arc { through: [f64; 3], to: [f64; 3] },
+}
+
+impl PathSegment {
+    /// End point of the piece.
+    pub fn end(&self) -> [f64; 3] {
+        match *self {
+            PathSegment::Line(to) | PathSegment::Arc { to, .. } => to,
+        }
+    }
+}
+
 /// One end of an edge: the point and the unit tangent along the curve's parameter direction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EdgeEnd {
@@ -360,6 +379,17 @@ pub trait Kernel {
         origin: [f64; 3],
         axis: [f64; 3],
         angle_deg: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Solid swept by the planar face `profile` along the open path that starts at `start`
+    /// and follows `path`. The profile keeps its angle to the path (corrected Frenet frame,
+    /// as build123d `sweep`); holes of the profile stay holes. The caller checks that the
+    /// joins are tangent and that the profile fits the bends; an invalid result is an error.
+    fn sweep(
+        &self,
+        profile: &Self::Shape,
+        start: [f64; 3],
+        path: &[PathSegment],
     ) -> Result<Self::Shape, KernelError>;
 
     /// Hollow copy of the solid `shape`: walls `thickness` thick, offset inward from the
@@ -1080,6 +1110,15 @@ impl Kernel for OcctKernel {
             Ok(ptr) => self.checked(op, ptr),
             Err(e) => Err(user_or_occt_err(op, e, "")),
         }
+    }
+
+    fn sweep(
+        &self,
+        _profile: &OcctShape,
+        _start: [f64; 3],
+        _path: &[PathSegment],
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T062: sweep")
     }
 
     fn shell(
