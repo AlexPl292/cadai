@@ -53,11 +53,25 @@ def load_result(script: Path):
     return result
 
 
+def precise_volume(shape) -> float:
+    """Volume by adaptive Gauss-Kronrod integration to a relative error of 1e-9.
+
+    build123d `shape.volume` uses OCCT's fixed-order integration: exact for analytic
+    faces, but off by ~1e-4 on faces bounded by B-splines.
+    """
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    BRepGProp.VolumePropertiesGK_s(shape.wrapped, props, 1e-9, False, True)
+    return props.Mass()
+
+
 def metrics(shape) -> dict:
     bbox = shape.bounding_box(optimal=True)
     face_types = Counter(f.geom_type.name for f in shape.faces())
     return {
-        "volume": shape.volume,
+        "volume": precise_volume(shape),
         "area": shape.area,
         "bbox": {
             "min": [bbox.min.X, bbox.min.Y, bbox.min.Z],

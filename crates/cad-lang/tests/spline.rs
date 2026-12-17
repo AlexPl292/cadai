@@ -3,10 +3,12 @@
 //! Provenance of expected values:
 //! - analytic: a spline through collinear points is the straight segment, so a rectangle
 //!   with one spline side keeps the area w·h. Pad / pocket add / remove area × depth.
-//! - oracle (build123d 0.x, `oracle/` env, script in the T061 task Research): the face
+//! - oracle (build123d, `oracle/` env, script in the T061 task Research): the face
 //!   bounded by `Line((0, 0), (20, 0))`, `Spline((20, 0), (25, 8), (18, 16), (0, 12),
-//!   tangents=...)` and `Line((0, 12), (0, 0))`, then `make_face()`, `.area`:
-//!   - tangents ((1, 0), (-1, 0)): 316.23573820601354
+//!   tangents=...)` and `Line((0, 12), (0, 0))`, then `make_face()`, area by
+//!   `BRepGProp.SurfaceProperties(face, props, 1e-9)` (converged: same value at eps 1e-6
+//!   and 1e-12; equals Green's theorem ½∮(x dy − y dx) along the spline by Simpson's rule):
+//!   - tangents ((1, 0), (-1, 0)): 316.2288773427338
 //!   - no tangents: 388.18811870490316
 //!   - `Spline((20, 0), (0, 12), tangents=((0, 1), (-1, 0)))`: 205.33333333333331
 //!     (a cubic Hermite piece; = 616/3).
@@ -14,7 +16,7 @@
 use cad_kernel::{GeomKind, Kernel, Metrics, OcctKernel, OcctShape};
 use cad_lang::{eval, LangError, Model};
 
-const AREA_TANGENTS: f64 = 316.235_738_206_013_54;
+const AREA_TANGENTS: f64 = 316.228_877_342_733_8;
 const AREA_FREE: f64 = 388.188_118_704_903_16;
 const AREA_TWO_POINT: f64 = 205.333_333_333_333_31;
 
