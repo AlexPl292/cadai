@@ -5,3 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cxx = "1.0.206"
+
+[build-dependencies]
+cxx-build = "1.0.206"

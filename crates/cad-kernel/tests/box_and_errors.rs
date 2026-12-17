@@ -53,3 +53,18 @@ fn negative_size_is_err() {
         "negative size must be an error"
     );
 }
+
+#[test]
+fn bad_size_error_names_the_argument() {
+    let k = OcctKernel;
+    for (dx, dy, dz, name) in [(-1.0, 3.0, 4.0, "dx"), (1.0, f64::NAN, 4.0, "dy")] {
+        let text = match k.make_box(dx, dy, dz) {
+            Ok(_) => panic!("make_box({dx}, {dy}, {dz}) must be an error"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            text.contains(name) && text.contains("make_box"),
+            "error must name make_box and {name}, got: {text}"
+        );
+    }
+}
