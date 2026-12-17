@@ -1,7 +1,7 @@
 ---
 id: T011
 title: Golden eval parts as .cad files
-status: in-progress
+status: done
 priority: 5
 depends: [T005]
 ---
@@ -23,3 +23,6 @@ The eval parts exercise the language, not the Rust API. Split from T005 (too big
 - Edge cases: syntax error, unknown name, kernel error inside the language (disjoint intersection), one bad part must not stop the others, leftover `model.rs` in the repo.
 
 ## Result
+- Built: `cad_evals::run_suite(root)` evaluates every `evals/parts/<name>/model.cad` with `cad-lang`; no registry. `model.rs` files and `src/parts.rs` removed. Language errors fail only that part, as `model.cad:LINE:COL: <message> Hint: <hint>`. README describes the layout.
+- Numbers: 3/3 parts pass with unchanged `expected.json`; 29 harness checks (14 new or rewritten, all red on the stub); gate ~1.6 s warm.
+- Known limits: no `catch_unwind` around eval (OCCT signals stay T010).

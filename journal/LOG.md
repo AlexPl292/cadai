@@ -65,3 +65,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - test-fix 9fb9c77 proof: the review check required an error for `x = ++…+1` (20000 `+`). Unary `+` is the identity (Python `++1 == 1`) and builds no tree node; the defect was only the stack overflow. The check now asserts no overflow for that input; the two chain inputs still must be errors.
 - Follow-ups: T013 (machine-check the GBNF; renumbered from T012 because commit 52c2fbb took T012 in parallel).
 - Lessons / workflow changes: both test-fixes were over-specified expectations: one ignored placement in an analytic formula, one asserted a specific remedy instead of the absence of the defect. Review phase now says: a review check asserts that the defect is gone, not one chosen fix.
+
+## 2026-12-17 T011 Golden eval parts as .cad files — done
+- Built: registry-free eval runner `run_suite(root)` over `model.cad`; `model.rs` + `parts.rs` removed; README updated.
+- Checks: 14 new or rewritten harness checks, all red on a `todo!()` stub; provenance analytic (error positions counted from the source text; 4000 vs 4000 − 90π) and oracle `expected.json` (unchanged).
+- Gate: green, ~1.6 s warm.
+- Review: 0 findings.
+- Decisions: error line format `model.cad:LINE:COL:` (compiler style). The T004 checks were rewritten for the new API with the same intent; `model_without_part_dir_fails` was dropped (no registry, so no meaning) and `tests/cad_models.rs` (T005) was removed, covered by `suite_passes` and `the_t004_parts_run_from_cad_files`. No expected value or tolerance changed.
+- Lessons / workflow changes: none; the phases fit this task.
