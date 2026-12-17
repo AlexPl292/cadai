@@ -1,7 +1,7 @@
 ---
 id: T023
 title: Export - STEP, STL, GLB
-status: in-progress
+status: done
 priority: 8
 depends: [T008]
 ---
@@ -41,3 +41,12 @@ Edge cases: path not UTF-8, empty parent (current dir), reversed faces (flip win
 face without triangulation (error), mesh tolerance <= 0 or non-finite (error).
 
 ## Result
+- Built: `Kernel::export_step`, `import_step`, `mesh` (+ `Mesh`); `cad_kernel::export::{write_stl,
+  write_glb}`. New OCCT libs: TKMesh, TKXSBase, TKDE, TKDESTEP.
+- Checks: 9 in the test commit + 2 review checks (seen red first). Provenance analytic and
+  oracle build123d (topology counts, `solid_plus_face.step` fixture).
+- Numbers: STEP round trip matches analytic volume/area/bbox within 1e-6; STL/GLB mesh bbox
+  within the 0.01 mm deflection; STL mesh volume within 1 %.
+- Known limits: GLB has no normals (clients compute flat normals); no surface (language,
+  session, CLI) calls export yet — T025 wires it; test outputs go to the temp dir and are not
+  deleted; OCCT message printers are cleared process-wide on the first STEP call.
