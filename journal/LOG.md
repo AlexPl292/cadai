@@ -267,3 +267,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 30 live sessions, isolation, scoring and reporting into T038 to test usage independently. No live benchmark ran.
 - Both synthetic checks failed on the stub first. Gate green, 12/12 evals. Automatic review denied the external CLI launch over repository disclosure risk. A fresh local reviewer ran the gate and found no issues.
 - Retro: documented the local independent review fallback so restricted environments can preserve review without external disclosure.
+
+## 2026-12-17 T036 ModelMania session summaries — done
+- Lowest eligible priority 9 ID. Joined T030 output to T033 scoring by year. Split CLI isolation and publication into T039 for separate adapter verification. No live sessions ran.
+- Two checks failed on the stub. Independent local review identified equal phase counts in the fixture. A third check caught a deliberate duplicate-count mutation. Restored correct counting and passed the gate, 12/12 evals. No workflow changes.
