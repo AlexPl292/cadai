@@ -456,3 +456,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: one line in `eval.rs` was changed with `sed -i`, not the edit tool (third iteration with this slip).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 22/22 evals.
 - Workflow: next-task phase 3 now says to measure oracle values on spline geometry with converged integration and a formula cross-check (cause of test-fix 9855790).
+
+## 2026-12-18 T062 Sweep a profile along a path — done
+- Selection: T062 was the lowest ready task (priority 5). T051 stays blocked: `bench/results/` does not exist.
+- Decision: a new `path3d(points)` value, not 3D points in `polyline` (alias `path`): `polyline` closes into a planar face; a sweep path is open and 3D. `sweep` also takes the item list directly.
+- Built: `sweep`/`sweep_add`/`sweep_cut` over `BRepOffsetAPI_MakePipeShell` with build123d settings (corrected Frenet, transformed transitions, hole wires swept and cut); `Kernel::farthest_distance`.
+- Finding: build123d returns BRepCheck-valid but wrong solids for a sharp path corner (only the first leg, V 424.1) and for a profile r 12 around a bend R 10. cadai rejects both in the language, at the corner / arc item.
+- Checks: 25 language + 1 CLI + golden `tube_elbow_plate` (oracle = analytic to 3e-13). 24 failed first on the `todo!()` stub; the open-profile check passed by design (guard).
+- test-fix d0126a6, proof: (1) `disk_along_a_quarter_arc` drew the disk at z = 0 with the path starting at z = 15; Pappus V = A·R·θ needs the disk centre on the arc, so the disk moves to `XY.offset(15)`; 45π² unchanged. (2) `arc_that_starts_off_tangent_is_an_error` used arc (0,0,15) → (5,0,20) → (10,0,15): circumcentre (5,0,15), so the start tangent is +Z, equal to the line — no kink. The arc now ends at (0,0,25), centre (0,0,20), start tangent +X (90° kink). Position 41 and assertions unchanged.
+- Review: 2 minor, both confirmed. Doc comment of `spline` moved onto `sweep` (fixed; the same slip as T061). Test-fix proof only in the commit (this entry).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 23/23 evals. No workflow changes: both test bugs were hand geometry slips the red run could not show (the stub panics before any value is compared).

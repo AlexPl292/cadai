@@ -1,7 +1,7 @@
 ---
 id: T062
 title: Sweep a profile along a path
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -66,3 +66,17 @@ align by hand. build123d `sweep()`, CadQuery `sweep()` and FreeCAD Sweep are the
   the validity check); a path given as a 2D list.
 
 ## Result
+- Built: `path3d(points)` [path_3d, spine, sweep_path, polyline3d]; `arc` takes 3D points;
+  `sweep(profile, path)` [pipe, swept], `sweep_add` [pipe_add], `sweep_cut` [pipe_cut];
+  path checks in `crates/cad-lang/src/path3.rs`; `Kernel::sweep` (MakePipeShell, build123d
+  settings) and `Kernel::farthest_distance` (profile reach, 1024 samples per edge).
+- Checks: 25 language + 1 CLI + golden `tube_elbow_plate` (build123d, V = 7839.439192 =
+  7200 + 5π(25 + 5π)). 24 failed first on the `todo!()` stub; `open_profile_is_an_error`
+  passed by design (the unclosed polyline fails first).
+- test-fix d0126a6: two checks were wrong (profile off the path start; an "off-tangent" arc
+  that was tangent). Proof in the journal.
+- Review: 2 minor findings, both confirmed and fixed (misplaced doc comment; test-fix proof
+  belongs in the journal).
+- Limits: the reach is measured from the path start, so a profile placed off the path is
+  checked conservatively; no splines or helices in a path; a closed path is left to the
+  validity check.
