@@ -23,6 +23,25 @@ const PHASES: [&str; 2] = ["phase1", "phase2"];
 /// Two answers for the same quantity that differ by more than this (relative) are a disagreement.
 const AGREE_REL: f64 = 0.001;
 
+#[test]
+fn official_2026_results() {
+    let m = manifest();
+    let y = years(&m).iter().find(|y| year_of(y) == 2026).unwrap();
+    // SOLIDWORKS Model Mania 2026 results slide, https://youtu.be/UrFIXB3230w?t=625
+    for (phase, grams) in [("phase1", 300.90), ("phase2", 248.21)] {
+        assert!(answers(y, phase).iter().any(|a| {
+            a["quantity"] == "mass"
+                && a["value"] == grams
+                && a["unit"] == "g"
+                && a["provenance"] == "official"
+                && a["source"] == "https://youtu.be/UrFIXB3230w"
+                && a["where"].as_str().unwrap_or_default().contains("10:25")
+        }));
+        assert_eq!(y["benchmark_ready"][phase], true);
+    }
+    assert_eq!(y["status"], "complete");
+}
+
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
