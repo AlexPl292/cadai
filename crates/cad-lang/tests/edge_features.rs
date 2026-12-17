@@ -139,3 +139,34 @@ fn bad_radius_is_an_error() {
     let e = err(&format!("{BLOCK}r = b.fillet(b, 3)\n"));
     assert!(e.message.contains("edges"), "{e}");
 }
+
+// Review checks.
+
+#[test]
+fn selection_of_another_part_names_both_parts() {
+    let e = err(&format!(
+        "{BLOCK}c = box(5, 5, 5)\nr = b.fillet(c.edges(\"|Z\"), 1)\n"
+    ));
+    assert!(e.message.contains("`c`"), "names the selection's part: {e}");
+    assert!(e.message.contains("`b`"), "names the changed part: {e}");
+}
+
+#[test]
+fn selection_in_the_part_slot_gives_no_misleading_error() {
+    // The radius is given, so the error (if any) must not say it is missing.
+    let src = format!("{BLOCK}r = fillet(b.edges(\"|Z\"), 3)\n");
+    if let Err(e) = eval(&OcctKernel, &src) {
+        assert!(!e.message.contains("missing"), "{e}");
+    }
+    // Two arguments written, so the error must not count four.
+    let e = err(&format!("{BLOCK}r = b.edges(\"|Z\").fillet(b, 3)\n"));
+    assert!(!e.message.contains("got 4"), "{e}");
+}
+
+#[test]
+fn failure_advice_is_given_once_and_does_not_conflict() {
+    let e = err("b = box(10, 10, 10)\nround = b.fillet(b.edges(), 6)\n");
+    let text = format!("{} {}", e.message, e.hint).to_lowercase();
+    assert_eq!(text.matches("smaller").count(), 1, "{e}");
+    assert!(!text.contains("too small"), "{e}");
+}

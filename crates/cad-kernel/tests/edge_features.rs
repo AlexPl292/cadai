@@ -176,3 +176,12 @@ fn invalid_arguments_are_errors() {
     assert!(K.chamfer(&b, &[], 1.0, "").is_err());
     assert!(K.chamfer(&b, &[12], 1.0, "").is_err());
 }
+
+// Review check: a too-large fillet is not blamed on tiny sizes.
+#[test]
+fn too_large_fillet_message_does_not_blame_small_sizes() {
+    let b = K.make_box(10.0, 10.0, 10.0).unwrap();
+    let all: Vec<usize> = (0..K.edges(&b).unwrap().len()).collect();
+    let e = K.fillet(&b, &all, 6.0, "").err().unwrap();
+    assert!(!e.message.contains("too small"), "{e}");
+}
