@@ -91,8 +91,9 @@ fn disk_along_a_straight_path() {
 
 #[test]
 fn disk_along_a_quarter_arc() {
+    // The disk lies on the path start (z = 15), so its centre follows the arc (Pappus).
     let m = metrics(&format!(
-        "s = sweep(circle(3), path3d([[0, 0, 15], {BEND}]))\n"
+        "s = sweep(circle(3, plane=XY.offset(15)), path3d([[0, 0, 15], {BEND}]))\n"
     ));
     assert_close(m.volume, 45.0 * PI * PI);
 }
@@ -215,9 +216,10 @@ fn sharp_corner_is_an_error() {
 
 #[test]
 fn arc_that_starts_off_tangent_is_an_error() {
-    // The line runs +Z, the arc starts toward +X.
+    // The line runs +Z. The arc's circle has its centre at (0, 0, 20), right above the
+    // join, so the arc starts toward +X.
     let src =
-        "s = sweep(circle(3), path3d([[0, 0, 0], [0, 0, 15], arc([5, 0, 20], [10, 0, 15])]))\n";
+        "s = sweep(circle(3), path3d([[0, 0, 0], [0, 0, 15], arc([5, 0, 20], [0, 0, 25])]))\n";
     let e = err(src);
     assert_eq!((e.line, e.col), (1, 41), "{e}");
     assert_mentions(&e, &["corner", "tangent"]);
