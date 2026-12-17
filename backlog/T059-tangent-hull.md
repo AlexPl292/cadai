@@ -1,7 +1,7 @@
 ---
 id: T059
 title: Tangent outline of circles (hull)
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
@@ -30,5 +30,23 @@ part with no error. A convex hull of circles and points gives this outline direc
 - `cad spec` and the modeling skill mention it.
 
 ## Research
+- Approach: compute the hull in Rust as a closed path (`Segment::Line` + `Segment::Arc`) and
+  build it with `Kernel::make_profile`. No new kernel call. A circle item is recognised from
+  `Kernel::edges`: one full `circle` edge gives centre and radius. A point is a disk of
+  radius 0.
+- Algorithm: gift wrapping over disks. Drop disks inside another disk (equal ones: keep the
+  first). Start at the disk with the smallest x − r, travel direction −Y. From the current
+  disk, each other disk gives one outer tangent with the hull on the left (normal
+  n = a·u + b·u⊥right, a = (r1 − r2)/d); keep tangents with every disk on the left; take the
+  smallest left turn, on a tie the farthest disk (collinear disks are skipped). A disk may
+  appear twice on the hull (big disk between two small ones), so stop when the first tangent
+  comes back, not when the first disk comes back. Arcs: from the arrival to the departure
+  normal, through the mid angle.
+- Plane: every circle on one plane (same rule as the T058 booleans); points are in the
+  coordinates of that plane; `plane=` (default XY) when no circle is given.
+- Errors at the call name: fewer than 2 items, no area (only points, all on one line, or one
+  point). At the item: a profile that is not one full circle, a non-2D point, another plane.
+- Rejected: build123d's way (`make_hull` in Python, not available in Rust); OCCT has no
+  hull of circles; a polygon hull of sampled points (wrong arcs, many edges).
 
 ## Result

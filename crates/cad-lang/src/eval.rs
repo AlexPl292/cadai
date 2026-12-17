@@ -92,6 +92,8 @@ enum Kind {
     Points,
     /// A 2D point `[x, y]` or a list of them.
     Points2,
+    /// A list of circle profiles and 2D points (`hull`).
+    Items,
     /// A string like `"arc"`.
     Str,
 }
@@ -183,6 +185,7 @@ enum Op {
     Outline,
     Offset2d,
     Inset,
+    Hull,
     Fillet2d,
     Extrude,
     Pad,
@@ -478,6 +481,14 @@ const BUILTINS: &[Builtin] = &[
         names: &["inset"],
         params: &[PROFILE, OFFSET_DISTANCE, OFFSET_KIND],
         op: Op::Inset,
+    },
+    Builtin {
+        names: &["hull", "convex_hull", "belt"],
+        params: &[
+            p(&["items", "circles", "points", "shapes"], Kind::Items, REQ),
+            p(&["plane", "on", "workplane"], Kind::Plane, Default::Absent),
+        ],
+        op: Op::Hull,
     },
     Builtin {
         names: &["fillet2d", "fillet_2d", "sketch_fillet", "round_corners"],
@@ -1850,6 +1861,7 @@ impl<K: Kernel> Ev<'_, K> {
                 })?;
                 Ok(Value::Profile(Rc::new(face), pl))
             }
+            Op::Hull => todo!("T059 hull"),
             Op::Fillet2d => {
                 let (face, pl) = a.profile(0)?;
                 let r = a.num(1)?;
@@ -3070,6 +3082,9 @@ impl<S> Args<S> {
             }
             Kind::Points => "a list of 2D points like `[[0, 0], [10, 0], [0, 5]]`",
             Kind::Points2 => "a 2D point like `[20, 20]` or a list of them",
+            Kind::Items => {
+                "a list of circles and 2D points like `[circle(30), circle(12.5, at=[125, 0])]`"
+            }
             Kind::Str => "a string like `\"arc\"`",
         };
         err(

@@ -332,6 +332,23 @@ fn spec_and_skill_describe_mirror_and_patterns() {
     );
 }
 
+/// T059: the reference and the modeling skill name `hull` and its aliases.
+#[test]
+fn spec_and_skill_describe_hull() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    assert!(spec.contains("hull("), "spec lacks hull(");
+    assert!(skill.contains("hull("), "cadai-modeling skill lacks hull(");
+    for alias in ["convex_hull", "belt"] {
+        assert!(spec.contains(alias), "spec lacks the alias {alias}");
+    }
+}
+
 /// T058: the reference and the modeling skill name profile booleans and `fillet2d`.
 #[test]
 fn spec_and_skill_describe_profile_booleans_and_fillet2d() {
