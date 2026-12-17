@@ -1,7 +1,7 @@
 ---
 id: T067
 title: Surface area never hangs on fillet blend faces
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---

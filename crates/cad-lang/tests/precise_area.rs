@@ -67,6 +67,30 @@ fn planar_spline_face_area_matches_greens_theorem() {
     assert_rel((2.0 * a1 - a2) / 2.0, AREA_TANGENTS, 1e-7);
 }
 
+/// T067: plate, boss and a sloped rib with a near-full round, then fillet 2 on the rest of
+/// the rib. A blend face of the second fillet made `metrics` run for minutes (area
+/// integration with no work budget). The same part built in build123d is the fixture of
+/// `cad-kernel/tests/area_budget.rs`, which checks the area value.
+const BLEND_RIB: &str = "\
+base = box(60, 30, 5)
+rib = extrude(polygon([[5, 5], [56, 22], [56, 5]], plane=XZ), 4, symmetric=true).move(0, 15, 0)
+b = base + rib + cylinder(10, 20).move(60, 15, 5)
+rt = b.fillet(b.edges(created_by=rib, min_length=40, min_z=6), 1.999)
+result = rt.fillet(rt.edges(created_by=rib) - rt.edges(created_by=rt), 2)
+";
+
+#[test]
+fn blend_rib_metrics_finish_in_time() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(metrics(BLEND_RIB));
+    });
+    let m = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("eval and metrics of the blend rib did not finish in 10 s");
+    assert!(m.area > 0.0);
+}
+
 #[test]
 fn analytic_solids_keep_their_area() {
     // Guard for "analytic parts keep their values": passes before and after T064.
