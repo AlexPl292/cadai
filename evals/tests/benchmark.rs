@@ -36,6 +36,16 @@ fn missing_volume_reports_source() {
 }
 
 use serde_json::Value;
+
+#[test]
+fn malformed_reference_names_field() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    // A zero-width enclosing box has zero volume.
+    for (file, field) in [("empty.json", "volume"), ("flat.json", "bbox")] {
+        let error = cad_evals::load_reference(&root.join(file)).err().unwrap();
+        assert!(error.contains(file) && error.contains(field), "{error}");
+    }
+}
 use std::{collections::HashSet, fs, path::Path};
 
 #[test]
