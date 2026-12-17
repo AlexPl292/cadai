@@ -548,7 +548,7 @@
     {
       "year": 2021,
       "status": "partial",
-      "status_reason": "Virtual event, single phase: asks only for the factor of safety (no mass). No official answer found in text.",
+      "status_reason": "Single phase asks only for the factor of safety. No mass or volume found in the sampled solution frames.",
       "benchmark_ready": {"phase1": false, "phase2": false},
       "units": {"length": "mm", "mass": null},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
@@ -561,7 +561,10 @@
       },
       "answers": {"phase1": [], "phase2": []},
       "other_answers": {
-        "phase1": [{"quantity": "factor_of_safety", "value": 3.3, "provenance": "community", "source": "https://kirillknyshev.webflow.io/work/model-mania", "where": "personal page, says it matched the solution video"}],
+        "phase1": [
+          {"quantity": "factor_of_safety", "value": 3.3, "provenance": "official", "source": "https://www.youtube.com/watch?v=qWKEk5rGo-4", "where": "Minimum FOS annotation at 07:23"},
+          {"quantity": "factor_of_safety", "value": 3.3, "provenance": "community", "source": "https://kirillknyshev.webflow.io/work/model-mania", "where": "personal page, says it matched the solution video"}
+        ],
         "phase2": []
       },
       "disagreements": [],
