@@ -1,0 +1,1 @@
+Bend a solid Ø6 mm round bar. Its centerline runs straight from (10,-15,0) to (10,0,0), then follows a tangent quarter circle of radius 10 around Z to (0,10,0). Use flat ends perpendicular to the path. Coordinates in mm.

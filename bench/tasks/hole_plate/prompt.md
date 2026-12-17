@@ -1,0 +1,1 @@
+Make a plate from (0,0,0) to (80,50,12). Drill vertically from the top at XY (20,25) Ø6.6 through with Ø11 counterbore 6.4 deep, at (60,25) Ø6 through with Ø12 countersink of 90° included angle, and at (40,25) Ø5 blind 8 deep. From (40,0,6) drill Ø4 along +Y for 15. Use flat blind bottoms. Dimensions in mm.

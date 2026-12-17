@@ -1,0 +1,1 @@
+Make an open-top tray with outer bounds (0,0,0) to (60,40,25) mm. Round the outside vertical corners to R5 mm. Use a uniform inward thickness of 2 mm including the floor. Leave the rim and bottom edges sharp.

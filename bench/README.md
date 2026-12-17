@@ -7,6 +7,7 @@ Each task: `bench/tasks/<name>/`
 - `reference.json` — expected values with provenance and tolerance. External oracle: never derived from cadai.
 
 Tasks:
+- Run in `tasks/order.txt` order, from primitives through multi-feature parts to the mount. Give the agent only the prompt. For single solids use mm, relative volume tolerance 1e-6, absolute bbox tolerance 1e-5 mm per coordinate and exact surface counts. An `oracle` field resolves relative to reference.json to the build123d measurement beside its oracle.py. Primitive references include their formulas.
 - `speaker-wall-mount` — hard, real: tilted wedge with plane cut, peg with countersunk head, countersunk screw holes, recesses on a tilted face, fillets, shell open to the wall, embossed decor, mirrored variants, STL export. Owner-provided reference.
 
 Datasets:

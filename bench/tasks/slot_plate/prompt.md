@@ -1,0 +1,1 @@
+Make a 60 × 30 plate centered on Z with X the long direction, from Z=0 to 8. Add a centered Ø16 boss rising 10 above the plate. Mill a 4-deep slot into the plate from above with R4 semicircular ends centered at XY (15,0) and (25,0). Dimensions in mm.

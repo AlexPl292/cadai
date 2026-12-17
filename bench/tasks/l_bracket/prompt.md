@@ -1,0 +1,1 @@
+Make an angle bracket spanning Y=-10 to 10. In XZ the foot runs from (0,0) to (40,5) and upright from (0,0) to (5,30). Drill through the foot along Z at XY (25,0) Ø8 and through the upright along X at YZ (0,20) Ø6. Dimensions in mm.

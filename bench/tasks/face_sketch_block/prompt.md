@@ -1,0 +1,1 @@
+Make a block from (0,0,0) to (60,40,20). Add a vertical Ø16 boss rising 10 above the top at XY (20,20). Remove a rectangular pocket from (52,15,5) to (60,25,12) on the +X side. Drill Ø6 through along Y at X=10, Z=10. Dimensions in mm.

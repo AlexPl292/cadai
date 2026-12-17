@@ -2,6 +2,66 @@ use serde_json::Value;
 use std::{collections::HashSet, fs, path::Path};
 
 #[test]
+fn benchmark_progression_and_primitive_formulas() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench/tasks");
+    // Increasing construction demands, with arbitrary order within a tier.
+    let tiers = [
+        "stock pin",
+        "chamfered_block plate_with_holes rounded_block filleted_plate flanged_bushing",
+        "shelled_box slot_plate l_bracket pipe_elbow stepped_shaft",
+        "face_sketch_block hole_plate",
+        "speaker-wall-mount",
+    ];
+    let mut last = 0;
+    for name in fs::read_to_string(root.join("order.txt")).unwrap().lines() {
+        let tier = tiers
+            .iter()
+            .position(|group| group.split_whitespace().any(|part| part == name))
+            .unwrap();
+        assert!(tier >= last, "{name}");
+        last = tier;
+        if name == "speaker-wall-mount" {
+            continue;
+        }
+        let dir = root.join(name);
+        let prompt = fs::read_to_string(dir.join("prompt.md")).unwrap();
+        let numbers = prompt
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|s| !s.is_empty());
+        assert!(prompt.contains("mm") && numbers.count() >= 2, "{name}");
+        let r: Value =
+            serde_json::from_slice(&fs::read(dir.join("reference.json")).unwrap()).unwrap();
+        if tier != 0 {
+            assert_eq!(
+                r["oracle"],
+                format!("../../../evals/parts/{name}/expected.json")
+            );
+            continue;
+        }
+        assert!(!r["provenance"].as_str().unwrap().trim().is_empty());
+        // Rectangular stock and radius-5 cylinder from the dimensioned prompts.
+        let (volume, min, max, faces) = match name {
+            "stock" => (
+                30.0 * 20.0 * 10.0,
+                [0, 0, 0],
+                [30, 20, 10],
+                serde_json::json!({"PLANE":6}),
+            ),
+            "pin" => (
+                std::f64::consts::PI * 25.0 * 20.0,
+                [-5, -5, 0],
+                [5, 5, 20],
+                serde_json::json!({"PLANE":2,"CYLINDER":1}),
+            ),
+            _ => unreachable!(),
+        };
+        assert!((r["volume"].as_f64().unwrap() - volume).abs() < 1e-10);
+        assert_eq!(r["bbox"], serde_json::json!({"min":min,"max":max}));
+        assert_eq!(r["face_types"], faces);
+    }
+}
+
+#[test]
 fn dimensioned_benchmark_with_independent_references() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench/tasks");
     let order = fs::read_to_string(root.join("order.txt")).expect("benchmark difficulty order");
