@@ -304,3 +304,43 @@ fn invalid_plane_is_an_error() {
     assert_mentions(&e, &["perpendicular", "parallel"]);
     err("pl = plane(normal=[0, 0, 0])\n");
 }
+
+// ---- review checks ----------------------------------------------------------------------
+
+#[test]
+fn pocket_that_removes_nothing_is_not_silently_accepted() {
+    // Through pocket beside the part.
+    let e = err(&format!(
+        "{PLATE}r = plate.pocket(circle(4, at=[200, 0], plane=XY.offset(8)), through=true)\n"
+    ));
+    assert_eq!(e.line, 2);
+    // Blind pocket that cuts only air above the part.
+    let e = err(&format!(
+        "{PLATE}r = plate.pocket(circle(4, plane=XY.offset(8)), -3)\n"
+    ));
+    assert_eq!(e.line, 2);
+}
+
+#[test]
+fn path_that_touches_itself_is_reported_at_the_profile() {
+    let e = err(
+        "p = polygon([[0, 0], [10, 0], [10, 10], [0, 0], [-10, 0], [-10, -10]])\n\
+         s = p.extrude(1)\n",
+    );
+    assert_eq!(e.line, 1, "{e}");
+    assert_mentions(&e, &["touches itself", "self-intersect", "twice"]);
+}
+
+#[test]
+fn circle_error_hint_is_about_the_circle() {
+    let e = err("p = circle(-1)\n");
+    assert!(!e.hint.contains("polyline"), "unrelated hint: {}", e.hint);
+}
+
+#[test]
+fn bad_list_item_is_reported_at_the_item() {
+    let e = err("p = polygon([[0, 0], [1, 0], [0, 1, 0]])\n");
+    assert_eq!((e.line, e.col), (1, 30), "{e}");
+    let e = err("p = polygon([[0, 0], [10, 0], arc([5, 5], [0, 0])])\n");
+    assert_eq!((e.line, e.col), (1, 31), "{e}");
+}
