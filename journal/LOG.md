@@ -73,3 +73,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 0 findings.
 - Decisions: error line format `model.cad:LINE:COL:` (compiler style). The T004 checks were rewritten for the new API with the same intent; `model_without_part_dir_fails` was dropped (no registry, so no meaning) and `tests/cad_models.rs` (T005) was removed, covered by `suite_passes` and `the_t004_parts_run_from_cad_files`. No expected value or tolerance changed.
 - Lessons / workflow changes: none; the phases fit this task.
+
+## 2026-12-17 T007 Semantic, stable selectors (topological naming) — done
+- Built: kernel face/edge descriptors + tags propagated by OCCT history; `cad-core::select` (CadQuery-style strings + keyword filters); language string literals and `faces/edges/face/edge`; primitives tagged with their statement name.
+- Checks: 23 in the test commit + 2 from review (seen red first); provenance analytic.
+- Gate: green, ~9–11 s (C++ rebuild).
+- Review: 2 minor findings, both fixed with checks: (1) a flush cutter left the hole circle tagged only `bore` (no `Generated` edge from the plate face), so tags depended on an invisible detail; now every edge also inherits the tags of its faces. (2) `"%"` gave "unknown geometry type ``"; now "is not a selector".
+- Decisions: CadQuery string selectors (LLMs know them) over bare words (collide with variables); `created_by=<name>` takes the bare statement name without evaluating it; extreme filters apply after all others; selector logic in `cad-core`, tags in the kernel.
+- Lessons / workflow changes: none; the phases fit. A `perl -0pi` edit with `|` delimiters mangled a file (`\|` became alternation) — edit with the Edit tool, as AGENTS.md says.
