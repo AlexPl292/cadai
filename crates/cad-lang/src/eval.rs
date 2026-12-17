@@ -110,6 +110,17 @@ const UNION_HINT: &str = "Move one operand so that the two share a face (overlap
                           several parts, add them in an order where each step touches the \
                           result so far.";
 
+const CUT_HINT: &str = "The cut leaves pieces that do not share a face. Check the second \
+                        operand's size and position (`.move(...)` offsets against the part's \
+                        sizes) so that material remains around it. For separate parts, build \
+                        each in its own statement.";
+
+const INTERSECT_HINT: &str = "The intersection keeps only the shared volume, and that volume \
+                              is in pieces that do not share a face. Make the second operand \
+                              cover the material that connects them (check its size and \
+                              position, i.e. the `.move(...)` offsets). For separate parts, build each in its own \
+                              statement.";
+
 const PLANE_XY: Plane = Plane {
     origin: [0.0; 3],
     x_dir: [1.0, 0.0, 0.0],
@@ -850,12 +861,13 @@ impl<K: Kernel> Ev<'_, K> {
                 self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
             }
             (BinOp::Sub | BinOp::And, Value::Shape(x), Value::Shape(y)) => {
-                let (name, r) = match op {
-                    BinOp::Sub => ("difference", self.k.difference(x, y)),
-                    _ => ("intersection", self.k.intersection(x, y)),
+                let (name, r, hint) = match op {
+                    BinOp::Sub => ("difference", self.k.difference(x, y), CUT_HINT),
+                    _ => ("intersection", self.k.intersection(x, y), INTERSECT_HINT),
                 };
-                r.map(|s| Value::Shape(Rc::new(s)))
-                    .map_err(|e| kernel_err(pos, &format!("`{sym}` ({name})"), e))
+                let what = format!("`{sym}` ({name})");
+                let r = r.map_err(|e| kernel_err(pos, &what, e))?;
+                self.not_split(pos, &what, x, r, hint)
             }
             (BinOp::Mul | BinOp::Div, Value::Shape(_), _)
             | (BinOp::Mul | BinOp::Div, _, Value::Shape(_)) => Err(err(
@@ -1312,8 +1324,17 @@ impl<K: Kernel> Ev<'_, K> {
                 &*a.shape(1)?,
                 UNION_HINT,
             ),
-            Op::Difference => shape(k.difference(&*a.shape(0)?, &*a.shape(1)?)),
-            Op::Intersection => shape(k.intersection(&*a.shape(0)?, &*a.shape(1)?)),
+            Op::Difference | Op::Intersection => {
+                let (x, y) = (a.shape(0)?, a.shape(1)?);
+                let what = format!("`{fname}`");
+                let (r, hint) = if op == Op::Difference {
+                    (k.difference(&x, &y), CUT_HINT)
+                } else {
+                    (k.intersection(&x, &y), INTERSECT_HINT)
+                };
+                let r = r.map_err(|e| kernel_err(a.call, &what, e))?;
+                self.not_split(a.call, &what, &x, r, hint)
+            }
             Op::Fillet | Op::Chamfer => {
                 let part = a.shape(0)?;
                 let (edges, src, edges_pos) = a.edges(1)?;
@@ -1546,6 +1567,9 @@ impl<K: Kernel> Ev<'_, K> {
                     "Check the profile position (`at=`, plane origin) and the cut \
                      direction: a pocket cuts against the plane normal; a negative depth \
                      cuts along it.",
+                    "The pocket cuts the part in two: use a smaller depth (not \
+                     `through=true`), or change the profile size and position so that material \
+                     remains beside it.",
                 )
             }
             Op::Revolve | Op::Revolution | Op::Groove => {
@@ -1579,6 +1603,9 @@ impl<K: Kernel> Ev<'_, K> {
                         "the revolved profile",
                         "Check the profile position: it must overlap the part's material \
                          when turned about the axis (radius = distance from the axis).",
+                        "The groove cuts the part in two: make it shallower (its depth = how \
+                         far the profile reaches toward the axis) or change its position and \
+                         width so that material remains around the axis.",
                     ),
                     (_, Some(part)) => self.fuse_connected(
                         a.call,
@@ -1597,21 +1624,27 @@ impl<K: Kernel> Ev<'_, K> {
                 let (faces, src, faces_pos) = a.faces(1)?;
                 self.same_part(fname, &part, &src, faces_pos)?;
                 let t = a.num(2)?;
-                k.shell(&part, &faces.indices, t, &self.stmt)
-                    .map(|s| Value::Shape(Rc::new(s)))
-                    .map_err(|e| {
-                        err(
-                            a.call,
-                            format!(
-                                "`shell` in `{}` failed with the open {}: {e}",
-                                self.stmt,
-                                describe_selection(&faces)
-                            ),
-                            "Use a thickness well below half the smallest wall-to-wall size, \
+                let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
+                    err(
+                        a.call,
+                        format!(
+                            "`shell` in `{}` failed with the open {}: {e}",
+                            self.stmt,
+                            describe_selection(&faces)
+                        ),
+                        "Use a thickness well below half the smallest wall-to-wall size, \
                              and open faces of this part, e.g. \
                              `part.faces(\">Z\").shell(2)`. Nothing was changed.",
-                        )
-                    })
+                    )
+                })?;
+                self.not_split(
+                    a.call,
+                    "`shell`",
+                    &part,
+                    walls,
+                    "The remaining walls do not share a face: open fewer faces so that the \
+                     kept faces stay connected.",
+                )
             }
             Op::Hole => self.hole(a),
             Op::Sqrt => {
@@ -1927,6 +1960,8 @@ impl<K: Kernel> Ev<'_, K> {
                     "Put `at` on the selected face, inside the part's material and not on an \
                      earlier hole of the same call; the hole goes against the face's outward \
                      normal.",
+                    "The hole cuts the part in two: use a smaller diameter, or move its \
+                     position (`at`) so that material remains around it.",
                 )
                 .map_err(|mut e| {
                     e.line = ppos.line;
@@ -1982,8 +2017,8 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(Rc::new(fused)))
     }
 
-    /// `part − tool`; an error if that removes nothing. `tool_desc` names the tool in the
-    /// message.
+    /// `part − tool`; an error if that removes nothing (`hint`) or splits the part
+    /// (`split_hint`). `tool_desc` names the tool in the message.
     fn cut_some(
         &self,
         a: &Args<K::Shape>,
@@ -1991,6 +2026,7 @@ impl<K: Kernel> Ev<'_, K> {
         tool: &K::Shape,
         tool_desc: &str,
         hint: &str,
+        split_hint: &str,
     ) -> Result<Value<K::Shape>, LangError> {
         let k = self.k;
         let what = format!("`{}`", a.b.names[0]);
@@ -2011,7 +2047,39 @@ impl<K: Kernel> Ev<'_, K> {
                 hint,
             ));
         }
-        Ok(Value::Shape(Rc::new(cut)))
+        self.not_split(a.call, &what, part, cut, split_hint)
+    }
+
+    /// `result` of a cut on `part`; an error if it has more solids than `part`, i.e. the cut
+    /// split the part. `what` names the operation, `hint` says what to change.
+    fn not_split(
+        &self,
+        pos: Pos,
+        what: &str,
+        part: &K::Shape,
+        result: K::Shape,
+        hint: &str,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let solids = |s: &K::Shape| {
+            self.k
+                .metrics(s)
+                .map(|m| m.solids)
+                .map_err(|e| kernel_err(pos, what, e))
+        };
+        let (before, after) = (solids(part)?, solids(&result)?);
+        if after > before {
+            return Err(err(
+                pos,
+                format!(
+                    "{what} in `{}` splits the part into {after} separate solids (or leaves \
+                     pieces that touch only along an edge or at a point). One part must be one \
+                     connected solid.",
+                    self.stmt
+                ),
+                hint,
+            ));
+        }
+        Ok(Value::Shape(Rc::new(result)))
     }
 
     /// Wraps a built profile face, or reports why the profile is invalid.

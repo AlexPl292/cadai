@@ -45,7 +45,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      intersection(a, b) [intersect, common]
      One part is one connected solid: union, +, pad and revolution give an error when the
      operands do not touch (or touch only along an edge or at a point), i.e. when the result
-     has more solids than either operand.
+     has more solids than either operand. A cut that splits the part is an error too:
+     -, difference, &, intersection, pocket, groove, hole and shell give an error when the
+     result has more solids than the part (pieces that touch only along an edge or at a
+     point count as separate).
    Edge features (edges = a selection of edges of the same part; faces they create get the
    statement name as tag, so `created_by=<name>` selects them):
      fillet(part, edges, radius)     [round]   part.edges("|Z").fillet(3)
