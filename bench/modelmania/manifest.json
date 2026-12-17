@@ -633,10 +633,10 @@
     },
     {
       "year": 2025,
-      "status": "partial",
-      "status_reason": "Drawings available; answers only in the solution video, not reached.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
-      "units": {"length": "mm", "mass": null},
+      "status": "complete",
+      "status_reason": "Both drawings and official Mass Properties dialogs available.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
+      "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
         "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
@@ -646,7 +646,16 @@
         ],
         "solution_videos": ["https://youtu.be/kMMrqlKi_zk"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 2691.85, "unit": "g", "provenance": "official", "source": "https://youtu.be/kMMrqlKi_zk", "where": "Mass Properties at 07:43"},
+          {"quantity": "volume", "value": 345108.85, "unit": "mm^3", "provenance": "official", "source": "https://youtu.be/kMMrqlKi_zk", "where": "Mass Properties at 07:43"}
+        ],
+        "phase2": [
+          {"quantity": "mass", "value": 2483.33, "unit": "g", "provenance": "official", "source": "https://youtu.be/kMMrqlKi_zk", "where": "Mass Properties at 10:50"},
+          {"quantity": "volume", "value": 318375.44, "unit": "mm^3", "provenance": "official", "source": "https://youtu.be/kMMrqlKi_zk", "where": "Mass Properties at 10:50"}
+        ]
+      },
       "disagreements": [],
       "notes": [
         "The Phase 2 sheet leaves MATERIAL blank; Phase 1 states plain carbon steel.",
