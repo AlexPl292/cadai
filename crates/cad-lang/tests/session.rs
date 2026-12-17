@@ -298,3 +298,39 @@ fn token_estimate_is_conservative() {
     assert_eq!(tokens("volume 123456"), 2 + 2);
     assert_eq!(tokens("x 0..80"), 1 + 1 + 2 + 1);
 }
+
+// Review checks.
+// - `HOLED` with the cylinder replaced by `box(10, 10, 12).move(35, 20, 0)`: a through square
+//   hole adds 4 planar faces, so 10 planes, no cylinder; the hole statement tags 4 faces
+//   (was 1).
+// - `box(1, 1, 1).move(100000.5, 0, 0)`: x spans 100000.5..100001.5; the extent is 1, so 6
+//   digits of the extent keep the .5.
+
+#[test]
+fn changed_feature_and_face_type_counts_show_previous_values() {
+    let k = OcctKernel;
+    let mut s = Session::new(&k);
+    s.eval(HOLED).expect("holed plate evaluates");
+    let square = HOLED.replace(
+        "cylinder(r=5, h=12).move(40, 25, 0)",
+        "box(10, 10, 12).move(35, 20, 0)",
+    );
+    let obs = s.eval(&square).expect("square hole evaluates");
+    assert!(obs.contains("hole 4 (was 1)"), "{obs}");
+    let faces = line_with(&obs, "faces");
+    assert!(faces.contains("plane 10"), "{obs}");
+    assert!(
+        faces.contains("cylinder 1"),
+        "previous type count visible:\n{obs}"
+    );
+}
+
+#[test]
+fn bbox_resolution_follows_the_part_extent() {
+    let k = OcctKernel;
+    let mut s = Session::new(&k);
+    let obs = s
+        .eval("b = box(1, 1, 1).move(100000.5, 0, 0)\n")
+        .expect("box evaluates");
+    assert!(obs.contains("x 100000.5..100001.5"), "{obs}");
+}
