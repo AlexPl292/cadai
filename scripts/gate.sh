@@ -9,4 +9,6 @@ echo "== clippy"
 cargo clippy --workspace --all-targets -- -D warnings
 echo "== test"
 cargo test --workspace
+echo "== evals"
+cargo run -q -p cad-evals
 echo "== gate green"
