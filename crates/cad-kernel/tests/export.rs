@@ -444,3 +444,37 @@ fn export_into_missing_directory_is_a_clear_error() {
         assert!(!path.exists(), "{what}: no file written");
     }
 }
+
+// ---------- review checks ----------
+
+#[test]
+fn export_onto_an_existing_directory_names_the_cause() {
+    let shape = holed_box();
+    let mesh = K.mesh(&shape, TOL).expect("mesh");
+    let dir = out_dir("onto_dir");
+    for (what, kind) in [("STEP", 0), ("STL", 1), ("GLB", 2)] {
+        let path = dir.join(format!("target-{what}"));
+        std::fs::create_dir_all(&path).unwrap();
+        let r = match kind {
+            0 => K.export_step(&shape, &path),
+            1 => write_stl(&mesh, &path),
+            _ => write_glb(&mesh, &path),
+        };
+        let e = r
+            .err()
+            .unwrap_or_else(|| panic!("{what}: must be an error"));
+        assert_err_words(e, what, &[&path.display().to_string(), "is a directory"]);
+    }
+}
+
+#[test]
+fn step_import_keeps_loose_shapes_next_to_one_solid() {
+    // oracle solid_plus_face.py (build123d 0.14.0, file written by measure.py --step):
+    // one box solid and one loose face, 7 faces in total
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/solid_plus_face.step");
+    let m = K
+        .metrics(&K.import_step(&path).expect("import_step"))
+        .unwrap();
+    assert_eq!(m.solids, 1);
+    assert_eq!(m.faces, 7, "the loose face must not be dropped");
+}
