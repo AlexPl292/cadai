@@ -525,7 +525,7 @@
     {
       "year": 2020,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown in the solution video (no narration, no captions); Phase 2 asks for the factor of safety.",
+      "status_reason": "No Phase 1 mass found in sampled frames. Phase 2 asks for the factor of safety.",
       "benchmark_ready": {"phase1": false, "phase2": false},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
@@ -540,10 +540,10 @@
       "answers": {"phase1": [], "phase2": []},
       "other_answers": {
         "phase1": [],
-        "phase2": [{"quantity": "factor_of_safety", "value": 3.1, "provenance": "official", "source": "https://www.youtube.com/watch?v=a_O9pxy-7PU", "where": "~8:20, 'Min FOS = 3.1'"}]
+        "phase2": [{"quantity": "factor_of_safety", "value": 3.1, "provenance": "official", "source": "https://www.youtube.com/watch?v=a_O9pxy-7PU", "where": "08:20, 'Min FOS = 3.1'"}]
       },
       "disagreements": [],
-      "notes": []
+      "notes": ["No Mass Properties dialog found sampling the solution every 10 seconds and every 0.5 seconds from 04:45 to 05:06 around the phase change. Brief dialogs could be missed."]
     },
     {
       "year": 2021,
