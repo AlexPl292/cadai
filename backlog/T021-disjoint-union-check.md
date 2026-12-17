@@ -1,7 +1,7 @@
 ---
 id: T021
 title: Disjoint union and pad give a clear error or a documented multi-solid result
-status: ready
+status: in-progress
 priority: 8
 depends: [T017]
 ---
