@@ -33,6 +33,10 @@ pub fn score_session(year: &Value, report: &Value) -> Result<[bool; 2], String> 
         let valid = report[phase]["valid"]
             .as_bool()
             .ok_or_else(|| format!("{context}: supply boolean valid"))?;
+        // A failed session has no measurement: the phase fails.
+        if !valid && report[phase]["mass_g"].is_null() {
+            return Ok(false);
+        }
         crate::score_phase(
             valid,
             number(&report[phase], "mass_g")?,

@@ -1,20 +1,654 @@
 //! Live benchmark runner for the outer loop (`scripts/bench.sh`): isolated agent sessions,
 //! host-side measurement, scoring and publication.
+//!
+//! Each session runs in a fresh directory under the system temp dir that holds only the agent
+//! input (the task prompt, or the ModelMania task text and drawings). The host measures the
+//! model files the agent leaves there and scores them against the trusted corpus.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use cad_kernel::{Kernel, OcctKernel};
+use serde_json::{json, Value};
 
-use crate::usage::Usage;
+use crate::mania_inputs::{self, Sessions};
+use crate::usage::{codex_usage, Usage};
+use crate::{benchmark_jobs, face_types_as_cadai, load_reference, score_solid, SolidMeasurement};
 
 /// Measure the `result` of a cadai model file in the JSON shape of `oracle/measure.py`.
 pub fn measure_cad(path: &Path) -> Result<Value, String> {
-    let _ = path;
-    todo!()
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into(),
+    );
+    let src = fs::read_to_string(path).map_err(|e| format!("{name}: cannot read ({e})"))?;
+    let kernel = OcctKernel;
+    let model = cad_lang::eval(&kernel, &src).map_err(|e| {
+        format!(
+            "{name}:{}:{}: {} Hint: {}",
+            e.line, e.col, e.message, e.hint
+        )
+    })?;
+    let m = kernel
+        .metrics(model.result())
+        .map_err(|e| format!("{name}: metrics: {e}"))?;
+    let c = &m.face_types;
+    let face_types: BTreeMap<&str, usize> = [
+        ("PLANE", c.plane),
+        ("CYLINDER", c.cylinder),
+        ("CONE", c.cone),
+        ("SPHERE", c.sphere),
+        ("TORUS", c.torus),
+        ("BSPLINE", c.spline),
+        ("OTHER", c.other),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .collect();
+    Ok(json!({
+        "volume": m.volume, "area": m.area,
+        "bbox": {"min": m.bbox.min, "max": m.bbox.max},
+        "face_count": m.faces, "edge_count": m.edges, "vertex_count": m.vertices,
+        "solids": m.solids, "is_valid": m.valid, "face_types": face_types,
+    }))
 }
 
-/// Aggregate usage from one Claude Code `--output-format stream-json` session.
+/// Aggregate usage from one Claude Code `--output-format stream-json` session: the final
+/// `result` event. Input counts fresh, cache-creation and cache-read tokens.
 pub fn claude_usage(events: &str) -> Result<Usage, String> {
-    let _ = events;
-    todo!()
+    let mut usage = None;
+    for (index, line) in events.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let error = |reason: &str| format!("Claude line {}: {reason}", index + 1);
+        let event: Value = serde_json::from_str(line).map_err(|e| error(&e.to_string()))?;
+        if event["type"] != "result" {
+            continue;
+        }
+        let count = |key: &str| event["usage"][key].as_u64();
+        let need = |key: &str| count(key).ok_or_else(|| error(&format!("expected usage.{key}")));
+        usage = Some(Usage {
+            turns: event["num_turns"]
+                .as_u64()
+                .ok_or_else(|| error("expected num_turns"))? as usize,
+            input: need("input_tokens")?
+                + count("cache_creation_input_tokens").unwrap_or(0)
+                + count("cache_read_input_tokens").unwrap_or(0),
+            output: need("output_tokens")?,
+        });
+    }
+    usage.ok_or_else(|| "Claude EOF: expected a result event with usage".into())
+}
+
+/// Host settings of one benchmark run.
+pub struct Config {
+    /// Repository root with `bench/tasks` and `bench/modelmania`.
+    pub root: PathBuf,
+    /// `claude`, `codex` or `fake`.
+    pub agent: String,
+    /// Program that starts one agent session in its working directory (`scripts/bench-agent.sh`).
+    pub agent_cmd: PathBuf,
+    /// Program that measures a build123d script (`scripts/bench-measure.sh`).
+    pub measure_py: PathBuf,
+    /// This program; `measure-cad` measures cadai models in a subprocess.
+    pub measure_cad: PathBuf,
+    pub timeout: Duration,
+    /// Session cap of the run. A unit (one task or one ModelMania year, both backends) takes
+    /// two sessions. Limited runs continue after the units of the previous limited run
+    /// (`bench/results/cursor.json`) and publish partial results.
+    pub limit: Option<usize>,
+    pub date: String,
+}
+
+/// Outcome of one run.
+pub enum Outcome {
+    /// Summary line, e.g. `tasks cadai 3/15, build123d 9/15; modelmania phase1 1/4, phase2 0/4`.
+    Ran(String),
+    /// A result file for this date exists.
+    Skipped(PathBuf),
+}
+
+/// One benchmark unit: a task pair (index into the task pairs) or a ModelMania year.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Unit {
+    Task(usize),
+    Year(u64),
+}
+
+/// Writes a new result file; never overwrites.
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|_| fs::File::create_new(path))
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|e| format!("publish {}: {e}", path.display()))
+}
+
+/// One finished agent session: stdout events, wall time, and the session error if any.
+struct Session {
+    events: String,
+    wall: Duration,
+    error: Option<String>,
+    timed_out: bool,
+}
+
+/// A job directory: `work/` is the agent's cwd; logs stay beside it, outside the agent input.
+struct JobDir {
+    base: PathBuf,
+}
+
+impl JobDir {
+    fn new(label: &str, files: &[(PathBuf, Vec<u8>)]) -> Result<JobDir, String> {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let base =
+            std::env::temp_dir().join(format!("cadai-job-{}-{n}-{label}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = JobDir { base };
+        for (path, bytes) in files {
+            let target = dir.work().join(path);
+            fs::create_dir_all(target.parent().unwrap_or(&dir.work()))
+                .and_then(|_| fs::write(&target, bytes))
+                .map_err(|e| format!("create {}: {e}", target.display()))?;
+        }
+        Ok(dir)
+    }
+
+    fn work(&self) -> PathBuf {
+        self.base.join("work")
+    }
+}
+
+impl Drop for JobDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+/// Runs `command` in its own process group; kills the group on timeout.
+/// Returns `Err((message, timed_out))` on a failed exit or a timeout.
+fn run_limited(
+    mut command: Command,
+    timeout: Duration,
+    out: &Path,
+    err: &Path,
+) -> Result<(), (String, bool)> {
+    use std::os::unix::process::CommandExt;
+    let io = |e: std::io::Error| (format!("start: {e}"), false);
+    command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(File::create(out).map_err(io)?)
+        .stderr(File::create(err).map_err(io)?);
+    let mut child = command.spawn().map_err(io)?;
+    let kill_group = |pid: u32| {
+        let _ = Command::new("kill")
+            .args(["-KILL", &format!("-{pid}")])
+            .stderr(Stdio::null())
+            .status();
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                kill_group(child.id());
+                if status.success() {
+                    return Ok(());
+                }
+                let text = fs::read_to_string(err).unwrap_or_default();
+                let tail: String = text
+                    .chars()
+                    .rev()
+                    .take(500)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                return Err((format!("{status}: {}", tail.trim()), false));
+            }
+            Ok(None) => {}
+            Err(e) => return Err((format!("wait: {e}"), false)),
+        }
+        if start.elapsed() >= timeout {
+            kill_group(child.id());
+            let _ = child.wait();
+            return Err((format!("timeout after {} s", timeout.as_secs()), true));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+impl Config {
+    fn session(&self, suite: &str, backend: &str, job: &JobDir) -> Session {
+        let mut command = Command::new(&self.agent_cmd);
+        command
+            .current_dir(job.work())
+            .env("BENCH_AGENT", &self.agent)
+            .env("BENCH_SUITE", suite)
+            .env("BENCH_BACKEND", backend);
+        let out = job.base.join("events.jsonl");
+        let start = Instant::now();
+        let result = run_limited(command, self.timeout, &out, &job.base.join("agent.err"));
+        let wall = start.elapsed();
+        let (error, timed_out) = match result {
+            Ok(()) => (None, false),
+            Err((e, t)) => (Some(format!("agent: {e}")), t),
+        };
+        Session {
+            events: fs::read_to_string(&out).unwrap_or_default(),
+            wall,
+            error,
+            timed_out,
+        }
+    }
+
+    fn usage(&self, events: &str) -> Result<Usage, String> {
+        match self.agent.as_str() {
+            "claude" => claude_usage(events),
+            _ => codex_usage(events),
+        }
+    }
+
+    /// Measures `file` (`.cad` or `.py`) in a subprocess. Returns (valid, measurement, source).
+    fn measure(
+        &self,
+        job: &JobDir,
+        file: &str,
+    ) -> Result<(bool, SolidMeasurement, String), (String, Option<String>)> {
+        let path = job.work().join(file);
+        let source = fs::read_to_string(&path)
+            .map_err(|e| (format!("agent wrote no {file} ({e})"), None))?;
+        let mut command = if file.ends_with(".cad") {
+            let mut c = Command::new(&self.measure_cad);
+            c.arg("measure-cad");
+            c
+        } else {
+            Command::new(&self.measure_py)
+        };
+        command.arg(&path).current_dir(job.work());
+        let out = job.base.join(format!("{file}.measure.json"));
+        let fail = |e: String| (format!("measure {file}: {e}"), Some(source.clone()));
+        run_limited(command, self.timeout, &out, &job.base.join("measure.err"))
+            .map_err(|(e, _)| fail(e))?;
+        let data: Value = serde_json::from_slice(&fs::read(&out).unwrap_or_default())
+            .map_err(|e| fail(format!("expected measurement JSON: {e}")))?;
+        // A benchmark part is one valid solid; a measurement without a solid count fails.
+        let valid = data["is_valid"] == true && data["solids"] == 1;
+        // `load_reference` follows `oracle` links; a measurement must not point at a reference.
+        if data.get("oracle").is_some() {
+            return Err(fail("unexpected `oracle` key in the measurement".into()));
+        }
+        let measured = load_reference(&out).map_err(fail)?;
+        Ok((valid, measured, source))
+    }
+
+    /// Runs `suite` (`tasks`, `modelmania` or `all`) and publishes `bench/results/<date>.json`
+    /// (task rows) and `bench/results/modelmania-<date>.json`. Tasks come first, then
+    /// ModelMania years. Returns `Err` after publishing what ran if the ModelMania data fails.
+    pub fn run(&self, suite: &str) -> Result<Outcome, String> {
+        let (want_tasks, want_mania) = match suite {
+            "tasks" => (true, false),
+            "modelmania" => (false, true),
+            "all" => (true, true),
+            _ => {
+                return Err(format!(
+                    "unknown suite {suite:?}; use tasks, modelmania or all"
+                ))
+            }
+        };
+        let results = self.root.join("bench/results");
+        let tasks_file = results.join(format!("{}.json", self.date));
+        let mania_file = results.join(format!("modelmania-{}.json", self.date));
+        for (want, path) in [(want_tasks, &tasks_file), (want_mania, &mania_file)] {
+            if want && path.exists() {
+                return Ok(Outcome::Skipped(path.clone()));
+            }
+        }
+        let corpus = self.root.join("bench/tasks");
+        let jobs = if want_tasks {
+            benchmark_jobs(&corpus)?
+        } else {
+            Vec::new()
+        };
+        let pairs: Vec<&[crate::Job]> = jobs.chunks(2).collect();
+        let mania = want_mania.then(|| self.mania_data());
+        let mut units: Vec<Unit> = (0..pairs.len()).map(Unit::Task).collect();
+        if let Some(Ok((_, bundles))) = &mania {
+            units.extend(bundles.keys().map(|y| Unit::Year(*y)));
+        }
+        if units.is_empty() {
+            return Err(mania
+                .and_then(Result::err)
+                .unwrap_or_else(|| "nothing to run".into()));
+        }
+        let (selected, cursor) = self.select(suite, &units)?;
+
+        let mut summary = Vec::new();
+        if want_tasks {
+            let mut rows = Vec::new();
+            for unit in &selected {
+                if let Unit::Task(i) = unit {
+                    for job in pairs[*i] {
+                        rows.push(self.task_row(&corpus, job)?);
+                    }
+                }
+            }
+            let count = |backend: &str| {
+                let of: Vec<_> = rows.iter().filter(|r| r["backend"] == backend).collect();
+                let passed = of
+                    .iter()
+                    .filter(|r| {
+                        ["valid", "volume", "bbox", "face_types"]
+                            .iter()
+                            .all(|k| r[*k] == true)
+                    })
+                    .count();
+                format!("{passed}/{}", of.len())
+            };
+            summary.push(format!(
+                "tasks cadai {}, build123d {}",
+                count("cadai"),
+                count("build123d")
+            ));
+            if rows.len() == jobs.len() {
+                crate::publish_reports(&corpus, &results, &self.date, &rows)?;
+            } else if !rows.is_empty() {
+                let bytes = serde_json::to_vec(&rows).map_err(|e| e.to_string())?;
+                write_new(&tasks_file, &bytes)?;
+            }
+            if !rows.is_empty() {
+                eprintln!("bench: wrote {}", tasks_file.display());
+            }
+        }
+        let mut failure = None;
+        match mania {
+            None => {}
+            Some(Err(e)) => {
+                summary.push("modelmania failed".into());
+                failure = Some(format!("modelmania: {e}"));
+            }
+            Some(Ok((manifest, bundles))) => {
+                let years: Vec<u64> = selected
+                    .iter()
+                    .filter_map(|u| match u {
+                        Unit::Year(y) => Some(*y),
+                        Unit::Task(_) => None,
+                    })
+                    .collect();
+                summary.push(self.run_years(&manifest, &bundles, &years, &results)?);
+                if !years.is_empty() {
+                    eprintln!("bench: wrote {}", mania_file.display());
+                }
+            }
+        }
+        if let Some(e) = failure {
+            return Err(e);
+        }
+        if let Some((path, cursor)) = cursor {
+            fs::create_dir_all(&results)
+                .and_then(|_| fs::write(&path, format!("{cursor}\n")))
+                .map_err(|e| format!("write {}: {e}", path.display()))?;
+        }
+        Ok(Outcome::Ran(summary.join("; ")))
+    }
+
+    /// The manifest and the agent bundles of the complete ModelMania years.
+    fn mania_data(&self) -> Result<(Value, BTreeMap<u64, mania_inputs::Bundle>), String> {
+        let dataset = self.root.join("bench/modelmania");
+        let bytes = fs::read(dataset.join("manifest.json"))
+            .map_err(|e| format!("check manifest.json: {e}"))?;
+        let manifest =
+            serde_json::from_slice(&bytes).map_err(|e| format!("check manifest.json: {e}"))?;
+        Ok((manifest, mania_inputs::prepare(&dataset)?))
+    }
+
+    /// Units of this run in corpus order. A limited run takes the next `limit / 2` units after
+    /// the cursor of `suite` in `bench/results/cursor.json`. Also returns the advanced cursor
+    /// file content; the caller writes it only after a successful run.
+    #[allow(clippy::type_complexity)]
+    fn select(
+        &self,
+        suite: &str,
+        units: &[Unit],
+    ) -> Result<(Vec<Unit>, Option<(PathBuf, Value)>), String> {
+        let Some(limit) = self.limit else {
+            return Ok((units.to_vec(), None));
+        };
+        let count = limit / 2;
+        if count == 0 {
+            return Err(format!(
+                "--limit {limit}: supply at least 2 (one task or year with both backends)"
+            ));
+        }
+        let path = self.root.join("bench/results/cursor.json");
+        let mut cursor: Value = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        let start = cursor[suite].as_u64().unwrap_or(0) as usize % units.len();
+        let count = count.min(units.len());
+        let mut selected: Vec<Unit> = (0..count)
+            .map(|i| units[(start + i) % units.len()])
+            .collect();
+        selected.sort();
+        cursor[suite] = json!((start + count) % units.len());
+        Ok((selected, Some((path, cursor))))
+    }
+
+    /// One task session, measured and scored against the task reference.
+    fn task_row(&self, corpus: &Path, job: &crate::Job) -> Result<Value, String> {
+        let backend = job.backend.name();
+        let file = if backend == "cadai" {
+            "model.cad"
+        } else {
+            "model.py"
+        };
+        eprintln!("bench: tasks {} ({backend})", job.task);
+        let dir = JobDir::new(
+            &job.task,
+            &[("prompt.md".into(), job.prompt.clone().into_bytes())],
+        )?;
+        let session = self.session("tasks", backend, &dir);
+        let mut errors: Vec<String> = session.error.iter().cloned().collect();
+        let mut row = json!({
+            "task": job.task, "backend": backend,
+            "valid": false, "volume": false, "bbox": false, "face_types": false,
+            "turns": null, "input_tokens": null, "output_tokens": null,
+            "wall_ms": session.wall.as_millis() as u64, "source": null, "error": null,
+        });
+        match self.usage(&session.events) {
+            Ok(u) => {
+                row["turns"] = json!(u.turns);
+                row["input_tokens"] = json!(u.input);
+                row["output_tokens"] = json!(u.output);
+            }
+            Err(e) => errors.push(format!("usage: {e}")),
+        }
+        if !session.timed_out {
+            match self.measure(&dir, file) {
+                Ok((valid, measured, source)) => {
+                    row["source"] = json!(source);
+                    let reference = corpus.join(&job.task).join("reference.json");
+                    match load_reference(&reference)
+                        .and_then(|r| score_solid(valid, &normalized(&measured), &normalized(&r)))
+                    {
+                        Ok(s) => {
+                            for (key, value) in [
+                                ("valid", s.valid),
+                                ("volume", s.volume),
+                                ("bbox", s.bbox),
+                                ("face_types", s.face_types),
+                            ] {
+                                row[key] = json!(value);
+                            }
+                        }
+                        Err(e) => errors.push(format!("score: {e}")),
+                    }
+                }
+                Err((e, source)) => {
+                    row["source"] = json!(source);
+                    errors.push(e);
+                }
+            }
+        }
+        if !errors.is_empty() {
+            row["error"] = json!(errors.join("; "));
+        }
+        Ok(row)
+    }
+
+    /// Runs `years` with both backends, one session per year and backend (Phase 2 edits
+    /// Phase 1 in the same session), and publishes them. The summary counts cadai.
+    fn run_years(
+        &self,
+        manifest: &Value,
+        bundles: &BTreeMap<u64, mania_inputs::Bundle>,
+        years: &[u64],
+        results: &Path,
+    ) -> Result<String, String> {
+        let mut sessions =
+            BTreeMap::from([("cadai", Sessions::new()), ("build123d", Sessions::new())]);
+        let mut counts = [0usize; 2];
+        let mut rows = Vec::new();
+        for year in years {
+            let row = manifest["years"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["year"] == *year))
+                .ok_or_else(|| format!("{year}: missing manifest row"))?;
+            rows.push(row.clone());
+            let files: Vec<(PathBuf, Vec<u8>)> = bundles[year]
+                .iter()
+                .map(|(p, b)| (p.clone(), b.clone()))
+                .collect();
+            for backend in ["cadai", "build123d"] {
+                eprintln!("bench: modelmania {year} ({backend})");
+                let dir = JobDir::new(&year.to_string(), &files)?;
+                let mut report = self.mania_session(row, backend, &dir);
+                if backend == "cadai" {
+                    let passed = mania_inputs::score_session(row, &report)?;
+                    counts[0] += usize::from(passed[0]);
+                    counts[1] += usize::from(passed[1]);
+                }
+                let wall = Duration::from_millis(report["wall_ms"].as_u64().unwrap_or(0));
+                if let Some(map) = report.as_object_mut() {
+                    map.remove("wall_ms");
+                }
+                sessions
+                    .get_mut(backend)
+                    .expect("known backend")
+                    .insert(*year, (report.to_string().into_bytes(), wall));
+            }
+        }
+        if !years.is_empty() {
+            // Publish only the years of this run.
+            mania_inputs::publish(
+                results,
+                &self.date,
+                &json!({ "years": rows }),
+                &sessions["cadai"],
+                &sessions["build123d"],
+            )?;
+        }
+        let [a, b] = counts;
+        let n = years.len();
+        Ok(format!("modelmania phase1 {a}/{n}, phase2 {b}/{n}"))
+    }
+
+    /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tokens`, `error`.
+    fn mania_session(&self, row: &Value, backend: &str, dir: &JobDir) -> Value {
+        let session = self.session("modelmania", backend, dir);
+        let mut errors: Vec<String> = session.error.iter().cloned().collect();
+        let (turns, tokens) = match self.usage(&session.events) {
+            Ok(u) => (u.turns as u64, u.input + u.output),
+            Err(e) => {
+                errors.push(format!("usage: {e}"));
+                (0, 0)
+            }
+        };
+        let density = mass_per_mm3(row);
+        let ext = if backend == "cadai" { "cad" } else { "py" };
+        let mut report = json!({
+            "turns": turns, "tokens": tokens, "wall_ms": session.wall.as_millis() as u64,
+        });
+        for phase in ["phase1", "phase2"] {
+            let mut result =
+                json!({"valid": false, "mass_g": null, "volume_mm3": null, "source": null});
+            if !session.timed_out {
+                match (self.measure(dir, &format!("{phase}.{ext}")), &density) {
+                    (Ok((valid, measured, source)), Ok(density)) => {
+                        result["source"] = json!(source);
+                        result["volume_mm3"] = json!(measured.volume);
+                        result["mass_g"] = json!(measured.volume * density);
+                        result["valid"] = json!(valid);
+                    }
+                    (Ok((_, _, source)), Err(e)) => {
+                        result["source"] = json!(source);
+                        errors.push(format!("{phase}: {e}"));
+                    }
+                    (Err((e, source)), _) => {
+                        result["source"] = json!(source);
+                        errors.push(format!("{phase}: {e}"));
+                    }
+                }
+            }
+            report[phase] = result;
+        }
+        report["error"] = if errors.is_empty() {
+            Value::Null
+        } else {
+            json!(errors.join("; "))
+        };
+        report
+    }
+}
+
+/// Grams per mm³ from the manifest material density in kg/m³ (1 kg/m³ = 1e-6 g/mm³).
+fn mass_per_mm3(row: &Value) -> Result<f64, String> {
+    if row["units"]["length"] != "mm" {
+        return Err(format!(
+            "expected length unit mm, got {}",
+            row["units"]["length"]
+        ));
+    }
+    let density = &row["material"]["density"];
+    if density["unit"] != "kg/m^3" {
+        return Err(format!(
+            "expected density in kg/m^3, got {}",
+            density["unit"]
+        ));
+    }
+    density["value"]
+        .as_f64()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v * 1e-6)
+        .ok_or_else(|| "expected a positive density value".into())
+}
+
+/// Face type names through cadai's counters, so `BEZIER`/`BSPLINE` and the non-analytic kinds
+/// compare equal on both sides.
+fn normalized(m: &SolidMeasurement) -> SolidMeasurement {
+    let c = face_types_as_cadai(&m.face_types);
+    let face_types = [
+        ("PLANE", c.plane),
+        ("CYLINDER", c.cylinder),
+        ("CONE", c.cone),
+        ("SPHERE", c.sphere),
+        ("TORUS", c.torus),
+        ("BSPLINE", c.spline),
+        ("OTHER", c.other),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(k, n)| (k.to_owned(), n))
+    .collect();
+    SolidMeasurement {
+        face_types,
+        ..m.clone()
+    }
 }

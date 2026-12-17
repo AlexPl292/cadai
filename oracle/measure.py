@@ -4,10 +4,11 @@ Usage: uv run measure.py <script.py> [--step <out.step>]
 
 The script binds the part to the global `result` (a build123d Shape or a BuildPart).
 Output keys: volume, area, bbox {min, max}, face_count, edge_count, vertex_count,
-is_valid, face_types {GEOM_TYPE: count}.
+is_valid, solids (solid count), face_types {GEOM_TYPE: count}.
 """
 
 import argparse
+import contextlib
 import json
 import runpy
 import sys
@@ -25,7 +26,9 @@ def load_result(script: Path):
     if not script.is_file():
         raise OracleError(f"script not found: {script}")
     try:
-        namespace = runpy.run_path(str(script), run_name="__oracle__")
+        # The script's own output goes to stderr; stdout carries only the metrics JSON.
+        with contextlib.redirect_stdout(sys.stderr):
+            namespace = runpy.run_path(str(script), run_name="__oracle__")
     except SystemExit as e:
         raise OracleError(
             f"{script} called exit({e.code}) before `result` was measured; remove the exit call"
@@ -64,6 +67,7 @@ def metrics(shape) -> dict:
         "edge_count": len(shape.edges()),
         "vertex_count": len(shape.vertices()),
         "is_valid": bool(shape.is_valid),
+        "solids": len(shape.solids()),
         "face_types": dict(sorted(face_types.items())),
     }
 

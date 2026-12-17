@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Starts one benchmark agent session in the current directory (the job dir).
+# Called by bench_run with BENCH_AGENT (claude|codex|fake), BENCH_SUITE (tasks|modelmania)
+# and BENCH_BACKEND (cadai|build123d). stdout is the session event stream.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+
+case "$BENCH_BACKEND" in
+  cadai)
+    ext=cad
+    tool="cadai, a CAD engine with its own model language. Run \`cad spec\` for the language reference and \`cad help\` for the commands (\`cad eval\`, \`cad inspect\`, \`cad export\` with a .png preview). The model binds the final part to \`result\`."
+    ;;
+  build123d)
+    ext=py
+    tool="build123d 0.14 in Python. Run scripts with \`bench-python <file>\`. The script binds the final part to the global \`result\`."
+    export PATH="$here/bench-path:$PATH"
+    ;;
+  *) echo "bench-agent: unknown BENCH_BACKEND $BENCH_BACKEND" >&2; exit 2 ;;
+esac
+
+case "$BENCH_SUITE" in
+  tasks)
+    task="Read prompt.md in this directory and build that part. Save the final model as model.$ext in this directory."
+    ;;
+  modelmania)
+    task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.$ext in this directory. Then edit that model for Phase 2 and save it as phase2.$ext."
+    ;;
+  *) echo "bench-agent: unknown BENCH_SUITE $BENCH_SUITE" >&2; exit 2 ;;
+esac
+prompt="$task Use $tool Units are mm. Work only in this directory. The host measures your saved files; you do not need to report numbers."
+
+case "$BENCH_AGENT" in
+  claude)
+    exec claude -p "$prompt" --model "${BENCH_MODEL:-opus}" --permission-mode auto \
+      --output-format stream-json --verbose
+    ;;
+  codex)
+    exec codex -p "${CODEX_PROFILE:-central}" exec --approve-for-me --skip-git-repo-check --json "$prompt"
+    ;;
+  fake) exec "$here/bench-fake-agent.sh" ;;
+  *) echo "bench-agent: BENCH_AGENT must be claude, codex or fake" >&2; exit 2 ;;
+esac

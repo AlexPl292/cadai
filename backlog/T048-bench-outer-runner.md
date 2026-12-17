@@ -31,7 +31,8 @@ Approach: the trusted host work lives in Rust (`cad-evals` bin `bench_run`): job
 - Timeout: the agent runs in its own process group; on timeout the group gets SIGKILL.
 - Failed jobs still get a row (all flags false, `error` text), because `publish_reports` requires the complete corpus.
 - File names: kept the names the existing publishers and the Plan phase use: `bench/results/<date>.json` (tasks) and `bench/results/modelmania-<date>.json`. A suite whose file for today exists is skipped (publishers refuse to overwrite; one run per day is enough).
-- `--limit N` runs at most N jobs per suite and prints the summary, but does not publish or commit (publishers require the complete corpus).
+- `--limit N` caps the sessions of the whole run (autopilot always passes it, see `scripts/autopilot.sh`). A unit is one task or one ModelMania year with both backends (2 sessions). Limited runs rotate through the units with `bench/results/cursor.json` (written only after a successful run) and publish partial files of the same shape. A full run still goes through `publish_reports`.
+- Measurement output is not trusted blindly: an `oracle` link in it is an error; `measure.py` sends the script's stdout to stderr, so prints do not corrupt the JSON.
 - ModelMania scope: years with `status: complete` (both phases ready), as `summarize` requires. Phase-1-only years need a scoring shape change: follow-up task.
 - `score_session`: a phase with `valid: false` and no `mass_g` scores false (a failed session has no measurement).
 

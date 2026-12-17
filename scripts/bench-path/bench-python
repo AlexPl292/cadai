@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Python with build123d for build123d benchmark sessions.
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+exec uv run -q --project "$repo/oracle" python "$@"
