@@ -1,0 +1,22 @@
+---
+id: T016
+title: ModelMania - fill the missing official answers
+status: ready
+priority: 9
+depends: [T013]
+---
+
+## Goal
+T013 found official mass/volume answers only for Phase 1 of 2009, 2010, 2011, 2013 and 2019. Phase 2 is unscorable in every year. The north-star metric (T014) needs more scorable phases. Find the remaining official answers without guessing.
+
+## Acceptance criteria
+- 2021–2026: read the official solution / winners videos (listed in `bench/modelmania/manifest.json`), e.g. by captions or frames. Each value found goes to `answers` with the video URL and timestamp.
+- 2000–2008, 2012, 2014–2018, 2020: check the solution videos again for a Mass Properties dialog; record found values the same way.
+- Community package (3DEXPERIENCE login needed): if a logged-in copy of the spreadsheet becomes available locally, cross-check every answer and record disagreements in the manifest.
+- `benchmark_ready` and `status` updated; the counts in `bench/modelmania/README.md` updated.
+- The T013 checks (`evals/tests/modelmania.rs`) stay green; no answer comes from cadai.
+
+## Research
+- In T013 the 2014–2020 agent fetched captions and frames with yt-dlp + ffmpeg; the 2021–2026 agent was denied yt-dlp by the session's permission check. Decide the tool path first; if it is not allowed, mark the video part blocked with the reason.
+
+## Result

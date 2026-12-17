@@ -1,7 +1,7 @@
 ---
 id: T013
 title: ModelMania dataset - all years, drawings and official answers
-status: in-progress
+status: done
 priority: 6
 depends: []
 ---
@@ -31,3 +31,8 @@ Findings (2026-12-17, 4 parallel research agents, one per year range):
 - Rejected: deriving Phase 2 masses from the official SLDPRT files (needs SOLIDWORKS, and it would be our measurement, not an official answer); values from unrelated parts (2021 Student Challenge, a 2022 GrabCAD fan).
 
 ## Result
+- Built: `bench/modelmania/manifest.json` (27 years, 2000–2026), `bench/modelmania/<year>/task.md` (official text only, local drawing paths, no answers), `scripts/fetch-modelmania.sh` (`--dry-run`, `--force`, year filter; rejects HTML pages served instead of a drawing), `bench/modelmania/README.md`.
+- Summary: **0 complete, 27 partial, 0 missing.** Drawings for all 27 years (50 files, ~43 MB, gitignored).
+- Scorable for T014: Phase 1 of 2009 (228.56 g), 2010, 2011, 2013, 2019 (official video values; mass/volume ratio matches the density). Phase 2: none (2008–2022 ask a factor of safety; others unpublished).
+- Checks: 14 in `evals/tests/modelmania.rs`.
+- Known limits: answers read from video frames (not text); no cross-check against the login-gated community spreadsheet; 2021–2026 answers not read (T016).

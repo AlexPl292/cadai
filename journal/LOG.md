@@ -88,3 +88,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-17 — workflow: guard against task-id collisions
 - Reason: ids collided twice (T012 in T005, T013 in T007) because other sessions add tasks in parallel. The Close and Plan steps now check `backlog/` for duplicate ids right before the commit and renumber only one's own task.
+
+## 2026-12-17 T013 ModelMania dataset - all years — done
+- Built: `bench/modelmania/manifest.json` (2000–2026), 27 `task.md`, `scripts/fetch-modelmania.sh`, README. Drawings fetched locally (50 files, gitignored).
+- Result: 0 complete / 27 partial / 0 missing. Scorable: Phase 1 of 2009, 2010, 2011, 2013, 2019 only. Phase 2: none.
+- Research: 4 parallel agents by year range (one network outage, resumed). Answers come from frames of the official solution videos; each mass/volume ratio equals the material density, which cross-checks the readings. The community spreadsheet needs a 3DEXPERIENCE login; no cross-check.
+- Checks: 12 in the test commit + 2 from review (seen red first). `drawings_stay_out_of_git` passed in the test commit already: the gitignore entry came with 63fcbdf; it stays as a guard.
+- test-fix b5acbcd proof: the removed assertion `complete > 0` required at least one year with official mass/volume for both phases. No criterion requires that; it was an assumption about external data. Research shows it is false: 2000–2007 drawings give no material and no answer is published; 2008–2022 Phase 2 asks a factor of safety (verbatim drawing text, e.g. 2013: "DETERMINE THE FACTOR OF SAFETY OF THE PART"); 2021/2022 have one phase; 2023–2026 answers exist only in videos. Keeping the assertion would force a guessed answer, which the criteria forbid.
+- Review: 1 major (this proof was missing; fixed by this entry), 4 minor: empty Result and wrong file count (fixed), 2021 task asked an unasked mass (fixed), fetch kept HTML pages as drawings (fixed with checks).
+- Decisions: `answers` = mass/volume only; FoS/deflection in `other_answers`; per-phase `benchmark_ready` for T014. Density for plain carbon steel = SOLIDWORKS library 7800 kg/m^3 (seen in the 2014 video), stated as such.
+- Impact on the north star: Phase 2 cannot be scored with official data in any year. T014 must score Phase 1 where ready and report phase 2 as "no reference". T016 tries to fill the gaps.
+- Note: yt-dlp was allowed for two research agents and denied for the 2021–2026 one; not worked around.
+- Follow-ups: T016.
+- Workflow change: phase 3 now says a check asserts only what the criteria require, not assumed facts about external data (cause of the test-fix).
