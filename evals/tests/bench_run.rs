@@ -1,0 +1,284 @@
+//! T048: `scripts/bench.sh` with the fake agent on a synthetic corpus in a temporary git repo.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
+
+use cad_evals::bench::{claude_usage, measure_cad};
+use serde_json::{json, Value};
+
+const DATE: &str = "2099-01-01";
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A repo with one task and one complete ModelMania year.
+/// Cube reference: 10 × 10 × 10 mm = 1000 mm³, six planes, corner at the origin.
+/// ModelMania: density 1000 kg/m³ = 1e-3 g/mm³, so 1000 mm³ = 1 g and 2000 mm³ = 2 g.
+fn fixture(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("cadai-bench-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write("bench/tasks/order.txt", "cube\n");
+    write(
+        "bench/tasks/cube/prompt.md",
+        "Make a 10 mm cube with one corner at the origin, along +X, +Y and +Z.\n",
+    );
+    write(
+        "bench/tasks/cube/reference.json",
+        r#"{"provenance":"10³ mm³, six planes","volume":1000,"bbox":{"min":[0,0,0],"max":[10,10,10]},"face_types":{"PLANE":6}}"#,
+    );
+    let year = json!({
+        "year": 2099, "status": "complete",
+        "units": {"length": "mm", "mass": "g"},
+        "material": {"name": "test", "density": {"value": 1000, "unit": "kg/m^3"}},
+        "sources": {"drawings": [{"phase": "both", "file": "drawing.pdf"}]},
+        "answers": {
+            "phase1": [{"quantity": "mass", "value": 1, "unit": "g"}],
+            "phase2": [{"quantity": "mass", "value": 2, "unit": "g"}]
+        }
+    });
+    write(
+        "bench/modelmania/manifest.json",
+        &json!({ "years": [year] }).to_string(),
+    );
+    write(
+        "bench/modelmania/2099/task.md",
+        "Phase 1: a 10 mm cube. Phase 2: make it 20 mm tall.\n",
+    );
+    write("bench/modelmania/data/2099/drawing.pdf", "%PDF-fake\n");
+    // The fake build123d measurement echoes the `# measure:` line the fake agent writes.
+    write(
+        "measure.sh",
+        "#!/bin/sh\nsed -n 's/^# measure: //p' \"$1\"\n",
+    );
+    Command::new("chmod")
+        .args(["+x", root.join("measure.sh").to_str().unwrap()])
+        .status()
+        .unwrap();
+    write("notes.txt", "tracked\n");
+    git(&root, &["init", "-q"]);
+    git(&root, &["config", "user.email", "bench@example.com"]);
+    git(&root, &["config", "user.name", "bench"]);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "fixture"]);
+    root
+}
+
+fn bench(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+    let mut command = Command::new("../scripts/bench.sh");
+    command
+        .args(args)
+        .env("BENCH_ROOT", root)
+        .env("BENCH_BIN", env!("CARGO_BIN_EXE_bench_run"))
+        .env("BENCH_AGENT", "fake")
+        .env("BENCH_DATE", DATE)
+        .env("BENCH_MEASURE", root.join("measure.sh"));
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command.output().unwrap()
+}
+
+fn read(path: PathBuf) -> Value {
+    serde_json::from_slice(&fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+        .unwrap()
+}
+
+fn last_line(out: &Output) -> String {
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().last().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn full_run_publishes_and_commits_results_only() {
+    let root = fixture("full");
+    // An unrelated staged change must stay out of the results commit.
+    fs::write(root.join("notes.txt"), "changed\n").unwrap();
+    git(&root, &["add", "notes.txt"]);
+    let out = bench(&root, &["--suite", "all"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 1/1, build123d 1/1; modelmania phase1 1/1, phase2 1/1"
+    );
+    assert_eq!(
+        git(&root, &["log", "-1", "--format=%s"]).trim(),
+        format!("chore(bench): all results {DATE}")
+    );
+    assert_eq!(
+        git(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        format!("bench/results/{DATE}.json\nbench/results/modelmania-{DATE}.json\n")
+    );
+    assert_eq!(
+        git(&root, &["diff", "--cached", "--name-only"]),
+        "notes.txt\n"
+    );
+
+    // Tasks: one row per job in corpus order, every scored metric and the session data.
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, backend) in rows.iter().zip(["cadai", "build123d"]) {
+        assert_eq!(row["task"], "cube");
+        assert_eq!(row["backend"], backend);
+        for flag in ["valid", "volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], true, "{backend} {flag}: {row}");
+        }
+        // The fake agent emits one Codex turn with 100 input and 20 output tokens.
+        assert_eq!(row["turns"], 1);
+        assert_eq!(row["input_tokens"], 100);
+        assert_eq!(row["output_tokens"], 20);
+        assert!(row["wall_ms"].is_u64());
+        assert!(row["error"].is_null(), "{row}");
+        // Isolation: the fake agent writes the job directory and its file list into the source.
+        let source = row["source"].as_str().unwrap();
+        assert!(source.contains("prompt.md"), "{source}");
+        for hidden in ["reference.json", "order.txt", "expected.json", "notes.txt"] {
+            assert!(!source.contains(hidden), "{hidden} reachable: {source}");
+        }
+        assert!(!source.contains(root.to_str().unwrap()), "{source}");
+    }
+
+    // ModelMania: both backends, one session per year, both phases.
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    for backend in ["cadai", "build123d"] {
+        let side = &mania[backend];
+        assert_eq!(
+            side["summary"], "phase1 1/1, phase2 1/1",
+            "{backend}: {side}"
+        );
+        let year = &side["years"]["2099"];
+        assert_eq!(year["passed"], json!([true, true]));
+        let report = &year["report"];
+        assert_eq!(report["turns"], 1);
+        assert_eq!(report["tokens"], 120);
+        for (phase, mass) in [("phase1", 1.0), ("phase2", 2.0)] {
+            assert_eq!(report[phase]["valid"], true);
+            let measured = report[phase]["mass_g"].as_f64().unwrap();
+            assert!(
+                (measured - mass).abs() < 1e-9,
+                "{backend} {phase}: {measured}"
+            );
+            let source = report[phase]["source"].as_str().unwrap();
+            assert!(
+                source.contains("task.md") && source.contains("drawing.pdf"),
+                "{source}"
+            );
+            assert!(!source.contains("manifest.json"), "{source}");
+        }
+    }
+
+    // A second run on the same day keeps the published results and makes no commit.
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let again = bench(&root, &["--suite", "all"], &[]);
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn timeout_kills_the_agent_and_records_the_failure() {
+    let root = fixture("timeout");
+    let start = Instant::now();
+    let out = bench(
+        &root,
+        &["--suite", "all"],
+        &[("BENCH_TIMEOUT", "1"), ("FAKE_AGENT_SLEEP", "60")],
+    );
+    assert!(start.elapsed() < Duration::from_secs(30), "no timeout");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 0/1, build123d 0/1; modelmania phase1 0/1, phase2 0/1"
+    );
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    for row in rows.as_array().unwrap() {
+        for flag in ["valid", "volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], false, "{row}");
+        }
+        assert!(row["error"].as_str().unwrap().contains("timeout"), "{row}");
+    }
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    for backend in ["cadai", "build123d"] {
+        let year = &mania[backend]["years"]["2099"];
+        assert_eq!(year["passed"], json!([false, false]), "{year}");
+        let error = year["report"]["error"].as_str().unwrap_or_default();
+        assert!(error.contains("timeout"), "{year}");
+    }
+    assert_eq!(
+        git(&root, &["log", "-1", "--format=%s"]).trim(),
+        format!("chore(bench): all results {DATE}")
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn limit_runs_a_prefix_without_publishing() {
+    let root = fixture("limit");
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let out = bench(&root, &["--suite", "tasks", "--limit", "1"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 1/1, build123d 0/0");
+    assert!(!root.join("bench/results").exists());
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn invalid_arguments_fail_with_usage() {
+    let root = fixture("usage");
+    let out = bench(&root, &["--suite", "everything"], &[]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--suite"));
+    let out = bench(&root, &["--suite", "tasks"], &[("BENCH_AGENT", "gpt")]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("BENCH_AGENT"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn measures_a_cadai_model() {
+    let dir = std::env::temp_dir().join(format!("cadai-measure-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let model = dir.join("model.cad");
+    // 30 × 20 × 10 box, corner at the origin: 6000 mm³, six planes.
+    fs::write(&model, "result = box(30, 20, 10)\n").unwrap();
+    let m = measure_cad(&model).unwrap();
+    assert!((m["volume"].as_f64().unwrap() - 6000.0).abs() < 1e-6, "{m}");
+    for (corner, want) in [("min", [0.0, 0.0, 0.0]), ("max", [30.0, 20.0, 10.0])] {
+        for (axis, value) in want.iter().enumerate() {
+            let got = m["bbox"][corner][axis].as_f64().unwrap();
+            assert!((got - value).abs() <= 1e-5, "bbox.{corner}[{axis}]: {m}");
+        }
+    }
+    assert_eq!(m["face_types"], json!({"PLANE": 6}));
+    assert_eq!(m["is_valid"], true);
+    fs::write(&model, "result = box(1, 2)\n").unwrap();
+    assert!(measure_cad(&model).unwrap_err().contains("model.cad:1:"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn claude_stream_usage() {
+    let events = r#"{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"usage":{"input_tokens":5,"output_tokens":1}}}
+{"type":"result","subtype":"success","num_turns":3,"usage":{"input_tokens":10,"cache_creation_input_tokens":200,"cache_read_input_tokens":3000,"output_tokens":50}}"#;
+    let usage = claude_usage(events).unwrap();
+    assert_eq!((usage.turns, usage.input, usage.output), (3, 3210, 50));
+    let truncated = events.lines().take(2).collect::<Vec<_>>().join("\n");
+    assert!(claude_usage(&truncated).unwrap_err().contains("result"));
+    assert!(claude_usage("{not json").unwrap_err().contains("line 1"));
+}
