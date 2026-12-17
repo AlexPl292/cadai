@@ -1,7 +1,7 @@
 ---
 id: T027
 title: ModelMania benchmark runner - the north-star metric
-status: in-progress
+status: done
 priority: 9
 depends: [T008, T013, T025, T014]
 ---
@@ -23,3 +23,4 @@ Measure how many ModelMania years a fresh agent solves with cadai, and turn ever
 T013 checks manifest structure and T014 scores measurements. Separate input selection from process isolation, two CLI adapters and live baseline runs (T030). Use an allowlist because copying the dataset would expose official answers. Keep paths as printed in 2026/task.md. Fixtures avoid requiring downloaded PDFs in CI.
 
 ## Result
+Three checks cover in-memory preparation. Each bundle uses bench/modelmania/task.md and preserves drawing references. T030 owns execution and reporting.

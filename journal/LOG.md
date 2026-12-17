@@ -226,3 +226,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 30 isolated sessions and reporting into T029 to verify scoring independently. No sessions run.
 - Two analytic cube checks failed on the stub. Implemented validity, relative volume, coordinate and named surface verdicts with malformed measurement errors.
 - Review identified three coverage gaps. Added a passing unit cube check for scale, independent verdicts and surface names. Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T027 ModelMania inputs — done
+- Lowest eligible priority 9 ID. Split live sessions, baseline and reporting into T030 to check input selection independently. No sessions run.
+- Two synthetic checks failed on the stub. Bundles include only the prompt and declared drawings. Review identified missing multi-year coverage. Added a passing two-year check. Gate green, 12/12 evals. No workflow changes.
