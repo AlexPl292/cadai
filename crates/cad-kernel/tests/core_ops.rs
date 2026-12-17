@@ -363,3 +363,34 @@ fn operands_are_unchanged_by_booleans() {
     assert_close("a volume", metrics(&a).volume, 8.0, 1e-9);
     assert_close("b volume", metrics(&b).volume, 8.0, 1e-9);
 }
+
+#[test]
+fn invalid_result_is_err_with_hint() {
+    // OCCT builds a cylinder of radius 1e-8 without an exception, but
+    // BRepCheck_Analyzer rejects the result (observed in review of T003).
+    assert_err_names(
+        K.make_cylinder(1e-8, 1.0),
+        "tiny cylinder",
+        &["make_cylinder", "BRepCheck_Analyzer", "too small"],
+    );
+}
+
+#[test]
+fn nearly_equal_cone_radii_suggest_cylinder() {
+    assert_err_names(
+        K.make_cone(1.0, 1.0 + 1e-12, 3.0),
+        "cone nearly equal radii",
+        &["make_cone", "make_cylinder"],
+    );
+}
+
+#[test]
+fn huge_numbers_print_short_in_errors() {
+    let text = err_text(K.make_box(1e300, 1.0, 1.0), "box 1e300");
+    assert!(text.contains("1e300"), "got: {text}");
+    assert!(
+        text.len() < 400,
+        "error is too long ({} chars): {text}",
+        text.len()
+    );
+}
