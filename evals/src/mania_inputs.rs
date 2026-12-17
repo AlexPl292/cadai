@@ -6,11 +6,42 @@ pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
 
 pub fn run_sessions(
-    _root: &Path,
-    _scratch: &Path,
-    _command: &mut std::process::Command,
+    root: &Path,
+    scratch: &Path,
+    command: &mut std::process::Command,
 ) -> Result<Sessions, String> {
-    todo!()
+    let mut sessions = Sessions::new();
+    for (year, files) in prepare(root)? {
+        let dir = scratch.join(format!("mania-{}-{year}", std::process::id()));
+        std::fs::create_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let result = (|| -> std::io::Result<_> {
+            for (path, bytes) in files {
+                let target = dir.join(path);
+                std::fs::create_dir_all(target.parent().unwrap())?;
+                std::fs::write(target, bytes)?;
+            }
+            let start = std::time::Instant::now();
+            let output = command
+                .current_dir(&dir)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .output()?;
+            let elapsed = start.elapsed();
+            if !output.status.success() {
+                return Err(std::io::Error::other(format!(
+                    "{}: {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr)
+                )));
+            }
+            Ok((output.stdout, elapsed))
+        })();
+        let cleanup = std::fs::remove_dir_all(&dir);
+        let session = result.map_err(|e| format!("{year} session: {e}"))?;
+        cleanup.map_err(|e| format!("remove {}: {e}", dir.display()))?;
+        sessions.insert(year, session);
+    }
+    Ok(sessions)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
