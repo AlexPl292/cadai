@@ -258,6 +258,21 @@ fn unsupported_version_is_error_32022() {
 }
 
 #[test]
+fn non_string_version_error_names_what_was_sent() {
+    let mut s = Server::start();
+    let r = s.raw(
+        "server/discover",
+        json!({"_meta": {"io.modelcontextprotocol/protocolVersion": 20260728}}),
+    );
+    assert!(r.get("result").is_none(), "{r}");
+    let message = r["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        message.contains("20260728"),
+        "error must name the sent value: {r}"
+    );
+}
+
+#[test]
 fn modern_tool_calls_work_without_initialize() {
     let mut s = Server::start();
     let r = s.ok("tools/list", json!({}));
