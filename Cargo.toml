@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["crates/cad-kernel", "crates/cad-core", "crates/cad-lang", "crates/cad-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-2.1-only"

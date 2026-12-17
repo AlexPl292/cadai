@@ -1,7 +1,7 @@
 ---
 id: T001
 title: Bootstrap workspace, OCCT binding, gate
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
