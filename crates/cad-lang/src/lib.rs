@@ -69,6 +69,8 @@ pub struct Expr {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
     Num(f64),
+    /// String literal, without the quotes.
+    Str(String),
     Var(String),
     Vector(Vec<Expr>),
     Neg(Box<Expr>),

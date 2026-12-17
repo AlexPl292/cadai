@@ -15,6 +15,7 @@ term        = unary , { ( "*" | "/" ) , unary } ;
 unary       = ( "-" | "+" ) , unary | postfix ;
 postfix     = primary , { "." , name , "(" , [ args ] , ")" } ;   (* a.f(x) = f(a, x) *)
 primary     = number
+            | string
             | name , [ "(" , [ args ] , ")" ]
             | "(" , expr , ")"
             | "[" , [ expr , { "," , expr } , [ "," ] ] , "]" ;
@@ -24,6 +25,8 @@ arg         = [ name , "=" ] , expr ;
 name        = ( letter | "_" ) , { letter | digit | "_" } ;
 number      = ( digits , [ "." , [ digits ] ] | "." , digits ) , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ] ;
 digits      = digit , { digit } ;
+string      = '"' , { ? any character except '"' and line feed ? } , '"'
+            | "'" , { ? any character except "'" and line feed ? } , "'" ;
 newline     = ? line feed; ignored inside ( ) and [ ] ? ;
 comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped *)
 
@@ -41,4 +44,15 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
      intersection(a, b) [intersect, common]
    Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
+   Selectors (pick faces or edges of a shape; all filters must hold):
+     faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error
+     face(...)  edge(...)                             exactly 1 match, else an error
+     sel strings: ">Z" "<Z" farthest along +Z / -Z (ties kept; applied after the other
+       filters), "+Z" "-Z" planar faces facing +Z / -Z, "|Z" parallel, "#Z" perpendicular
+       (planar face normal or line edge), "%CIRCLE" geometry type; axes X, Y, Z;
+       words top bottom right left back front = ">Z" "<Z" ">X" "<X" ">Y" "<Y".
+     keys: type="circle", created_by=bore (faces/edges that come from the primitives of
+       statement `bore`, through later booleans and moves), radius, min_radius, max_radius,
+       min_length, max_length (edges), min_area, max_area (faces), min_x ... max_z (centre).
+     Geometry types: plane, cylinder, cone, sphere, torus, line, circle, ellipse, spline.
    Constants: pi, X, Y, Z (unit vectors), true, false (also True, False). *)

@@ -1,0 +1,8 @@
+# Plate with a bore; selections name faces and edges by meaning, not by index.
+plate = box(40, 20, 5)
+bore = cylinder(3, 5).move(20, 10, 0)
+result = plate - bore
+top = result.face(">Z")                          # the top face of the plate
+bore_edges = result.edges(created_by=bore)       # 2 circles + seam, whatever the bore radius
+top_rim = result.edge("%CIRCLE", ">Z")           # the bore circle on the top face
+long_edges = result.edges("|X", min_length=30)   # the 4 edges along X

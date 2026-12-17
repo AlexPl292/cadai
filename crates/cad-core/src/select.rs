@@ -1,6 +1,8 @@
 //! Semantic selectors: pick faces or edges of a shape by direction, geometry type, creating
 //! feature (tag), size and position. Filters combine with AND.
 
+use std::collections::BTreeMap;
+
 use cad_kernel::{GeomKind, SubShape};
 
 /// What a selector picks.
@@ -16,6 +18,14 @@ impl Entity {
         match self {
             Entity::Face => "faces",
             Entity::Edge => "edges",
+        }
+    }
+
+    /// Size measure of this entity: "area" or "length".
+    pub fn size_name(self) -> &'static str {
+        match self {
+            Entity::Face => "area",
+            Entity::Edge => "length",
         }
     }
 }
@@ -67,33 +77,367 @@ pub struct SelectError {
     pub hint: String,
 }
 
+fn error(message: impl Into<String>, hint: impl Into<String>) -> SelectError {
+    SelectError {
+        message: message.into(),
+        hint: hint.into(),
+    }
+}
+
+/// Short syntax reference, used in hints.
+pub const SELECTOR_SYNTAX: &str = "Selector strings: \">Z\" / \"<Z\" (farthest along +Z / -Z), \
+     \"+Z\" / \"-Z\" (planar faces facing +Z / -Z), \"|Z\" (parallel to Z), \"#Z\" \
+     (perpendicular to Z), \"%CIRCLE\" (geometry type); axes X, Y, Z; words top, bottom, \
+     left, right, front, back.";
+
+const KIND_NAMES: &[(&str, GeomKind)] = &[
+    ("plane", GeomKind::Plane),
+    ("planar", GeomKind::Plane),
+    ("flat", GeomKind::Plane),
+    ("cylinder", GeomKind::Cylinder),
+    ("cylindrical", GeomKind::Cylinder),
+    ("cone", GeomKind::Cone),
+    ("conical", GeomKind::Cone),
+    ("sphere", GeomKind::Sphere),
+    ("spherical", GeomKind::Sphere),
+    ("torus", GeomKind::Torus),
+    ("toroidal", GeomKind::Torus),
+    ("line", GeomKind::Line),
+    ("linear", GeomKind::Line),
+    ("straight", GeomKind::Line),
+    ("circle", GeomKind::Circle),
+    ("circular", GeomKind::Circle),
+    ("arc", GeomKind::Circle),
+    ("ellipse", GeomKind::Ellipse),
+    ("spline", GeomKind::Spline),
+    ("bspline", GeomKind::Spline),
+    ("bezier", GeomKind::Spline),
+    ("other", GeomKind::Other),
+];
+
+fn axis(c: char) -> Option<[f64; 3]> {
+    match c.to_ascii_uppercase() {
+        'X' => Some([1.0, 0.0, 0.0]),
+        'Y' => Some([0.0, 1.0, 0.0]),
+        'Z' => Some([0.0, 0.0, 1.0]),
+        _ => None,
+    }
+}
+
+fn neg(v: [f64; 3]) -> [f64; 3] {
+    [-v[0], -v[1], -v[2]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 /// Parses a selector string: `>Z <X +Z -Y |Z #X %CIRCLE`, or a word `top bottom left right
 /// front back`.
-pub fn parse_selector(_text: &str) -> Result<Filter, SelectError> {
-    todo!("T007: parse selector strings")
+pub fn parse_selector(text: &str) -> Result<Filter, SelectError> {
+    let t = text.trim();
+    let word = match t.to_lowercase().as_str() {
+        "top" => Some(Filter::Extreme([0.0, 0.0, 1.0])),
+        "bottom" => Some(Filter::Extreme([0.0, 0.0, -1.0])),
+        "right" => Some(Filter::Extreme([1.0, 0.0, 0.0])),
+        "left" => Some(Filter::Extreme([-1.0, 0.0, 0.0])),
+        "back" => Some(Filter::Extreme([0.0, 1.0, 0.0])),
+        "front" => Some(Filter::Extreme([0.0, -1.0, 0.0])),
+        _ => None,
+    };
+    if let Some(f) = word {
+        return Ok(f);
+    }
+    let bad = || {
+        error(
+            format!("`\"{text}\"` is not a selector."),
+            SELECTOR_SYNTAX.to_string(),
+        )
+    };
+    let mut chars = t.chars();
+    let op = chars.next().ok_or_else(bad)?;
+    let rest: String = chars.collect();
+    let rest = rest.trim();
+    if op == '%' && !rest.is_empty() {
+        return parse_kind(rest).map(Filter::Kind);
+    }
+    let mut rc = rest.chars();
+    let dir = match (rc.next(), rc.next()) {
+        (Some(c), None) => axis(c).ok_or_else(bad)?,
+        _ => return Err(bad()),
+    };
+    match op {
+        '>' => Ok(Filter::Extreme(dir)),
+        '<' => Ok(Filter::Extreme(neg(dir))),
+        '+' => Ok(Filter::Normal(dir)),
+        '-' => Ok(Filter::Normal(neg(dir))),
+        '|' => Ok(Filter::Parallel(dir)),
+        '#' => Ok(Filter::Perpendicular(dir)),
+        _ => Err(bad()),
+    }
 }
 
 /// Parses a geometry type name (`circle`, `CYLINDER`, ...).
-pub fn parse_kind(_text: &str) -> Result<GeomKind, SelectError> {
-    todo!("T007: parse geometry type names")
+pub fn parse_kind(text: &str) -> Result<GeomKind, SelectError> {
+    let lower = text.trim().to_lowercase();
+    if let Some(&(_, k)) = KIND_NAMES.iter().find(|(n, _)| *n == lower) {
+        return Ok(k);
+    }
+    let canonical = [
+        GeomKind::Plane,
+        GeomKind::Cylinder,
+        GeomKind::Cone,
+        GeomKind::Sphere,
+        GeomKind::Torus,
+        GeomKind::Line,
+        GeomKind::Circle,
+        GeomKind::Ellipse,
+        GeomKind::Spline,
+        GeomKind::Other,
+    ]
+    .map(GeomKind::name);
+    let mut hint = format!("Types: {}.", canonical.join(", "));
+    if let Some(s) = suggest(&lower, KIND_NAMES.iter().map(|(n, _)| *n)) {
+        hint = format!("Did you mean `{s}`? {hint}");
+    }
+    Err(error(format!("unknown geometry type `{text}`."), hint))
+}
+
+/// Levenshtein distance over characters.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != *cb);
+            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The closest candidate within a small edit distance, if any.
+fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let lower = name.to_lowercase();
+    let limit = if lower.chars().count() <= 3 { 1 } else { 2 };
+    candidates
+        .into_iter()
+        .map(|c| (distance(&lower, &c.to_lowercase()), c))
+        .filter(|(d, _)| *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+/// `true` if `v` lies in `[min, max]`, with a small relative tolerance.
+fn within(v: f64, min: f64, max: f64) -> bool {
+    let tol = |b: f64| 1e-6 * b.abs().max(1.0);
+    (min == f64::NEG_INFINITY || v >= min - tol(min))
+        && (max == f64::INFINITY || v <= max + tol(max))
+}
+
+/// Cosine tolerance for "parallel" and "perpendicular".
+const ANGLE_TOL: f64 = 1e-7;
+
+/// Planar face normal or line edge direction.
+fn orientation(item: &SubShape) -> Option<[f64; 3]> {
+    item.normal.or(item.direction)
+}
+
+fn keep(filter: &Filter, item: &SubShape) -> bool {
+    match filter {
+        Filter::Extreme(_) => true,
+        Filter::Normal(d) => item.normal.is_some_and(|n| dot(n, *d) >= 1.0 - ANGLE_TOL),
+        Filter::Parallel(d) => {
+            orientation(item).is_some_and(|n| dot(n, *d).abs() >= 1.0 - ANGLE_TOL)
+        }
+        Filter::Perpendicular(d) => {
+            orientation(item).is_some_and(|n| dot(n, *d).abs() <= ANGLE_TOL)
+        }
+        Filter::Kind(k) => item.kind == *k,
+        Filter::CreatedBy(tag) => item.tags.iter().any(|t| t == tag),
+        Filter::Radius { min, max } => item.radius.is_some_and(|r| within(r, *min, *max)),
+        Filter::Size { min, max } => within(item.size, *min, *max),
+        Filter::Position { axis, min, max } => within(item.center[*axis], *min, *max),
+    }
+}
+
+/// Keeps the items whose centre projects farthest along `dir`.
+fn extreme(items: Vec<usize>, all: &[SubShape], dir: [f64; 3]) -> Vec<usize> {
+    let proj = |i: usize| dot(all[i].center, dir);
+    let Some(best) = items.iter().map(|&i| proj(i)).reduce(f64::max) else {
+        return items;
+    };
+    let tol = 1e-6 * best.abs().max(1.0);
+    items
+        .into_iter()
+        .filter(|&i| proj(i) >= best - tol)
+        .collect()
+}
+
+/// Number formatted for messages: at most 4 decimals, no trailing zeros.
+fn num(v: f64) -> String {
+    let s = format!("{:.4}", v);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" {
+        "0".into()
+    } else {
+        s.into()
+    }
+}
+
+/// "plane ×4, cylinder ×2; tags: bore, plate" for the given items.
+fn summary(all: &[SubShape], items: &[usize]) -> String {
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut tags: BTreeMap<&str, ()> = BTreeMap::new();
+    for &i in items {
+        *kinds.entry(all[i].kind.name()).or_default() += 1;
+        for t in &all[i].tags {
+            tags.insert(t, ());
+        }
+    }
+    let kinds: Vec<String> = kinds.iter().map(|(k, n)| format!("{k} ×{n}")).collect();
+    let tags: Vec<&str> = tags.keys().copied().collect();
+    let tags = if tags.is_empty() {
+        "none".to_string()
+    } else {
+        tags.join(", ")
+    };
+    format!("{}; tags: {tags}", kinds.join(", "))
+}
+
+/// One line per item: type, centre, size and radius.
+fn describe(entity: Entity, item: &SubShape) -> String {
+    let c = item.center;
+    let mut s = format!(
+        "{} at ({}, {}, {}), {} {}",
+        item.kind.name(),
+        num(c[0]),
+        num(c[1]),
+        num(c[2]),
+        entity.size_name(),
+        num(item.size)
+    );
+    if let Some(r) = item.radius {
+        s.push_str(&format!(", radius {}", num(r)));
+    }
+    if !item.tags.is_empty() {
+        s.push_str(&format!(", created by {}", item.tags.join("+")));
+    }
+    s
 }
 
 /// Applies `steps` to `all` (every face or every edge of one shape). Extreme filters run
 /// after all other filters. An empty result is an error that says which step removed the
 /// last item and what was there.
-pub fn select(
-    _entity: Entity,
-    _all: &[SubShape],
-    _steps: &[Step],
-) -> Result<Selection, SelectError> {
-    todo!("T007: apply selector steps")
+pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Selection, SelectError> {
+    let noun = entity.plural();
+    if entity == Entity::Edge {
+        if let Some(s) = steps.iter().find(|s| matches!(s.filter, Filter::Normal(_))) {
+            return Err(error(
+                format!(
+                    "`{}` selects planar faces by their outward normal; edges have no normal.",
+                    s.label
+                ),
+                "For edges along an axis use \"|Z\"; for the edges at the top use \">Z\".",
+            ));
+        }
+    }
+    let ordered = steps
+        .iter()
+        .filter(|s| !matches!(s.filter, Filter::Extreme(_)))
+        .chain(
+            steps
+                .iter()
+                .filter(|s| matches!(s.filter, Filter::Extreme(_))),
+        );
+    let mut current: Vec<usize> = (0..all.len()).collect();
+    if current.is_empty() {
+        return Err(error(
+            format!("the shape has no {noun}."),
+            "Select from a solid part.",
+        ));
+    }
+    let mut trace = vec![format!("the shape has {} {noun}", all.len())];
+    for step in ordered {
+        let before = current.clone();
+        current = match step.filter {
+            Filter::Extreme(d) => extreme(current, all, d),
+            ref f => current.into_iter().filter(|&i| keep(f, &all[i])).collect(),
+        };
+        trace.push(format!("after {}: {}", step.label, current.len()));
+        if current.is_empty() {
+            let mut message = format!(
+                "no {noun} match: {}. Before `{}` there were {} {noun} ({}).",
+                trace.join(", "),
+                step.label,
+                before.len(),
+                summary(all, &before)
+            );
+            if let Filter::CreatedBy(tag) = &step.filter {
+                let mut known: Vec<&str> = all
+                    .iter()
+                    .flat_map(|i| i.tags.iter().map(String::as_str))
+                    .collect();
+                known.sort_unstable();
+                known.dedup();
+                if !known.contains(&tag.as_str()) {
+                    message.push_str(&format!(
+                        " Nothing in the shape is created by `{tag}`; tags of the shape: {}.",
+                        known.join(", ")
+                    ));
+                    if let Some(s) = suggest(tag, known.iter().copied()) {
+                        message.push_str(&format!(" Did you mean `{s}`?"));
+                    }
+                }
+            }
+            return Err(error(
+                message,
+                format!(
+                    "Remove or relax `{}`, or select from another part. {SELECTOR_SYNTAX}",
+                    step.label
+                ),
+            ));
+        }
+    }
+    Ok(Selection {
+        entity,
+        items: current.iter().map(|&i| all[i].clone()).collect(),
+        indices: current,
+    })
 }
 
 /// Like [`select`], but exactly one item must match; otherwise the error lists the matches.
 pub fn select_one(
-    _entity: Entity,
-    _all: &[SubShape],
-    _steps: &[Step],
+    entity: Entity,
+    all: &[SubShape],
+    steps: &[Step],
 ) -> Result<Selection, SelectError> {
-    todo!("T007: select exactly one item")
+    let s = select(entity, all, steps)?;
+    if s.items.len() == 1 {
+        return Ok(s);
+    }
+    const SHOWN: usize = 10;
+    let mut lines: Vec<String> = s
+        .items
+        .iter()
+        .take(SHOWN)
+        .enumerate()
+        .map(|(n, item)| format!("{}. {}", n + 1, describe(entity, item)))
+        .collect();
+    if s.items.len() > SHOWN {
+        lines.push(format!("... and {} more", s.items.len() - SHOWN));
+    }
+    Err(error(
+        format!(
+            "expected exactly 1 of the {}, but {} {} match: {}.",
+            entity.plural(),
+            s.items.len(),
+            entity.plural(),
+            lines.join("; ")
+        ),
+        "Add a filter that tells them apart, e.g. \">X\", type=\"circle\", radius=..., \
+         or min_x=... / max_x=... on the centre; or use the plural form to select all of them.",
+    ))
 }

@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{Kernel, KernelError};
 
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
@@ -9,8 +10,10 @@ use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
 enum Value<S> {
     Num(f64),
     Bool(bool),
+    Str(String),
     Vector(Vec<f64>),
     Shape(Rc<S>),
+    Selection(Rc<Selection>),
 }
 
 impl<S> Clone for Value<S> {
@@ -18,8 +21,10 @@ impl<S> Clone for Value<S> {
         match self {
             Value::Num(n) => Value::Num(*n),
             Value::Bool(b) => Value::Bool(*b),
+            Value::Str(s) => Value::Str(s.clone()),
             Value::Vector(v) => Value::Vector(v.clone()),
             Value::Shape(s) => Value::Shape(Rc::clone(s)),
+            Value::Selection(s) => Value::Selection(Rc::clone(s)),
         }
     }
 }
@@ -29,8 +34,10 @@ impl<S> Value<S> {
         match self {
             Value::Num(_) => "a number",
             Value::Bool(_) => "true/false",
+            Value::Str(_) => "a string",
             Value::Vector(_) => "a vector",
             Value::Shape(_) => "a shape",
+            Value::Selection(_) => "a selection",
         }
     }
 }
@@ -249,8 +256,46 @@ fn signature(b: &Builtin) -> String {
 }
 
 fn known_functions() -> String {
-    let names: Vec<&str> = BUILTINS.iter().map(|b| b.names[0]).collect();
+    let names: Vec<&str> = BUILTINS
+        .iter()
+        .map(|b| b.names[0])
+        .chain(SELECTORS.iter().map(|(n, _, _)| *n))
+        .collect();
     names.join(", ")
+}
+
+/// Selector functions: name, what they pick, whether exactly one item must match.
+const SELECTORS: &[(&str, Entity, bool)] = &[
+    ("faces", Entity::Face, false),
+    ("edges", Entity::Edge, false),
+    ("face", Entity::Face, true),
+    ("edge", Entity::Edge, true),
+];
+
+const SELECTOR_KEYWORDS: &[&str] = &[
+    "type",
+    "created_by",
+    "radius",
+    "min_radius",
+    "max_radius",
+    "min_length",
+    "max_length",
+    "min_area",
+    "max_area",
+    "min_x",
+    "max_x",
+    "min_y",
+    "max_y",
+    "min_z",
+    "max_z",
+];
+
+fn selector_usage(fname: &str) -> String {
+    format!(
+        "Usage: `part.{fname}(\">Z\", \"%CIRCLE\", type=\"circle\", created_by=bore, \
+         radius=3, min_radius=, max_radius=, min_length= / min_area=, max_length= / \
+         max_area=, min_x=, max_x=, min_y=, max_y=, min_z=, max_z=)`; all filters must hold."
+    )
 }
 
 /// Levenshtein distance over characters.
@@ -285,11 +330,19 @@ fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Opt
 struct Ev<'k, K: Kernel> {
     k: &'k K,
     env: Vec<(String, Value<K::Shape>)>,
+    /// Name of the statement being evaluated. Primitives it creates carry it as their tag,
+    /// so `created_by=<name>` selects their faces and edges later.
+    stmt: String,
 }
 
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
-    let mut ev = Ev { k, env: Vec::new() };
+    let mut ev = Ev {
+        k,
+        env: Vec::new(),
+        stmt: String::new(),
+    };
     for stmt in &program.statements {
+        ev.stmt.clone_from(&stmt.name);
         if CONSTANTS.contains(&stmt.name.as_str()) {
             return Err(err(
                 stmt.pos,
@@ -341,17 +394,18 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
                 )
             })?
     };
-    let parts = ev
-        .env
-        .into_iter()
-        .filter_map(|(n, v)| match v {
-            Value::Shape(s) => Some((n, s)),
-            _ => None,
-        })
-        .collect();
+    let mut parts = Vec::new();
+    let mut selections = Vec::new();
+    for (n, v) in ev.env {
+        match v {
+            Value::Shape(s) => parts.push((n, s)),
+            Value::Selection(s) => selections.push((n, Rc::unwrap_or_clone(s))),
+            _ => {}
+        }
+    }
     Ok(Model {
         parts,
-        selections: Vec::new(),
+        selections,
         result_name,
     })
 }
@@ -360,6 +414,7 @@ impl<K: Kernel> Ev<'_, K> {
     fn eval(&self, e: &Expr) -> Result<Value<K::Shape>, LangError> {
         match &e.kind {
             ExprKind::Num(n) => Ok(Value::Num(*n)),
+            ExprKind::Str(s) => Ok(Value::Str(s.clone())),
             ExprKind::Var(name) => self.var(name, e.pos),
             ExprKind::Vector(items) => {
                 let mut out = Vec::with_capacity(items.len());
@@ -523,6 +578,208 @@ impl<K: Kernel> Ev<'_, K> {
         }
     }
 
+    /// `faces/edges/face/edge(shape, "<selector>"..., keyword=value...)`.
+    fn select(
+        &self,
+        fname: &str,
+        entity: Entity,
+        one: bool,
+        recv: Option<(Value<K::Shape>, Pos)>,
+        args: &[Arg],
+        pos: Pos,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let usage = || selector_usage(fname);
+        let mut rest = args;
+        let (target, target_pos) = match recv {
+            Some(r) => r,
+            None => match args.first() {
+                Some(a) if a.keyword.is_none() => {
+                    rest = &args[1..];
+                    (self.eval(&a.value)?, a.pos)
+                }
+                _ => {
+                    return Err(err(
+                        pos,
+                        format!("`{fname}` needs a shape to select from."),
+                        format!("Call it on a part: `part.{fname}(\">Z\")`. {}", usage()),
+                    ))
+                }
+            },
+        };
+        let Value::Shape(shape) = target else {
+            return Err(err(
+                target_pos,
+                format!(
+                    "`{fname}` selects from a shape, but got {}.",
+                    target.type_name()
+                ),
+                format!("Call it on a part: `part.{fname}(\">Z\")`."),
+            ));
+        };
+
+        let mut steps = Vec::new();
+        for a in rest {
+            let Some(kw) = &a.keyword else {
+                let text = match self.eval(&a.value)? {
+                    Value::Str(s) => s,
+                    v => {
+                        return Err(err(
+                            a.pos,
+                            format!(
+                                "positional arguments of `{fname}` are selector strings, got {}.",
+                                v.type_name()
+                            ),
+                            format!("{} {}", select::SELECTOR_SYNTAX, usage()),
+                        ))
+                    }
+                };
+                let filter =
+                    select::parse_selector(&text).map_err(|e| err(a.pos, e.message, e.hint))?;
+                steps.push(Step {
+                    label: format!("\"{text}\""),
+                    filter,
+                });
+                continue;
+            };
+            let key = kw.to_lowercase();
+            let number = |name: &str| -> Result<f64, LangError> {
+                match self.eval(&a.value)? {
+                    Value::Num(n) => Ok(n),
+                    v => Err(err(
+                        a.pos,
+                        format!(
+                            "argument `{name}` of `{fname}` must be a number, got {}.",
+                            v.type_name()
+                        ),
+                        format!("Pass a number, e.g. `{name}=3`."),
+                    )),
+                }
+            };
+            let inf = f64::INFINITY;
+            let filter = match key.as_str() {
+                "type" | "kind" | "geom" | "geom_type" => match self.eval(&a.value)? {
+                    Value::Str(s) => Filter::Kind(
+                        select::parse_kind(&s).map_err(|e| err(a.pos, e.message, e.hint))?,
+                    ),
+                    v => {
+                        return Err(err(
+                            a.pos,
+                            format!(
+                                "argument `type` of `{fname}` must be a string, got {}.",
+                                v.type_name()
+                            ),
+                            "Write it like `type=\"circle\"`.",
+                        ))
+                    }
+                },
+                "created_by" | "by" | "tag" | "feature" => {
+                    // A bare name is the name of the creating statement, not its value.
+                    let tag = match &a.value.kind {
+                        ExprKind::Var(n) => n.clone(),
+                        ExprKind::Str(s) => s.clone(),
+                        _ => {
+                            return Err(err(
+                                a.pos,
+                                "`created_by` takes the name of the statement that created \
+                                 the faces or edges.",
+                                "Write it like `created_by=bore`, where `bore = ...` creates \
+                                 the feature.",
+                            ))
+                        }
+                    };
+                    Filter::CreatedBy(tag)
+                }
+                "radius" | "r" => {
+                    let r = number("radius")?;
+                    Filter::Radius { min: r, max: r }
+                }
+                "min_radius" => Filter::Radius {
+                    min: number("min_radius")?,
+                    max: inf,
+                },
+                "max_radius" => Filter::Radius {
+                    min: -inf,
+                    max: number("max_radius")?,
+                },
+                "min_length" | "max_length" | "min_area" | "max_area" => {
+                    let wanted = entity.size_name();
+                    if !key.ends_with(wanted) {
+                        let other =
+                            key.replace(if wanted == "area" { "length" } else { "area" }, wanted);
+                        return Err(err(
+                            a.pos,
+                            format!(
+                                "{} have no {}; `{kw}` does not apply.",
+                                entity.plural(),
+                                &key[4..]
+                            ),
+                            format!("Use `{other}=` to filter {} by {wanted}.", entity.plural()),
+                        ));
+                    }
+                    let v = number(&key)?;
+                    if key.starts_with("min") {
+                        Filter::Size { min: v, max: inf }
+                    } else {
+                        Filter::Size { min: -inf, max: v }
+                    }
+                }
+                "min_x" | "max_x" | "min_y" | "max_y" | "min_z" | "max_z" => {
+                    let v = number(&key)?;
+                    let axis = match &key[4..] {
+                        "x" => 0,
+                        "y" => 1,
+                        _ => 2,
+                    };
+                    if key.starts_with("min") {
+                        Filter::Position {
+                            axis,
+                            min: v,
+                            max: inf,
+                        }
+                    } else {
+                        Filter::Position {
+                            axis,
+                            min: -inf,
+                            max: v,
+                        }
+                    }
+                }
+                _ => {
+                    let hint = match suggest(kw, SELECTOR_KEYWORDS.iter().copied()) {
+                        Some(s) => format!("Did you mean `{s}`? {}", usage()),
+                        None => usage(),
+                    };
+                    return Err(err(
+                        a.pos,
+                        format!("`{fname}` has no argument `{kw}`."),
+                        hint,
+                    ));
+                }
+            };
+            let label = match &a.value.kind {
+                ExprKind::Var(n) => format!("{kw}={n}"),
+                ExprKind::Str(s) => format!("{kw}=\"{s}\""),
+                ExprKind::Num(n) => format!("{kw}={n}"),
+                _ => kw.clone(),
+            };
+            steps.push(Step { label, filter });
+        }
+
+        let all = match entity {
+            Entity::Face => self.k.faces(&shape),
+            Entity::Edge => self.k.edges(&shape),
+        }
+        .map_err(|e| kernel_err(pos, &format!("`{fname}`"), e))?;
+        let picked = if one {
+            select::select_one(entity, &all, &steps)
+        } else {
+            select::select(entity, &all, &steps)
+        };
+        picked
+            .map(|s| Value::Selection(Rc::new(s)))
+            .map_err(|e| err(pos, format!("`{fname}(...)`: {}", e.message), e.hint))
+    }
+
     fn call(
         &self,
         name: &str,
@@ -530,6 +787,10 @@ impl<K: Kernel> Ev<'_, K> {
         args: &[Arg],
         pos: Pos,
     ) -> Result<Value<K::Shape>, LangError> {
+        let lower = name.to_lowercase();
+        if let Some(&(fname, entity, one)) = SELECTORS.iter().find(|(n, _, _)| *n == lower) {
+            return self.select(fname, entity, one, recv, args, pos);
+        }
         let Some(b) = find_builtin(name) else {
             let message = format!("unknown function `{name}`.");
             if self.env.iter().any(|(n, _)| n == name) {
@@ -542,7 +803,10 @@ impl<K: Kernel> Ev<'_, K> {
                     ),
                 ));
             }
-            let all = BUILTINS.iter().flat_map(|b| b.names.iter().copied());
+            let all = BUILTINS
+                .iter()
+                .flat_map(|b| b.names.iter().copied())
+                .chain(SELECTORS.iter().map(|(n, _, _)| *n));
             let hint = match suggest(name, all) {
                 Some(s) => format!("Did you mean `{s}`?"),
                 None => format!("Known functions: {}.", known_functions()),
@@ -650,7 +914,9 @@ impl<K: Kernel> Ev<'_, K> {
             r.map(|s| Value::Shape(Rc::new(s)))
                 .map_err(|e| kernel_err(a.call, &format!("`{fname}`"), e))
         };
+        // A new primitive: tag it with the statement name, then center it if asked.
         let centered = |s: K::Shape, offset: [f64; 3], center: bool| {
+            let s = k.tagged(&s, &self.stmt)?;
             if center {
                 k.translate(&s, offset)
             } else {
@@ -679,7 +945,10 @@ impl<K: Kernel> Ev<'_, K> {
                         .and_then(|s| centered(s, [0.0, 0.0, -h / 2.0], c)),
                 )
             }
-            Op::Sphere => shape(k.make_sphere(a.num(0)?)),
+            Op::Sphere => shape(
+                k.make_sphere(a.num(0)?)
+                    .and_then(|s| centered(s, [0.0; 3], false)),
+            ),
             Op::Move => {
                 let s = a.shape(0)?;
                 let offset = a.num_or_vec3(1, 2, 3)?;

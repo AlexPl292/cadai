@@ -1,10 +1,15 @@
 #include "cad-kernel/cpp/shim.h"
 #include "cad-kernel/src/ffi.rs.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -24,7 +29,14 @@
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Cone.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Sphere.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
@@ -60,13 +72,89 @@ std::unique_ptr<Shape> build(Maker &mk, const char *name) {
   if (!mk.IsDone()) {
     throw std::runtime_error(std::string(name) + " did not finish");
   }
-  return std::make_unique<Shape>(Shape{mk.Shape()});
+  return std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+}
+
+// Adds `tags` to the tag list of `sub`, keeping the list sorted and unique.
+void add_tags(TagMap &map, const TopoDS_Shape &sub,
+              const std::vector<std::string> &tags) {
+  std::vector<std::string> *list = map.ChangeSeek(sub);
+  if (list == nullptr) {
+    list = map.Bound(sub, std::vector<std::string>());
+  }
+  for (const std::string &t : tags) {
+    auto at = std::lower_bound(list->begin(), list->end(), t);
+    if (at == list->end() || *at != t) {
+      list->insert(at, t);
+    }
+  }
+}
+
+// Tags of `result` from the tags of the operands `sources`, through the
+// history of `algo`: a tagged sub-shape passes its tags to its modified
+// images (or to itself if it is kept unchanged); a tagged face also passes
+// them to the edges it generated (section edges of a boolean). Only faces
+// and edges of `result` keep tags; each edge then also gets the tags of its
+// faces.
+template <typename Algo>
+TagMap propagate(Algo &algo, const std::vector<const Shape *> &sources,
+                 const TopoDS_Shape &result) {
+  TagMap moved;
+  for (const Shape *src : sources) {
+    for (TagMap::Iterator it(src->tags); it.More(); it.Next()) {
+      const TopoDS_Shape &sub = it.Key();
+      const std::vector<std::string> &tags = it.Value();
+      const TopTools_ListOfShape &modified = algo.Modified(sub);
+      if (!modified.IsEmpty()) {
+        for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+          add_tags(moved, m.Value(), tags);
+        }
+      } else if (!algo.IsDeleted(sub)) {
+        add_tags(moved, sub, tags);
+      }
+      if (sub.ShapeType() == TopAbs_FACE) {
+        const TopTools_ListOfShape &generated = algo.Generated(sub);
+        for (TopTools_ListOfShape::Iterator g(generated); g.More(); g.Next()) {
+          if (g.Value().ShapeType() == TopAbs_EDGE) {
+            add_tags(moved, g.Value(), tags);
+          }
+        }
+      }
+    }
+  }
+  TopTools_IndexedMapOfShape present;
+  TopExp::MapShapes(result, TopAbs_FACE, present);
+  TopExp::MapShapes(result, TopAbs_EDGE, present);
+  TagMap kept;
+  for (TagMap::Iterator it(moved); it.More(); it.Next()) {
+    if (present.Contains(it.Key())) {
+      kept.Bind(it.Key(), it.Value());
+    }
+  }
+  // An edge also carries the tags of the faces it bounds. History alone
+  // misses this when a tool face is flush with a target face: the result
+  // keeps the tool's edge unchanged and the target face generates nothing.
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndAncestors(result, TopAbs_EDGE, TopAbs_FACE,
+                                faces_of_edge);
+  for (int i = 1; i <= faces_of_edge.Extent(); ++i) {
+    for (TopTools_ListOfShape::Iterator f(faces_of_edge(i)); f.More();
+         f.Next()) {
+      if (const std::vector<std::string> *tags = kept.Seek(f.Value())) {
+        const std::vector<std::string> copy = *tags;
+        add_tags(kept, faces_of_edge.FindKey(i), copy);
+      }
+    }
+  }
+  return kept;
 }
 
 std::unique_ptr<Shape> transformed(const Shape &s, const gp_Trsf &t) {
   // Copy = true: the result never shares geometry with the source shape.
   BRepBuilderAPI_Transform mk(s.shape, t, Standard_True);
-  return build(mk, "BRepBuilderAPI_Transform");
+  std::unique_ptr<Shape> out = build(mk, "BRepBuilderAPI_Transform");
+  out->tags = propagate(mk, {&s}, out->shape);
+  return out;
 }
 
 std::size_t count(const TopoDS_Shape &s, TopAbs_ShapeEnum type) {
@@ -150,8 +238,12 @@ std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
     }
     // Merge faces and edges that lie on the same surface/curve, as build123d
     // does after every boolean.
+    // SimplifyResult merges its own history into the algorithm's history,
+    // so tags follow merged faces and edges too.
     algo->SimplifyResult();
-    return std::make_unique<Shape>(Shape{algo->Shape()});
+    auto out = std::make_unique<Shape>(Shape{algo->Shape(), TagMap()});
+    out->tags = propagate(*algo, {&a, &b}, out->shape);
+    return out;
   });
 }
 
@@ -241,6 +333,156 @@ bool is_valid(const Shape &s) {
     }
     BRepCheck_Analyzer analyzer(s.shape);
     return static_cast<bool>(analyzer.IsValid());
+  });
+}
+
+std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag) {
+  return guarded([&] {
+    auto out = std::make_unique<Shape>(s);
+    const std::vector<std::string> tags{std::string(tag)};
+    TopTools_IndexedMapOfShape subs;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, subs);
+    TopExp::MapShapes(s.shape, TopAbs_EDGE, subs);
+    for (int i = 1; i <= subs.Extent(); ++i) {
+      add_tags(out->tags, subs(i), tags);
+    }
+    return out;
+  });
+}
+
+namespace {
+
+void set3(std::array<double, 3> &dst, const gp_XYZ &v) {
+  dst = {v.X(), v.Y(), v.Z()};
+}
+
+void set_bbox(RawSub &r, const TopoDS_Shape &sub) {
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(sub, box, Standard_False, Standard_False);
+  if (!box.IsVoid()) {
+    box.Get(r.bbox_min[0], r.bbox_min[1], r.bbox_min[2], r.bbox_max[0],
+            r.bbox_max[1], r.bbox_max[2]);
+  }
+}
+
+// Kind codes: index into `KINDS` in src/ffi.rs.
+RawSub describe_face(const TopoDS_Face &face) {
+  RawSub r{};
+  r.radius = std::numeric_limits<double>::quiet_NaN();
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  r.size = props.Mass();
+  set3(r.center, props.CentreOfMass().XYZ());
+  BRepAdaptor_Surface surf(face);
+  switch (surf.GetType()) {
+  case GeomAbs_Plane: {
+    r.kind = 0;
+    // BRepGProp_Face honors the face orientation, so this is the outward
+    // normal of a face of a solid.
+    BRepGProp_Face gf(face);
+    double u1, u2, v1, v2;
+    gf.Bounds(u1, u2, v1, v2);
+    gp_Pnt p;
+    gp_Vec n;
+    gf.Normal((u1 + u2) / 2, (v1 + v2) / 2, p, n);
+    if (n.Magnitude() > 0) {
+      set3(r.normal, n.Normalized().XYZ());
+      r.has_normal = true;
+    }
+    break;
+  }
+  case GeomAbs_Cylinder:
+    r.kind = 1;
+    r.radius = surf.Cylinder().Radius();
+    set3(r.axis, surf.Cylinder().Axis().Direction().XYZ());
+    r.has_axis = true;
+    break;
+  case GeomAbs_Cone:
+    r.kind = 2;
+    set3(r.axis, surf.Cone().Axis().Direction().XYZ());
+    r.has_axis = true;
+    break;
+  case GeomAbs_Sphere:
+    r.kind = 3;
+    r.radius = surf.Sphere().Radius();
+    break;
+  case GeomAbs_Torus:
+    r.kind = 4;
+    break;
+  case GeomAbs_BezierSurface:
+  case GeomAbs_BSplineSurface:
+    r.kind = 8;
+    break;
+  default:
+    r.kind = 9;
+    break;
+  }
+  set_bbox(r, face);
+  return r;
+}
+
+RawSub describe_edge(const TopoDS_Edge &edge) {
+  RawSub r{};
+  r.radius = std::numeric_limits<double>::quiet_NaN();
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  r.size = props.Mass();
+  set3(r.center, props.CentreOfMass().XYZ());
+  BRepAdaptor_Curve curve(edge);
+  switch (curve.GetType()) {
+  case GeomAbs_Line:
+    r.kind = 5;
+    set3(r.direction, curve.Line().Direction().XYZ());
+    r.has_direction = true;
+    break;
+  case GeomAbs_Circle:
+    r.kind = 6;
+    r.radius = curve.Circle().Radius();
+    set3(r.axis, curve.Circle().Axis().Direction().XYZ());
+    r.has_axis = true;
+    break;
+  case GeomAbs_Ellipse:
+    r.kind = 7;
+    break;
+  case GeomAbs_BezierCurve:
+  case GeomAbs_BSplineCurve:
+    r.kind = 8;
+    break;
+  default:
+    r.kind = 9;
+    break;
+  }
+  set_bbox(r, edge);
+  return r;
+}
+
+} // namespace
+
+rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces) {
+  return guarded([&] {
+    rust::Vec<RawSub> out;
+    TopTools_IndexedMapOfShape subs;
+    TopExp::MapShapes(s.shape, faces ? TopAbs_FACE : TopAbs_EDGE, subs);
+    for (int i = 1; i <= subs.Extent(); ++i) {
+      const TopoDS_Shape &sub = subs(i);
+      RawSub r;
+      if (faces) {
+        r = describe_face(TopoDS::Face(sub));
+      } else {
+        const TopoDS_Edge &edge = TopoDS::Edge(sub);
+        if (BRep_Tool::Degenerated(edge)) {
+          continue;
+        }
+        r = describe_edge(edge);
+      }
+      if (const std::vector<std::string> *tags = s.tags.Seek(sub)) {
+        for (const std::string &t : *tags) {
+          r.tags.push_back(rust::String(t));
+        }
+      }
+      out.push_back(std::move(r));
+    }
+    return out;
   });
 }
 

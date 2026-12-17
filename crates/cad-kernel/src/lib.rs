@@ -118,8 +118,9 @@ pub struct SubShape {
 /// z = 0 with the Z axis as their axis; a sphere is centered at the origin.
 ///
 /// Tags: faces and edges carry tags (see [`Kernel::tagged`]). Transforms and booleans pass
-/// them on to the faces and edges that come from them (kernel history); an edge that a
-/// boolean creates where two faces meet gets the tags of both faces.
+/// them on to the faces and edges that come from them (kernel history). After a transform or
+/// boolean, an edge also carries the tags of the faces it bounds, so an edge where two
+/// features meet carries the tags of both.
 pub trait Kernel {
     type Shape;
 
@@ -472,15 +473,49 @@ impl Kernel for OcctKernel {
         ffi::bridge::is_valid(shape.inner()).map_err(|e| occt_err("is_valid".into(), e, ""))
     }
 
-    fn tagged(&self, _shape: &OcctShape, _tag: &str) -> Result<OcctShape, KernelError> {
-        todo!("T007: tag faces and edges")
+    fn tagged(&self, shape: &OcctShape, tag: &str) -> Result<OcctShape, KernelError> {
+        let op = format!("tagged({tag:?})");
+        match ffi::bridge::tagged(shape.inner(), tag) {
+            Ok(ptr) if !ptr.is_null() => Ok(OcctShape(ptr)),
+            Ok(_) => Err(KernelError {
+                op,
+                message: "OCCT returned no shape".into(),
+            }),
+            Err(e) => Err(occt_err(op, e, "")),
+        }
     }
 
-    fn faces(&self, _shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
-        todo!("T007: face descriptors")
+    fn faces(&self, shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
+        sub_shapes(shape, true)
     }
 
-    fn edges(&self, _shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
-        todo!("T007: edge descriptors")
+    fn edges(&self, shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
+        sub_shapes(shape, false)
     }
+}
+
+fn sub_shapes(shape: &OcctShape, faces: bool) -> Result<Vec<SubShape>, KernelError> {
+    let op = if faces { "faces" } else { "edges" };
+    let raw =
+        ffi::bridge::sub_shapes(shape.inner(), faces).map_err(|e| occt_err(op.into(), e, ""))?;
+    Ok(raw
+        .into_iter()
+        .map(|r| SubShape {
+            kind: ffi::KINDS
+                .get(usize::from(r.kind))
+                .copied()
+                .unwrap_or(GeomKind::Other),
+            tags: r.tags,
+            center: r.center,
+            size: r.size,
+            radius: (!r.radius.is_nan()).then_some(r.radius),
+            normal: r.has_normal.then_some(r.normal),
+            direction: r.has_direction.then_some(r.direction),
+            axis: r.has_axis.then_some(r.axis),
+            bbox: BBox {
+                min: r.bbox_min,
+                max: r.bbox_max,
+            },
+        })
+        .collect())
 }

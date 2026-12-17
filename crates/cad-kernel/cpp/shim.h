@@ -4,19 +4,31 @@
 #pragma once
 
 #include <memory>
+#include <string>
+#include <vector>
 
+#include <NCollection_DataMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Shape.hxx>
+
+#include "rust/cxx.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace cadai {
 
+// Tags of faces and edges: sub-shape (compared with IsSame) -> sorted tag list.
+using TagMap = NCollection_DataMap<TopoDS_Shape, std::vector<std::string>,
+                                   TopTools_ShapeMapHasher>;
+
 struct Shape {
   TopoDS_Shape shape;
+  TagMap tags;
 };
 
 struct RawMetrics;
+struct RawSub;
 
 std::unique_ptr<Shape> make_box(double dx, double dy, double dz);
 std::unique_ptr<Shape> make_cylinder(double r, double h);
@@ -37,5 +49,9 @@ std::size_t solid_count(const Shape &s);
 RawMetrics metrics(const Shape &s);
 double volume(const Shape &s);
 bool is_valid(const Shape &s);
+
+std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
+// Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.
+rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces);
 
 } // namespace cadai

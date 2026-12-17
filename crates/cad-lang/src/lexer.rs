@@ -6,6 +6,10 @@ use crate::Pos;
 pub(crate) enum Tok {
     Ident(String),
     Num(f64),
+    /// A string literal in `"..."` or `'...'`, without the quotes.
+    Str(String),
+    /// A string literal without its closing quote on the same line.
+    BadStr(String),
     /// One of `+ - * / & ( ) [ ] , = .`
     Sym(char),
     Newline,
@@ -22,6 +26,8 @@ impl Tok {
         match self {
             Tok::Ident(s) => format!("name `{s}`"),
             Tok::Num(n) => format!("number `{n}`"),
+            Tok::Str(s) => format!("string `\"{s}\"`"),
+            Tok::BadStr(s) => format!("unterminated string `{s}`"),
             Tok::Sym(c) => format!("`{c}`"),
             Tok::Newline => "end of line".into(),
             Tok::BadNum(s) => format!("malformed number `{s}`"),
@@ -85,6 +91,17 @@ pub(crate) fn lex(src: &str) -> Vec<(Tok, Pos)> {
             match text.parse::<f64>() {
                 Ok(n) if n.is_finite() => Tok::Num(n),
                 _ => Tok::BadNum(text),
+            }
+        } else if c == '"' || c == '\'' {
+            i += 1;
+            while i < chars.len() && chars[i] != c && chars[i] != '\n' {
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == c {
+                i += 1;
+                Tok::Str(chars[start + 1..i - 1].iter().collect())
+            } else {
+                Tok::BadStr(chars[start..i].iter().collect())
             }
         } else if c.is_alphabetic() || c == '_' {
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {

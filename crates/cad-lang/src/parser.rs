@@ -79,6 +79,12 @@ impl Parser {
                  (numbers only); comments start with `#`."
                     .into(),
             ),
+            Tok::BadStr(s) => (
+                format!("unterminated string `{s}`: the closing quote is missing."),
+                "Close the string on the same line with the quote it starts with, e.g. \
+                 `\">Z\"`."
+                    .into(),
+            ),
             Tok::BadNum(s) => (
                 format!("malformed number `{s}`."),
                 "Write numbers like `5`, `2.5` or `1e-3`; multiply with `*`, e.g. `2 * x`.".into(),
@@ -248,6 +254,10 @@ impl Parser {
                 self.i += 1;
                 Self::node(ExprKind::Num(n), pos, 1)
             }
+            Tok::Str(s) => {
+                self.i += 1;
+                Self::node(ExprKind::Str(s), pos, 1)
+            }
             Tok::Ident(name) => {
                 self.i += 1;
                 if self.peek() == &Tok::Sym('(') {
@@ -283,8 +293,8 @@ impl Parser {
             }
             t => Err(self.error_here(
                 format!("expected a value, found {}.", t.describe()),
-                "A value is a number, a name, a call like `box(1, 2, 3)`, `[x, y, z]` or \
-                 `( ... )`."
+                "A value is a number, a string like `\">Z\"`, a name, a call like \
+                 `box(1, 2, 3)`, `[x, y, z]` or `( ... )`."
                     .into(),
             )),
         }

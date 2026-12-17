@@ -25,6 +25,24 @@ pub(crate) mod bridge {
         other: usize,
     }
 
+    /// Descriptor of one face or edge. `kind` indexes `KINDS` in `ffi.rs`; `radius` is NaN
+    /// when the geometry has none.
+    struct RawSub {
+        kind: u8,
+        tags: Vec<String>,
+        center: [f64; 3],
+        size: f64,
+        radius: f64,
+        normal: [f64; 3],
+        has_normal: bool,
+        direction: [f64; 3],
+        has_direction: bool,
+        axis: [f64; 3],
+        has_axis: bool,
+        bbox_min: [f64; 3],
+        bbox_max: [f64; 3],
+    }
+
     unsafe extern "C++" {
         include!("cad-kernel/cpp/shim.h");
 
@@ -55,5 +73,23 @@ pub(crate) mod bridge {
         fn metrics(s: &Shape) -> Result<RawMetrics>;
         fn volume(s: &Shape) -> Result<f64>;
         fn is_valid(s: &Shape) -> Result<bool>;
+
+        fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
+        /// Faces (`faces = true`) or non-degenerated edges.
+        fn sub_shapes(s: &Shape, faces: bool) -> Result<Vec<RawSub>>;
     }
 }
+
+/// `RawSub::kind` code → kind; the shim uses the same order.
+pub(crate) const KINDS: [crate::GeomKind; 10] = [
+    crate::GeomKind::Plane,
+    crate::GeomKind::Cylinder,
+    crate::GeomKind::Cone,
+    crate::GeomKind::Sphere,
+    crate::GeomKind::Torus,
+    crate::GeomKind::Line,
+    crate::GeomKind::Circle,
+    crate::GeomKind::Ellipse,
+    crate::GeomKind::Spline,
+    crate::GeomKind::Other,
+];
