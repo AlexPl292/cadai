@@ -9,7 +9,10 @@ here="$(cd "$(dirname "$0")" && pwd)"
 case "$BENCH_BACKEND" in
   cadai)
     ext=cad
-    tool="cadai, a CAD engine with its own model language. Run \`cad spec\` for the language reference and \`cad help\` for the commands (\`cad eval\`, \`cad inspect\`, \`cad export\` with a .png preview). The model binds the final part to \`result\`."
+    tool="cadai, a CAD engine with its own model language. Read the skill first: \`cad skills show cadai-modeling\`. Run \`cad spec\` for the language reference and \`cad help\` for the commands (\`cad eval\`, \`cad inspect\`, \`cad export\` with a .png preview). The model binds the final part to \`result\`."
+    if [[ "$BENCH_SUITE" == modelmania ]]; then
+      tool="$tool For the drawing, read \`cad skills show cadai-from-drawing\`."
+    fi
     ;;
   build123d)
     ext=py

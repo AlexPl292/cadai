@@ -1,7 +1,7 @@
 //! MCP server over stdio: one JSON-RPC 2.0 message per line.
 //!
 //! Tools: `eval`, `history` (undo, checkpoint, restore), `inspect`, `export` (files and inline
-//! PNG preview), `spec`. A tool that fails returns `isError: true` with the message; a request
+//! PNG preview), `spec` (language reference, or a product skill with `skill` and `file`). A tool that fails returns `isError: true` with the message; a request
 //! the server cannot serve (unknown method or tool, bad arguments, bad JSON) gets a JSON-RPC
 //! error. The server keeps running after every error.
 
@@ -105,9 +105,7 @@ impl<'k> Server<'k> {
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "cadai", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "cadai builds exact solid parts from a text model. Call \
-                        `spec` once for the language, then `eval` the whole model; every eval \
-                        replaces the model and returns what changed.",
+                    "instructions": instructions(),
                 }))
             }
             "ping" => Ok(json!({})),
@@ -179,7 +177,23 @@ impl<'k> Server<'k> {
                 let view = string_arg(args, "view", name)?;
                 Ok(self.export(path.as_deref(), view.as_deref()))
             }
-            "spec" => Ok(Ok(vec![Output::Text(crate::SPEC.to_string())])),
+            "spec" => {
+                let skill = string_arg(args, "skill", name)?;
+                let file = string_arg(args, "file", name)?;
+                Ok(text(match (skill, file) {
+                    (None, None) => Ok(crate::SPEC.to_string()),
+                    (None, Some(f)) => Err(format!(
+                        "`file` `{f}` needs a `skill`. Hint: skills: {}.",
+                        crate::skills::list()
+                            .iter()
+                            .map(|s| format!("`{}`", s.name))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )),
+                    (Some(s), f) => crate::skills::file(&s, f.as_deref().unwrap_or("SKILL.md"))
+                        .map(str::to_string),
+                }))
+            }
             _ => Err((
                 INVALID_PARAMS,
                 format!("unknown tool `{name}`. Tools: eval, history, inspect, export, spec."),
@@ -214,6 +228,19 @@ impl<'k> Server<'k> {
                 .map_err(|e| e.to_string()),
         }
     }
+}
+
+/// Server instructions: the workflow and the skills, read with `spec` and `skill=<name>`.
+fn instructions() -> String {
+    let mut s = "cadai builds exact solid parts from a text model. Call `spec` once for the \
+        language, then `eval` the whole model; every eval replaces the model and returns what \
+        changed. Skills (read with `spec` and `skill=<name>`; `file=<path>` for a file a skill \
+        links):\n"
+        .to_string();
+    for k in crate::skills::list() {
+        s.push_str(&format!("- {}: {}\n", k.name, k.description));
+    }
+    s
 }
 
 fn no_model() -> String {
@@ -307,8 +334,17 @@ fn tools() -> Value {
         },
         {
             "name": "spec",
-            "description": "The .cad language reference: grammar, built-ins, selectors.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": "Without arguments: the .cad language reference (grammar, \
+                built-ins, selectors). With `skill`: that skill's SKILL.md, a step-by-step \
+                guide (skills are listed in the server instructions); add `file` for a file \
+                the skill links.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "skill": {"type": "string", "description": "Skill name, e.g. cadai-modeling."},
+                    "file": {"type": "string", "description": "File of the skill, relative to it; default SKILL.md."},
+                },
+            },
         },
     ])
 }

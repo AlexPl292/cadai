@@ -1,0 +1,57 @@
+# Common errors and fixes
+
+Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it names.
+
+## Selection matches the wrong number of items
+
+`face(...)`: expected exactly 1 of the faces, but 2 faces match: ...
+
+- The message lists the matches with centre, size and the statement that made them.
+- Add a filter that tells them apart: `">Z"`, `type="circle"`, `radius=3`, `min_x=10`.
+- Use the plural form (`faces`, `edges`) when you want all of them.
+- `"|Z"` on faces means "normal along Z" (top and bottom), not the side walls. Side walls: `"#Z"`.
+
+## A union gives separate solids
+
+`+` (union) in `b` gives 2 separate solids: the new material does not touch the part ...
+
+- The two bodies do not share a face. Check the `.move(...)` offsets against the sizes.
+- Touching along an edge or at a point is not enough. Let them overlap a little or share a face.
+
+## A cut removes nothing
+
+`pocket` in `b` removes nothing from `a`: the extruded profile does not overlap the part.
+
+- A pocket cuts against the plane normal. A profile on `XY` at z = 0 under a box cuts into air below it.
+- Sketch on the face you cut into: `plane=part.face(">Z")`.
+- A cut that splits the part in two is an error too. Make it shallower or move it.
+
+## Fillet or chamfer fails
+
+`fillet` in `b` failed on 4 edges [...]: ... The radius is likely too large ...
+
+- The radius must be smaller than the faces next to the edge: for a plate `t` thick, keep the radius below `t / 2` on its top edges.
+- Select fewer edges. Fillet the long edges first, in a separate statement from the short ones.
+- Do fillets and chamfers after all cuts and pads.
+
+## Face plane coordinates are not where you expect
+
+On a face plane, the origin is the global origin projected onto the face.
+
+- On the top face (`>Z`) local x = global X and local y = global Y.
+- On a side face local y = +Z.
+- `hole(..., at=[x, y, z])` takes a global point on the face, not plane coordinates.
+
+## Unknown function or argument
+
+`unknown function `foo``. The hint lists the known ones.
+
+- Many build123d and CadQuery names are aliases: `cube`, `translate`, `fuse`, `cut`, `round`.
+- Positional arguments come before keyword arguments.
+
+## Syntax
+
+`expected `)` to close the arguments of `box(`, found end of file`.
+
+- One statement per line. A line break inside `( )` or `[ ]` is fine.
+- Comments start with `#`.

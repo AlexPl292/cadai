@@ -1,6 +1,7 @@
 //! Thin surfaces over a cadai session: the `cad` command line and the stdio MCP server.
 
 pub mod mcp;
+pub mod skills;
 
 use std::path::Path;
 
@@ -22,6 +23,8 @@ commands:
                                       .step/.stp, .stl, .glb, .png (V: front, top, right,
                                       iso, sheet; default iso)
   spec                                print the language reference
+  skills list                         list the skills: how to model with cadai, step by step
+  skills show <name> [file]           print a skill (SKILL.md, or one of its files)
   mcp                                 run the MCP server on stdin/stdout";
 
 /// Side of one PNG preview cell in pixels.
@@ -204,6 +207,18 @@ pub fn run(args: &[String]) -> i32 {
         ["spec"] => {
             print!("{SPEC}");
             Ok(())
+        }
+        ["skills", "list"] => {
+            print!("{}", skills::listing());
+            Ok(())
+        }
+        ["skills", "show", name, rest @ ..] => {
+            let file = match rest {
+                [] => "SKILL.md",
+                [f] => f,
+                _ => return usage(&format!("unexpected arguments {rest:?}")),
+            };
+            skills::file(name, file).map(|t| print!("{t}"))
         }
         ["mcp"] => {
             let stdin = std::io::stdin().lock();
