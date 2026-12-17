@@ -15,6 +15,9 @@ const OCCT_LIBS: &[&str] = &[
     "TKGeomAlgo",
     "TKTopAlgo",
     "TKPrim",
+    "TKShHealing",
+    "TKBO",
+    "TKBool",
 ];
 
 fn occt_prefix() -> PathBuf {

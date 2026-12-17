@@ -158,87 +158,240 @@ impl OcctKernel {
         if !valid {
             return Err(KernelError {
                 op,
-                message: "the result fails BRepCheck_Analyzer (invalid topology or geometry)"
+                message: "the result fails BRepCheck_Analyzer (invalid topology or geometry). \
+                          Sizes that are too small (below ~1e-6) or very large often cause this; \
+                          use sizes in a practical range."
                     .into(),
+            });
+        }
+        Ok(shape)
+    }
+
+    /// Wraps the result of a primitive constructor.
+    fn primitive(
+        &self,
+        op: String,
+        built: Result<cxx::UniquePtr<ffi::bridge::Shape>, cxx::Exception>,
+    ) -> Result<OcctShape, KernelError> {
+        match built {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(occt_err(op, e, SIZE_HINT)),
+        }
+    }
+
+    /// Runs a boolean op; an invalid result or a result without a solid is an error.
+    fn boolean(
+        &self,
+        name: &str,
+        code: u8,
+        a: &OcctShape,
+        b: &OcctShape,
+        empty_hint: &str,
+    ) -> Result<OcctShape, KernelError> {
+        let op = name.to_string();
+        let shape = match ffi::bridge::boolean_op(a.inner(), b.inner(), code) {
+            Ok(ptr) => self.checked(op.clone(), ptr)?,
+            Err(e) => {
+                return Err(occt_err(
+                    op,
+                    e,
+                    "Coincident or tangent faces often cause this; move or resize one operand \
+                     slightly.",
+                ))
+            }
+        };
+        let solids =
+            ffi::bridge::solid_count(shape.inner()).map_err(|e| occt_err(op.clone(), e, ""))?;
+        if solids == 0 {
+            return Err(KernelError {
+                op,
+                message: format!("the result is empty (no solid): {empty_hint}"),
             });
         }
         Ok(shape)
     }
 }
 
+const SIZE_HINT: &str = "Every size must be larger than 1e-7 (Precision::Confusion) and in a \
+                         practical range (OCCT fails on values like 1e300).";
+
+const BOOL_UNION: u8 = 0;
+const BOOL_DIFFERENCE: u8 = 1;
+const BOOL_INTERSECTION: u8 = 2;
+
+/// Rejects negative or non-finite sizes. Zero reaches OCCT, which raises a domain error.
+fn check_sizes(op: &str, sizes: &[(&str, f64)]) -> Result<(), KernelError> {
+    for &(name, v) in sizes {
+        if !v.is_finite() || v < 0.0 {
+            return Err(KernelError {
+                op: op.to_string(),
+                message: format!(
+                    "{name} = {v:?} is not a valid size. Every size must be a positive finite \
+                     number; to place the shape elsewhere, translate it."
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn check_finite(op: &str, name: &str, values: &[f64]) -> Result<(), KernelError> {
+    if values.iter().all(|v| v.is_finite()) {
+        return Ok(());
+    }
+    Err(KernelError {
+        op: op.to_string(),
+        message: format!("{name} = {values:?} contains a non-finite number. Use finite numbers."),
+    })
+}
+
 impl Kernel for OcctKernel {
     type Shape = OcctShape;
 
     fn make_box(&self, dx: f64, dy: f64, dz: f64) -> Result<OcctShape, KernelError> {
-        let op = format!("make_box({dx}, {dy}, {dz})");
+        let op = format!("make_box({dx:?}, {dy:?}, {dz:?})");
         // OCCT accepts negative sizes and builds the box toward -X/-Y/-Z; the contract here is
-        // a size, so reject them. Sizes near zero reach OCCT, which raises Standard_DomainError.
-        for (name, v) in [("dx", dx), ("dy", dy), ("dz", dz)] {
-            if !v.is_finite() || v < 0.0 {
-                return Err(KernelError {
-                    op,
-                    message: format!(
-                        "{name} = {v} is not a valid size. Every size must be a positive finite \
-                         number; to place a box elsewhere, translate it."
-                    ),
-                });
-            }
-        }
-        match ffi::bridge::make_box(dx, dy, dz) {
-            Ok(ptr) => self.checked(op, ptr),
-            Err(e) => Err(occt_err(
-                op,
-                e,
-                "Every size must be positive and larger than 1e-7 (Precision::Confusion).",
-            )),
-        }
+        // a size, so check_sizes rejects them.
+        check_sizes(&op, &[("dx", dx), ("dy", dy), ("dz", dz)])?;
+        self.primitive(op, ffi::bridge::make_box(dx, dy, dz))
     }
 
-    fn make_cylinder(&self, _radius: f64, _height: f64) -> Result<OcctShape, KernelError> {
-        todo!()
+    fn make_cylinder(&self, radius: f64, height: f64) -> Result<OcctShape, KernelError> {
+        let op = format!("make_cylinder({radius:?}, {height:?})");
+        check_sizes(&op, &[("radius", radius), ("height", height)])?;
+        self.primitive(op, ffi::bridge::make_cylinder(radius, height))
     }
 
-    fn make_sphere(&self, _radius: f64) -> Result<OcctShape, KernelError> {
-        todo!()
+    fn make_sphere(&self, radius: f64) -> Result<OcctShape, KernelError> {
+        let op = format!("make_sphere({radius:?})");
+        check_sizes(&op, &[("radius", radius)])?;
+        self.primitive(op, ffi::bridge::make_sphere(radius))
     }
 
     fn make_cone(
         &self,
-        _radius_bottom: f64,
-        _radius_top: f64,
-        _height: f64,
+        radius_bottom: f64,
+        radius_top: f64,
+        height: f64,
     ) -> Result<OcctShape, KernelError> {
-        todo!()
+        let op = format!("make_cone({radius_bottom:?}, {radius_top:?}, {height:?})");
+        check_sizes(
+            &op,
+            &[
+                ("radius_bottom", radius_bottom),
+                ("radius_top", radius_top),
+                ("height", height),
+            ],
+        )?;
+        // OCCT rejects a half-angle below Precision::Confusion / height, i.e. radii that differ
+        // by less than ~1e-7.
+        if (radius_bottom - radius_top).abs() <= 1e-7 {
+            let message = if radius_bottom.max(radius_top) <= 1e-7 {
+                "both radii are 0, so the cone has no volume. Give at least one radius > 0."
+                    .to_string()
+            } else {
+                format!(
+                    "radius_bottom = {radius_bottom:?} and radius_top = {radius_top:?} are \
+                     (nearly) equal, so this is a cylinder, not a cone. \
+                     Use make_cylinder({radius_bottom:?}, {height:?})."
+                )
+            };
+            return Err(KernelError { op, message });
+        }
+        self.primitive(
+            op,
+            ffi::bridge::make_cone(radius_bottom, radius_top, height),
+        )
     }
 
-    fn translate(&self, _shape: &OcctShape, _offset: [f64; 3]) -> Result<OcctShape, KernelError> {
-        todo!()
+    fn translate(&self, shape: &OcctShape, offset: [f64; 3]) -> Result<OcctShape, KernelError> {
+        let [x, y, z] = offset;
+        let op = format!("translate([{x:?}, {y:?}, {z:?}])");
+        check_finite(&op, "offset", &offset)?;
+        match ffi::bridge::translate(shape.inner(), x, y, z) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(occt_err(op, e, "")),
+        }
     }
 
     fn rotate(
         &self,
-        _shape: &OcctShape,
-        _origin: [f64; 3],
-        _axis: [f64; 3],
-        _angle_deg: f64,
+        shape: &OcctShape,
+        origin: [f64; 3],
+        axis: [f64; 3],
+        angle_deg: f64,
     ) -> Result<OcctShape, KernelError> {
-        todo!()
+        let op = format!("rotate(origin {origin:?}, axis {axis:?}, angle {angle_deg:?})");
+        check_finite(&op, "origin", &origin)?;
+        check_finite(&op, "axis", &axis)?;
+        check_finite(&op, "angle", &[angle_deg])?;
+        let len = axis.iter().map(|c| c * c).sum::<f64>().sqrt();
+        if len <= 1e-12 {
+            return Err(KernelError {
+                op,
+                message: "axis is a zero vector, so it has no direction. Give a non-zero axis, \
+                          e.g. [0, 0, 1] for the Z axis."
+                    .into(),
+            });
+        }
+        let [ox, oy, oz] = origin;
+        let [ax, ay, az] = axis;
+        let rad = angle_deg.to_radians();
+        match ffi::bridge::rotate(shape.inner(), ox, oy, oz, ax, ay, az, rad) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(occt_err(op, e, "")),
+        }
     }
 
-    fn union(&self, _a: &OcctShape, _b: &OcctShape) -> Result<OcctShape, KernelError> {
-        todo!()
+    fn union(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
+        self.boolean("union", BOOL_UNION, a, b, "both operands are empty.")
     }
 
-    fn difference(&self, _a: &OcctShape, _b: &OcctShape) -> Result<OcctShape, KernelError> {
-        todo!()
+    fn difference(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
+        self.boolean(
+            "difference",
+            BOOL_DIFFERENCE,
+            a,
+            b,
+            "the tool removes all of the first shape. Check the sizes and positions.",
+        )
     }
 
-    fn intersection(&self, _a: &OcctShape, _b: &OcctShape) -> Result<OcctShape, KernelError> {
-        todo!()
+    fn intersection(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
+        self.boolean(
+            "intersection",
+            BOOL_INTERSECTION,
+            a,
+            b,
+            "the shapes do not overlap. Compare their bounding boxes (metrics).",
+        )
     }
 
-    fn metrics(&self, _shape: &OcctShape) -> Result<Metrics, KernelError> {
-        todo!()
+    fn metrics(&self, shape: &OcctShape) -> Result<Metrics, KernelError> {
+        let m =
+            ffi::bridge::metrics(shape.inner()).map_err(|e| occt_err("metrics".into(), e, ""))?;
+        Ok(Metrics {
+            valid: m.valid,
+            volume: m.volume,
+            area: m.area,
+            bbox: BBox {
+                min: m.bbox_min,
+                max: m.bbox_max,
+            },
+            solids: m.solids,
+            faces: m.faces,
+            edges: m.edges,
+            vertices: m.vertices,
+            face_types: FaceTypeCounts {
+                plane: m.plane,
+                cylinder: m.cylinder,
+                cone: m.cone,
+                sphere: m.sphere,
+                torus: m.torus,
+                spline: m.spline,
+                other: m.other,
+            },
+        })
     }
 
     fn volume(&self, shape: &OcctShape) -> Result<f64, KernelError> {
