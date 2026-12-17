@@ -68,6 +68,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    statement name as tag, so `created_by=<name>` selects them):
      fillet(part, edges, radius)     [round]   part.edges("|Z").fillet(3)
      chamfer(part, edges, distance)  [bevel]   part.edges(">Z").chamfer(1)   equal distances
+     Seams (the line closing a cylinder face) and smooth edges (tangent faces) are skipped;
+     a selection of only such edges is an error. When several edges fail, the error names
+     the edges that fail alone (up to 200 edges are tried one by one).
    Planes (local y = normal × x_dir, as build123d):
      XY (x +X, normal +Z)   XZ (x +X, normal -Y, local y = +Z)   YZ (x +Y, normal +X, local y = +Z)
      offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal

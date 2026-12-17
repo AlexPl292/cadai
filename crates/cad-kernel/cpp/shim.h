@@ -59,6 +59,9 @@ rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces);
 // Point and unit tangent at both ends of the edge at `index` in the sub_shapes
 // edge list, in the curve parameter direction: [x, y, z, tx, ty, tz] twice.
 rust::Vec<double> edge_ends(const Shape &s, std::size_t index);
+// How the faces meet along each edge of the sub_shapes edge list: 0 sharp,
+// 1 seam (closed on one face, no other face), 2 smooth (G1 within 1e-5 rad).
+rust::Vec<std::uint8_t> edge_joins(const Shape &s);
 
 // Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
 // distance) of the edges with the given indices into the sub_shapes edge

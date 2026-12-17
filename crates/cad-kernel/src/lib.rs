@@ -826,8 +826,17 @@ impl Kernel for OcctKernel {
         Ok([end(0), end(6)])
     }
 
-    fn edge_joins(&self, _shape: &OcctShape) -> Result<Vec<EdgeJoin>, KernelError> {
-        todo!("T065: edge joins")
+    fn edge_joins(&self, shape: &OcctShape) -> Result<Vec<EdgeJoin>, KernelError> {
+        let raw = ffi::bridge::edge_joins(shape.inner())
+            .map_err(|e| occt_err("edge_joins".into(), e, ""))?;
+        Ok(raw
+            .into_iter()
+            .map(|j| match j {
+                1 => EdgeJoin::Seam,
+                2 => EdgeJoin::Smooth,
+                _ => EdgeJoin::Sharp,
+            })
+            .collect())
     }
 
     fn fillet(

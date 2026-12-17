@@ -4,7 +4,7 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
-use cad_kernel::{Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment};
+use cad_kernel::{EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment};
 
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::path3::{self, PathError};
@@ -1911,26 +1911,86 @@ impl<K: Kernel> Ev<'_, K> {
                     ));
                 }
                 let size = a.num(2)?;
-                let built = if op == Op::Fillet {
-                    k.fillet(&part, &edges.indices, size, &self.stmt)
-                } else {
-                    k.chamfer(&part, &edges.indices, size, &self.stmt)
+                let joins = k
+                    .edge_joins(&part)
+                    .map_err(|e| kernel_err(a.call, &format!("`{fname}`"), e))?;
+                let sharp = sharp_edges(&edges, &joins);
+                if sharp.indices.is_empty() {
+                    return Err(no_corner_error(edges_pos, fname, &edges, &joins));
+                }
+                let edge_feature = |indices: &[usize]| {
+                    if op == Op::Fillet {
+                        k.fillet(&part, indices, size, &self.stmt)
+                    } else {
+                        k.chamfer(&part, indices, size, &self.stmt)
+                    }
                 };
-                built.map(|s| Value::Shape(Rc::new(s))).map_err(|e| {
-                    err(
+                let e = match edge_feature(&sharp.indices) {
+                    Ok(s) => return Ok(Value::Shape(Rc::new(s))),
+                    Err(e) => e,
+                };
+                let size_name = a.b.params[2].names[0];
+                let head = format!(
+                    "`{fname}` in `{}` failed on {}",
+                    self.stmt,
+                    describe_selection(&sharp)
+                );
+                if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
+                    let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
+                        format!(
+                            " cadai tries edges one by one only for up to {MAX_EDGE_PROBES} \
+                             edges; select fewer to see which edges fail."
+                        )
+                    } else {
+                        String::new()
+                    };
+                    return Err(err(
+                        a.call,
+                        format!("{head}: {e}{untried}"),
+                        format!(
+                            "Change the {size_name} or the edge selection as the message \
+                             says, e.g. `part.edges(\"|Z\").{fname}(1)`."
+                        ),
+                    ));
+                }
+                let alone: Vec<usize> = (0..sharp.indices.len())
+                    .filter(|&i| edge_feature(&sharp.indices[i..=i]).is_err())
+                    .collect();
+                if alone.is_empty() {
+                    return Err(err(
                         a.call,
                         format!(
-                            "`{fname}` in `{}` failed on {}: {e}",
-                            self.stmt,
-                            describe_selection(&edges)
+                            "{head}: {e} Every edge works alone with {size_name} {}; the \
+                             edges fail only together (where they meet).",
+                            short(size)
                         ),
                         format!(
-                            "Change the {} or the edge selection as the message says, e.g. \
-                             `part.edges(\"|Z\").{fname}(1)`.",
-                            a.b.params[2].names[0]
+                            "Apply `{fname}` to the edges in groups, one statement each, e.g. first \
+                             `part.edges(created_by=boss)`, then the rest of the result."
                         ),
-                    )
-                })
+                    ));
+                }
+                let bad = Selection {
+                    entity: sharp.entity,
+                    indices: alone.iter().map(|&i| sharp.indices[i]).collect(),
+                    items: alone.iter().map(|&i| sharp.items[i].clone()).collect(),
+                };
+                Err(err(
+                    a.call,
+                    format!(
+                        "`{fname}` in `{}` failed on {} edges. Tried alone, these fail with \
+                         {size_name} {}: {}. The other edges work alone.",
+                        self.stmt,
+                        sharp.indices.len(),
+                        short(size),
+                        describe_items(&bad, MAX_EDGE_PROBES, true)
+                    ),
+                    format!(
+                        "Leave these edges out (narrow the selector with `min_x=`... or \
+                         `created_by=`), {fname} the rest first, then these with a smaller \
+                         {size_name}."
+                    ),
+                ))
             }
             Op::Plane => {
                 if let Some((Value::Selection(sel, _), pos)) = a.slot(0) {
@@ -3752,10 +3812,65 @@ fn face_plane(
     })
 }
 
+/// Most edges that a failed fillet or chamfer tries one by one to find the edges that fail.
+const MAX_EDGE_PROBES: usize = 200;
+
+/// The edges of `s` with a corner: seams and smooth (tangent) edges left out.
+fn sharp_edges(s: &Selection, joins: &[EdgeJoin]) -> Selection {
+    let keep: Vec<usize> = (0..s.indices.len())
+        .filter(|&i| joins.get(s.indices[i]) == Some(&EdgeJoin::Sharp))
+        .collect();
+    Selection {
+        entity: s.entity,
+        indices: keep.iter().map(|&i| s.indices[i]).collect(),
+        items: keep.iter().map(|&i| s.items[i].clone()).collect(),
+    }
+}
+
+/// Error for a fillet or chamfer whose selection has only seams and smooth edges.
+fn no_corner_error(pos: Pos, fname: &str, s: &Selection, joins: &[EdgeJoin]) -> LangError {
+    let seams = s
+        .indices
+        .iter()
+        .filter(|&&i| joins.get(i) == Some(&EdgeJoin::Seam))
+        .count();
+    let smooth = s.indices.len() - seams;
+    let mut kinds = Vec::new();
+    if seams > 0 {
+        kinds.push(format!(
+            "{seams} seam{} (the line that closes a cylinder, cone or sphere face)",
+            if seams == 1 { "" } else { "s" }
+        ));
+    }
+    if smooth > 0 {
+        kinds.push(format!(
+            "{smooth} smooth edge{} (the faces meet tangent, e.g. a flat side and a fillet)",
+            if smooth == 1 { "" } else { "s" }
+        ));
+    }
+    err(
+        pos,
+        format!(
+            "`{fname}`: the selection has {} [{}], and no edge with a corner to {fname}.",
+            kinds.join(" and "),
+            describe_selection(s)
+        ),
+        format!(
+            "Select the sharp edges next to them, where two faces meet at an angle, e.g. the \
+             circle edges of a hole: `part.edges(\"%CIRCLE\", created_by=hole).{fname}(1)`."
+        ),
+    )
+}
+
 /// "3 edges [line (length 10) at (0, 0, 5), ...]" or "1 face [plane (area 1200) at
 /// (20, 15, 20)]", at most 6 listed.
 fn describe_selection(s: &Selection) -> String {
-    const SHOWN: usize = 6;
+    describe_items(s, 6, false)
+}
+
+/// Like [`describe_selection`], with at most `shown` items and, if `tags`, each item's tags
+/// ("line (length 20) at (5, 10, 12) tags rib, s").
+fn describe_items(s: &Selection, shown: usize, tags: bool) -> String {
     let (noun, size_name) = match s.entity {
         Entity::Edge => ("edge", "length"),
         Entity::Face => ("face", "area"),
@@ -3764,18 +3879,22 @@ fn describe_selection(s: &Selection) -> String {
     let mut parts: Vec<String> = s
         .items
         .iter()
-        .take(SHOWN)
+        .take(shown)
         .map(|e| {
             let [x, y, z] = e.center.map(short);
             let size = match e.radius {
                 Some(r) => format!("radius {}", short(r)),
                 None => format!("{size_name} {}", short(e.size)),
             };
-            format!("{} ({size}) at ({x}, {y}, {z})", e.kind.name())
+            let mut item = format!("{} ({size}) at ({x}, {y}, {z})", e.kind.name());
+            if tags && !e.tags.is_empty() {
+                item.push_str(&format!(" tags {}", e.tags.join(", ")));
+            }
+            item
         })
         .collect();
-    if n > SHOWN {
-        parts.push(format!("and {} more", n - SHOWN));
+    if n > shown {
+        parts.push(format!("and {} more", n - shown));
     }
     let plural = if n == 1 { "" } else { "s" };
     format!("{n} {noun}{plural} [{}]", parts.join(", "))

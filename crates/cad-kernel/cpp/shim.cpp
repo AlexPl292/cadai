@@ -23,6 +23,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <BRepGProp_Face.hxx>
+#include <BRepLib.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -794,6 +795,33 @@ rust::Vec<double> edge_ends(const Shape &s, std::size_t index) {
       for (const double v : {p.X(), p.Y(), p.Z(), d.X(), d.Y(), d.Z()}) {
         out.push_back(v);
       }
+    }
+    return out;
+  });
+}
+
+rust::Vec<std::uint8_t> edge_joins(const Shape &s) {
+  return guarded([&] {
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    rust::Vec<std::uint8_t> out;
+    for (const TopoDS_Edge &edge : listed_edges(s.shape)) {
+      std::uint8_t join = 0;
+      const TopTools_ListOfShape *faces = faces_of_edge.Seek(edge);
+      if (faces != nullptr && faces->Extent() == 1) {
+        if (BRep_Tool::IsClosed(edge, TopoDS::Face(faces->First()))) {
+          join = 1;
+        }
+      } else if (faces != nullptr && faces->Extent() == 2) {
+        const GeomAbs_Shape c = BRepLib::ContinuityOfFaces(
+            edge, TopoDS::Face(faces->First()), TopoDS::Face(faces->Last()),
+            1e-5);
+        if (c != GeomAbs_C0) {
+          join = 2;
+        }
+      }
+      out.push_back(join);
     }
     return out;
   });

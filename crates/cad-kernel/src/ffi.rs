@@ -125,6 +125,8 @@ pub(crate) mod bridge {
         /// Point and unit tangent at the first and the last parameter of the edge at this
         /// index into the `sub_shapes` edge list: [x, y, z, tx, ty, tz] twice.
         fn edge_ends(s: &Shape, index: usize) -> Result<Vec<f64>>;
+        /// Per edge of the `sub_shapes` edge list: 0 sharp, 1 seam, 2 smooth (G1).
+        fn edge_joins(s: &Shape) -> Result<Vec<u8>>;
 
         /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
         /// distance) of the edges with these indices into the `sub_shapes` edge list.

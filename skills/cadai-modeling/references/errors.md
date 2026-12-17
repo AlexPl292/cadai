@@ -34,6 +34,15 @@ Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it nam
 - Select fewer edges. Fillet the long edges first, in a separate statement from the short ones.
 - Do fillets and chamfers after all cuts and pads.
 
+When several edges fail, cadai tries each edge alone and names the ones that fail:
+
+`fillet` in `f` failed on 90 edges. Tried alone, these fail with radius 2: 2 edges [spline ... at (9.6, 0, -22.6), ...]. The other edges work alone.
+
+- Leave the named edges out of the selection (`min_x=`, `max_z=`, `created_by=`), fillet the rest, then the named ones with a smaller radius.
+- "Every edge works alone; the edges fail only together": fillet in groups, one statement per group (e.g. per `created_by=`).
+
+Seams (the line that closes a cylinder face) and smooth edges (a flat side tangent to an arc) have no corner. A fillet skips them; a selection of only such edges is an error: select the sharp edges next to them.
+
 ## Face plane coordinates are not where you expect
 
 On a face plane, the origin is the global origin projected onto the face.
