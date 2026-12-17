@@ -25,7 +25,10 @@
     ],
     "deny": [
       "Bash(git push:*)",
-      "Bash(git reset --hard:*)"
+      "Bash(git reset --hard:*)",
+      "Bash(sed -i:*)",
+      "Bash(perl -pi:*)",
+      "Bash(perl -i:*)"
     ]
   }
 }
