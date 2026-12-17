@@ -10,6 +10,7 @@ is_valid, solids (solid count), face_types {GEOM_TYPE: count}.
 import argparse
 import contextlib
 import json
+import math
 import runpy
 import sys
 from collections import Counter
@@ -67,12 +68,181 @@ def precise_volume(shape) -> float:
     return props.Mass()
 
 
+# Gauss-Kronrod 7-15 nodes and weights (the same rule as `shim.cpp`).
+_XGK = (
+    0.991455371120812639206854697526329,
+    0.949107912342758524526189684047851,
+    0.864864423359769072789712788640926,
+    0.741531185599394439863864773280788,
+    0.586087235467691130294144845693013,
+    0.405845151377397166906606412076961,
+    0.207784955007898467600689403773245,
+)
+_WGK = (
+    0.022935322010529224963732008058970,
+    0.063092092629978553290700663189204,
+    0.104790010322250183839876322541518,
+    0.140653259715525918745189590510238,
+    0.169004726639267902826583426598550,
+    0.190350578064785409913256402421014,
+    0.204432940075298892414161999234649,
+)
+_WGK_CENTER = 0.209482141084727828012999174891714
+_WG = (
+    0.129484966168869693270611432679082,
+    0.279705391489276667901467771423780,
+    0.381830050505118944950369775488975,
+)
+_WG_CENTER = 0.417959183673469387755102040816327
+_AREA_REL = 1e-12
+_MAX_DEPTH = 30
+
+
+def _gk15(f, a, b):
+    """Kronrod and Gauss estimates of ∫f on [a, b], and the Kronrod estimate of ∫|f|."""
+    c, h = 0.5 * (a + b), 0.5 * (b - a)
+    fc = f(c)
+    k, g, ka = _WGK_CENTER * fc, _WG_CENTER * fc, _WGK_CENTER * abs(fc)
+    for j, x in enumerate(_XGK):
+        f1, f2 = f(c - h * x), f(c + h * x)
+        k += _WGK[j] * (f1 + f2)
+        ka += _WGK[j] * (abs(f1) + abs(f2))
+        if j % 2 == 1:
+            g += _WG[j // 2] * (f1 + f2)
+    return k * h, g * h, ka * abs(h)
+
+
+def _adaptive(f, a, b, k, g, tol, depth):
+    if abs(k - g) <= tol or depth >= _MAX_DEPTH:
+        return k
+    m = 0.5 * (a + b)
+    k1, g1, _ = _gk15(f, a, m)
+    k2, g2, _ = _gk15(f, m, b)
+    return _adaptive(f, a, m, k1, g1, tol / 2, depth + 1) + _adaptive(
+        f, m, b, k2, g2, tol / 2, depth + 1
+    )
+
+
+def _integrate(f, a, b, breaks) -> float:
+    """∫f from a to b, split at the `breaks` inside the range, each piece adaptive."""
+    lo, hi = min(a, b), max(a, b)
+    points = [lo, *(x for x in breaks if lo < x < hi), hi]
+    total = 0.0
+    for p, q in zip(points, points[1:]):
+        if q > p:
+            k, g, ka = _gk15(f, p, q)
+            total += _adaptive(f, p, q, k, g, _AREA_REL * ka, 0)
+    return total if b >= a else -total
+
+
+def _intervals(adaptor, count, fill) -> list[float]:
+    from OCP.GeomAbs import GeomAbs_C2
+    from OCP.collections import Array1_double
+
+    n = count(GeomAbs_C2)
+    arr = Array1_double(1, n + 1)
+    fill(arr, GeomAbs_C2)
+    return [arr.Value(i) for i in range(1, n + 2)]
+
+
+def _face_area(face) -> float:
+    """Area of one face: Green's theorem in UV, ∮ F(u, v) dv with F = ∫ |S_u × S_v| du.
+
+    F starts at the face's smallest u. Both integrals are adaptive Gauss-Kronrod, split
+    at the C2 breaks of the pcurve and of the surface in u.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAbs import (
+        GeomAbs_Cone,
+        GeomAbs_Cylinder,
+        GeomAbs_Line,
+        GeomAbs_Plane,
+        GeomAbs_Sphere,
+        GeomAbs_SurfaceOfRevolution,
+        GeomAbs_Torus,
+    )
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FORWARD, TopAbs_REVERSED
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
+
+    face = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
+    surf = BRepAdaptor_Surface(face)
+    umin, umax, _, _ = BRepTools.UVBounds_s(face)
+    p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+
+    def g(u, v):
+        surf.D1(u, v, p, du, dv)
+        return du.Crossed(dv).Magnitude()
+
+    # On these surfaces |S_u × S_v| does not depend on u.
+    if surf.GetType() in (
+        GeomAbs_Plane,
+        GeomAbs_Cylinder,
+        GeomAbs_Cone,
+        GeomAbs_Sphere,
+        GeomAbs_Torus,
+        GeomAbs_SurfaceOfRevolution,
+    ):
+
+        def big_f(u, v):
+            return (u - umin) * g(u, v)
+
+    else:
+        breaks = _intervals(surf, surf.NbUIntervals, surf.UIntervals)
+        if surf.IsUPeriodic():
+            period = surf.UPeriod()
+            k0 = math.floor((umin - breaks[-1]) / period) - 1
+            k1 = math.ceil((umax - breaks[0]) / period) + 1
+            breaks = sorted({x + k * period for k in range(k0, k1 + 1) for x in breaks})
+
+        def big_f(u, v):
+            return _integrate(lambda s: g(s, v), umin, u, breaks)
+
+    total = 0.0
+    p2, d2 = gp_Pnt2d(), gp_Vec2d()
+    explorer = TopExp_Explorer(face, TopAbs_EDGE)
+    while explorer.More():
+        edge = TopoDS.Edge(explorer.Current())
+        explorer.Next()
+        curve = BRepAdaptor_Curve2d(edge, face)
+        if curve.GetType() == GeomAbs_Line and curve.Line().Direction().Y() == 0.0:
+            continue  # dv = 0 along the whole edge
+
+        def h(t):
+            curve.D1(t, p2, d2)
+            return big_f(p2.X(), p2.Y()) * d2.Y()
+
+        breaks = _intervals(curve, curve.NbIntervals, curve.Intervals)
+        value = _integrate(h, curve.FirstParameter(), curve.LastParameter(), breaks)
+        total += -value if edge.Orientation() == TopAbs_REVERSED else value
+    return abs(total)
+
+
+def precise_area(shape) -> float:
+    """Surface area, relative error ~1e-12.
+
+    build123d `shape.area` uses OCCT's fixed-order integration, which is off by ~1e-4 on
+    extrusions of B-splines and ~2e-5 on planar faces bounded by B-splines.
+    """
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+
+    total = 0.0
+    explorer = TopExp_Explorer(shape.wrapped, TopAbs_FACE)
+    while explorer.More():
+        total += _face_area(explorer.Current())
+        explorer.Next()
+    return total
+
+
 def metrics(shape) -> dict:
     bbox = shape.bounding_box(optimal=True)
     face_types = Counter(f.geom_type.name for f in shape.faces())
     return {
         "volume": precise_volume(shape),
-        "area": shape.area,
+        "area": precise_area(shape),
         "bbox": {
             "min": [bbox.min.X, bbox.min.Y, bbox.min.Z],
             "max": [bbox.max.X, bbox.max.Y, bbox.max.Z],
