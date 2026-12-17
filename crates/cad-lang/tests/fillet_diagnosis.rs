@@ -113,6 +113,25 @@ fn a_failed_fillet_names_the_edge_that_fails_alone() {
 }
 
 #[test]
+fn every_edge_that_fails_alone_is_listed_with_its_tags() {
+    // Review check. Four ribs 2 × 20 × 2 on a base 60 × 20 × 10, at x = 5, 15, 25, 35.
+    // Each rib's two upper edges (x and x + 2, z = 12) lie between a 2 mm top and a 2 mm
+    // side: radius 3 fits neither alone. 8 edges fail; all must be listed with tag `rib`.
+    let e = err("base = box(60, 20, 10)\n\
+                 rib = box(2, 20, 2).move(5, 0, 10)\n\
+                 s = base + rib.pattern_linear(X, 4, 10)\n\
+                 r = s.edges(\"|Y\", min_z=11).fillet(3)\n");
+    for x in [5, 7, 15, 17, 25, 27, 35, 37] {
+        assert!(
+            e.message.contains(&format!("({x}, 10, 12)")),
+            "names the edge at x = {x}: {e}"
+        );
+    }
+    assert!(!e.message.contains("more]"), "no truncated list: {e}");
+    assert!(e.message.contains("rib"), "shows the tags: {e}");
+}
+
+#[test]
 fn edges_that_fail_only_together_are_reported_as_such() {
     // Cube 10, radius 6: one edge alone fits (faces 10 wide), all 12 together do not.
     let e = err("b = box(10, 10, 10)\nround = b.fillet(b.edges(), 6)\n");
