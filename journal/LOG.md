@@ -352,3 +352,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 10 new. 9 failed first (no `skills/`, no CLI command, no prompt line). The integrity-scan self-test passed on the stub; it tests the scanner, not the feature. Provenance: files on disk, agentskills.io rules, bench/evals values.
 - Review: 2 minor findings, both confirmed and fixed: help line misaligned; a hidden non-UTF-8 file (`.DS_Store`) in `skills/` broke the build. No automatic check for the second (it needs a file in the source tree); verified by hand with a binary `skills/.DS_Store`.
 - Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T052 MCP Skills extension — done
+- Selection: T052 was the lowest ready task (priority 2). T015 is priority 11. T051 stays blocked because `bench/results/` is empty.
+- Research: I read the skills overview, SEP-2640, the draft discover, versioning and stdio pages, and the Claude connector docs. The fetch of the draft schema was denied. Code -32022 comes from the versioning page example only.
+- Built: a dual-era `cad mcp`. A request with `_meta` version 2026-07-28 runs statelessly with `resultType`. `server/discover` declares the skills extension. The new methods are `skills/list`, `skills/get`, `resources/read` and `resources/list`. Digests use `sha2`.
+- Checks: 8 first. 7 failed on "unknown method" and one legacy guard passed. Provenance: files on disk, system `shasum`, MCP spec pages.
+- test-fix 0cdb106: the modern tool-call check sent `box(10, 20, 30)`. The language rejects it: `cad eval` exits 1 with "this statement does not assign a name with `=`". The check now sends `result = box(10, 20, 30)`, the same as the T025 tests. The expected volume 6000 stays the same.
+- Review: 2 minor findings, both confirmed.
+  - A non-string `_meta` version appeared as `` in the error. I added a red check (10bf989), then fixed it: the error now shows the raw value and "must be a string".
+  - This entry holds the test-fix proof.
+- Gate green, 12/12 evals. No workflow changes.

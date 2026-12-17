@@ -1,7 +1,7 @@
 ---
 id: T052
 title: MCP Skills extension (SEP-2640) on protocol revision 2026-07-28
-status: in-progress
+status: done
 priority: 2
 depends: [T050]
 ---
@@ -42,3 +42,12 @@ Rejected: a hand-written SHA-256 (more code to trust); listing skill files in `r
 Edge cases: `..` in a uri, a directory uri, a non-`skill://` uri, a supporting file passed to `skills/get` → -32602.
 
 ## Result
+- `cad mcp` serves two eras. `initialize` (2024-11-05 to 2025-06-18) works as before. A request with `_meta` version `2026-07-28` is served statelessly and its result gets `resultType: "complete"`. Any other `_meta` version returns -32022 with `data.supported` and `data.requested`.
+- New methods: `server/discover` (tools, resources and the skills extension `{}`), `skills/list`, `skills/get`, `resources/read` (`skill://<name>/<file>`), `resources/list` (empty). Results carry `ttlMs` 3600000 and `cacheScope` `public`.
+- Digests: `sha2` over the embedded bytes. The test checks them against the system `shasum`.
+- Checks: 9 in `crates/cad-cli/tests/mcp_skills.rs`. 7 failed first. The legacy guard and the review check do not count here: the legacy guard passed on the stub, and the review check failed later.
+- Known limits:
+  - `directoryRead` is not declared, so `resources/directory/read` is an unknown method.
+  - `.md` files use the `text/markdown` mimeType, and every other file uses `text/plain`.
+  - No real Claude Code client was used for this test. The draft schema was not read, so code -32022 comes only from the versioning page example.
+  - The modern era also accepts requests without `_meta`, as legacy requests.
