@@ -1,7 +1,7 @@
 ---
 id: T008
 title: Session - atomic eval, undo/checkpoints, observation diff
-status: in-progress
+status: done
 priority: 8
 depends: [T006, T017, T018, T019, T020]
 ---
@@ -57,3 +57,14 @@ and CLI/MCP (T025) build on it.
   failed eval after an undo keeps the undone state; same source twice gives `no change`.
 
 ## Result
+- Built: `cad_core::observe` (`Snapshot`, `observe`) and `cad_lang::Session` (`eval`, `undo`,
+  `checkpoint`, `restore`, `source`, `model`, `snapshot`, `SessionError`).
+- Checks: 15 in the test commit + 2 review checks (`crates/cad-lang/tests/session.rs`), all
+  seen red first. Provenance analytic.
+- Gate green, evals 12/12.
+- Observation format: header, volume/area, bbox, faces (types), edges, features (≤ 8 shown),
+  added/removed (≤ 5 each). Changed numbers, type counts and feature counts show `(was …)`.
+- Known limits: the largest golden diff (hole_plate after a seed box, everything changed) is
+  close to the 150-token estimate; more change detail must replace, not add, text. Feature
+  counts beyond the first 8 features are not shown. Measuring errors (rare) point at the
+  result statement.

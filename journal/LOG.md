@@ -166,3 +166,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-17 — workflow: error-position convention in phase 3
 - Reason: T020 and T022 each needed a test-fix because a check guessed an error position against the parser convention. Phase 3 now lists the convention and says to check an existing error of the same kind first.
+
+## 2026-12-17 T008 Session - atomic eval, undo/checkpoints, observation diff — done
+- Split: the original T008 was several iterations. T008 = session + observation; T023 export, T024 PNG preview, T025 CLI + MCP. T009, T012, T014 now also depend on T025.
+- Built: `cad_core::observe` (snapshot + text observation/diff), `cad_lang::Session` (atomic `eval`, `undo`, `checkpoint`/`restore`).
+- Checks: 15 in the test commit + 2 review checks (seen red first). Provenance analytic. Token budget uses a conservative estimate in the test (no tokenizer in the repo).
+- Gate: green, evals 12/12.
+- Review: 1 major, 2 minor, all fixed. Major: changed face-type and feature counts had no `(was …)` (check + fix). Minor: bbox resolution used the largest coordinate, not the extent (check + fix); measuring errors pointed at line 1, now at the result statement (no check: the path cannot be triggered from valid kernel results).
+- Decisions: session in `cad-lang` (it evaluates source; `cad-core` cannot depend on `cad-lang`), observation in `cad-core`; rollback = commit only on success (eval is pure); restore pushes the state so undo reverts it; "changed" = formatted strings differ, so tolerance noise is not a change.
+- Lessons / workflow changes: none; the phases fit. The review fix pushed one golden diff over the token budget; compacting the header fixed it. Three one-line `depends` edits used `sed -i`; the Edit tool is the rule.
