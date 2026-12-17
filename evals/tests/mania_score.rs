@@ -1,4 +1,39 @@
+use cad_evals::mania_inputs::publish;
 use cad_evals::mania_inputs::score_session;
+
+#[test]
+fn paired_publication() {
+    let (mut year, mut report) = fixture();
+    year["status"] = json!("complete");
+    let manifest = json!({"years":[year]});
+    report["tokens"] = json!(42);
+    report["turns"] = json!(2);
+    let sessions = |r: &Value| {
+        Sessions::from([(
+            2025,
+            (serde_json::to_vec(r).unwrap(), std::time::Duration::ZERO),
+        )])
+    };
+    let cad = sessions(&report);
+    // Both masses are at the inclusive limits. Invalid baseline phase one fails.
+    report["phase1"]["valid"] = json!(false);
+    let baseline = sessions(&report);
+    let dir = std::env::temp_dir().join(format!("paired-mania-{}", std::process::id()));
+    let path = dir.join("modelmania-2026-12-17.json");
+    let write = |b| publish(&dir, "2026-12-17", &manifest, &cad, b);
+    let empty = Sessions::new();
+    assert!(write(&empty).unwrap_err().contains("2025"));
+    assert!(!path.exists());
+    write(&baseline).unwrap();
+    assert!(write(&cad)
+        .unwrap_err()
+        .contains("modelmania-2026-12-17.json"));
+    let result: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(result["cadai"]["summary"], "phase1 1/1, phase2 1/1");
+    assert_eq!(result["build123d"]["summary"], "phase1 0/1, phase2 1/1");
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
 use cad_evals::mania_inputs::{summarize, Sessions};
 
 #[test]

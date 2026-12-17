@@ -1,10 +1,13 @@
 ---
 id: T039
-title: Run isolated ModelMania agents and publish comparison
-status: ready
+title: Publish paired ModelMania results
+status: in-progress
 priority: 9
 depends: [T036]
 ---
 
 ## Acceptance criteria
-Use T030 and T036 for all T027 criteria from Runner through Baseline including read isolation, both CLI adapters, dated JSON, journal summary, Plan integration and failure triage.
+Write both T036 summaries keyed by cadai and build123d to modelmania-<date>.json under a supplied results directory. Reject incomplete pairs before writing and preserve existing runs with a path diagnostic.
+
+## Research
+Score both normalized session maps against one manifest before creating the file. Use exclusive creation because truncation loses earlier measurements. Split live work into T042 since T030 only sets a working directory and read isolation needs independent verification.

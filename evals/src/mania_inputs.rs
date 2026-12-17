@@ -48,6 +48,16 @@ pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 
 pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
 
+pub fn publish(
+    _dir: &Path,
+    _date: &str,
+    _manifest: &Value,
+    _cadai: &Sessions,
+    _baseline: &Sessions,
+) -> Result<(), String> {
+    todo!()
+}
+
 /// Each session must emit one JSON phase report with integer turns and tokens.
 pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String> {
     let rows = manifest["years"].as_array().ok_or("check manifest years")?;
