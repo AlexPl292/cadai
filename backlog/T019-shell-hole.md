@@ -1,7 +1,7 @@
 ---
 id: T019
 title: Shell and hole features
-status: in-progress
+status: done
 priority: 7
 depends: [T017]
 ---
@@ -52,3 +52,16 @@ Hole
   tool still cuts material elsewhere.
 
 ## Result
+- Kernel `shell(shape, faces, thickness, tag)` (`BRepOffsetAPI_MakeThickSolid`, inward, arc
+  joins). Inner walls and their edges carry the tag; the rim of an open face keeps its history
+  tags only. Errors: thickness ≤ 0 / non-finite, no faces, bad index, OCCT failure, invalid
+  result, not one solid, volume not reduced. Hint depends on thin vs thick.
+- Language `shell` [hollow, shelled], `hole` [drill]: plain, blind (flat bottom), through,
+  counterbore, countersink (default 82°), several points per call; face selections bind like
+  edge selections (`part.faces(">Z").shell(2)`, `top.hole(at=...)`).
+- Evals: `shelled_box` (filleted box shelled, 11960 + 418π), `hole_plate` (4 holes,
+  48000 − 508.584π); both oracle build123d, cross-checked analytically. Evals 11/11.
+- Checks: 6 kernel + 20 language in the test commit, 2 from review.
+- Known limits: `at` is a global 3D point (face-local 2D needs T020); a point in the face plane
+  but outside the face boundary is accepted if the tool cuts material elsewhere; shell is
+  inward only.
