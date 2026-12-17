@@ -47,6 +47,26 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    statement name as tag, so `created_by=<name>` selects them):
      fillet(part, edges, radius)     [round]   part.edges("|Z").fillet(3)
      chamfer(part, edges, distance)  [bevel]   part.edges(">Z").chamfer(1)   equal distances
+   Planes (local y = normal × x_dir, as build123d):
+     XY (x +X, normal +Z)   XZ (x +X, normal -Y, local y = +Z)   YZ (x +Y, normal +X, local y = +Z)
+     offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal
+     plane(origin=[0, 0, 0], normal=[0, 0, 1], [x_dir])   x_dir defaults to X (Y if normal = X)
+       projected into the plane
+   Profiles (2D, points [x, y] in plane coordinates; plane=XY by default):
+     rect(w, h, plane=XY, center=false)  [rectangle]   corner at the plane origin
+     circle(r, at=[0, 0], plane=XY)      [disk]
+     polygon(points, plane=XY)           [poly]    straight sides, closed automatically
+     polyline(points, plane=XY)          [path]    points and arc(through, to) items; must end
+                                                   at its first point
+     arc(through, to)                              three-point arc from the previous point
+     A list with non-number items (e.g. [[0, 0], [10, 0], [0, 5]]) is a list value.
+   Extrude (the new solid and its faces get the statement name as tag):
+     extrude(profile, distance, symmetric=false)    [prism]   along the plane normal; negative
+                                                              distance = other side
+     pad(part, profile, distance, symmetric=false)  [boss]    part + extrude
+     pocket(part, profile, [depth], through=false, symmetric=false)  [cut_extrude]
+       part - extrude against the plane normal (into the material under a top-face sketch);
+       through=true cuts through the whole part; give a depth or through=true, not both.
    Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error
@@ -59,4 +79,4 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        statement `bore`, through later booleans and moves), radius, min_radius, max_radius,
        min_length, max_length (edges), min_area, max_area (faces), min_x ... max_z (centre).
      Geometry types: plane, cylinder, cone, sphere, torus, line, circle, ellipse, spline.
-   Constants: pi, X, Y, Z (unit vectors), true, false (also True, False). *)
+   Constants: pi, X, Y, Z (unit vectors), XY, XZ, YZ (planes), true, false (also True, False). *)

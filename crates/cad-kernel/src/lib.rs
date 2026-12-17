@@ -577,24 +577,250 @@ impl Kernel for OcctKernel {
 
     fn make_profile(
         &self,
-        _plane: &Plane,
-        _start: [f64; 2],
-        _segments: &[Segment],
+        plane: &Plane,
+        start: [f64; 2],
+        segments: &[Segment],
     ) -> Result<OcctShape, KernelError> {
-        todo!("T017: make_profile")
+        let n = segments.len();
+        let op = format!("make_profile({n} segment{})", if n == 1 { "" } else { "s" });
+        let fail = |message: String| KernelError {
+            op: op.clone(),
+            message,
+        };
+        let raw_plane = raw_plane(&op, plane)?;
+        if n < 2 {
+            return Err(fail(format!(
+                "the path has {n} segment{}; a closed profile needs at least 2 (3 for \
+                 straight sides only).",
+                if n == 1 { "" } else { "s" }
+            )));
+        }
+        let mut points = vec![start];
+        let mut raw = Vec::with_capacity(n);
+        let mut from = start;
+        for (i, seg) in segments.iter().enumerate() {
+            let (through, to) = match *seg {
+                Segment::Line(to) => (None, to),
+                Segment::Arc { through, to } => (Some(through), to),
+            };
+            let all: Vec<f64> = [from, to]
+                .iter()
+                .chain(through.iter())
+                .flatten()
+                .copied()
+                .collect();
+            if !all.iter().all(|v| v.is_finite()) {
+                return Err(fail(format!(
+                    "segment {} has a non-finite coordinate ({all:?}). Use finite numbers.",
+                    i + 1
+                )));
+            }
+            if dist2(from, to) <= 1e-7 {
+                return Err(fail(format!(
+                    "segment {} starts and ends at the same point {}, so it has zero length. \
+                     Remove the repeated point.",
+                    i + 1,
+                    fmt2(to)
+                )));
+            }
+            if let Some(t) = through {
+                let cross =
+                    (t[0] - from[0]) * (to[1] - from[1]) - (t[1] - from[1]) * (to[0] - from[0]);
+                let scale = dist2(from, to).max(dist2(from, t)).max(dist2(t, to));
+                if dist2(from, t) <= 1e-7
+                    || dist2(t, to) <= 1e-7
+                    || cross.abs() <= 1e-9 * scale * scale
+                {
+                    return Err(fail(format!(
+                        "the arc of segment {} from {} through {} to {} has its three points \
+                         on a line, so no circle passes through them. Move the middle point \
+                         off the line, or use a straight segment.",
+                        i + 1,
+                        fmt2(from),
+                        fmt2(t),
+                        fmt2(to)
+                    )));
+                }
+                points.push(t);
+            }
+            points.push(to);
+            raw.push(ffi::bridge::RawSegment {
+                arc: through.is_some(),
+                through: through.unwrap_or([0.0; 2]),
+                to,
+            });
+            from = to;
+        }
+        if !start.iter().all(|v| v.is_finite()) {
+            return Err(fail(format!(
+                "the start point {start:?} has a non-finite coordinate. Use finite numbers."
+            )));
+        }
+        if dist2(from, start) > 1e-7 {
+            return Err(fail(format!(
+                "the path is open: it starts at {} but ends at {}. A profile must be closed; \
+                 end it at its first point.",
+                fmt2(start),
+                fmt2(from)
+            )));
+        }
+        // Corners: the start and every segment end but the last (which closes at the start).
+        let corners: Vec<[f64; 2]> = std::iter::once(start)
+            .chain(segments[..n - 1].iter().map(|s| match *s {
+                Segment::Line(to) | Segment::Arc { to, .. } => to,
+            }))
+            .collect();
+        for (i, a) in corners.iter().enumerate() {
+            if let Some(j) = corners[i + 1..].iter().position(|b| dist2(*a, *b) <= 1e-7) {
+                return Err(fail(format!(
+                    "the path touches itself: it visits {} twice (points {} and {}), so the \
+                     profile is not one simple region. Use each corner once; draw separate \
+                     regions as separate profiles.",
+                    fmt2(*a),
+                    i + 1,
+                    i + j + 2
+                )));
+            }
+        }
+        if collinear(&points) {
+            return Err(fail(
+                "all points of the path lie on one line, so the profile has zero area. Give \
+                 points that enclose a region."
+                    .into(),
+            ));
+        }
+        let built = ffi::bridge::make_profile(&raw_plane, start, &raw);
+        self.profile_result(op.clone(), built)
     }
 
     fn make_circle_profile(
         &self,
-        _plane: &Plane,
-        _center: [f64; 2],
-        _radius: f64,
+        plane: &Plane,
+        center: [f64; 2],
+        radius: f64,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T017: make_circle_profile")
+        let op = format!("make_circle_profile(radius {radius:?})");
+        let raw_plane = raw_plane(&op, plane)?;
+        check_finite(&op, "center", &center)?;
+        if !radius.is_finite() || radius <= 1e-7 {
+            return Err(KernelError {
+                op,
+                message: format!(
+                    "radius = {radius:?} is not valid. The radius must be a positive finite \
+                     number."
+                ),
+            });
+        }
+        let built = ffi::bridge::make_circle_profile(&raw_plane, center, radius);
+        self.profile_result(op, built)
     }
 
-    fn extrude(&self, _profile: &OcctShape, _vector: [f64; 3]) -> Result<OcctShape, KernelError> {
-        todo!("T017: extrude")
+    fn extrude(&self, profile: &OcctShape, vector: [f64; 3]) -> Result<OcctShape, KernelError> {
+        let [x, y, z] = vector;
+        let op = format!("extrude([{x:?}, {y:?}, {z:?}])");
+        check_finite(&op, "vector", &vector)?;
+        if (x * x + y * y + z * z).sqrt() <= 1e-7 {
+            return Err(KernelError {
+                op,
+                message: "the extrude vector has zero length. Give a non-zero distance.".into(),
+            });
+        }
+        match ffi::bridge::extrude(profile.inner(), x, y, z) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(op, e, "")),
+        }
+    }
+}
+
+fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+fn fmt2(p: [f64; 2]) -> String {
+    format!("[{}, {}]", p[0], p[1])
+}
+
+/// `true` if all points lie on one line (within a tolerance relative to their spread).
+fn collinear(points: &[[f64; 2]]) -> bool {
+    let a = points[0];
+    let Some(&b) = points
+        .iter()
+        .max_by(|p, q| dist2(a, **p).total_cmp(&dist2(a, **q)))
+    else {
+        return true;
+    };
+    let len = dist2(a, b);
+    if len <= 1e-7 {
+        return true;
+    }
+    points.iter().all(|p| {
+        let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        (cross / len).abs() <= 1e-9 * len.max(1.0)
+    })
+}
+
+/// Checked, normalized plane for the shim.
+fn raw_plane(op: &str, plane: &Plane) -> Result<ffi::bridge::RawPlane, KernelError> {
+    check_finite(op, "plane origin", &plane.origin)?;
+    check_finite(op, "plane x_dir", &plane.x_dir)?;
+    check_finite(op, "plane normal", &plane.normal)?;
+    let unit = |v: [f64; 3], name: &str| {
+        let len = v.iter().map(|c| c * c).sum::<f64>().sqrt();
+        if len <= 1e-12 {
+            return Err(KernelError {
+                op: op.to_string(),
+                message: format!("the plane {name} is a zero vector. Give a non-zero direction."),
+            });
+        }
+        Ok(v.map(|c| c / len))
+    };
+    let x_dir = unit(plane.x_dir, "x_dir")?;
+    let normal = unit(plane.normal, "normal")?;
+    let dot: f64 = x_dir.iter().zip(&normal).map(|(a, b)| a * b).sum();
+    if dot.abs() > 1e-9 {
+        return Err(KernelError {
+            op: op.to_string(),
+            message: format!(
+                "the plane x_dir {:?} is not perpendicular to its normal {:?}. Give an x_dir \
+                 that lies in the plane.",
+                plane.x_dir, plane.normal
+            ),
+        });
+    }
+    Ok(ffi::bridge::RawPlane {
+        origin: plane.origin,
+        x_dir,
+        normal,
+    })
+}
+
+/// A shim error: a user error (prefix `USER_ERROR: `) keeps its message; an OCCT exception
+/// gets the usual "OCCT raised" wording.
+fn user_or_occt_err(op: String, e: cxx::Exception, hint: &str) -> KernelError {
+    match e.what().strip_prefix("USER_ERROR: ") {
+        Some(message) => KernelError {
+            op,
+            message: message.to_string(),
+        },
+        None => occt_err(op, e, hint),
+    }
+}
+
+impl OcctKernel {
+    fn profile_result(
+        &self,
+        op: String,
+        built: Result<cxx::UniquePtr<ffi::bridge::Shape>, cxx::Exception>,
+    ) -> Result<OcctShape, KernelError> {
+        match built {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(
+                op,
+                e,
+                "Check that the profile points are in a practical range and the path does not \
+                 touch itself.",
+            )),
+        }
     }
 }
 

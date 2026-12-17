@@ -3,6 +3,7 @@
 // turns into Result::Err on the Rust side.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,5 +61,21 @@ rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces);
 std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag);
+
+struct RawPlane;
+struct RawSegment;
+
+// Planar face bounded by the closed path from `start` through `segments`, in
+// plane coordinates. The caller checks finiteness, distinct points,
+// non-collinear arcs and closure.
+std::unique_ptr<Shape> make_profile(const RawPlane &plane,
+                                    std::array<double, 2> start,
+                                    rust::Slice<const RawSegment> segments);
+std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
+                                           std::array<double, 2> center,
+                                           double radius);
+// Prism of a planar face along (dx, dy, dz).
+std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
+                               double dz);
 
 } // namespace cadai

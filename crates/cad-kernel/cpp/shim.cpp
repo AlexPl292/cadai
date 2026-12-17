@@ -18,7 +18,18 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepCheck_Wire.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <ElSLib.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Pln.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
@@ -48,11 +59,20 @@
 namespace cadai {
 namespace {
 
+// A failure caused by the input, with a message for the user. guarded()
+// passes it on with the prefix USER_ERROR, which the Rust side strips.
+struct UserError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 // Runs `f` and converts any C++ or OCCT exception into std::runtime_error
-// with the text "<OCCT exception type>: <message>".
+// with the text "<OCCT exception type>: <message>" (a UserError keeps its
+// message, prefixed with USER_ERROR).
 template <typename F> auto guarded(F f) -> decltype(f()) {
   try {
     return f();
+  } catch (const UserError &e) {
+    throw std::runtime_error(std::string("USER_ERROR: ") + e.what());
   } catch (const Standard_Failure &e) {
     std::string text = e.DynamicType()->Name();
     const char *msg = e.GetMessageString();
@@ -575,6 +595,127 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
       mk.Add(size, edge);
     }
     return finish_edge_feature(mk, s, picked, tag, "BRepFilletAPI_MakeFillet");
+  });
+}
+
+namespace {
+
+gp_Ax3 axes_of(const RawPlane &p) {
+  return gp_Ax3(gp_Pnt(p.origin[0], p.origin[1], p.origin[2]),
+                gp_Dir(p.normal[0], p.normal[1], p.normal[2]),
+                gp_Dir(p.x_dir[0], p.x_dir[1], p.x_dir[2]));
+}
+
+gp_Pnt point_on(const gp_Ax3 &ax, const std::array<double, 2> &uv) {
+  return ElSLib::PlaneValue(uv[0], uv[1], ax);
+}
+
+double face_area(const TopoDS_Face &face) {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  return props.Mass();
+}
+
+// Face on `ax` bounded by `wire`, oriented so that its area is positive.
+// Rejects self-intersecting wires and zero area.
+std::unique_ptr<Shape> face_of(const gp_Ax3 &ax, const TopoDS_Wire &wire) {
+  const gp_Pln pln(ax);
+  TopoDS_Face face = BRepBuilderAPI_MakeFace(pln, wire, Standard_True).Face();
+  TopoDS_Edge e1, e2;
+  BRepCheck_Wire check(wire);
+  if (check.SelfIntersect(face, e1, e2) != BRepCheck_NoError) {
+    throw UserError(
+        "the profile path crosses itself (self-intersecting), so it bounds no "
+        "single region. Reorder the points so that the sides do not cross.");
+  }
+  double area = face_area(face);
+  if (area < 0) {
+    face = BRepBuilderAPI_MakeFace(pln, TopoDS::Wire(wire.Reversed()),
+                                   Standard_True)
+               .Face();
+    area = face_area(face);
+  }
+  if (std::abs(area) <= 1e-9) {
+    throw UserError("the profile has zero area. Give points that enclose a "
+                    "region, not points on one line.");
+  }
+  return std::make_unique<Shape>(Shape{face, TagMap()});
+}
+
+} // namespace
+
+std::unique_ptr<Shape> make_profile(const RawPlane &plane,
+                                    std::array<double, 2> start,
+                                    rust::Slice<const RawSegment> segments) {
+  return guarded([&] {
+    const gp_Ax3 ax = axes_of(plane);
+    const TopoDS_Vertex first = BRepBuilderAPI_MakeVertex(point_on(ax, start));
+    TopoDS_Vertex from = first;
+    std::array<double, 2> from_uv = start;
+    BRepBuilderAPI_MakeWire wire;
+    for (std::size_t i = 0; i < segments.size(); ++i) {
+      const RawSegment &seg = segments[i];
+      const bool last = i + 1 == segments.size();
+      const TopoDS_Vertex to =
+          last ? first : BRepBuilderAPI_MakeVertex(point_on(ax, seg.to)).Vertex();
+      TopoDS_Edge edge;
+      if (seg.arc) {
+        GC_MakeArcOfCircle arc(point_on(ax, from_uv), point_on(ax, seg.through),
+                               point_on(ax, seg.to));
+        if (!arc.IsDone()) {
+          throw UserError("an arc of the profile could not be built from its "
+                          "three points; they must not lie on a line.");
+        }
+        edge = BRepBuilderAPI_MakeEdge(arc.Value(), from, to).Edge();
+      } else {
+        edge = BRepBuilderAPI_MakeEdge(from, to).Edge();
+      }
+      wire.Add(edge);
+      if (!wire.IsDone()) {
+        throw UserError("the profile pieces do not connect into one path.");
+      }
+      from = to;
+      from_uv = seg.to;
+    }
+    return face_of(ax, wire.Wire());
+  });
+}
+
+std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
+                                           std::array<double, 2> center,
+                                           double radius) {
+  return guarded([&] {
+    const gp_Ax3 ax = axes_of(plane);
+    const gp_Ax2 circle_ax(point_on(ax, center), ax.Direction(),
+                           ax.XDirection());
+    const TopoDS_Edge edge =
+        BRepBuilderAPI_MakeEdge(gp_Circ(circle_ax, radius)).Edge();
+    return face_of(ax, BRepBuilderAPI_MakeWire(edge).Wire());
+  });
+}
+
+std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
+                               double dz) {
+  return guarded([&] {
+    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+      throw UserError("the shape is not a profile (a planar face); extrude "
+                      "takes a profile such as rect, circle or polygon.");
+    }
+    const TopoDS_Face &face = TopoDS::Face(profile.shape);
+    BRepAdaptor_Surface surf(face);
+    if (surf.GetType() != GeomAbs_Plane) {
+      throw UserError("the profile is not planar; extrude takes a planar "
+                      "profile.");
+    }
+    const gp_Vec v(dx, dy, dz);
+    const gp_Dir n = surf.Plane().Axis().Direction();
+    if (std::abs(v.Normalized().Dot(gp_Vec(n))) <= 1e-9) {
+      throw UserError("the extrude direction lies in the profile plane, so "
+                      "the result has no volume. Extrude along the plane "
+                      "normal.");
+    }
+    BRepPrimAPI_MakePrism mk(face, v);
+    return build(mk, "BRepPrimAPI_MakePrism");
   });
 }
 

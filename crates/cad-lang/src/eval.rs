@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
-use cad_kernel::{Kernel, KernelError};
+use cad_kernel::{Kernel, KernelError, Plane, Segment};
 
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
 
@@ -15,6 +15,15 @@ enum Value<S> {
     Shape(Rc<S>),
     /// Picked faces or edges and the shape they were picked from.
     Selection(Rc<Selection>, Rc<S>),
+    /// A sketch plane.
+    Plane(Plane),
+    /// A planar face and the plane it was drawn on.
+    Profile(Rc<S>, Plane),
+    /// A three-point arc piece of a polyline: through point, end point.
+    Arc([f64; 2], [f64; 2]),
+    /// A list whose items are not all numbers, e.g. a list of points; each item keeps its
+    /// source position.
+    List(Vec<(Value<S>, Pos)>),
 }
 
 impl<S> Clone for Value<S> {
@@ -26,6 +35,10 @@ impl<S> Clone for Value<S> {
             Value::Vector(v) => Value::Vector(v.clone()),
             Value::Shape(s) => Value::Shape(Rc::clone(s)),
             Value::Selection(s, src) => Value::Selection(Rc::clone(s), Rc::clone(src)),
+            Value::Plane(p) => Value::Plane(*p),
+            Value::Profile(s, p) => Value::Profile(Rc::clone(s), *p),
+            Value::Arc(t, e) => Value::Arc(*t, *e),
+            Value::List(items) => Value::List(items.clone()),
         }
     }
 }
@@ -39,6 +52,10 @@ impl<S> Value<S> {
             Value::Vector(_) => "a vector",
             Value::Shape(_) => "a shape",
             Value::Selection(..) => "a selection",
+            Value::Plane(_) => "a plane",
+            Value::Profile(..) => "a profile",
+            Value::Arc(..) => "an arc",
+            Value::List(_) => "a list",
         }
     }
 }
@@ -64,6 +81,11 @@ enum Kind {
     NumOrVec3,
     /// A selection of edges of the shape in parameter 0.
     Edges,
+    Vec2,
+    Plane,
+    Profile,
+    /// A list of 2D points (and arcs, for `polyline`).
+    Points,
 }
 
 #[derive(Clone, Copy)]
@@ -72,7 +94,29 @@ enum Default {
     Num(f64),
     Bool(bool),
     Vec3([f64; 3]),
+    Vec2([f64; 2]),
+    /// The XY plane.
+    Xy,
+    /// Optional without a value; the operation decides what absence means.
+    Absent,
 }
+
+const PLANE_XY: Plane = Plane {
+    origin: [0.0; 3],
+    x_dir: [1.0, 0.0, 0.0],
+    normal: [0.0, 0.0, 1.0],
+};
+// build123d conventions: local y = normal × x_dir.
+const PLANE_XZ: Plane = Plane {
+    origin: [0.0; 3],
+    x_dir: [1.0, 0.0, 0.0],
+    normal: [0.0, -1.0, 0.0],
+};
+const PLANE_YZ: Plane = Plane {
+    origin: [0.0; 3],
+    x_dir: [0.0, 1.0, 0.0],
+    normal: [1.0, 0.0, 0.0],
+};
 
 struct Param {
     /// Canonical name first, then aliases.
@@ -94,6 +138,16 @@ enum Op {
     Intersection,
     Fillet,
     Chamfer,
+    Plane,
+    Offset,
+    Rect,
+    Circle,
+    Polygon,
+    Polyline,
+    Arc,
+    Extrude,
+    Pad,
+    Pocket,
     Sqrt,
     Abs,
     Min,
@@ -119,6 +173,14 @@ const REQ: Default = Default::Required;
 const CENTER: Param = p(&["center", "centered"], Kind::Bool, Default::Bool(false));
 const SHAPE: Param = p(&["shape", "part"], Kind::Shape, REQ);
 const EDGES: Param = p(&["edges", "edge", "selection"], Kind::Edges, REQ);
+const PLANE: Param = p(&["plane", "on", "workplane"], Kind::Plane, Default::Xy);
+const PROFILE: Param = p(&["profile", "sketch", "face"], Kind::Profile, REQ);
+const DISTANCE: Param = p(&["distance", "d", "amount", "height", "h"], Kind::Num, REQ);
+const SYMMETRIC: Param = p(
+    &["symmetric", "both", "midplane"],
+    Kind::Bool,
+    Default::Bool(false),
+);
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
     p(&["b", "tool", "other"], Kind::Shape, REQ),
@@ -221,6 +283,97 @@ const BUILTINS: &[Builtin] = &[
         op: Op::Chamfer,
     },
     Builtin {
+        names: &["plane", "workplane"],
+        params: &[
+            p(
+                &["origin", "at", "center"],
+                Kind::Vec3,
+                Default::Vec3([0.0, 0.0, 0.0]),
+            ),
+            p(
+                &["normal", "z_dir", "dir", "direction"],
+                Kind::Vec3,
+                Default::Vec3([0.0, 0.0, 1.0]),
+            ),
+            p(&["x_dir", "xdir", "x_axis"], Kind::Vec3, Default::Absent),
+        ],
+        op: Op::Plane,
+    },
+    Builtin {
+        names: &["offset", "shifted", "offset_plane"],
+        params: &[
+            p(&["plane"], Kind::Plane, REQ),
+            p(&["distance", "d", "by"], Kind::Num, REQ),
+        ],
+        op: Op::Offset,
+    },
+    Builtin {
+        names: &["rect", "rectangle"],
+        params: &[
+            p(&["w", "width", "x", "dx", "length"], Kind::Num, REQ),
+            p(&["h", "height", "y", "dy"], Kind::Num, REQ),
+            PLANE,
+            CENTER,
+        ],
+        op: Op::Rect,
+    },
+    Builtin {
+        names: &["circle", "disk", "disc"],
+        params: &[
+            p(&["r", "radius"], Kind::Num, REQ),
+            p(
+                &["at", "center", "pos", "position"],
+                Kind::Vec2,
+                Default::Vec2([0.0, 0.0]),
+            ),
+            PLANE,
+        ],
+        op: Op::Circle,
+    },
+    Builtin {
+        names: &["polygon", "poly"],
+        params: &[p(&["points", "pts"], Kind::Points, REQ), PLANE],
+        op: Op::Polygon,
+    },
+    Builtin {
+        names: &["polyline", "path", "wire"],
+        params: &[p(&["points", "pts", "segments"], Kind::Points, REQ), PLANE],
+        op: Op::Polyline,
+    },
+    Builtin {
+        names: &["arc", "three_point_arc", "threepointarc"],
+        params: &[
+            p(&["through", "via", "mid"], Kind::Vec2, REQ),
+            p(&["to", "end"], Kind::Vec2, REQ),
+        ],
+        op: Op::Arc,
+    },
+    Builtin {
+        names: &["extrude", "extruded", "prism"],
+        params: &[PROFILE, DISTANCE, SYMMETRIC],
+        op: Op::Extrude,
+    },
+    Builtin {
+        names: &["pad", "boss", "extrude_add"],
+        params: &[SHAPE, PROFILE, DISTANCE, SYMMETRIC],
+        op: Op::Pad,
+    },
+    Builtin {
+        names: &["pocket", "cut_extrude", "extrude_cut"],
+        params: &[
+            SHAPE,
+            PROFILE,
+            p(&["depth", "distance", "d"], Kind::Num, Default::Absent),
+            p(
+                &["through", "through_all", "thru"],
+                Kind::Bool,
+                Default::Bool(false),
+            ),
+            SYMMETRIC,
+        ],
+        op: Op::Pocket,
+    },
+    Builtin {
         names: &["sqrt"],
         params: &[p(&["x"], Kind::Num, REQ)],
         op: Op::Sqrt,
@@ -242,11 +395,16 @@ const BUILTINS: &[Builtin] = &[
     },
 ];
 
-const CONSTANTS: &[&str] = &["pi", "X", "Y", "Z", "true", "false", "True", "False"];
+const CONSTANTS: &[&str] = &[
+    "pi", "X", "Y", "Z", "XY", "XZ", "YZ", "true", "false", "True", "False",
+];
 
 fn constant<S>(name: &str) -> Option<Value<S>> {
     Some(match name {
         "pi" => Value::Num(std::f64::consts::PI),
+        "XY" => Value::Plane(PLANE_XY),
+        "XZ" => Value::Plane(PLANE_XZ),
+        "YZ" => Value::Plane(PLANE_YZ),
         "X" => Value::Vector(vec![1.0, 0.0, 0.0]),
         "Y" => Value::Vector(vec![0.0, 1.0, 0.0]),
         "Z" => Value::Vector(vec![0.0, 0.0, 1.0]),
@@ -270,6 +428,9 @@ fn signature(b: &Builtin) -> String {
             Default::Num(n) => format!("{}={n}", p.names[0]),
             Default::Bool(v) => format!("{}={v}", p.names[0]),
             Default::Vec3(v) => format!("{}=[{}, {}, {}]", p.names[0], v[0], v[1], v[2]),
+            Default::Vec2(v) => format!("{}=[{}, {}]", p.names[0], v[0], v[1]),
+            Default::Xy => format!("{}=XY", p.names[0]),
+            Default::Absent => format!("[{}]", p.names[0]),
         })
         .collect();
     format!("{}({})", b.names[0], params.join(", "))
@@ -452,20 +613,22 @@ impl<K: Kernel> Ev<'_, K> {
             ExprKind::Str(s) => Ok(Value::Str(s.clone())),
             ExprKind::Var(name) => self.var(name, e.pos),
             ExprKind::Vector(items) => {
-                let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    match self.eval(item)? {
-                        Value::Num(n) => out.push(n),
-                        v => {
-                            return Err(err(
-                                item.pos,
-                                format!("vector items must be numbers, got {}.", v.type_name()),
-                                "Write vectors like `[1, 2, 3]`.",
-                            ))
-                        }
-                    }
+                let values = items
+                    .iter()
+                    .map(|item| self.eval(item).map(|v| (v, item.pos)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if values.iter().all(|(v, _)| matches!(v, Value::Num(_))) {
+                    let numbers = values
+                        .iter()
+                        .filter_map(|(v, _)| match v {
+                            Value::Num(n) => Some(*n),
+                            _ => None,
+                        })
+                        .collect();
+                    Ok(Value::Vector(numbers))
+                } else {
+                    Ok(Value::List(values))
                 }
-                Ok(Value::Vector(out))
             }
             ExprKind::Neg(inner) => match self.eval(inner)? {
                 Value::Num(n) => Ok(Value::Num(-n)),
@@ -1073,6 +1236,189 @@ impl<K: Kernel> Ev<'_, K> {
                     )
                 })
             }
+            Op::Plane => {
+                let origin = a.vec3(0)?;
+                let normal = a.vec3(1)?;
+                let x_dir = a.opt_vec3(2)?;
+                make_plane(origin, normal, x_dir)
+                    .map(Value::Plane)
+                    .map_err(|m| {
+                        err(
+                            a.call,
+                            format!("`plane`: {m}"),
+                            "Give a non-zero normal and an x_dir perpendicular to it, e.g. \
+                             `plane(origin=[0, 0, 5], normal=Z, x_dir=X)`.",
+                        )
+                    })
+            }
+            Op::Offset => {
+                let mut pl = a.plane(0)?;
+                let d = a.num(1)?;
+                for i in 0..3 {
+                    pl.origin[i] += d * pl.normal[i];
+                }
+                Ok(Value::Plane(pl))
+            }
+            Op::Rect => {
+                let (w, h, pl, c) = (a.num(0)?, a.num(1)?, a.plane(2)?, a.bool(3)?);
+                for (i, v) in [(0, w), (1, h)] {
+                    if !(v.is_finite() && v > 0.0) {
+                        return Err(err(
+                            a.slot(i).map_or(a.call, |s| s.1),
+                            format!(
+                                "`rect` {} = {v} is not a positive size.",
+                                a.b.params[i].names[0]
+                            ),
+                            "Give a positive width and height; to place the rectangle \
+                             elsewhere, use a plane origin or `center=true`.",
+                        ));
+                    }
+                }
+                let (u, v) = if c { (-w / 2.0, -h / 2.0) } else { (0.0, 0.0) };
+                let segs = [
+                    Segment::Line([u + w, v]),
+                    Segment::Line([u + w, v + h]),
+                    Segment::Line([u, v + h]),
+                    Segment::Line([u, v]),
+                ];
+                self.profile(a, pl, k.make_profile(&pl, [u, v], &segs))
+            }
+            Op::Circle => {
+                let (r, at, pl) = (a.num(0)?, a.vec2(1)?, a.plane(2)?);
+                self.profile(a, pl, k.make_circle_profile(&pl, at, r))
+            }
+            Op::Polygon | Op::Polyline => {
+                let pl = a.plane(1)?;
+                let (start, segs) = a.path(0, op == Op::Polyline)?;
+                self.profile(a, pl, k.make_profile(&pl, start, &segs))
+            }
+            Op::Arc => Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?)),
+            Op::Extrude | Op::Pad => {
+                let (base, prof_i) = if op == Op::Pad {
+                    (Some(a.shape(0)?), 1)
+                } else {
+                    (None, 0)
+                };
+                let (face, pl) = a.profile(prof_i)?;
+                let d = a.num(prof_i + 1)?;
+                let sym = a.bool(prof_i + 2)?;
+                if !d.is_finite() || d == 0.0 {
+                    return Err(err(
+                        a.slot(prof_i + 1).map_or(a.call, |s| s.1),
+                        format!("`{fname}` distance = {d} gives no solid."),
+                        "Give a non-zero distance; a negative distance extrudes to the other \
+                         side of the plane.",
+                    ));
+                }
+                let span = if sym { (-d / 2.0, d / 2.0) } else { (0.0, d) };
+                let tool = self.prism(a, &face, &pl, span)?;
+                match base {
+                    None => Ok(Value::Shape(Rc::new(tool))),
+                    Some(part) => shape(k.union(&part, &tool)),
+                }
+            }
+            Op::Pocket => {
+                let part = a.shape(0)?;
+                let (face, pl) = a.profile(1)?;
+                let depth = a.opt_num(2)?;
+                let through = a.bool(3)?;
+                let sym = a.bool(4)?;
+                let usage = "Give either a depth (`part.pocket(profile, 5)`) or `through=true`.";
+                let span = match (depth, through) {
+                    (Some(_), true) => {
+                        return Err(err(
+                            a.call,
+                            "`pocket` got both a depth and `through=true`.",
+                            usage,
+                        ))
+                    }
+                    (None, false) => {
+                        return Err(err(
+                            a.call,
+                            "`pocket` needs a depth or `through=true`; neither is given.",
+                            usage,
+                        ))
+                    }
+                    (Some(d), false) => {
+                        if !d.is_finite() || d == 0.0 {
+                            return Err(err(
+                                a.slot(2).map_or(a.call, |s| s.1),
+                                format!("`pocket` depth = {d} cuts nothing."),
+                                "Give a non-zero depth; a pocket cuts against the plane \
+                                 normal, a negative depth cuts along it.",
+                            ));
+                        }
+                        if sym {
+                            (-d / 2.0, d / 2.0)
+                        } else if d > 0.0 {
+                            (-d, 0.0)
+                        } else {
+                            (0.0, -d)
+                        }
+                    }
+                    (None, true) => {
+                        let bbox = k
+                            .metrics(&part)
+                            .map_err(|e| kernel_err(a.call, "`pocket`", e))?
+                            .bbox;
+                        // Signed distances of the part's bbox corners from the plane.
+                        let mut lo = f64::INFINITY;
+                        let mut hi = f64::NEG_INFINITY;
+                        for i in 0..8 {
+                            let c = [
+                                if i & 1 == 0 { bbox.min[0] } else { bbox.max[0] },
+                                if i & 2 == 0 { bbox.min[1] } else { bbox.max[1] },
+                                if i & 4 == 0 { bbox.min[2] } else { bbox.max[2] },
+                            ];
+                            let t: f64 = (0..3).map(|j| (c[j] - pl.origin[j]) * pl.normal[j]).sum();
+                            lo = lo.min(t);
+                            hi = hi.max(t);
+                        }
+                        if sym {
+                            let l = lo.abs().max(hi.abs()) + 1.0;
+                            (-l, l)
+                        } else {
+                            if lo >= -1e-9 {
+                                return Err(err(
+                                    a.call,
+                                    format!(
+                                        "`pocket` with `through=true` cuts against the plane \
+                                         normal {:?}, but {} lies entirely on the normal side \
+                                         of the profile plane, so nothing is cut.",
+                                        pl.normal,
+                                        self.name_of(&part)
+                                    ),
+                                    "Put the profile plane on or above the face to cut into, \
+                                     flip the plane, or add `symmetric=true` to cut both ways.",
+                                ));
+                            }
+                            (lo - 1.0, 0.0)
+                        }
+                    }
+                };
+                let tool = self.prism(a, &face, &pl, span)?;
+                let cut = k
+                    .difference(&part, &tool)
+                    .map_err(|e| kernel_err(a.call, "`pocket`", e))?;
+                let volume =
+                    |s: &K::Shape| k.volume(s).map_err(|e| kernel_err(a.call, "`pocket`", e));
+                let (before, after) = (volume(&part)?, volume(&cut)?);
+                if before - after <= 1e-9 * before.abs().max(1.0) {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "`pocket` in `{}` removes nothing from {}: the extruded profile \
+                             does not overlap the part.",
+                            self.stmt,
+                            self.name_of(&part)
+                        ),
+                        "Check the profile position (`at=`, plane origin) and the cut \
+                         direction: a pocket cuts against the plane normal; a negative depth \
+                         cuts along it.",
+                    ));
+                }
+                Ok(Value::Shape(Rc::new(cut)))
+            }
             Op::Sqrt => {
                 let x = a.num(0)?;
                 if x < 0.0 {
@@ -1089,6 +1435,108 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Max => Ok(Value::Num(a.num(0)?.max(a.num(1)?))),
         }
     }
+}
+
+impl<K: Kernel> Ev<'_, K> {
+    /// Wraps a built profile face, or reports why the profile is invalid.
+    fn profile(
+        &self,
+        a: &Args<K::Shape>,
+        pl: Plane,
+        built: Result<K::Shape, KernelError>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let fname = a.b.names[0];
+        let hint = match a.b.op {
+            Op::Polygon | Op::Polyline => {
+                "A profile is one closed region: `polygon` closes itself, `polyline` must end \
+                 at its first point; sides must not cross and the points must enclose an area."
+            }
+            _ => "Change the arguments as the message says; sizes must be positive and finite.",
+        };
+        built.map(|s| Value::Profile(Rc::new(s), pl)).map_err(|e| {
+            err(
+                a.call,
+                format!("`{fname}` in `{}` failed: {e}", self.stmt),
+                hint,
+            )
+        })
+    }
+
+    /// Solid of `face` swept from `span.0` to `span.1` along the plane normal, tagged with
+    /// the statement name.
+    fn prism(
+        &self,
+        a: &Args<K::Shape>,
+        face: &K::Shape,
+        pl: &Plane,
+        span: (f64, f64),
+    ) -> Result<K::Shape, LangError> {
+        let k = self.k;
+        let n = pl.normal;
+        let built = (|| {
+            let moved;
+            let start = if span.0 == 0.0 {
+                face
+            } else {
+                moved = k.translate(face, n.map(|c| c * span.0))?;
+                &moved
+            };
+            let solid = k.extrude(start, n.map(|c| c * (span.1 - span.0)))?;
+            k.tagged(&solid, &self.stmt)
+        })();
+        built.map_err(|e| kernel_err(a.call, &format!("`{}`", a.b.names[0]), e))
+    }
+}
+
+/// Plane with unit normal and x axis; the x axis defaults to X (or Y when the normal is X)
+/// projected into the plane.
+fn make_plane(
+    origin: [f64; 3],
+    normal: [f64; 3],
+    x_dir: Option<[f64; 3]>,
+) -> Result<Plane, String> {
+    let len = |v: [f64; 3]| v.iter().map(|c| c * c).sum::<f64>().sqrt();
+    let dot = |a: [f64; 3], b: [f64; 3]| a.iter().zip(&b).map(|(p, q)| p * q).sum::<f64>();
+    if [origin, normal].iter().flatten().any(|c| !c.is_finite()) {
+        return Err("origin and normal must be finite numbers.".into());
+    }
+    let ln = len(normal);
+    if ln <= 1e-12 {
+        return Err("the normal is a zero vector, so the plane has no direction.".into());
+    }
+    let n = normal.map(|c| c / ln);
+    let x = match x_dir {
+        Some(raw) => {
+            let lx = len(raw);
+            if !raw.iter().all(|c| c.is_finite()) || lx <= 1e-12 {
+                return Err("x_dir must be a finite, non-zero vector.".into());
+            }
+            let x = raw.map(|c| c / lx);
+            if dot(x, n).abs() > 1e-9 {
+                return Err(format!(
+                    "x_dir {raw:?} is not perpendicular to the normal {normal:?} (it must \
+                     lie in the plane; a parallel x_dir has no in-plane direction)."
+                ));
+            }
+            x
+        }
+        None => {
+            let seed = if dot([1.0, 0.0, 0.0], n).abs() > 1.0 - 1e-9 {
+                [0.0, 1.0, 0.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let d = dot(seed, n);
+            let x = [seed[0] - d * n[0], seed[1] - d * n[1], seed[2] - d * n[2]];
+            let lx = len(x);
+            x.map(|c| c / lx)
+        }
+    };
+    Ok(Plane {
+        origin,
+        x_dir: x,
+        normal: n,
+    })
 }
 
 /// "3 edges [line (length 10) at (0, 0, 5), ...]", at most 6 listed.
@@ -1153,6 +1601,13 @@ impl<S> Args<S> {
             Kind::Shape => "a shape like `box(1, 2, 3)` or a part name",
             Kind::NumOrVec3 => "numbers `x, y, z` or a vector `[x, y, z]`",
             Kind::Edges => "edges of the part like `part.edges(\"|Z\")`",
+            Kind::Vec2 => "a 2D point like `[3, 4]`",
+            Kind::Plane => "a plane like `XY`, `XZ`, `YZ`, `XY.offset(5)` or `plane(...)`",
+            Kind::Profile => {
+                "a profile like `rect(10, 5)`, `circle(3)`, `polygon([[0, 0], [4, 0], [0, 3]])` \
+                 or `polyline(...)`"
+            }
+            Kind::Points => "a list of 2D points like `[[0, 0], [10, 0], [0, 5]]`",
         };
         err(
             pos,
@@ -1246,6 +1701,136 @@ impl<S> Args<S> {
             Some((v, pos)) => Err(self.type_err(i, "a selection of edges", v, *pos)),
             None => unreachable!("edge arguments are required"),
         }
+    }
+
+    fn opt_num(&self, i: usize) -> Result<Option<f64>, LangError> {
+        match self.slot(i) {
+            None => Ok(None),
+            Some(_) => self.num(i).map(Some),
+        }
+    }
+
+    fn opt_vec3(&self, i: usize) -> Result<Option<[f64; 3]>, LangError> {
+        match self.slot(i) {
+            None => Ok(None),
+            Some(_) => self.vec3(i).map(Some),
+        }
+    }
+
+    fn vec2(&self, i: usize) -> Result<[f64; 2], LangError> {
+        match self.slot(i) {
+            Some((v, pos)) => self.point(i, v, *pos),
+            None => match self.b.params[i].default {
+                Default::Vec2(v) => Ok(v),
+                _ => unreachable!("required arguments are checked before apply"),
+            },
+        }
+    }
+
+    /// A 2D point value of parameter `i` (also used for list items).
+    fn point(&self, i: usize, v: &Value<S>, pos: Pos) -> Result<[f64; 2], LangError> {
+        match v {
+            Value::Vector(c) if c.len() == 2 => Ok([c[0], c[1]]),
+            Value::Vector(c) => Err(err(
+                pos,
+                format!(
+                    "a point of `{}` must have 2 numbers [x, y] (plane coordinates), got {}.",
+                    self.b.names[0],
+                    c.len()
+                ),
+                "Write 2D points as `[x, y]`; the plane places them in 3D.",
+            )),
+            v => Err(self.type_err(i, "a 2D point [x, y]", v, pos)),
+        }
+    }
+
+    fn plane(&self, i: usize) -> Result<Plane, LangError> {
+        match self.slot(i) {
+            Some((Value::Plane(p), _)) => Ok(*p),
+            Some((v, pos)) => Err(self.type_err(i, "a plane", v, *pos)),
+            None => match self.b.params[i].default {
+                Default::Xy => Ok(PLANE_XY),
+                _ => unreachable!("required arguments are checked before apply"),
+            },
+        }
+    }
+
+    fn profile(&self, i: usize) -> Result<(Rc<S>, Plane), LangError> {
+        match self.slot(i) {
+            Some((Value::Profile(s, p), _)) => Ok((Rc::clone(s), *p)),
+            Some((v, pos)) => {
+                let mut e = self.type_err(i, "a profile", v, *pos);
+                if matches!(v, Value::Shape(_)) {
+                    e.hint.push_str(
+                        " A solid is not a profile; draw a 2D profile on a plane and extrude \
+                         that.",
+                    );
+                }
+                Err(e)
+            }
+            None => unreachable!("profile arguments are required"),
+        }
+    }
+
+    /// Parameter `i` as a path: start point and segments. `arcs` allows `arc(...)` items
+    /// (polyline); otherwise the path is closed automatically (polygon).
+    fn path(&self, i: usize, arcs: bool) -> Result<([f64; 2], Vec<Segment>), LangError> {
+        let fname = self.b.names[0];
+        let Some((v, pos)) = self.slot(i) else {
+            unreachable!("point lists are required")
+        };
+        let Value::List(items) = v else {
+            return Err(self.type_err(i, "a list of 2D points", v, *pos));
+        };
+        let mut start = None;
+        let mut segs = Vec::new();
+        for (item, pos) in items {
+            let seg = match item {
+                Value::Arc(through, to) if arcs => Segment::Arc {
+                    through: *through,
+                    to: *to,
+                },
+                Value::Arc(..) => {
+                    return Err(err(
+                        *pos,
+                        format!("`{fname}` has straight sides only; it got an `arc(...)`."),
+                        "Use `polyline([...])` for a path with arcs; it must end at its \
+                         first point.",
+                    ))
+                }
+                v => Segment::Line(self.point(i, v, *pos)?),
+            };
+            match (start, seg) {
+                (None, Segment::Line(p)) => start = Some(p),
+                (None, Segment::Arc { .. }) => {
+                    return Err(err(
+                        *pos,
+                        format!("the `{fname}` path starts with an arc."),
+                        "Start the path with a point: `polyline([[0, 0], [10, 0], \
+                         arc([12, 2], [10, 4]), [0, 4], [0, 0]])`.",
+                    ))
+                }
+                (Some(_), s) => segs.push(s),
+            }
+        }
+        let start = start.unwrap_or([0.0, 0.0]);
+        if !arcs {
+            if segs.len() < 2 {
+                return Err(err(
+                    *pos,
+                    format!("`{fname}` needs at least 3 points, got {}.", segs.len() + 1),
+                    "Give the corners: `polygon([[0, 0], [10, 0], [0, 5]])`.",
+                ));
+            }
+            // Close the polygon unless the last point repeats the first.
+            let last = match segs[segs.len() - 1] {
+                Segment::Line(p) | Segment::Arc { to: p, .. } => p,
+            };
+            if last != start {
+                segs.push(Segment::Line(start));
+            }
+        }
+        Ok((start, segs))
     }
 
     /// Parameter `i` is either a number (then `j` and `k` are the other components) or a

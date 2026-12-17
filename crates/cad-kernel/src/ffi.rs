@@ -43,6 +43,20 @@ pub(crate) mod bridge {
         bbox_max: [f64; 3],
     }
 
+    /// Sketch plane; local y = normal × x_dir. Both directions are unit and perpendicular.
+    struct RawPlane {
+        origin: [f64; 3],
+        x_dir: [f64; 3],
+        normal: [f64; 3],
+    }
+
+    /// Line (`arc = false`) or three-point arc to `to`; `through` is used only for arcs.
+    struct RawSegment {
+        arc: bool,
+        through: [f64; 2],
+        to: [f64; 2],
+    }
+
     unsafe extern "C++" {
         include!("cad-kernel/cpp/shim.h");
 
@@ -87,6 +101,20 @@ pub(crate) mod bridge {
             chamfer: bool,
             tag: &str,
         ) -> Result<UniquePtr<Shape>>;
+
+        /// Planar face bounded by the closed path; errors on self-intersection or zero area.
+        fn make_profile(
+            plane: &RawPlane,
+            start: [f64; 2],
+            segments: &[RawSegment],
+        ) -> Result<UniquePtr<Shape>>;
+        fn make_circle_profile(
+            plane: &RawPlane,
+            center: [f64; 2],
+            radius: f64,
+        ) -> Result<UniquePtr<Shape>>;
+        /// Prism of a planar face along the vector.
+        fn extrude(profile: &Shape, dx: f64, dy: f64, dz: f64) -> Result<UniquePtr<Shape>>;
     }
 }
 
