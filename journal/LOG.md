@@ -280,3 +280,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T038 Single-solid session reports — done
 - Lowest eligible priority 9 ID. Split isolation, mount scoring and publication into T041 to verify host reporting separately. No live sessions ran.
 - Two checks failed on the stub. Independent local review flagged single-task coverage. A third check caught a deliberate stock-only lookup. Restored task lookup and passed the gate, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T039 Paired ModelMania publication — done
+- Lowest eligible priority 9 ID. Split live sessions into T042 because read isolation needs separate verification. No live benchmark ran.
+- Synthetic publication check failed on the stub first. Verified separate scores, missing baseline rejection and preservation of existing results. Gate green, 12/12 evals. Independent local review found no issues. No workflow changes.
