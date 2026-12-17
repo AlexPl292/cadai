@@ -184,3 +184,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 0 major, 2 minor, both fixed with checks: export onto an existing directory gave a vague STEP error (now "is a directory" for all three formats); `import_step` silently dropped loose shapes next to one solid (now unwraps only a compound of exactly one solid).
 - Decisions: STL/GLB written in Rust from one `Mesh` (T024 preview reuses it) instead of `StlAPI_Writer`/`RWGltf_CafWriter`; meshing runs on a copy so shared faces get no triangulation; OCCT message printers are cleared so STEP calls do not write to stdout (MCP stdio).
 - Lessons / workflow changes: status flips, one Cargo.toml append and one header comment used `sed -i`/`>>` again (4th iteration in a row). Workflow now says to use the Edit tool for those steps.
+
+## 2026-12-17 — workflow: edit-tool rule stated in the skill
+- Reason: T008, T021, T023 and one earlier iteration each edited files with `sed -i`/`perl -pi`/`>>` for small edits despite the AGENTS.md rule. The skill now states the rule next to the first such edit (status flip in Select).

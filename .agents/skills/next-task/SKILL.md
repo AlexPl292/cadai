@@ -21,6 +21,8 @@ The constitution in `AGENTS.md` overrides everything here.
 3. If none is ready: run **Plan** (below). If Plan adds nothing, write `STOP: backlog empty` to `.autopilot/STOP` and end.
 4. Set the task to `in-progress`.
 
+Every file change in every phase, even a one-line status flip or a manifest line, uses the edit tool (Edit/Write or the CLI's equivalent), never `sed -i`, `perl -pi` or `>>`.
+
 ## 2. Research
 
 Goal: know exactly what to build and how it can fail, before writing checks.
