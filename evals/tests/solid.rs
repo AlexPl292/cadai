@@ -54,6 +54,24 @@ fn inclusive_limits_and_independent_verdicts() {
 }
 
 #[test]
+fn relative_volume_and_named_counts_are_independent() {
+    // Unit cube: 1³ mm³, tolerance 1e-6 mm³.
+    let mut unit = cube();
+    unit.volume = 1.;
+    unit.bbox.max = [1.; 3];
+    let mut m = unit.clone();
+    m.volume = 1.0005;
+    let score = score_solid(true, &m, &unit).unwrap();
+    assert!(!score.volume && score.face_types);
+    for (name, count) in [("PLANE", 5), ("CYLINDER", 6)] {
+        let mut m = unit.clone();
+        m.face_types = [(name.into(), count)].into();
+        let score = score_solid(true, &m, &unit).unwrap();
+        assert!(score.volume && !score.face_types);
+    }
+}
+
+#[test]
 fn malformed_measurements_name_the_field() {
     for x in [0., -1., f64::NAN, f64::INFINITY] {
         let mut m = cube();

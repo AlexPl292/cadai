@@ -23,12 +23,42 @@ pub struct SolidScore {
     pub face_types: bool,
 }
 
+/// Compare mm-based measurements. The caller checks single-solid validity.
 pub fn score_solid(
-    _valid: bool,
-    _actual: &SolidMeasurement,
-    _reference: &SolidMeasurement,
+    valid: bool,
+    actual: &SolidMeasurement,
+    reference: &SolidMeasurement,
 ) -> Result<SolidScore, String> {
-    todo!()
+    let mut bbox = true;
+    for (source, m) in [("actual", actual), ("reference", reference)] {
+        if !m.volume.is_finite() || m.volume <= 0.0 {
+            return Err(format!("{source}: supply a finite positive volume"));
+        }
+        for axis in 0..3 {
+            let lo = m.bbox.min[axis];
+            let hi = m.bbox.max[axis];
+            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+                return Err(format!(
+                    "{source} bbox axis {axis}: supply finite min <= max"
+                ));
+            }
+        }
+    }
+    for axis in 0..3 {
+        for (value, target) in [
+            (actual.bbox.min[axis], reference.bbox.min[axis]),
+            (actual.bbox.max[axis], reference.bbox.max[axis]),
+        ] {
+            bbox &= (target - 1e-5..=target + 1e-5).contains(&value);
+        }
+    }
+    let v = reference.volume;
+    Ok(SolidScore {
+        valid,
+        volume: ((-1e-6_f64).mul_add(v, v)..=1e-6_f64.mul_add(v, v)).contains(&actual.volume),
+        bbox,
+        face_types: actual.face_types == reference.face_types,
+    })
 }
 
 /// Score a ModelMania phase using same-unit quantities and a fractional tolerance.
