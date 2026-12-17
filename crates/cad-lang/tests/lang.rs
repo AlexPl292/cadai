@@ -419,3 +419,49 @@ fn grammar_examples_parse_and_evaluate() {
         "expected at least 3 examples in grammar/examples, found {n}"
     );
 }
+
+// ---- review checks ---------------------------------------------------------------------
+
+/// Runs `eval` on a thread with the default test stack (2 MiB); a stack overflow aborts
+/// the test binary, which counts as a failure.
+fn eval_on_small_stack(src: String) -> Result<(), LangError> {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(&OcctKernel, &src).map(|_| ()))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn long_chains_are_errors_not_stack_overflows() {
+    let sum = format!("x = {}1\nresult = box(1, 1, 1)", "1 + ".repeat(5000));
+    let moves = format!("result = box(1, 1, 1){}", ".move(0, 0, 0)".repeat(5000));
+    let plus = format!("x = {}1\nresult = box(1, 1, 1)", "+".repeat(20000));
+    for src in [sum, moves, plus] {
+        let e = eval_on_small_stack(src).expect_err("a 5000-level expression must be rejected");
+        assert_eq!(e.line, 1);
+        assert!(!e.hint.is_empty());
+    }
+}
+
+#[test]
+fn kernel_error_hint_does_not_misdirect() {
+    let e = err("result = rotate(box(1, 1, 1), 30, axis=[0, 0, 0])");
+    assert_mentions(&e, &["axis"]);
+    assert!(
+        !e.hint.contains("metrics"),
+        "hint names a missing feature: {e}"
+    );
+    assert!(
+        !e.hint.contains("sizes or positions"),
+        "hint misdirects: {e}"
+    );
+}
+
+#[test]
+fn vector_arithmetic_overflow_points_at_the_operator() {
+    let e = err("v = [1e308, 0, 0] * 10\nresult = box(1, 1, 1).move(v)");
+    assert_eq!((e.line, e.col), (1, 19));
+    assert_mentions(&e, &["finite"]);
+}
