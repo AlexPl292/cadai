@@ -8,6 +8,17 @@ use std::path::Path;
 use cad_kernel::{BBox, FaceTypeCounts, Kernel, Metrics, OcctKernel};
 use serde_json::Value;
 
+/// Score a ModelMania phase using same-unit quantities and a fractional tolerance.
+pub fn score_phase(
+    valid: bool,
+    measured: f64,
+    official: f64,
+    tolerance: Option<f64>,
+) -> Result<bool, String> {
+    let _ = (valid, measured, official, tolerance);
+    todo!()
+}
+
 /// Reference metrics as printed by `oracle/measure.py`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expected {

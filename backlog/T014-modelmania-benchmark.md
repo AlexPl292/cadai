@@ -1,22 +1,19 @@
 ---
 id: T014
-title: ModelMania benchmark runner - the north-star metric
-status: ready
+title: ModelMania phase scoring
+status: in-progress
 priority: 9
 depends: [T008, T013, T025]
 ---
 
 ## Goal
-Measure how many ModelMania years a fresh agent solves with cadai, and turn every failure into work.
+Score a single phase independently of the agent backend.
 
 ## Acceptance criteria
-- Runner: for each complete year, a fresh headless agent session (`AGENT=claude|codex`) gets only `task.md`, the drawing files, and the cadai docs/MCP. It builds Phase 1, reports mass, then applies Phase 2 by editing the model and reports mass again.
-- Score per phase: pass if mass is within 0.5% of the official answer (or the tolerance the official answer states), plus validity of the solid. Also record turns, tokens, wall time.
-- Results in `bench/results/modelmania-<date>.json`; a summary line (`phase1 X/N, phase2 Y/N`) in the journal.
-- Failure triage per year: cadai missing feature | cadai bug | agent misread the drawing | ambiguous drawing. Every cadai-side cause becomes a backlog task.
-- The `next-task` Plan phase treats failing ModelMania years as the top source of new tasks.
-- Baseline condition: the same runner with build123d instead of cadai, to compare.
+- Given same-unit measured and official mass or volume, require a valid solid and inclusive relative tolerance of 0.5% or the supplied official fraction.
+- Reject nonpositive or nonfinite measurements and references and negative or nonfinite tolerances with descriptive errors.
 
 ## Research
+T013 has five scorable first phases but zero complete years. Split session orchestration and reporting into T027. Use cad-evals for both backends and accept normalized quantities since the manifest includes mass and volume. Avoid absolute subtraction at decimal boundaries by comparing rounded bounds.
 
 ## Result
