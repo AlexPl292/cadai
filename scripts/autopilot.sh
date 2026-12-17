@@ -1,60 +1,82 @@
 #!/usr/bin/env bash
-# Runs `next-task` iterations in fresh headless Claude sessions.
+# Runs `next-task` iterations in fresh headless agent sessions.
+# Each iteration tries AGENT first; on a usage limit it falls back to FALLBACK.
+# If both are limited, it waits LIMIT_WAIT seconds (not counted as a stall).
 # Stops when .autopilot/STOP exists, after MAX_ITER iterations,
 # or after MAX_STALL iterations in a row that made no commit.
 #
-# Usage: [AGENT=claude|codex] scripts/autopilot.sh [MAX_ITER]
+# Usage: [AGENT=claude|codex] [FALLBACK=codex|claude|none] scripts/autopilot.sh [MAX_ITER]
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 MAX_ITER="${1:-20}"
 MAX_STALL="${MAX_STALL:-2}"
-AGENT="${AGENT:-claude}" # claude | codex
-MODEL="${MODEL:-opus}"   # claude only
+AGENT="${AGENT:-claude}"
+FALLBACK="${FALLBACK:-codex}"
+LIMIT_WAIT="${LIMIT_WAIT:-1800}"
+MODEL="${MODEL:-opus}" # claude only
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
 LOG_DIR=".autopilot/logs"
 mkdir -p "$LOG_DIR"
 rm -f .autopilot/STOP
 
-stall=0
-for ((i = 1; i <= MAX_ITER; i++)); do
-  if [[ -f .autopilot/STOP ]]; then
-    echo "stop: $(cat .autopilot/STOP)"
-    break
-  fi
-
-  before=$(git rev-parse HEAD 2>/dev/null || echo none)
-  log="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-iter$i.log"
-  echo "[$(date +%T)] iteration $i -> $log"
-
-  case "$AGENT" in
+run_agent() { # $1 = agent, $2 = log; returns 0 ok, 1 failed, 3 usage limit
+  case "$1" in
     claude)
-      claude -p "/next-task" \
-        --model "$MODEL" \
-        --permission-mode auto \
-        --output-format stream-json --verbose \
-        >"$log" 2>&1
+      claude -p "/next-task" --model "$MODEL" --permission-mode auto \
+        --output-format stream-json --verbose >"$2" 2>&1
       ;;
     codex)
       codex -p "$CODEX_PROFILE" exec --approve-for-me --json \
         "Read .agents/skills/next-task/SKILL.md and run exactly one iteration as it describes." \
-        >"$log" 2>&1
+        >"$2" 2>&1
       ;;
-    *)
-      echo "unknown AGENT=$AGENT" >&2
-      exit 2
-      ;;
+    *) echo "unknown agent $1" >&2; exit 2 ;;
   esac
+  local status=$?
+  if grep -qiE "usage_limit_reached|rate_limit|usage limit" "$2" && [[ $status -ne 0 ]]; then
+    return 3
+  fi
+  return $status
+}
+
+stall=0
+i=0
+while ((i < MAX_ITER)); do
+  if [[ -f .autopilot/STOP ]]; then
+    echo "stop: $(cat .autopilot/STOP)"
+    break
+  fi
+  i=$((i + 1))
+
+  before=$(git rev-parse HEAD 2>/dev/null || echo none)
+  log="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-iter$i"
+  echo "[$(date +%T)] iteration $i ($AGENT) -> $log.$AGENT.log"
+  run_agent "$AGENT" "$log.$AGENT.log"
   status=$?
+  used="$AGENT"
+
+  if [[ $status -eq 3 && "$FALLBACK" != "none" ]]; then
+    echo "[$(date +%T)] $AGENT usage limit -> $FALLBACK"
+    run_agent "$FALLBACK" "$log.$FALLBACK.log"
+    status=$?
+    used="$FALLBACK"
+  fi
+
+  if [[ $status -eq 3 ]]; then
+    echo "[$(date +%T)] all agents limited, waiting ${LIMIT_WAIT}s"
+    i=$((i - 1))
+    sleep "$LIMIT_WAIT"
+    continue
+  fi
 
   after=$(git rev-parse HEAD 2>/dev/null || echo none)
-  last=$(git log -1 --format='%h %s' 2>/dev/null)
-  echo "[$(date +%T)] exit=$status head=$last"
+  echo "[$(date +%T)] $used exit=$status head=$(git log -1 --format='%h %s')"
 
   if [[ "$before" == "$after" ]]; then
     stall=$((stall + 1))
     if ((stall >= MAX_STALL)); then
-      echo "stop: $stall iterations without a commit; see $log"
+      echo "stop: $stall iterations without a commit; see $log.*"
       break
     fi
   else
