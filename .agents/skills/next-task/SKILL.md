@@ -55,6 +55,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
    - Claude Code: the `reviewer` subagent.
    - Any other CLI (Codex, ...): `scripts/review.sh <task-file> <base-commit>` (fresh session; `AGENT=codex` to use Codex).
 2. For each finding: confirm it yourself. Fix confirmed findings, rerun the gate.
+   If a fix changes behavior, write its check first, see it red, and commit it as `test(TXXX): review checks ...` before the fix (constitution rule 1 applies to review fixes too).
 3. A finding that needs a new task: add it to the backlog instead.
 
 ## 7. Commit
