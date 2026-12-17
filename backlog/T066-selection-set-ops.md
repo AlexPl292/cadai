@@ -1,7 +1,7 @@
 ---
 id: T066
 title: Combine selections with + - &
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
