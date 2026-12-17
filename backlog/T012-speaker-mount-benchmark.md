@@ -3,7 +3,7 @@ id: T012
 title: Real-world acceptance - speaker wall mount
 status: ready
 priority: 10
-depends: [T006, T008]
+depends: [T006, T008, T025]
 ---
 
 ## Goal

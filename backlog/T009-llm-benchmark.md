@@ -3,7 +3,7 @@ id: T009
 title: LLM benchmark - the product metric
 status: ready
 priority: 9
-depends: [T008]
+depends: [T008, T025]
 ---
 
 ## Goal

@@ -11,6 +11,9 @@ use cad_kernel::Kernel;
 mod eval;
 mod lexer;
 mod parser;
+mod session;
+
+pub use session::{Session, SessionError};
 
 /// A language error at a source position. Written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]

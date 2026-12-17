@@ -3,7 +3,7 @@ id: T014
 title: ModelMania benchmark runner - the north-star metric
 status: ready
 priority: 9
-depends: [T008, T013]
+depends: [T008, T013, T025]
 ---
 
 ## Goal
