@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/cad-kernel", "crates/cad-core", "crates/cad-lang", "crates/cad-cli"]
+members = ["crates/cad-kernel", "crates/cad-core", "crates/cad-lang", "crates/cad-cli", "evals"]
 
 [workspace.package]
 version = "0.1.0"

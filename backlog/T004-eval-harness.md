@@ -1,7 +1,7 @@
 ---
 id: T004
 title: Golden part eval harness
-status: ready
+status: in-progress
 priority: 4
 depends: [T002, T003]
 ---
@@ -18,5 +18,11 @@ A suite of reference parts that every gate run checks, so regressions are caught
 - Starts with 3 parts built from T003 ops (before the language exists, the model may be Rust code; it moves to `.cad` files in T005).
 
 ## Research
+- Approach: new workspace crate `cad-evals` at `evals/` (lib + binary). Parts live in `evals/parts/<name>/` with `model.rs` (generic `build<K: Kernel>`), `oracle.py`, `expected.json`. `src/parts.rs` includes each `model.rs` via `#[path]` and registers it by directory name. The runner treats a dir without a model, a model without a dir, a missing file, a model error or a metric mismatch as a failed part.
+- `expected.json` = raw output of `oracle/measure.py` (no cadai input). Provenance is the oracle; plate and bushing values also match closed forms (4000 − 90π; 972π, area 678π).
+- Tolerances (runner constants, stated in `evals/README.md`): volume and area relative 1e-6, bbox absolute 1e-5 mm per coordinate; face/edge/vertex counts, face types and validity exact. Face types: cadai `spline` = build123d `BEZIER` + `BSPLINE`; cadai `other` = every other non-analytic name.
+- Gate: `cargo run -q -p cad-evals` prints one line per part plus a summary; `cargo test` also runs the suite through `suite_passes`.
+- Rejected: build.rs that generates the registry (more machinery than 3 parts need; T005 replaces models by `.cad` files); tolerances inside `expected.json` (that file must stay pure oracle output); running the oracle in the gate (needs `uv`, slow).
+- Edge cases: bbox at 0 needs absolute tolerance; empty suite must not pass; model error must be a reported failure, not a panic.
 
 ## Result
