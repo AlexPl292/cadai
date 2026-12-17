@@ -230,3 +230,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T027 ModelMania inputs — done
 - Lowest eligible priority 9 ID. Split live sessions, baseline and reporting into T030 to check input selection independently. No sessions run.
 - Two synthetic checks failed on the stub. Bundles include only the prompt and declared drawings. Review identified missing multi-year coverage. Added a passing two-year check. Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T028 Model Mania 2025 — done
+- Lowest eligible priority 9 ID. Split 20 earlier video searches into T031 because each requires separate frame verification. No community copy present.
+- Read both masses and volumes at 07:43 and 10:50 in the official solution. Both agree with the listed steel density to displayed mass precision. Two complete years.
+- The new check failed on empty answers before implementation. Gate green, 12/12 evals. Review found no issues. No workflow changes.
