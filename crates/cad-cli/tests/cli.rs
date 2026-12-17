@@ -1,0 +1,290 @@
+//! T025: the `cad` command line.
+//!
+//! Provenance of expected values: analytic.
+//! - box(10, 20, 30): volume 10·20·30 = 6000, bbox 0..10 × 0..20 × 0..30.
+//! - plate box(40, 20, 5) minus cylinder r 3 through it at (20, 10): top face area
+//!   40·20 − π·3² = 771.726; hole wall area 2π·3·5 = 94.2478; 6 plane faces + 1 cylinder face.
+//! - The language reference is the file `grammar/cad.ebnf`.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use cad_kernel::{Kernel, OcctKernel};
+
+const BOX: &str = "result = box(10, 20, 30)\n";
+const PLATE: &str = "plate = box(40, 20, 5)\n\
+                     hole = cylinder(3, 5).translate([20, 10, 0])\n\
+                     result = plate - hole\n";
+/// Line 2, col 5: unknown function `boxx` (a function call is at its name).
+const BAD: &str = "a = box(1, 2, 3)\nb = boxx(1, 2, 3)\n";
+
+fn dir(test: &str) -> PathBuf {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cli")
+        .join(test);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::write(&p, src).unwrap();
+    p
+}
+
+fn cad(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_cad"))
+        .args(args)
+        .output()
+        .expect("run cad")
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn assert_ok(o: &Output) {
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "exit code; stdout:\n{}\nstderr:\n{}",
+        stdout(o),
+        stderr(o)
+    );
+}
+
+/// Exit code is not 0, the process did not panic, stderr names every word in `words`.
+fn assert_fails_with(o: &Output, words: &[&str]) {
+    let err = stderr(o);
+    assert!(
+        matches!(o.status.code(), Some(c) if c != 0 && c != 101),
+        "expected a clean failure exit code, got {:?}; stderr:\n{err}",
+        o.status.code()
+    );
+    assert!(!err.contains("panicked"), "must not panic:\n{err}");
+    for w in words {
+        assert!(err.contains(w), "stderr must contain `{w}`:\n{err}");
+    }
+}
+
+#[test]
+fn eval_prints_the_observation() {
+    let d = dir("eval_ok");
+    let f = write(&d, "box.cad", BOX);
+    let o = cad(&["eval", f.to_str().unwrap()]);
+    assert_ok(&o);
+    let out = stdout(&o);
+    for w in ["valid", "volume 6000", "bbox x 0..10 y 0..20 z 0..30"] {
+        assert!(out.contains(w), "stdout must contain `{w}`:\n{out}");
+    }
+}
+
+#[test]
+fn eval_error_has_line_and_col_and_nonzero_exit() {
+    let d = dir("eval_err");
+    let f = write(&d, "bad.cad", BAD);
+    let o = cad(&["eval", f.to_str().unwrap()]);
+    assert_fails_with(&o, &["bad.cad", "line 2, col 5", "boxx", "Hint:"]);
+    assert!(stdout(&o).is_empty(), "no observation on failure");
+}
+
+#[test]
+fn eval_of_a_missing_file_is_a_clear_error() {
+    let d = dir("eval_missing");
+    let f = d.join("nope.cad");
+    let o = cad(&["eval", f.to_str().unwrap()]);
+    assert_fails_with(&o, &["nope.cad"]);
+}
+
+#[test]
+fn inspect_lists_faces_and_edges_with_tags() {
+    let d = dir("inspect");
+    let f = write(&d, "plate.cad", PLATE);
+    let o = cad(&["inspect", f.to_str().unwrap()]);
+    assert_ok(&o);
+    let out = stdout(&o);
+    let face_lines: Vec<&str> = out.lines().filter(|l| l.starts_with('f')).collect();
+    let edge_lines: Vec<&str> = out.lines().filter(|l| l.starts_with('e')).collect();
+    assert_eq!(face_lines.len(), 7, "7 face lines:\n{out}");
+    assert!(
+        out.lines().any(|l| l.starts_with("faces 7")),
+        "faces header:\n{out}"
+    );
+    assert!(
+        face_lines.iter().any(|l| l.contains("cylinder")
+            && l.contains("tags=hole")
+            && l.contains("area=94.2478")
+            && l.contains("r=3")),
+        "hole wall line:\n{out}"
+    );
+    assert!(
+        face_lines.iter().any(|l| l.contains("plane")
+            && l.contains("tags=plate")
+            && l.contains("area=771.726")
+            && l.contains("normal=(0, 0, 1)")),
+        "top face line:\n{out}"
+    );
+    assert!(
+        out.lines().any(|l| l.starts_with("edges ")),
+        "edges header:\n{out}"
+    );
+    assert!(
+        edge_lines
+            .iter()
+            .any(|l| l.contains("circle") && l.contains("hole") && l.contains("r=3")),
+        "a circle edge of the hole:\n{out}"
+    );
+}
+
+#[test]
+fn inspect_error_has_line_and_col() {
+    let d = dir("inspect_err");
+    let f = write(&d, "bad.cad", BAD);
+    assert_fails_with(&cad(&["inspect", f.to_str().unwrap()]), &["line 2, col 5"]);
+}
+
+fn export(test: &str, out_name: &str, extra: &[&str]) -> (PathBuf, Output) {
+    let d = dir(test);
+    let f = write(&d, "box.cad", BOX);
+    let out = d.join(out_name);
+    let mut args = vec!["export", f.to_str().unwrap(), out.to_str().unwrap()];
+    args.extend_from_slice(extra);
+    let o = cad(&args);
+    (out, o)
+}
+
+#[test]
+fn export_step_round_trips() {
+    for name in ["box.step", "box.stp", "BOX.STEP"] {
+        let (out, o) = export(&format!("export_step_{name}"), name, &[]);
+        assert_ok(&o);
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.starts_with("ISO-10303-21"), "{name}: STEP header");
+        let k = OcctKernel;
+        let shape = k.import_step(&out).unwrap();
+        let v = k.volume(&shape).unwrap();
+        assert!((v - 6000.0).abs() < 1e-6, "{name}: volume {v}");
+    }
+}
+
+#[test]
+fn export_stl_is_a_closed_mesh_of_the_part() {
+    let (out, o) = export("export_stl", "box.stl", &[]);
+    assert_ok(&o);
+    let bytes = std::fs::read(&out).unwrap();
+    assert!(bytes.len() >= 84, "binary STL header");
+    let n = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+    assert!(n >= 12, "a box has at least 12 triangles, got {n}");
+    assert_eq!(bytes.len(), 84 + 50 * n, "binary STL size");
+    // Divergence theorem: volume = Σ v0 · (v1 × v2) / 6; exact for a planar box.
+    let f = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) as f64;
+    let mut vol = 0.0;
+    for t in 0..n {
+        let b = 84 + 50 * t + 12;
+        let p: Vec<[f64; 3]> = (0..3)
+            .map(|i| [f(b + 12 * i), f(b + 12 * i + 4), f(b + 12 * i + 8)])
+            .collect();
+        let c = [
+            p[1][1] * p[2][2] - p[1][2] * p[2][1],
+            p[1][2] * p[2][0] - p[1][0] * p[2][2],
+            p[1][0] * p[2][1] - p[1][1] * p[2][0],
+        ];
+        vol += (p[0][0] * c[0] + p[0][1] * c[1] + p[0][2] * c[2]) / 6.0;
+    }
+    assert!((vol - 6000.0).abs() < 1e-2, "STL volume {vol}");
+}
+
+#[test]
+fn export_glb_is_gltf_binary() {
+    let (out, o) = export("export_glb", "box.glb", &[]);
+    assert_ok(&o);
+    let bytes = std::fs::read(&out).unwrap();
+    assert_eq!(&bytes[0..4], b"glTF", "GLB magic");
+    assert_eq!(
+        u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+        2,
+        "glTF 2"
+    );
+    assert_eq!(
+        u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+        bytes.len(),
+        "GLB length field"
+    );
+}
+
+fn png_size(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(&bytes[0..8], b"\x89PNG\r\n\x1a\n", "PNG signature");
+    let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    (w, h)
+}
+
+#[test]
+fn export_png_preview_and_sheet() {
+    let (out, o) = export("export_png", "box.png", &[]);
+    assert_ok(&o);
+    let (w, h) = png_size(&std::fs::read(&out).unwrap());
+    assert_eq!(w, h, "single view is square");
+    assert!(w >= 256, "preview is at least 256 px, got {w}");
+
+    let (out, o) = export("export_png_sheet", "sheet.png", &["--view", "sheet"]);
+    assert_ok(&o);
+    let (sw, sh) = png_size(&std::fs::read(&out).unwrap());
+    assert_eq!((sw, sh), (2 * w, 2 * w), "four-view sheet = 2×2 cells");
+}
+
+#[test]
+fn export_png_unknown_view_is_an_error() {
+    let (out, o) = export("export_png_bad_view", "box.png", &["--view", "bottom"]);
+    assert_fails_with(&o, &["bottom", "front", "top", "right", "iso", "sheet"]);
+    assert!(!out.exists(), "no file on failure");
+}
+
+#[test]
+fn export_unknown_extension_is_an_error_and_writes_nothing() {
+    let (out, o) = export("export_obj", "box.obj", &[]);
+    assert_fails_with(&o, &[".obj", "step", "stl", "glb", "png"]);
+    assert!(!out.exists(), "no file on failure");
+}
+
+#[test]
+fn export_of_a_failing_model_writes_nothing() {
+    let d = dir("export_bad");
+    let f = write(&d, "bad.cad", BAD);
+    let out = d.join("bad.step");
+    let o = cad(&["export", f.to_str().unwrap(), out.to_str().unwrap()]);
+    assert_fails_with(&o, &["line 2, col 5"]);
+    assert!(!out.exists(), "no file on failure");
+}
+
+#[test]
+fn spec_prints_the_language_reference() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let grammar = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grammar/cad.ebnf"),
+    )
+    .unwrap();
+    assert!(
+        stdout(&o).contains(&grammar),
+        "spec must contain grammar/cad.ebnf"
+    );
+}
+
+#[test]
+fn usage_errors_list_the_commands() {
+    for args in [
+        vec![],
+        vec!["frobnicate"],
+        vec!["eval"],
+        vec!["export", "a.cad"],
+    ] {
+        let o = cad(&args);
+        assert_fails_with(&o, &["eval", "inspect", "export", "spec", "mcp"]);
+    }
+}

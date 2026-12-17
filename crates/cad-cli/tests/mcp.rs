@@ -1,0 +1,332 @@
+//! T025: the stdio MCP server (`cad mcp`), driven over JSON-RPC 2.0, one message per line.
+//!
+//! Provenance of expected values: analytic. box(10, 20, 30): volume 6000;
+//! box(10, 10, 10): volume 1000. The language reference is the file `grammar/cad.ebnf`.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use base64::Engine;
+use serde_json::{json, Value};
+
+struct Server {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    next_id: i64,
+}
+
+impl Server {
+    fn start() -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_cad"))
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("start cad mcp");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        Server {
+            child,
+            stdin,
+            stdout,
+            next_id: 1,
+        }
+    }
+
+    fn send_line(&mut self, line: &str) {
+        writeln!(self.stdin, "{line}").unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    fn read(&mut self) -> Value {
+        let mut line = String::new();
+        let n = self.stdout.read_line(&mut line).unwrap();
+        assert!(n > 0, "server closed stdout");
+        serde_json::from_str(&line).unwrap_or_else(|e| panic!("bad JSON `{line}`: {e}"))
+    }
+
+    /// Sends a request and returns the whole response; checks `jsonrpc` and `id`.
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        self.send_line(&msg.to_string());
+        let resp = self.read();
+        assert_eq!(resp["jsonrpc"], "2.0", "{resp}");
+        assert_eq!(resp["id"], id, "response id: {resp}");
+        resp
+    }
+
+    fn notify(&mut self, method: &str) {
+        let msg = json!({"jsonrpc": "2.0", "method": method});
+        self.send_line(&msg.to_string());
+    }
+
+    fn initialized() -> Self {
+        let mut s = Server::start();
+        let r = s.request(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "test", "version": "0"}}),
+        );
+        assert!(r.get("result").is_some(), "{r}");
+        s.notify("notifications/initialized");
+        s
+    }
+
+    /// Calls a tool; returns (isError, text of all text content).
+    fn call(&mut self, tool: &str, args: Value) -> (bool, String, Value) {
+        let r = self.request("tools/call", json!({"name": tool, "arguments": args}));
+        let result = r
+            .get("result")
+            .unwrap_or_else(|| panic!("tools/call {tool}: no result: {r}"))
+            .clone();
+        let is_error = result["isError"].as_bool().unwrap_or(false);
+        let text: String = result["content"]
+            .as_array()
+            .unwrap_or_else(|| panic!("content array: {result}"))
+            .iter()
+            .filter(|c| c["type"] == "text")
+            .map(|c| c["text"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        (is_error, text, result)
+    }
+
+    fn ok(&mut self, tool: &str, args: Value) -> String {
+        let (err, text, _) = self.call(tool, args);
+        assert!(!err, "{tool} must succeed: {text}");
+        text
+    }
+
+    fn fails(&mut self, tool: &str, args: Value) -> String {
+        let (err, text, _) = self.call(tool, args);
+        assert!(err, "{tool} must fail with isError: {text}");
+        text
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn contains(text: &str, words: &[&str]) {
+    for w in words {
+        assert!(text.contains(w), "must contain `{w}`:\n{text}");
+    }
+}
+
+fn out_dir(test: &str) -> PathBuf {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("mcp")
+        .join(test);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn initialize_reports_tools_capability() {
+    let mut s = Server::start();
+    let r = s.request(
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {},
+               "clientInfo": {"name": "test", "version": "0"}}),
+    );
+    let res = &r["result"];
+    assert_eq!(res["protocolVersion"], "2025-06-18", "{r}");
+    assert!(res["capabilities"]["tools"].is_object(), "{r}");
+    assert!(res["serverInfo"]["name"].is_string(), "{r}");
+    assert!(res["serverInfo"]["version"].is_string(), "{r}");
+}
+
+#[test]
+fn tools_list_has_at_most_five_tools() {
+    let mut s = Server::initialized();
+    let r = s.request("tools/list", json!({}));
+    let tools = r["result"]["tools"].as_array().expect("tools array");
+    assert!(tools.len() <= 5, "at most 5 tools, got {}", tools.len());
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for n in ["eval", "history", "inspect", "export", "spec"] {
+        assert!(names.contains(&n), "tool `{n}` in {names:?}");
+    }
+    for t in tools {
+        assert!(t["description"].is_string(), "{t}");
+        assert_eq!(t["inputSchema"]["type"], "object", "{t}");
+    }
+}
+
+#[test]
+fn eval_failing_eval_keeps_state_and_undo() {
+    let mut s = Server::initialized();
+    let text = s.ok("eval", json!({"source": "result = box(10, 20, 30)"}));
+    contains(&text, &["valid", "volume 6000"]);
+
+    let text = s.fails(
+        "eval",
+        json!({"source": "a = box(1, 2, 3)\nb = boxx(1, 2, 3)"}),
+    );
+    contains(&text, &["line 2, col 5", "boxx", "Hint:"]);
+
+    // The failing eval committed nothing: the next eval compares against the first box.
+    let text = s.ok("eval", json!({"source": "result = box(10, 10, 10)"}));
+    contains(&text, &["volume 1000 (was 6000)"]);
+
+    let text = s.ok("history", json!({"action": "undo"}));
+    contains(&text, &["volume 6000 (was 1000)"]);
+
+    let text = s.fails("history", json!({"action": "undo"}));
+    contains(&text, &["nothing to undo"]);
+}
+
+#[test]
+fn checkpoint_and_restore() {
+    let mut s = Server::initialized();
+    s.ok("eval", json!({"source": "result = box(10, 20, 30)"}));
+    s.ok("history", json!({"action": "checkpoint", "name": "base"}));
+    s.ok("eval", json!({"source": "result = box(10, 10, 10)"}));
+    let text = s.ok("history", json!({"action": "restore", "name": "base"}));
+    contains(&text, &["volume 6000 (was 1000)"]);
+    let text = s.fails("history", json!({"action": "restore", "name": "nope"}));
+    contains(&text, &["nope", "base"]);
+    let text = s.fails("history", json!({"action": "rewind"}));
+    contains(&text, &["rewind", "undo", "checkpoint", "restore"]);
+    let text = s.fails("history", json!({"action": "checkpoint"}));
+    contains(&text, &["name"]);
+}
+
+#[test]
+fn inspect_lists_tagged_faces() {
+    let mut s = Server::initialized();
+    let text = s.fails("inspect", json!({}));
+    contains(&text, &["eval"]);
+    s.ok(
+        "eval",
+        json!({"source": "plate = box(40, 20, 5)\nhole = cylinder(3, 5).translate([20, 10, 0])\nresult = plate - hole"}),
+    );
+    let text = s.ok("inspect", json!({}));
+    assert!(text.lines().any(|l| l.starts_with("faces 7")), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.contains("cylinder") && l.contains("tags=hole") && l.contains("r=3")),
+        "{text}"
+    );
+    // Another part by name: the plate before the cut is a plain box.
+    let text = s.ok("inspect", json!({"part": "plate"}));
+    assert!(text.lines().any(|l| l.starts_with("faces 6")), "{text}");
+    let text = s.fails("inspect", json!({"part": "nope"}));
+    contains(&text, &["nope", "plate", "hole", "result"]);
+}
+
+#[test]
+fn export_writes_files_and_returns_inline_preview() {
+    let d = out_dir("export");
+    let mut s = Server::initialized();
+    let text = s.fails(
+        "export",
+        json!({"path": d.join("x.step").to_str().unwrap()}),
+    );
+    contains(&text, &["eval"]);
+    s.ok("eval", json!({"source": "result = box(10, 20, 30)"}));
+
+    let step = d.join("box.step");
+    s.ok("export", json!({"path": step.to_str().unwrap()}));
+    assert!(std::fs::read_to_string(&step)
+        .unwrap()
+        .starts_with("ISO-10303-21"));
+
+    let text = s.fails(
+        "export",
+        json!({"path": d.join("box.obj").to_str().unwrap()}),
+    );
+    contains(&text, &[".obj", "step", "stl", "glb", "png"]);
+    assert!(!d.join("box.obj").exists());
+
+    let (err, _, result) = s.call("export", json!({"view": "iso"}));
+    assert!(!err, "{result}");
+    let image = result["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "image")
+        .unwrap_or_else(|| panic!("image content: {result}"))
+        .clone();
+    assert_eq!(image["mimeType"], "image/png");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(image["data"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(&bytes[0..8], b"\x89PNG\r\n\x1a\n", "PNG signature");
+
+    let text = s.fails("export", json!({"view": "bottom"}));
+    contains(&text, &["bottom", "front", "top", "right", "iso", "sheet"]);
+}
+
+#[test]
+fn spec_returns_the_language_reference() {
+    let mut s = Server::initialized();
+    let text = s.ok("spec", json!({}));
+    let grammar = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grammar/cad.ebnf"),
+    )
+    .unwrap();
+    assert!(
+        text.contains(&grammar),
+        "spec must contain grammar/cad.ebnf"
+    );
+}
+
+#[test]
+fn protocol_errors_keep_the_server_running() {
+    let mut s = Server::initialized();
+    let r = s.request("frobnicate", json!({}));
+    assert_eq!(r["error"]["code"], -32601, "{r}");
+
+    let r = s.request("tools/call", json!({"name": "nope", "arguments": {}}));
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+    assert!(
+        r["error"]["message"].as_str().unwrap().contains("nope"),
+        "{r}"
+    );
+
+    let r = s.request("tools/call", json!({"name": "eval", "arguments": {}}));
+    assert_eq!(r["error"]["code"], -32602, "missing source: {r}");
+    assert!(
+        r["error"]["message"].as_str().unwrap().contains("source"),
+        "{r}"
+    );
+
+    s.send_line("{not json");
+    let r = s.read();
+    assert_eq!(r["error"]["code"], -32700, "{r}");
+    assert!(r["id"].is_null(), "{r}");
+
+    let r = s.request("ping", json!({}));
+    assert!(r["result"].is_object(), "{r}");
+}
+
+#[test]
+fn end_of_input_stops_the_server() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cad"))
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).unwrap();
+    drop(stdin);
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let r: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(r["id"], 1, "{r}");
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0), "EOF exits 0");
+}
