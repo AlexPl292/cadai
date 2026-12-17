@@ -265,7 +265,7 @@ fn modern_tool_calls_work_without_initialize() {
     assert!(r["tools"].as_array().is_some_and(|t| t.len() == 5), "{r}");
     let r = s.ok(
         "tools/call",
-        json!({"name": "eval", "arguments": {"source": "box(10, 20, 30)\n"}}),
+        json!({"name": "eval", "arguments": {"source": "result = box(10, 20, 30)"}}),
     );
     assert_eq!(r["resultType"], "complete", "{r}");
     assert_eq!(r["isError"], false, "{r}");
