@@ -437,12 +437,15 @@ fn eval_on_small_stack(src: String) -> Result<(), LangError> {
 fn long_chains_are_errors_not_stack_overflows() {
     let sum = format!("x = {}1\nresult = box(1, 1, 1)", "1 + ".repeat(5000));
     let moves = format!("result = box(1, 1, 1){}", ".move(0, 0, 0)".repeat(5000));
-    let plus = format!("x = {}1\nresult = box(1, 1, 1)", "+".repeat(20000));
-    for src in [sum, moves, plus] {
+    for src in [sum, moves] {
         let e = eval_on_small_stack(src).expect_err("a 5000-level expression must be rejected");
         assert_eq!(e.line, 1);
         assert!(!e.hint.is_empty());
     }
+    // Unary `+` is a no-op (as in Python, `++1 == 1`): a long prefix builds no tree, so it
+    // may evaluate; it must only not overflow the stack.
+    let plus = format!("x = {}1\nresult = box(1, 1, 1)", "+".repeat(20000));
+    let _ = eval_on_small_stack(plus);
 }
 
 #[test]
