@@ -110,3 +110,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 5 minor. Fixed with checks: mismatched-selection error now names both parts; `fillet(sel, r)` and `sel.fillet(part, r)` no longer give misleading argument counts; invalid-result message no longer blames tiny sizes; advice not repeated in message and hint. Not fixed: seam edge counted in error text (cosmetic, listed as a known limit).
 - Decisions: selection values carry their source shape, so a selection of another part is an error, not wrong indices; new feature faces carry the statement name as tag.
 - Lessons / workflow changes: none; the phases fit this task.
+
+## 2026-12-17 T017 2D profiles and extrude — done
+- Split: "sketch on a selected planar face" → T020 (needs its own face → plane design). T008 now also depends on T020.
+- Built: kernel profiles (lines, three-point arcs, circle) on a plane + prism; language planes (`XY`, `XZ`, `YZ`, `offset`, `plane`), profiles (`rect`, `circle`, `polygon`, `polyline` + `arc`), `extrude`, `pad`, `pocket` (blind, through, symmetric); eval parts `l_bracket`, `slot_plate`.
+- Checks: 36 in the test commit + 4 from review (seen red first); provenance analytic (kernel/lang), oracle build123d with analytic cross-check (evals).
+- Gate: green; evals 7/7.
+- Review: 2 major, 3 minor, all fixed. Major: a pocket that removes nothing was silently accepted (now an error); a path visiting a corner twice passed `SelfIntersect` and failed later in extrude with a misleading message (now rejected at the profile). Minor: unrelated hint on circle errors, list-item errors pointed at the list, misplaced C++ comment. Out-of-scope finding (disjoint pad → 2 solids) → T021.
+- Decisions: build123d plane conventions (XZ normal = −Y); FreeCAD names `pad`/`pocket`, pocket cuts against the plane normal; `polyline` must be closed explicitly (an open path is an error, not a silent closing line); `rect` corner at the origin like `box`.
+- Lessons / workflow changes: none; the phases fit. `BRepCheck_Wire::SelfIntersect` misses a path that only touches itself at a shared corner — check repeated corners separately.

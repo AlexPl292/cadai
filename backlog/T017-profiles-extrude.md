@@ -1,7 +1,7 @@
 ---
 id: T017
 title: 2D profiles and extrude
-status: in-progress
+status: done
 priority: 7
 depends: [T006]
 ---
@@ -70,3 +70,17 @@ pocket that removes everything, a through pocket that misses the part, x_dir par
 normal, zero normal.
 
 ## Result
+- Kernel: `Plane`, `Segment`, `make_profile` (lines + three-point arcs), `make_circle_profile`,
+  `extrude` (prism). Input checks in Rust (finite, zero-length pieces, collinear arcs, open path,
+  repeated corner, all points collinear); self-intersection via `BRepCheck_Wire::SelfIntersect`
+  in the shim. Shim user errors pass through with a `USER_ERROR:` prefix, stripped in Rust.
+- Language: planes `XY`/`XZ`/`YZ`, `offset`, `plane(...)`; `rect`, `circle`, `polygon`,
+  `polyline`, `arc`; `extrude`, `pad`, `pocket` (blind / through / symmetric). Lists with
+  non-number items are list values that keep item positions. Grammar doc and example updated.
+- Checks: 11 kernel + 25 language in the test commit, 4 language review checks; all red first.
+  Eval parts `l_bracket` (V = 6500 − 125π) and `slot_plate` (V = 14080 + 576π): oracle values
+  match the analytic cross-check and cadai matches the oracle incl. face/edge/vertex counts.
+- Gate: green, evals 7/7.
+- Known limits: sketch on a face → T020; disjoint pad/union gives 2 solids silently → T021;
+  arcs only by three points (no tangent or center arcs); `rect` has its corner at the plane
+  origin (T009 will show whether agents expect centered).
