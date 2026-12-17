@@ -205,8 +205,8 @@ fn fewer_than_two_items_is_an_error() {
 #[test]
 fn items_on_different_planes_are_an_error() {
     let e = err("result = hull([circle(10), circle(10, at=[50, 0], plane=XZ)])\n");
-    // At the second item.
-    assert_eq!((e.line, e.col), (1, 27), "{e}");
+    // At the second item: `result = hull([` is 15 characters, `circle(10), ` 12.
+    assert_eq!((e.line, e.col), (1, 28), "{e}");
     assert_mentions_all(&e, &["hull", "plane"]);
 }
 
@@ -225,11 +225,11 @@ fn collinear_points_are_an_error() {
 fn other_items_are_an_error() {
     // A profile that is not a circle: at the item.
     let e = err("result = hull([circle(10), rect(5, 5)])\n");
-    assert_eq!((e.line, e.col), (1, 27), "{e}");
+    assert_eq!((e.line, e.col), (1, 28), "{e}");
     assert_mentions_all(&e, &["hull", "circle"]);
     // A 3D point.
     let e = err("result = hull([circle(10), [1, 2, 3]])\n");
-    assert_eq!((e.line, e.col), (1, 27), "{e}");
+    assert_eq!((e.line, e.col), (1, 28), "{e}");
     // Not a list.
     let e = err("result = hull(circle(10))\n");
     assert_eq!(e.line, 1, "{e}");
