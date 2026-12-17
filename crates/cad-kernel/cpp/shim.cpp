@@ -57,6 +57,7 @@
 #include <BRepTools.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -1318,6 +1319,98 @@ std::unique_ptr<Shape> revolve(const Shape &profile,
 
     BRepPrimAPI_MakeRevol mk(face, gp_Ax1(o, d), angle_rad);
     return build(mk, "BRepPrimAPI_MakeRevol");
+  });
+}
+
+double farthest_distance(const Shape &s, std::array<double, 3> point) {
+  return guarded([&] {
+    const gp_Pnt p(point[0], point[1], point[2]);
+    double best = 0.0;
+    for (TopExp_Explorer ex(s.shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+      const TopoDS_Edge &e = TopoDS::Edge(ex.Current());
+      if (BRep_Tool::Degenerated(e)) {
+        continue;
+      }
+      const BRepAdaptor_Curve c(e);
+      const double u0 = c.FirstParameter(), u1 = c.LastParameter();
+      constexpr int n = 1024;
+      for (int i = 0; i <= n; ++i) {
+        best = std::max(best, p.Distance(c.Value(u0 + (u1 - u0) * i / n)));
+      }
+    }
+    return best;
+  });
+}
+
+std::unique_ptr<Shape> sweep(const Shape &profile,
+                             std::array<double, 3> start,
+                             rust::Slice<const RawPathSegment> path) {
+  return guarded([&] {
+    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+      throw UserError("the shape is not a profile (a planar face); sweep "
+                      "takes a profile such as rect, circle or polygon.");
+    }
+    if (path.empty()) {
+      throw UserError("the path has no pieces; give at least two points.");
+    }
+    auto pnt = [](const std::array<double, 3> &p) {
+      return gp_Pnt(p[0], p[1], p[2]);
+    };
+    BRepBuilderAPI_MakeWire mw;
+    TopoDS_Vertex from = BRepBuilderAPI_MakeVertex(pnt(start));
+    gp_Pnt from_p = pnt(start);
+    for (const RawPathSegment &seg : path) {
+      const TopoDS_Vertex to = BRepBuilderAPI_MakeVertex(pnt(seg.to));
+      TopoDS_Edge edge;
+      if (seg.kind == 1) {
+        GC_MakeArcOfCircle arc(from_p, pnt(seg.through), pnt(seg.to));
+        if (!arc.IsDone()) {
+          throw UserError("an arc of the path could not be built from its "
+                          "three points; they must not lie on a line.");
+        }
+        edge = BRepBuilderAPI_MakeEdge(arc.Value(), from, to).Edge();
+      } else {
+        edge = BRepBuilderAPI_MakeEdge(from, to).Edge();
+      }
+      mw.Add(edge);
+      if (!mw.IsDone()) {
+        throw UserError("the path pieces do not connect into one path.");
+      }
+      from = to;
+      from_p = pnt(seg.to);
+    }
+    const TopoDS_Wire spine = mw.Wire();
+
+    // As build123d `Solid.sweep`: corrected Frenet frame, transformed
+    // transitions, each boundary wire swept on its own.
+    auto sweep_wire = [&](const TopoDS_Wire &w) {
+      BRepOffsetAPI_MakePipeShell mk(spine);
+      mk.SetMode(Standard_False);
+      mk.SetTransitionMode(BRepBuilderAPI_Transformed);
+      mk.Add(w, Standard_False, Standard_False);
+      mk.Build();
+      if (!mk.IsDone() || !mk.MakeSolid()) {
+        throw UserError("BRepOffsetAPI_MakePipeShell could not sweep the "
+                        "profile along the path.");
+      }
+      return mk.Shape();
+    };
+    const TopoDS_Face face =
+        TopoDS::Face(profile.shape.Oriented(TopAbs_FORWARD));
+    const TopoDS_Wire outer = BRepTools::OuterWire(face);
+    TopoDS_Shape result = sweep_wire(outer);
+    for (TopExp_Explorer ex(face, TopAbs_WIRE); ex.More(); ex.Next()) {
+      const TopoDS_Wire w = TopoDS::Wire(ex.Current());
+      if (w.IsSame(outer)) {
+        continue;
+      }
+      BRepAlgoAPI_Cut cut(result, sweep_wire(w));
+      if (!cut.IsDone()) {
+        throw UserError("cutting a swept hole of the profile failed.");
+      }
+      result = cut.Shape();
+    }
+    return std::make_unique<Shape>(Shape{result, TagMap()});
   });
 }
 

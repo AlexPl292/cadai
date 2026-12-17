@@ -62,6 +62,14 @@ pub(crate) mod bridge {
         has_tangents: bool,
     }
 
+    /// Piece of a 3D sweep path to `to`. `kind`: 0 line, 1 three-point arc through
+    /// `through` (unused for a line).
+    struct RawPathSegment {
+        kind: u8,
+        through: [f64; 3],
+        to: [f64; 3],
+    }
+
     /// Flat mesh: `positions` holds x, y, z per point; `triangles` three point indices per
     /// triangle, wound outward.
     struct RawMesh {
@@ -164,6 +172,14 @@ pub(crate) mod bridge {
             origin: [f64; 3],
             axis: [f64; 3],
             angle_rad: f64,
+        ) -> Result<UniquePtr<Shape>>;
+        /// Largest distance from `point` to the edges of `s` (sampled).
+        fn farthest_distance(s: &Shape, point: [f64; 3]) -> Result<f64>;
+        /// Solid swept by a planar face along the path from `start`; holes stay holes.
+        fn sweep(
+            profile: &Shape,
+            start: [f64; 3],
+            path: &[RawPathSegment],
         ) -> Result<UniquePtr<Shape>>;
         /// Inward thick solid of `s` with the faces at these indices into the `sub_shapes`
         /// face list removed; new faces and their edges get `tag` unless it is empty.

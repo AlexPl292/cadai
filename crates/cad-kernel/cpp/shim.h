@@ -111,6 +111,20 @@ std::unique_ptr<Shape> revolve(const Shape &profile,
                                std::array<double, 3> origin,
                                std::array<double, 3> axis, double angle_rad);
 
+struct RawPathSegment;
+
+// Largest distance from `point` to the edges of `s`, from 1024 samples per
+// edge.
+double farthest_distance(const Shape &s, std::array<double, 3> point);
+
+// Solid swept by a planar face along the open path from `start` through
+// `path` (lines and three-point arcs, global coordinates): corrected Frenet
+// frame, holes swept and cut on their own. No tags. The caller checks the
+// points, tangent joins and bend radii.
+std::unique_ptr<Shape> sweep(const Shape &profile,
+                             std::array<double, 3> start,
+                             rust::Slice<const RawPathSegment> path);
+
 // Thick solid of `s` with walls `thickness` inward from its faces; the faces
 // with the given indices into the sub_shapes face list are removed (open).
 // Faces of the result that neither are nor come from (history: modified)

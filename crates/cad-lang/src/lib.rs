@@ -12,6 +12,7 @@ mod eval;
 mod hull;
 mod lexer;
 mod parser;
+mod path3;
 mod session;
 
 pub use session::{Session, SessionError};

@@ -4,9 +4,10 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
-use cad_kernel::{Kernel, KernelError, Plane, ProfileOp, Segment};
+use cad_kernel::{Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment};
 
 use crate::hull::{self, Disk, Hull, HullError};
+use crate::path3::{self, PathError};
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
 
 /// A `spline(...)` item of a polyline.
@@ -14,6 +15,14 @@ struct SplineItem {
     /// The points with their source positions; the last one is the end point.
     points: Vec<([f64; 2], Pos)>,
     tangents: Option<[[f64; 2]; 2]>,
+}
+
+/// A `path3d(...)` value: an open 3D sweep path with checked points and tangent joins.
+struct Path3 {
+    start: [f64; 3],
+    segs: Vec<PathSegment>,
+    /// Source position of each piece.
+    pos: Vec<Pos>,
 }
 
 enum Value<S> {
@@ -33,6 +42,10 @@ enum Value<S> {
     /// A spline piece of a polyline: its points with their source positions (the last one
     /// is the end point) and the optional start and end tangents.
     Spline(Rc<SplineItem>),
+    /// A three-point arc piece of a 3D path: through point, end point.
+    Arc3([f64; 3], [f64; 3]),
+    /// An open 3D sweep path.
+    Path3(Rc<Path3>),
     /// A list whose items are not all numbers, e.g. a list of points; each item keeps its
     /// source position.
     List(Vec<(Value<S>, Pos)>),
@@ -51,6 +64,8 @@ impl<S> Clone for Value<S> {
             Value::Profile(s, p) => Value::Profile(Rc::clone(s), *p),
             Value::Arc(t, e) => Value::Arc(*t, *e),
             Value::Spline(s) => Value::Spline(Rc::clone(s)),
+            Value::Arc3(t, e) => Value::Arc3(*t, *e),
+            Value::Path3(p) => Value::Path3(Rc::clone(p)),
             Value::List(items) => Value::List(items.clone()),
         }
     }
@@ -69,6 +84,8 @@ impl<S> Value<S> {
             Value::Profile(..) => "a profile",
             Value::Arc(..) => "an arc",
             Value::Spline(_) => "a spline",
+            Value::Arc3(..) => "a 3D arc",
+            Value::Path3(_) => "a 3D path",
             Value::List(_) => "a list",
         }
     }
@@ -2068,7 +2085,30 @@ impl<K: Kernel> Ev<'_, K> {
                 let (start, segs) = a.path(0, op == Op::Polyline)?;
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
-            Op::Arc => Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?)),
+            Op::Arc => {
+                let has3 =
+                    |i: usize| matches!(a.slot(i), Some((Value::Vector(v), _)) if v.len() == 3);
+                if !(has3(0) || has3(1)) {
+                    return Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?));
+                }
+                let p3 = |i: usize| match a.slot(i) {
+                    Some((Value::Vector(v), _)) if v.len() == 3 => Ok([v[0], v[1], v[2]]),
+                    Some((Value::Vector(v), pos)) => Err(err(
+                        *pos,
+                        format!(
+                            "the two points of `{fname}` must have the same size: both 2 \
+                             numbers [x, y] (a profile) or both 3 numbers [x, y, z] (a \
+                             `path3d`); this one has {}.",
+                            v.len()
+                        ),
+                        "Give both points as `[x, y]` in a `polyline`, or both as \
+                         `[x, y, z]` in a `path3d`.",
+                    )),
+                    Some((v, pos)) => Err(a.type_err(i, "a 3D point [x, y, z]", v, *pos)),
+                    None => unreachable!("arc points are required"),
+                };
+                Ok(Value::Arc3(p3(0)?, p3(1)?))
+            }
             Op::Spline => self.spline(a),
             Op::Outline => {
                 let (sel, src, pos) = a.faces(0)?;
@@ -2380,7 +2420,8 @@ impl<K: Kernel> Ev<'_, K> {
                     (_, None) => Ok(Value::Shape(Rc::new(tool))),
                 }
             }
-            Op::Path3d | Op::Sweep | Op::SweepAdd | Op::SweepCut => todo!("T062: sweep"),
+            Op::Path3d => Ok(Value::Path3(a.path3(0)?)),
+            Op::Sweep | Op::SweepAdd | Op::SweepCut => self.sweep(a, op),
             Op::Shell => {
                 let part = a.shape(0)?;
                 let (faces, src, faces_pos) = a.faces(1)?;
@@ -3004,6 +3045,92 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(Rc::new(result)))
     }
 
+    /// `sweep`, `sweep_add` and `sweep_cut`.
+    fn sweep(&self, a: &Args<K::Shape>, op: Op) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let fname = a.b.names[0];
+        let (base, i) = if op == Op::Sweep {
+            (None, 0)
+        } else {
+            (Some(a.shape(0)?), 1)
+        };
+        let (face, pl) = a.profile(i)?;
+        let path = a.path3(i + 1)?;
+        let (t0, _) = path3::tangents(path.start, &path.segs[0]);
+        if path3::dot(t0, pl.normal).abs() < 1e-3 {
+            return Err(err(
+                a.arg_pos(i + 1),
+                format!(
+                    "the path starts along the profile plane (direction [{}], plane normal \
+                     [{}]), so the swept profile has no volume.",
+                    t0.map(short).join(", "),
+                    pl.normal.map(short).join(", ")
+                ),
+                "Draw the profile on a plane perpendicular to the path start: `XY` for a path \
+                 that starts along Z, `XZ` along Y, `YZ` along X, or \
+                 `plane(origin=<path start>, normal=<start direction>)`.",
+            ));
+        }
+        let what = format!("`{fname}`");
+        let reach = k
+            .farthest_distance(&face, path.start)
+            .map_err(|e| kernel_err(a.call, &what, e))?;
+        let mut from = path.start;
+        for (seg, pos) in path.segs.iter().zip(&path.pos) {
+            if let PathSegment::Arc { through, to } = *seg {
+                let r = path3::arc_radius(from, through, to);
+                if reach >= r {
+                    return Err(err(
+                        *pos,
+                        format!(
+                            "the profile reaches {} from the path start, but this arc bends \
+                             with radius {}, so the swept solid would fold over itself on the \
+                             inside of the bend.",
+                            short(reach),
+                            short(r)
+                        ),
+                        "Use a bend radius larger than the profile reach (for a tube: bend \
+                         radius > outer radius), or a smaller profile. The reach is measured \
+                         from the path start, so draw the profile around that point.",
+                    ));
+                }
+            }
+            from = seg.end();
+        }
+        let tool = k
+            .sweep(&face, path.start, &path.segs)
+            .and_then(|s| k.tagged(&s, &self.stmt))
+            .map_err(|e| {
+                err(
+                    a.call,
+                    format!("`{fname}` in `{}` failed: {e}", self.stmt),
+                    "Draw the profile around the path start on a plane perpendicular to it, \
+                     keep it smaller than every bend radius, and make the path smooth.",
+                )
+            })?;
+        match (op, base) {
+            (Op::SweepCut, Some(part)) => self.cut_some(
+                a,
+                &part,
+                &tool,
+                "the swept profile",
+                "Check the profile and the path position: the swept profile must overlap \
+                 the part's material.",
+                "The sweep cuts the part in two: make the profile smaller or move the path so \
+                 that material remains around it.",
+            ),
+            (_, Some(part)) => self.fuse_connected(
+                a.call,
+                &what,
+                &part,
+                &tool,
+                "Start the path on the part (e.g. on a face, with the profile drawn on that \
+                 face: `plane=part.face(\">Z\")`) so the swept solid shares a face with it.",
+            ),
+            (_, None) => Ok(Value::Shape(Rc::new(tool))),
+        }
+    }
+
     /// `spline(points, tangents=)`: a polyline item; `path` joins it to the previous point.
     fn spline(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let fname = a.b.names[0];
@@ -3503,8 +3630,8 @@ impl<S> Args<S> {
             }
             Kind::Str => "a string like `\"arc\"`",
             Kind::Path3 => {
-                "a 3D path like `path3d([[0, 0, 0], [0, 0, 15], arc([2.93, 0, 22.07], [10, 0, \
-                 25])])`"
+                "a 3D path like `path3d([[0, 0, 0], [0, 0, 15], arc([10 - 10 * cos(45), 0, \
+                 15 + 10 * sin(45)], [10, 0, 25])])`"
             }
         };
         err(
@@ -3801,6 +3928,17 @@ impl<S> Args<S> {
                         tangents: s.tangents,
                     }
                 }
+                Value::Arc3(..) => {
+                    return Err(err(
+                        *pos,
+                        format!(
+                            "`{fname}` draws a 2D profile; it got a 3D arc (points with 3 \
+                             numbers)."
+                        ),
+                        "In a profile give `arc([x, y], [x, y])` in plane coordinates; a 3D \
+                         arc belongs in `path3d([...])`, the path of a `sweep`.",
+                    ));
+                }
                 Value::Arc(..) | Value::Spline(_) => {
                     let what = if matches!(item, Value::Arc(..)) {
                         "an `arc(...)`"
@@ -3849,6 +3987,135 @@ impl<S> Args<S> {
             }
         }
         Ok((start, segs))
+    }
+
+    /// Parameter `i` as an open 3D sweep path: a `path3d(...)` value or its item list of 3D
+    /// points and 3D arcs, checked (no repeated points, no straight arcs, tangent joins).
+    fn path3(&self, i: usize) -> Result<Rc<Path3>, LangError> {
+        let fname = self.b.names[0];
+        let Some((v, pos)) = self.slot(i) else {
+            unreachable!("paths are required")
+        };
+        let items = match v {
+            Value::Path3(p) => return Ok(Rc::clone(p)),
+            Value::List(items) => items,
+            Value::Profile(..) => {
+                return Err(err(
+                    *pos,
+                    format!("`{fname}` got a profile (a closed planar face) as its path."),
+                    "A sweep path is open and 3D: `path3d([[0, 0, 0], [0, 0, 15], arc([...], \
+                     [...])])` with points `[x, y, z]`; `polyline` draws profiles.",
+                ))
+            }
+            v => return Err(self.type_err(i, "a 3D path", v, *pos)),
+        };
+        let mut start = None;
+        let mut segs = Vec::new();
+        let mut poss = Vec::new();
+        for (item, ipos) in items {
+            let seg = match item {
+                Value::Vector(c) if c.len() == 3 => PathSegment::Line([c[0], c[1], c[2]]),
+                Value::Vector(c) => {
+                    return Err(err(
+                        *ipos,
+                        format!(
+                            "a point of the `{fname}` path must have 3 numbers [x, y, z] \
+                             (global coordinates), got {}.",
+                            c.len()
+                        ),
+                        "Write every path point as `[x, y, z]`: \
+                         `path3d([[0, 0, 0], [0, 0, 15]])`.",
+                    ))
+                }
+                Value::Arc3(through, to) => PathSegment::Arc {
+                    through: *through,
+                    to: *to,
+                },
+                Value::Arc(..) => {
+                    return Err(err(
+                        *ipos,
+                        format!("the `{fname}` path got an arc with 2D points."),
+                        "In a 3D path give both arc points as `[x, y, z]`: \
+                         `arc([10 - 10 * cos(45), 0, 15 + 10 * sin(45)], [10, 0, 25])`.",
+                    ))
+                }
+                v => return Err(self.type_err(i, "a list of 3D points and arcs", v, *ipos)),
+            };
+            match (start, seg) {
+                (None, PathSegment::Line(p)) => start = Some(p),
+                (None, _) => {
+                    return Err(err(
+                        *ipos,
+                        format!("the `{fname}` path starts with an arc."),
+                        "Start the path with a point: \
+                         `path3d([[0, 0, 0], [0, 0, 15], arc(...)])`.",
+                    ))
+                }
+                (Some(_), s) => {
+                    segs.push(s);
+                    poss.push(*ipos);
+                }
+            }
+        }
+        let start = match start {
+            Some(s) if !segs.is_empty() => s,
+            _ => {
+                return Err(err(
+                    *pos,
+                    format!(
+                        "the `{fname}` path needs at least 2 points, got {}.",
+                        items.len()
+                    ),
+                    "Give the start point and where the path goes: \
+                     `path3d([[0, 0, 0], [0, 0, 15]])`.",
+                ))
+            }
+        };
+        path3::check(start, &segs).map_err(|e| match e {
+            PathError::Repeated { piece } => err(
+                poss[piece],
+                format!(
+                    "this item of the `{fname}` path repeats the point before it (an arc: \
+                     two of its points are the same), so it has no length."
+                ),
+                "Remove the repeated point, or give the arc three different points.",
+            ),
+            PathError::Collinear { piece } => err(
+                poss[piece],
+                "the three points of this arc lie on a line (collinear), so they define no \
+                 circle.",
+                "Move the `through` point off the line from the previous point to the end \
+                 point, or use a straight point instead of the arc.",
+            ),
+            PathError::Corner {
+                piece,
+                at,
+                angle_deg,
+                before,
+                after,
+            } => err(
+                poss[piece],
+                format!(
+                    "the `{fname}` path has a sharp corner at [{}]: it turns by {}° \
+                     (direction [{}] before, [{}] after). A sweep path must be tangent at \
+                     every join.",
+                    at.map(short).join(", "),
+                    short(angle_deg),
+                    before.map(short).join(", "),
+                    after.map(short).join(", ")
+                ),
+                "Round the corner with an `arc(through, to)` tangent to both sides: end the \
+                 straight piece where the bend starts and give the arc's middle point \
+                 exactly, e.g. a quarter bend of radius 10 from [0, 0, 15] (going +Z) to \
+                 [10, 0, 25] (going +X) is `arc([10 - 10 * cos(45), 0, 15 + 10 * sin(45)], \
+                 [10, 0, 25])`. Rounded numbers leave a small kink.",
+            ),
+        })?;
+        Ok(Rc::new(Path3 {
+            start,
+            segs,
+            pos: poss,
+        }))
     }
 
     /// Parameter `i` is either a number (then `j` and `k` are the other components) or a

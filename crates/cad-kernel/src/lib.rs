@@ -381,6 +381,11 @@ pub trait Kernel {
         angle_deg: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Largest distance from `point` to the edges of `shape`, sampled along each edge
+    /// (low by at most ~1e-5 of the edge size). For a planar face this is the farthest point
+    /// of the face.
+    fn farthest_distance(&self, shape: &Self::Shape, point: [f64; 3]) -> Result<f64, KernelError>;
+
     /// Solid swept by the planar face `profile` along the open path that starts at `start`
     /// and follows `path`. The profile keeps its angle to the path (corrected Frenet frame,
     /// as build123d `sweep`); holes of the profile stay holes. The caller checks that the
@@ -1112,13 +1117,43 @@ impl Kernel for OcctKernel {
         }
     }
 
+    fn farthest_distance(&self, shape: &OcctShape, point: [f64; 3]) -> Result<f64, KernelError> {
+        let op = format!("farthest_distance(point {point:?})");
+        check_finite(&op, "point", &point)?;
+        ffi::bridge::farthest_distance(shape.inner(), point).map_err(|e| occt_err(op, e, ""))
+    }
+
     fn sweep(
         &self,
-        _profile: &OcctShape,
-        _start: [f64; 3],
-        _path: &[PathSegment],
+        profile: &OcctShape,
+        start: [f64; 3],
+        path: &[PathSegment],
     ) -> Result<OcctShape, KernelError> {
-        todo!("T062: sweep")
+        let op = format!("sweep(start {start:?}, {} path pieces)", path.len());
+        check_finite(&op, "start", &start)?;
+        let raw: Vec<ffi::bridge::RawPathSegment> = path
+            .iter()
+            .map(|s| match *s {
+                PathSegment::Line(to) => ffi::bridge::RawPathSegment {
+                    kind: 0,
+                    through: to,
+                    to,
+                },
+                PathSegment::Arc { through, to } => ffi::bridge::RawPathSegment {
+                    kind: 1,
+                    through,
+                    to,
+                },
+            })
+            .collect();
+        for s in &raw {
+            check_finite(&op, "path point", &s.through)?;
+            check_finite(&op, "path point", &s.to)?;
+        }
+        match ffi::bridge::sweep(profile.inner(), start, &raw) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(op, e, "")),
+        }
     }
 
     fn shell(

@@ -145,6 +145,20 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        part draw half the cross-section on XZ (local x = radius, y = height), revolve about Z.
      revolution(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_add]  part + revolve
      groove(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_cut]  part - revolve
+   Sweep (the new solid and its faces get the statement name as tag):
+     path3d(points)  [spine, sweep_path, polyline3d]   open 3D path: global points [x, y, z]
+       and arc(through, to) items with 3D points; starts with a point. Every join must be
+       tangent: round a corner with an arc whose middle point is exact, e.g. a quarter bend
+       of radius 10 from [0, 0, 15] (going +Z) to [10, 0, 25] (going +X):
+       arc([10 - 10 * cos(45), 0, 15 + 10 * sin(45)], [10, 0, 25]).
+     sweep(profile, path)  [pipe]   moves the profile along the path; the profile keeps its
+       angle to the path (as build123d sweep). Draw the profile around the path start on a
+       plane perpendicular to it (path along Z: XY). Holes stay holes (tube: circle(3) -
+       circle(2)). `path` may be a path3d value or its item list. Errors: a sharp corner,
+       a profile that reaches as far as a bend radius (it would fold over itself), a path
+       that starts along the profile plane.
+     sweep_add(part, profile, path)  [pipe_add]   part + sweep
+     sweep_cut(part, profile, path)  [pipe_cut]   part - sweep
    Draft (the drafted faces get the statement name as tag):
      draft(part, faces, angle, neutral_plane)  [taper]   part.faces("#Z").draft(5, XY)
        tilts planar, cylindrical or conical faces by `angle` degrees (0 < |angle| < 90) about
