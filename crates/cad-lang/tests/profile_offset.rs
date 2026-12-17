@@ -216,3 +216,17 @@ fn failed_offset_keeps_nothing() {
     let e = err(src);
     assert_eq!(e.line, 2, "{e}");
 }
+
+/// Review check: growing a ring until its hole closes fills the hole (Minkowski sum of the
+/// ring with a disk r d), so the area is the grown outer disk, π·22². Analytic.
+#[test]
+fn grown_offset_that_closes_a_hole_fills_it() {
+    for (hole, d) in [(1.0, 2.0), (1.0, 1.5), (2.0, 2.5)] {
+        let prelude = format!("t = cylinder(20, 10) - cylinder({hole}, 10)\n");
+        let outer: f64 = 20.0 + d;
+        assert_close(
+            area(&prelude, &format!("t.face(\">Z\").outline().offset2d({d})")),
+            PI * outer * outer,
+        );
+    }
+}
