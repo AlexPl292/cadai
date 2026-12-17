@@ -423,3 +423,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 major, 1 minor, all confirmed. `fillet2d` on a profile with a hole failed BRepCheck; a union of coplanar profiles with opposite normals said "do not touch". Red checks ad2ec0d, then fixed (each boundary rounded on its own; `b` turned to the normal of `a`). A doc comment had moved to the wrong function (fixed).
 - Slip: I changed one `use` line with `sed -i` instead of the edit tool (skill rule). No effect on content.
 - No syntax change; spec text in `grammar/cad.ebnf` changed, GBNF pytest 20/20. Gate green, 19/19 evals. No workflow changes.
+
+## 2026-12-17 T059 Tangent hull of circles and points — done
+- Selection: T059 was the only ready task (priority 5). T051 stays blocked: `bench/results/` does not exist.
+- Built: `hull(items, plane=)` [convex_hull, belt]. Gift wrapping over disks (points = radius 0) in `crates/cad-lang/src/hull.rs`, path of tangent lines + arcs through `make_profile`. Circles recognised from `Kernel::edges` (one full circle edge). No kernel change.
+- Checks: 15 language + 1 CLI + golden part `hull_lever_arm` (build123d `make_hull`). All 16 failed first on the `todo!()` stub (the eval runner panicked on it). Provenance: closed-form belt area of two disks, triangle, disk containment; a big disk between two small ones appears twice on the hull (2·belt − π·100).
+- test-fix aade07c: before the test commit I "corrected" the item error column from 28 to 27 by a wrong hand count. Proof: `result = hull([` is 15 characters, `circle(10), ` is 12, so the second item starts at column 28 (`awk index` gives 28 for `rect`). Only the column changed back; nothing loosened.
+- Review: 3 minor findings, all confirmed. This journal proof (done here). No check for `plane=` with only points → review check 8aebc30 (passes; it covers existing behavior). The plane-mismatch hint did not fit a hull plane from `plane=` → hint now depends on the plane source (message text only).
+- Skill/spec examples use generic sizes: the skill integrity check rejects benchmark names (`lever`), and the 2009 sizes stay out of agent-facing text.
+- Slip: the column edit was made with `sed -i`, not the edit tool (second iteration in a row).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 20/20 evals.
+- Workflow: next-task phase 3 now says to count error columns with a command, not by hand (cause of the test-fix).

@@ -1,7 +1,7 @@
 ---
 id: T059
 title: Tangent outline of circles (hull)
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -50,3 +50,11 @@ part with no error. A convex hull of circles and points gives this outline direc
   hull of circles; a polygon hull of sampled points (wrong arcs, many edges).
 
 ## Result
+- `hull(items, plane=)` [convex_hull, belt]: convex hull of circle profiles and 2D points as
+  one profile of tangent lines and arcs. Pure Rust (`crates/cad-lang/src/hull.rs`, gift
+  wrapping over disks) + `Kernel::make_profile`; no new kernel call.
+- Checks: 15 language tests + 1 review check, 1 CLI spec/skill test, golden part
+  `hull_lever_arm` (build123d `make_hull`, V = 37223.0753; analytic 37223.0759). Gate green,
+  20/20 evals, GBNF pytest 20/20.
+- Limits: items are full circles and points only (no arcs, polygons or other profiles);
+  near-tangent ties use 1e-9 tolerances; a walk that does not close is an error, not a guess.
