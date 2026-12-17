@@ -284,3 +284,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T039 Paired ModelMania publication — done
 - Lowest eligible priority 9 ID. Split live sessions into T042 because read isolation needs separate verification. No live benchmark ran.
 - Synthetic publication check failed on the stub first. Verified separate scores, missing baseline rejection and preservation of existing results. Gate green, 12/12 evals. Independent local review found no issues. No workflow changes.
+
+## 2026-12-17 T040 Model Mania 2021 — done
+- Lowest eligible priority 9 ID. Split 16 earlier video searches into T043 for separate verification. No local community package.
+- Read Min FOS 3.3 at 07:23. Ten-second samples showed no mass or volume. Scoring unchanged.
+- New check failed on missing official evidence first. Gate green, 12/12 evals. Used local review after prior external review denial. No findings. Reviewer did not replay the video. No workflow changes.
