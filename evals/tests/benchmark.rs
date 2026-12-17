@@ -1,3 +1,40 @@
+#[test]
+fn resolve_solid_references() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench/tasks");
+    for name in fs::read_to_string(root.join("order.txt")).unwrap().lines() {
+        if name == "speaker-wall-mount" {
+            continue;
+        }
+        let m = cad_evals::load_reference(&root.join(name).join("reference.json")).unwrap();
+        // T009 analytic primitives or independent build123d output by part name.
+        let source = match name {
+            "stock" | "pin" => root.join(name).join("reference.json"),
+            _ => root
+                .join("../../evals/parts")
+                .join(name)
+                .join("expected.json"),
+        };
+        let v: Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
+        assert_eq!(m.volume, v["volume"].as_f64().unwrap());
+        assert_eq!(
+            m.bbox.min,
+            serde_json::from_value::<[f64; 3]>(v["bbox"]["min"].clone()).unwrap()
+        );
+        assert_eq!(
+            m.bbox.max,
+            serde_json::from_value::<[f64; 3]>(v["bbox"]["max"].clone()).unwrap()
+        );
+        assert_eq!(serde_json::json!(m.face_types), v["face_types"]);
+    }
+}
+
+#[test]
+fn missing_volume_reports_source() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-volume.json");
+    let err = cad_evals::load_reference(&path).err().unwrap();
+    assert!(err.contains("no-volume.json") && err.contains("volume"));
+}
+
 use serde_json::Value;
 use std::{collections::HashSet, fs, path::Path};
 

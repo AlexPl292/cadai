@@ -10,6 +10,10 @@ use serde_json::Value;
 
 pub mod mania_inputs;
 
+pub fn load_reference(_path: &Path) -> Result<SolidMeasurement, String> {
+    todo!()
+}
+
 #[derive(Clone)]
 pub struct SolidMeasurement {
     pub volume: f64,
