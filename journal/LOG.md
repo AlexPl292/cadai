@@ -487,3 +487,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor, confirmed. INTERNAL edges were integrated (oracle 125 instead of 100 on a 10×10 face) → red oracle check 773ae8f, fixed in both implementations. No cadai input reaches such a face (STEP import drops INTERNAL edges), so the check lives in the oracle tests.
 - Slip: `import math` was added to `measure.py` with `sed -i` (fifth iteration with a shell edit).
 - Workflow: `.claude/settings.json` now denies `sed -i`, `perl -pi`, `perl -i` for Claude sessions; the written rule in the skill stays for Codex. Reason: five iterations in a row broke the written rule.
+
+## 2026-12-18 Plan T065–T066, T065 Fillet failure diagnosis — done
+- Plan: no ready task; `bench/results/` does not exist; every scorable drawing was read before. New method: I modelled ModelMania 2023 Phase 1 myself in a scratch dir (`/tmp`, not committed: no solution in the repo). Ring, arm, ear, window, holes, hex built without engine trouble (42782 mm³ before fillets; official 43329). The "R2 all red fillets" step failed: `edges().fillet(2)` on 101 edges gave no hint which edges are bad; no way to write "all edges except the holes". New tasks: T065 fillet diagnosis (prio 3), T066 selection `+ - &` (prio 4).
+- Built: `Kernel::edge_joins` (seam / smooth / sharp, `BRepLib::ContinuityOfFaces` 1e-5 rad); fillet/chamfer drop seams and smooth edges; on failure each sharp edge is tried alone (≤ 200) and the failing ones are listed with tags.
+- Result on the clamp: 2 of 90 sharp edges fail alone (spline intersection edge, one ring circle), 1.3 s.
+- Checks: 3 kernel + 6 language; 7 failed first, 2 guards pass by design (OCCT already skips seams/tangent edges inside a batch).
+- Review: 2 major (list capped at 6 edges; no tags), 3 minor (doc comment moved off `describe_selection`; no note when the 200 bound skips the probe; include order). All confirmed. Red check f60258b, then fixed.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 24/24 evals.
+- Workflow: Plan now says to dry-run a scorable year in a scratch dir when no bench results exist (this plan found two concrete engine gaps that reading drawings had not).

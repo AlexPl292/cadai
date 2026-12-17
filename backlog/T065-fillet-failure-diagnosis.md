@@ -1,7 +1,7 @@
 ---
 id: T065
 title: Fillet and chamfer name the edges that fail
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -62,3 +62,13 @@ cannot find the real culprits without a per-edge loop by hand.
   it that way once cadai filters them.
 
 ## Result
+- `Kernel::edge_joins` (Sharp / Seam / Smooth). `fillet`/`chamfer` drop seams and smooth
+  edges; only such edges → error at the selection, naming seam / smooth (tangent).
+- Kernel failure on N > 1 sharp edges → each edge tried alone (≤ 200, else the message says
+  so). The error lists every edge that fails alone with its tags, or says the edges fail
+  only together and suggests groups.
+- Clamp dry run: `edges().fillet(2)` now says 2 of 90 sharp edges fail alone (a spline
+  intersection edge, one ring circle), in 1.3 s.
+- Checks: 3 kernel + 7 language (2 guards). Review: 2 major + 3 minor, all fixed (list capped
+  at 6 and without tags → review check f60258b; doc comment moved; bound note; include order).
+- Limit: the probe uses the same radius; it does not suggest the largest radius that fits.
