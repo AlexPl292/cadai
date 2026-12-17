@@ -1,10 +1,13 @@
 ---
 id: T042
 title: Run isolated ModelMania agents and baseline
-status: ready
+status: in-progress
 priority: 9
 depends: [T039]
 ---
 
 ## Acceptance criteria
-Use T030 and T039 for all T027 criteria from Runner through Baseline including tested read isolation, both CLI adapters, live paired runs in bench/results, journal summary, Plan integration and failure triage.
+Integrate T027 into Plan. Prioritize failed cadai years in the latest T039 publication. Provide a command listing each failed year once with failed phases, excluding baseline-only failures. Reject malformed phase flags with year context.
+
+## Research
+T039 stores two ordered booleans per year under cadai.years, so read those directly. Summary counts lose year identity. Split isolation, adapters and live measurement into T045 because each requires process-level verification independent of planning.
