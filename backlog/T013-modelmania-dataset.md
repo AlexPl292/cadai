@@ -22,4 +22,12 @@ Starting points:
 - Community package with models, mass spreadsheet, winning times: https://3dswym.3dexperience.3ds.com/post/solidworks-user-forum/complete-model-mania-drawing-solution-package-with-models-and-winning-times_V85gAxL2RGui72pv5UpsWg (may need login; if so, record it and use the official sources).
 - Known gaps: some years have only Phase 1 or only a video; 2018/2019 solutions reported hard to find.
 
+Findings (2026-12-17, 4 parallel research agents, one per year range):
+- Drawings: all 27 years (2000–2026) are downloadable (50 files). Most live on `blog-assets.solidworks.com`, listed on "26 Years of Model Mania"; 2000, 2016, 2018–2020 only via the archived 2022 listing; 2026 on Google Drive (linked from the official 2026 blog post).
+- Answers: no official text source states any answer. The official solution videos show Mass Properties / Simulation dialogs; values were read from video frames. Phase 1 mass/volume found for 2009, 2010, 2011, 2013, 2019. Each mass/volume ratio equals the material density (2.7, 7.9, 7.9, 7.8, 7.8 g/cm^3): an internal consistency check of the readings.
+- Phase 2 from 2008 to 2022 asks a SimulationXpress factor of safety, not a mass. 2000–2007 drawings give no material. 2021/2022 are single-phase virtual events.
+- Community package (2000–2018 spreadsheet): attachments need a 3DEXPERIENCE login; no cross-check possible. 2021–2026 video transcripts: the tool to fetch them was denied in this session; those answers stay open.
+- Schema decisions: `answers` holds only mass/volume (cadai-measurable); FoS/deflection go to `other_answers`; `benchmark_ready` per phase tells T014 what it can score; `status` complete/partial/missing as defined in the manifest.
+- Rejected: deriving Phase 2 masses from the official SLDPRT files (needs SOLIDWORKS, and it would be our measurement, not an official answer); values from unrelated parts (2021 Student Challenge, a 2022 GrabCAD fan).
+
 ## Result

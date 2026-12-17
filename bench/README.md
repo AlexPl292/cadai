@@ -8,3 +8,6 @@ Each task: `bench/tasks/<name>/`
 
 Tasks:
 - `speaker-wall-mount` — hard, real: tilted wedge with plane cut, peg with countersunk head, countersunk screw holes, recesses on a tilted face, fillets, shell open to the wall, embossed decor, mirrored variants, STL export. Owner-provided reference.
+
+Datasets:
+- `modelmania/` — SOLIDWORKS Model Mania 2000–2026 (drawings fetched locally, official answers with provenance). See `modelmania/README.md`.

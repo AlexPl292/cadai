@@ -1,0 +1,680 @@
+{
+  "schema": 1,
+  "latest_year": 2026,
+  "collected": "2026-12-17",
+  "status_definition": {
+    "complete": "drawings and an official mass or volume answer for every phase",
+    "partial": "drawings available; at least one phase has no official mass or volume answer",
+    "missing": "no drawing found"
+  },
+  "fields": {
+    "benchmark_ready": "per phase: true if an official mass/volume answer exists, so the phase can be scored (T014)",
+    "answers": "official mass/volume answers only; each names its source",
+    "other_answers": "answers that are not mass/volume (factor of safety, deflection); informational, cadai has no FEA",
+    "solution_models": "official SOLIDWORKS solution files; DS SolidWorks material, not downloaded by the fetch script"
+  },
+  "common_sources": {
+    "official_listing": "https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania",
+    "official_listing_2022_archive": "https://web.archive.org/web/20220203171235/https://blogs.solidworks.com/tech/2022/02/23-years-of-model-mania.html",
+    "community_package": "https://3dswym.3dexperience.3ds.com/post/solidworks-user-forum/complete-model-mania-drawing-solution-package-with-models-and-winning-times_V85gAxL2RGui72pv5UpsWg"
+  },
+  "access_notes": [
+    "Community package (2000-2018 models + answer spreadsheet): the post reads without login, the attachments need a 3DEXPERIENCE login (HTTP 400). No answer could be cross-checked against it.",
+    "forum.solidworks.com returns HTTP 403; the old package copy (thread 219070) is not in the Internet Archive.",
+    "No official text source states any answer. Answers come from frames of the official SOLIDWORKS solution videos (Mass Properties / Simulation dialogs). Timestamps are approximate.",
+    "2021-2026 video transcripts were not reachable in this collection; their answers may be in the videos."
+  ],
+  "years": [
+    {
+      "year": 2000,
+      "title": "SWING ARM",
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer; the solution video shows 'Material <not specified>' and no mass.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "in", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://web.archive.org/web/2022/https://blogs.solidworks.com/tech/wp-content/uploads/sites/4/"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2000-Stage-1.png", "file": "phase1.png"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2000-Stage-2.png", "file": "phase2.png"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=JUZwYKomkXU"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": [
+        "Units not stated; dimensions such as .188 and 3.75 indicate inches.",
+        "Not linked on the current listing; file names found in the Internet Archive index of the blog uploads folder.",
+        "Title blocks are wrong: the Stage-1 sheet reads 'MODEL MANIA 2010 Phase 1', the Stage-2 sheet 'MODEL MANIA 2000 Phase 1, SHEET 2 OF 2'."
+      ]
+    },
+    {
+      "year": 2001,
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2001-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2001-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=vbI9UImoXME"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": ["Phase 2 has no instruction text; the changes are only drawn."]
+    },
+    {
+      "year": 2002,
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2002-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2002-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=p4aZb8AkZT8"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": [
+        "Template title block says 'DIMENSIONS ARE IN INCHES', but the notes ('3MM FILLETS') and values are millimetres.",
+        "Phase 2 asks for 3 additional configurations (B, C, D)."
+      ]
+    },
+    {
+      "year": 2003,
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2003-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2003-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=ynUMiKGIJ_4"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": ["Template title block says 'DIMENSIONS ARE IN INCHES', but the notes ('ALL FILLETS R3 MM', '6MM SHCS') are millimetres."]
+    },
+    {
+      "year": 2004,
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2004-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2004-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=gS_SIhvUdnw"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": ["Phase 2 has no instruction text; the changes are only drawn."]
+    },
+    {
+      "year": 2005,
+      "title": "HANDLE",
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2005-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2005-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=OKgWcBTxD5I"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2006,
+      "title": "KNOB",
+      "status": "partial",
+      "status_reason": "No material on the drawing and no published answer.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2006-Phase-12.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2006-Phase-22.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=xJGzpIb4jBM"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2007,
+      "title": "OFFSET LINK",
+      "status": "partial",
+      "status_reason": "No material on the drawing (video: 'Material <not specified>'), so no mass answer exists in any reachable source.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": null,
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2007-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2007-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=DGHHejPmjIs"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2008,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown in the solution video; Phase 2 asks for the factor of safety of both configurations, not a mass.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "AISI 1020", "density": {"value": 7900, "unit": "kg/m^3", "source": "SOLIDWORKS library value shown in the material dialog of the solution video (not read digit by digit)"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2008-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2008-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=bpREvDAYc3w"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "factor_of_safety", "config": "Default (Phase 1 geometry)", "value": 4.4364, "provenance": "official", "source": "https://www.youtube.com/watch?v=bpREvDAYc3w", "where": "~12:21, study '-Default-'"},
+          {"quantity": "factor_of_safety", "config": "PHASE 2", "value": 2.8383, "provenance": "official", "source": "https://www.youtube.com/watch?v=bpREvDAYc3w", "where": "~11:09, study '-PHASE 2-'"}
+        ]
+      },
+      "disagreements": [],
+      "notes": ["Title block: 'WEIGHT: YOU TELL ME'."]
+    },
+    {
+      "year": 2009,
+      "status": "partial",
+      "status_reason": "Phase 1 mass is official; Phase 2 changes no geometry and asks for factor of safety and deflection, not a mass.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Aluminum 6061-T6 (SS)", "density": {"value": 2.7, "unit": "g/cm^3", "source": "ratio of the official mass and volume in the solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2009-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2009-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=0vsrjDTnaAM"]
+      },
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 228.56, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=0vsrjDTnaAM", "where": "Mass Properties dialog, ~9:48"},
+          {"quantity": "volume", "value": 84650.17, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=0vsrjDTnaAM", "where": "Mass Properties dialog, ~9:48"}
+        ],
+        "phase2": []
+      },
+      "other_answers": {
+        "phase1": [{"quantity": "surface_area", "value": 29696.66, "unit": "mm^2", "provenance": "official", "source": "https://www.youtube.com/watch?v=0vsrjDTnaAM", "where": "~9:48"}],
+        "phase2": [
+          {"quantity": "factor_of_safety", "value": 4.03055, "provenance": "official", "source": "https://www.youtube.com/watch?v=0vsrjDTnaAM", "where": "~12:12"},
+          {"quantity": "max_displacement", "value": 0.318, "unit": "mm", "provenance": "official", "source": "https://www.youtube.com/watch?v=0vsrjDTnaAM", "where": "~12:45, URES legend max"}
+        ]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2010,
+      "title": "SWING ARM",
+      "status": "partial",
+      "status_reason": "Phase 1 mass is official; Phase 2 asks for factor of safety and deflection, no Phase 2 mass is published.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "AISI 1020", "density": {"value": 7.9, "unit": "g/cm^3", "source": "ratio of the official mass and volume in the solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2010-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2010-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=MA6YRUXGnb4"],
+        "solution_models": [
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2010-Phase-1.zip",
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2010-Phase-2.zip"
+        ]
+      },
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 318.63, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=MA6YRUXGnb4", "where": "Mass Properties dialog, ~9:39"},
+          {"quantity": "volume", "value": 40332.28, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=MA6YRUXGnb4", "where": "Mass Properties dialog, ~9:39"}
+        ],
+        "phase2": []
+      },
+      "other_answers": {
+        "phase1": [{"quantity": "surface_area", "value": 16676.89, "unit": "mm^2", "provenance": "official", "source": "https://www.youtube.com/watch?v=MA6YRUXGnb4", "where": "~9:39"}],
+        "phase2": [
+          {"quantity": "factor_of_safety", "value": 2.36047, "provenance": "official", "source": "https://www.youtube.com/watch?v=MA6YRUXGnb4", "where": "~15:00"},
+          {"quantity": "max_displacement", "value": 0.1896, "unit": "mm", "provenance": "official", "source": "https://www.youtube.com/watch?v=MA6YRUXGnb4", "where": "~15:40, URES legend max"}
+        ]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2011,
+      "title": "PIPE CONNECTOR",
+      "status": "partial",
+      "status_reason": "Phase 1 mass is official; Phase 2 asks for the factor of safety, no Phase 2 mass is published.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "AISI 1020", "density": {"value": 7.9, "unit": "g/cm^3", "source": "ratio of the official mass and volume in the solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2011-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2011-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=nq2P4OBXN3s"],
+        "solution_models": [
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2011-Phase-1.zip",
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2011-Phase-2.zip"
+        ]
+      },
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 232.62, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=nq2P4OBXN3s", "where": "Mass Properties dialog, ~4:57"},
+          {"quantity": "volume", "value": 29445.03, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=nq2P4OBXN3s", "where": "Mass Properties dialog, ~4:57"}
+        ],
+        "phase2": []
+      },
+      "other_answers": {
+        "phase1": [{"quantity": "surface_area", "value": 19175.38, "unit": "mm^2", "provenance": "official", "source": "https://www.youtube.com/watch?v=nq2P4OBXN3s", "where": "~4:57"}],
+        "phase2": [{"quantity": "factor_of_safety", "value": 2.76219, "provenance": "official", "source": "https://www.youtube.com/watch?v=nq2P4OBXN3s", "where": "~12:32"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2012,
+      "title": "LEVER",
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown in the solution video; Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2012-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2012-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=gcTEHxb4CAQ"],
+        "solution_models": [
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2012-Phase-1.zip",
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2012-Phase-2.zip"
+        ]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 2.43883, "provenance": "official", "source": "https://www.youtube.com/watch?v=gcTEHxb4CAQ", "where": "~14:12"}]
+      },
+      "disagreements": [],
+      "notes": ["Material is not printed on the drawing; the solution video uses Plain Carbon Steel."]
+    },
+    {
+      "year": 2013,
+      "status": "partial",
+      "status_reason": "Phase 1 mass is official; Phase 2 asks for the factor of safety, no Phase 2 mass is published.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7.8, "unit": "g/cm^3", "source": "ratio of the official mass and volume in the solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2013-Phase-1-Drawing.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2013-Phase-2-Drawing.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=FWJk5K75888"],
+        "solution_models": [
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2013-Phase-1.zip",
+          "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2013-Phase-2.zip"
+        ]
+      },
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 193.34, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=FWJk5K75888", "where": "Mass Properties dialog, ~6:22"},
+          {"quantity": "volume", "value": 24787.49, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=FWJk5K75888", "where": "Mass Properties dialog, ~6:22"}
+        ],
+        "phase2": []
+      },
+      "other_answers": {
+        "phase1": [{"quantity": "surface_area", "value": 14956.46, "unit": "mm^2", "provenance": "official", "source": "https://www.youtube.com/watch?v=FWJk5K75888", "where": "~6:22"}],
+        "phase2": [{"quantity": "factor_of_safety", "value": 3.09189, "provenance": "official", "source": "https://www.youtube.com/watch?v=FWJk5K75888", "where": "~12:40"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2014,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "material dialog in the solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2014-Phase-1-Drawing.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2014-Phase-2-Drawing.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=7_foeo0496s"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 3.51128, "provenance": "official", "source": "https://www.youtube.com/watch?v=7_foeo0496s", "where": "SimulationXpress screen ~11:24"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2015,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "AISI 1020", "density": null},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2015-Phase-1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2015-Phase-2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=aaG6NbsAni8"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 4.3, "provenance": "official", "source": "https://www.youtube.com/watch?v=aaG6NbsAni8", "where": "~20:45, plot 'Min FOS = 4.3'; spoken '4.26'"}]
+      },
+      "disagreements": [],
+      "notes": ["Factor of safety: the plot shows 4.3, the narration says 4.26 (same result, rounded).", "Both drawings carry the title block 'MODEL MANIA 2014' (dated 1-7-14); the official 2015 solution video models this part, so the title block is stale."]
+    },
+    {
+      "year": 2016,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://web.archive.org/web/20220203171235/https://blogs.solidworks.com/tech/2022/02/23-years-of-model-mania.html"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/MM2016-Phase1.png", "file": "phase1.png"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/MM2016-Phase2.png", "file": "phase2.png"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=bGOE_f-AFfA"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 5.08262, "provenance": "official", "source": "https://www.youtube.com/watch?v=bGOE_f-AFfA", "where": "SimulationXpress ~22:57"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2017,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania%C2%AB-2017-Phase1.jpg", "file": "phase1.jpg"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania%C2%AB-2017-Phase2.jpg", "file": "phase2.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=k2l0YXUR6Gs"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 2.8, "provenance": "official", "source": "https://www.youtube.com/watch?v=k2l0YXUR6Gs", "where": "~5:13, 'Min FOS = 2.8'"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2018,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://web.archive.org/web/20220203171235/https://blogs.solidworks.com/tech/2022/02/23-years-of-model-mania.html"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania%C2%AB-2018-p1.png", "file": "phase1.png"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania%C2%AB-2018-p2.png", "file": "phase2.png"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=igU9xOsRC0w"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 2.8, "provenance": "official", "source": "https://www.youtube.com/watch?v=igU9xOsRC0w", "where": "~6:16, 'Min FOS = 2.8'"}]
+      },
+      "disagreements": [],
+      "notes": ["Drawings are 6600 x 5100 px."]
+    },
+    {
+      "year": 2019,
+      "status": "partial",
+      "status_reason": "Phase 1 mass is official; Phase 2 asks for the factor of safety, no Phase 2 mass is published.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7.8, "unit": "g/cm^3", "source": "ratio of the official mass and volume in the solution video"}},
+      "sources": {
+        "pages": ["https://web.archive.org/web/20220203171235/https://blogs.solidworks.com/tech/2022/02/23-years-of-model-mania.html"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2019-Phase1-drawing.png", "file": "phase1.png"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2019-Phase2-drawing.png", "file": "phase2.png"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=3IUw66x3nsA"]
+      },
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 131.14, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=3IUw66x3nsA", "where": "Mass Properties dialog ~12:22; also spoken"},
+          {"quantity": "volume", "value": 16812.77, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=3IUw66x3nsA", "where": "Mass Properties dialog ~12:22"}
+        ],
+        "phase2": []
+      },
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 3.9, "provenance": "official", "source": "https://www.youtube.com/watch?v=3IUw66x3nsA", "where": "~20:30, 'Min FOS = 3.9'"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2020,
+      "status": "partial",
+      "status_reason": "Phase 1 mass not shown in the solution video (no narration, no captions); Phase 2 asks for the factor of safety.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://web.archive.org/web/20220203171235/https://blogs.solidworks.com/tech/2022/02/23-years-of-model-mania.html"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2020-Phase1-drawing.png", "file": "phase1.png"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2020-Phase2-drawing.png", "file": "phase2.png"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=a_O9pxy-7PU"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [],
+        "phase2": [{"quantity": "factor_of_safety", "value": 3.1, "provenance": "official", "source": "https://www.youtube.com/watch?v=a_O9pxy-7PU", "where": "~8:20, 'Min FOS = 3.1'"}]
+      },
+      "disagreements": [],
+      "notes": []
+    },
+    {
+      "year": 2021,
+      "status": "partial",
+      "status_reason": "Virtual event, single phase: asks only for the factor of safety (no mass). No official answer found in text.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania-2021.jpg", "file": "phase1.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=qWKEk5rGo-4"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [{"quantity": "factor_of_safety", "value": 3.3, "provenance": "community", "source": "https://kirillknyshev.webflow.io/work/model-mania", "where": "personal page, says it matched the solution video"}],
+        "phase2": []
+      },
+      "disagreements": [],
+      "notes": ["No Phase 2 in this year."]
+    },
+    {
+      "year": 2022,
+      "status": "partial",
+      "status_reason": "Virtual event, single phase: asks mass in grams and factor of safety; the official mass is not found in text (only in the solution video).",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania%C2%AE-2022-FINAL.jpg", "file": "phase1.jpg"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=2nJeZwyj4b0"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "other_answers": {
+        "phase1": [{"quantity": "factor_of_safety", "value": 2.5, "provenance": "community", "source": "https://kirillknyshev.webflow.io/work/model-mania", "where": "second-hand report of the official video"}],
+        "phase2": []
+      },
+      "disagreements": [],
+      "notes": [
+        "No Phase 2 in this year.",
+        "Rejected values: 128.27 g / FOS 1.91738 on GrabCAD belong to a different part (hand-held fan)."
+      ]
+    },
+    {
+      "year": 2023,
+      "status": "partial",
+      "status_reason": "Drawings available; answers only in a 3DEXPERIENCE World livestream, not reached.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": "both", "url": "https://blog-assets.solidworks.com/uploads/2025/02/model-mania_-in-person-2023.pdf", "file": "drawing.pdf"}
+        ],
+        "solution_videos": ["https://www.youtube.com/live/1-0WZAooSt8?t=16862"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": ["One PDF: sheet 1 is Phase 1, sheet 2 is Phase 2."]
+    },
+    {
+      "year": 2024,
+      "status": "partial",
+      "status_reason": "Drawings available; answers only in the winners video, not reached.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": "both", "url": "https://blog-assets.solidworks.com/uploads/2025/02/model-mania-2024.pdf", "file": "drawing.pdf"}
+        ],
+        "solution_videos": ["https://www.youtube.com/watch?v=g-Ug-AsdfAI&t=2600s"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": [
+        "One PDF: sheet 1 is Phase 1, sheet 2 is Phase 2.",
+        "Alternative copy: https://blog-assets.solidworks.com/uploads/sites/4/Model-Mania%C2%AE-2024.pdf"
+      ]
+    },
+    {
+      "year": 2025,
+      "status": "partial",
+      "status_reason": "Drawings available; answers only in the solution video, not reached.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": null},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
+        "drawings": [
+          {"phase": 1, "url": "https://blog-assets.solidworks.com/uploads/2025/12/mm25-p1-1.pdf", "file": "phase1.pdf"},
+          {"phase": 2, "url": "https://blog-assets.solidworks.com/uploads/2025/12/mm25-p2.pdf", "file": "phase2.pdf"}
+        ],
+        "solution_videos": ["https://youtu.be/kMMrqlKi_zk"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": [
+        "The Phase 2 sheet leaves MATERIAL blank; Phase 1 states plain carbon steel.",
+        "Alternative Phase 2 copy: https://blog-assets.solidworks.com/uploads/sites/4/MM25-P2.pdf"
+      ]
+    },
+    {
+      "year": 2026,
+      "status": "partial",
+      "status_reason": "Drawings available; the overview blog has no answers in text; answers only in the solution video, not reached.",
+      "benchmark_ready": {"phase1": false, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
+      "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
+      "sources": {
+        "pages": ["https://blogs.solidworks.com/products/solidworks/model-mania-2026-overview-solution-and-winners"],
+        "drawings": [
+          {"phase": 1, "url": "https://drive.google.com/uc?export=download&id=1Q7JXWSTJqWnlJsebtujvK252uB5oX29m", "file": "phase1.pdf"},
+          {"phase": 2, "url": "https://drive.google.com/uc?export=download&id=1dbisu0Df2nNSBvWiqN-4jNT0qGtb-EGL", "file": "phase2.pdf"}
+        ],
+        "solution_videos": ["https://youtu.be/UrFIXB3230w"],
+        "solution_models": ["https://drive.google.com/drive/folders/1UFyjlNkza-fz5s-bGgeG_pTFG-Ny9v1Y"]
+      },
+      "answers": {"phase1": [], "phase2": []},
+      "disagreements": [],
+      "notes": [
+        "Official leaderboard tolerance for the mass: 1%.",
+        "Not the January 2026 livestream part (ABS PC, 25.0 g target), which is a separate event."
+      ]
+    }
+  ]
+}
