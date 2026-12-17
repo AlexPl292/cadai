@@ -744,12 +744,37 @@ impl Kernel for OcctKernel {
 
     fn revolve(
         &self,
-        _profile: &OcctShape,
-        _origin: [f64; 3],
-        _axis: [f64; 3],
-        _angle_deg: f64,
+        profile: &OcctShape,
+        origin: [f64; 3],
+        axis: [f64; 3],
+        angle_deg: f64,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T018: revolve")
+        let op = format!("revolve(origin {origin:?}, axis {axis:?}, angle {angle_deg:?})");
+        check_finite(&op, "origin", &origin)?;
+        check_finite(&op, "axis", &axis)?;
+        check_finite(&op, "angle", &[angle_deg])?;
+        if axis.iter().map(|c| c * c).sum::<f64>().sqrt() <= 1e-12 {
+            return Err(KernelError {
+                op,
+                message: "axis is a zero vector, so it has no direction. Give a non-zero axis, \
+                          e.g. [0, 0, 1] for the Z axis."
+                    .into(),
+            });
+        }
+        if angle_deg.abs() <= 1e-9 || angle_deg.abs() > 360.0 + 1e-9 {
+            return Err(KernelError {
+                op,
+                message: format!(
+                    "angle = {angle_deg} degrees is not valid. Give an angle with \
+                     0 < |angle| <= 360 (360 = full turn; negative turns the other way)."
+                ),
+            });
+        }
+        let rad = angle_deg.clamp(-360.0, 360.0).to_radians();
+        match ffi::bridge::revolve(profile.inner(), origin, axis, rad) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(op, e, "")),
+        }
     }
 }
 

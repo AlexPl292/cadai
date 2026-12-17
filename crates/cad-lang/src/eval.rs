@@ -1431,29 +1431,52 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                 };
                 let tool = self.prism(a, &face, &pl, span)?;
-                let cut = k
-                    .difference(&part, &tool)
-                    .map_err(|e| kernel_err(a.call, "`pocket`", e))?;
-                let volume =
-                    |s: &K::Shape| k.volume(s).map_err(|e| kernel_err(a.call, "`pocket`", e));
-                let (before, after) = (volume(&part)?, volume(&cut)?);
-                if before - after <= 1e-9 * before.abs().max(1.0) {
-                    return Err(err(
-                        a.call,
-                        format!(
-                            "`pocket` in `{}` removes nothing from {}: the extruded profile \
-                             does not overlap the part.",
-                            self.stmt,
-                            self.name_of(&part)
-                        ),
-                        "Check the profile position (`at=`, plane origin) and the cut \
-                         direction: a pocket cuts against the plane normal; a negative depth \
-                         cuts along it.",
-                    ));
-                }
-                Ok(Value::Shape(Rc::new(cut)))
+                self.cut_some(
+                    a,
+                    &part,
+                    &tool,
+                    "the extruded profile",
+                    "Check the profile position (`at=`, plane origin) and the cut \
+                     direction: a pocket cuts against the plane normal; a negative depth \
+                     cuts along it.",
+                )
             }
-            Op::Revolve | Op::Revolution | Op::Groove => todo!("T018: revolve"),
+            Op::Revolve | Op::Revolution | Op::Groove => {
+                let (base, i) = if op == Op::Revolve {
+                    (None, 0)
+                } else {
+                    (Some(a.shape(0)?), 1)
+                };
+                let (face, _) = a.profile(i)?;
+                let (angle, axis, origin) = (a.num(i + 1)?, a.vec3(i + 2)?, a.vec3(i + 3)?);
+                let tool = k
+                    .revolve(&face, origin, axis, angle)
+                    .and_then(|s| k.tagged(&s, &self.stmt))
+                    .map_err(|e| {
+                        err(
+                            a.call,
+                            format!("`{fname}` in `{}` failed: {e}", self.stmt),
+                            "The axis (`axis=` direction through `origin=`) must lie in the \
+                             profile plane, and the profile must stay on one side of it. For a \
+                             turned part, draw half of its cross-section on XZ (local x = \
+                             radius, local y = height) and revolve about Z; for a plane moved \
+                             with `offset`, move `origin=` by the same distance. Angle: \
+                             0 < |angle| <= 360.",
+                        )
+                    })?;
+                match (op, base) {
+                    (Op::Groove, Some(part)) => self.cut_some(
+                        a,
+                        &part,
+                        &tool,
+                        "the revolved profile",
+                        "Check the profile position: it must overlap the part's material \
+                         when turned about the axis (radius = distance from the axis).",
+                    ),
+                    (_, Some(part)) => shape(k.union(&part, &tool)),
+                    (_, None) => Ok(Value::Shape(Rc::new(tool))),
+                }
+            }
             Op::Sqrt => {
                 let x = a.num(0)?;
                 if x < 0.0 {
@@ -1473,6 +1496,38 @@ impl<K: Kernel> Ev<'_, K> {
 }
 
 impl<K: Kernel> Ev<'_, K> {
+    /// `part − tool`; an error if that removes nothing. `tool_desc` names the tool in the
+    /// message.
+    fn cut_some(
+        &self,
+        a: &Args<K::Shape>,
+        part: &Rc<K::Shape>,
+        tool: &K::Shape,
+        tool_desc: &str,
+        hint: &str,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let what = format!("`{}`", a.b.names[0]);
+        let cut = k
+            .difference(part, tool)
+            .map_err(|e| kernel_err(a.call, &what, e))?;
+        let volume = |s: &K::Shape| k.volume(s).map_err(|e| kernel_err(a.call, &what, e));
+        let (before, after) = (volume(part)?, volume(&cut)?);
+        if before - after <= 1e-9 * before.abs().max(1.0) {
+            return Err(err(
+                a.call,
+                format!(
+                    "{what} in `{}` removes nothing from {}: {tool_desc} does not overlap the \
+                     part.",
+                    self.stmt,
+                    self.name_of(part)
+                ),
+                hint,
+            ));
+        }
+        Ok(Value::Shape(Rc::new(cut)))
+    }
+
     /// Wraps a built profile face, or reports why the profile is invalid.
     fn profile(
         &self,

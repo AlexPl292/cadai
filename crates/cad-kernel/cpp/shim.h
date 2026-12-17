@@ -77,5 +77,12 @@ std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
 // Prism of a planar face along (dx, dy, dz).
 std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
                                double dz);
+// Solid of revolution of a planar face about the axis through `origin` along
+// `axis` (unit length not required). Rejects an axis outside the profile plane
+// and a profile that crosses the axis. The caller checks the inputs are finite,
+// the axis non-zero and the angle in range.
+std::unique_ptr<Shape> revolve(const Shape &profile,
+                               std::array<double, 3> origin,
+                               std::array<double, 3> axis, double angle_rad);
 
 } // namespace cadai

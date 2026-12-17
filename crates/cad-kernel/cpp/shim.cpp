@@ -25,6 +25,7 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepCheck_Wire.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
 #include <ElSLib.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <gp_Ax2.hxx>
@@ -716,6 +717,76 @@ std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
     }
     BRepPrimAPI_MakePrism mk(face, v);
     return build(mk, "BRepPrimAPI_MakePrism");
+  });
+}
+
+std::unique_ptr<Shape> revolve(const Shape &profile,
+                               std::array<double, 3> origin,
+                               std::array<double, 3> axis, double angle_rad) {
+  return guarded([&] {
+    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+      throw UserError("the shape is not a profile (a planar face); revolve "
+                      "takes a profile such as rect, circle or polygon.");
+    }
+    const TopoDS_Face &face = TopoDS::Face(profile.shape);
+    BRepAdaptor_Surface surf(face);
+    if (surf.GetType() != GeomAbs_Plane) {
+      throw UserError("the profile is not planar; revolve takes a planar "
+                      "profile.");
+    }
+    const gp_Pln pln = surf.Plane();
+    const gp_Dir n = pln.Axis().Direction();
+    const gp_Pnt o(origin[0], origin[1], origin[2]);
+    const gp_Dir d(axis[0], axis[1], axis[2]);
+
+    Bnd_Box box;
+    BRepBndLib::Add(face, box);
+    const double tol = 1e-7 * std::max(1.0, std::sqrt(box.SquareExtent()));
+
+    if (std::abs(d.Dot(n)) > 1e-9) {
+      std::ostringstream msg;
+      msg << "the revolve axis direction (" << d.X() << ", " << d.Y() << ", "
+          << d.Z() << ") is not parallel to the profile plane (normal ("
+          << n.X() << ", " << n.Y() << ", " << n.Z()
+          << ")). The axis must lie in the plane of the profile.";
+      throw UserError(msg.str());
+    }
+    const double off = pln.Distance(o);
+    if (off > tol) {
+      // Projection of the origin onto the plane.
+      const double h = gp_Vec(pln.Location(), o).Dot(gp_Vec(n));
+      const gp_Pnt on = o.Translated(gp_Vec(n) * -h);
+      std::ostringstream msg;
+      msg << "the revolve axis origin (" << o.X() << ", " << o.Y() << ", "
+          << o.Z() << ") is " << off
+          << " from the profile plane, so the axis does not lie in it. Move "
+             "the axis origin onto the plane, e.g. origin = ("
+          << on.X() << ", " << on.Y() << ", " << on.Z() << ").";
+      throw UserError(msg.str());
+    }
+
+    // Signed distances of the profile from the axis, measured in its plane:
+    // the y range of the face in a frame with x = axis and z = plane normal.
+    gp_Trsf to_axis;
+    to_axis.SetTransformation(gp_Ax3(o, n, d));
+    const TopoDS_Shape local =
+        BRepBuilderAPI_Transform(face, to_axis, Standard_True).Shape();
+    Bnd_Box tight;
+    BRepBndLib::AddOptimal(local, tight, Standard_False, Standard_False);
+    double xmin, ymin, zmin, xmax, ymax, zmax;
+    tight.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+    if (ymin < -tol && ymax > tol) {
+      std::ostringstream msg;
+      msg << "the profile crosses the revolve axis: it reaches " << -ymin
+          << " to one side of the axis and " << ymax
+          << " to the other, so the revolved solid would pass through "
+             "itself. Keep the profile on one side of the axis (touching it "
+             "is fine).";
+      throw UserError(msg.str());
+    }
+
+    BRepPrimAPI_MakeRevol mk(face, gp_Ax1(o, d), angle_rad);
+    return build(mk, "BRepPrimAPI_MakeRevol");
   });
 }
 

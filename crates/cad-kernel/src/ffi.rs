@@ -115,6 +115,14 @@ pub(crate) mod bridge {
         ) -> Result<UniquePtr<Shape>>;
         /// Prism of a planar face along the vector.
         fn extrude(profile: &Shape, dx: f64, dy: f64, dz: f64) -> Result<UniquePtr<Shape>>;
+        /// Solid of revolution of a planar face; errors when the axis is off the profile
+        /// plane or the profile crosses it.
+        fn revolve(
+            profile: &Shape,
+            origin: [f64; 3],
+            axis: [f64; 3],
+            angle_rad: f64,
+        ) -> Result<UniquePtr<Shape>>;
     }
 }
 

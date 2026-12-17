@@ -67,6 +67,13 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      pocket(part, profile, [depth], through=false, symmetric=false)  [cut_extrude]
        part - extrude against the plane normal (into the material under a top-face sketch);
        through=true cuts through the whole part; give a depth or through=true, not both.
+   Revolve (the new solid and its faces get the statement name as tag):
+     revolve(profile, angle=360, axis=Z, origin=[0, 0, 0])  [lathe]   turn about the axis
+       (global vectors; right-hand rule; 0 < |angle| <= 360). The axis must lie in the
+       profile plane and the profile must not cross it (touching is fine): for a turned
+       part draw half the cross-section on XZ (local x = radius, y = height), revolve about Z.
+     revolution(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_add]  part + revolve
+     groove(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_cut]  part - revolve
    Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error

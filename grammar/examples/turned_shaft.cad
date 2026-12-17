@@ -1,0 +1,4 @@
+# Stepped shaft turned about Z: r 20 for z 0..10, r 12 for z 10..40.
+# A 90° V-groove 3 deep at z 23 in the r 12 step; its profile reaches into the air (r 13).
+body = revolve(polygon([[0, 0], [20, 0], [20, 10], [12, 10], [12, 40], [0, 40]], plane=XZ))
+result = body.groove(polygon([[13, 19], [9, 23], [13, 27]], plane=XZ))
