@@ -27,7 +27,7 @@ pub fn write_stl(mesh: &Mesh, path: &Path) -> Result<(), KernelError> {
         }
         out.extend_from_slice(&0u16.to_le_bytes());
     }
-    write(&op, path, &out)
+    write_file(&op, path, &out)
 }
 
 /// Writes `mesh` as GLB: one mesh with one primitive (positions and indices). Positions stay
@@ -99,7 +99,7 @@ pub fn write_glb(mesh: &Mesh, path: &Path) -> Result<(), KernelError> {
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(&0x004E_4942u32.to_le_bytes()); // "BIN\0"
     out.extend_from_slice(&bin);
-    write(&op, path, &out)
+    write_file(&op, path, &out)
 }
 
 fn non_empty(op: &str, mesh: &Mesh) -> Result<(), KernelError> {
@@ -149,7 +149,7 @@ fn unit_normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
     }
 }
 
-fn write(op: &str, path: &Path, bytes: &[u8]) -> Result<(), KernelError> {
+pub(crate) fn write_file(op: &str, path: &Path, bytes: &[u8]) -> Result<(), KernelError> {
     std::fs::write(path, bytes).map_err(|e| KernelError {
         op: op.into(),
         message: format!(
