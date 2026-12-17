@@ -144,3 +144,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Decisions: CadQuery `workplane()` defaults — origin = global origin projected onto the face, x_dir = Z × n (X on horizontal faces). Rejected build123d `Plane(face)` (centroid origin, parametrization-dependent x axis).
 - test-fix f773aa2 proof: the check expected the "more than one face" error at column 5 (`b` of `b.faces("|Z")`). The parser places a method-call expression at its method name (`parser.rs`, `ExprKind::Method` gets the position of the name), as for every other selection error, so the selection is at column 7. The intent — the error points at the selection, not at `.plane()` — is unchanged.
 - Lessons / workflow changes: none; the phases fit. Position checks must follow the parser's position convention (method call = method name).
+
+## 2026-12-17 T021 Disjoint union and pad give a clear error — done
+- Selection: T008 and T021 both had priority 8. T021 first: small correctness fix, and its rule (one part = one connected solid) is input for T008's observation.
+- Built: `fuse_connected` in `cad-lang`: `union`/`+`/`pad`/`revolution` reject a result with more solids than either operand; rule in `grammar/cad.ebnf`.
+- Checks: 8 (7 red on the test commit, 1 face-touching guard that passes by design); provenance analytic.
+- Gate: green, evals 12/12 unchanged.
+- Review: 1 minor: a part already split by a cut passes a later union that touches one piece. Root cause is `difference`, out of scope → T022.
+- Decisions: error instead of a multi-solid result; edge/point contact counts as not touching.
+- Lessons / workflow changes: none; the phases fit. One two-line fix used `sed -i`; the Edit tool is the rule.
