@@ -11,6 +11,15 @@ use serde_json::Value;
 pub mod mania_inputs;
 pub mod usage;
 
+pub fn publish_reports(
+    _root: &Path,
+    _dir: &Path,
+    _date: &str,
+    _rows: &[Value],
+) -> Result<(), String> {
+    todo!()
+}
+
 /// Score a trusted benchmark_jobs entry on the host, outside the agent workspace.
 pub fn session_report(
     root: &Path,
