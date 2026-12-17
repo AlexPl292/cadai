@@ -81,6 +81,19 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Profiles (2D, points [x, y] in plane coordinates; plane=XY by default):
      rect(w, h, plane=XY, center=false)  [rectangle]   corner at the plane origin
      circle(r, at=[0, 0], plane=XY)      [disk]
+     slot(length, width, at=[0, 0], angle=0, plane=XY)  [slot_overall]   slot with round
+       ends: `length` end to end, `width` = diameter of the ends, centred at `at`, long axis
+       turned `angle` degrees from local x. slot(20, 8) is 20 × 8.
+     slot_center(distance, width, at=[0, 0], angle=0, plane=XY)  [slot_center_to_center]
+       the same slot given by the distance between the centres of its ends:
+       slot_center(12, 8) = slot(20, 8). Counterbored slot: pocket slot_center(8, 6.6)
+       through, then slot_center(8, 11) 6 deep, same `at`.
+     regular_polygon(diameter, sides, at=[0, 0], angle=0, across_flats=false, plane=XY)
+       [ngon]   regular polygon centred at `at`; `diameter` through the corners, or across
+       the flats with across_flats=true; one corner on local x (turned by `angle`).
+       Hex pocket: regular_polygon(11, 6, at=[15, 15], plane=top). `sides` has no default.
+       Error if a size is not positive, the slot length is not larger than its width, or
+       `sides` is not a whole number from 3 to 1000.
      polygon(points, plane=XY)           [poly]    straight sides, closed automatically
      polyline(points, plane=XY)          [path]    points and arc(through, to) items; must end
                                                    at its first point

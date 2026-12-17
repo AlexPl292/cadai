@@ -277,6 +277,11 @@ const ANGLE: Param = p(
     Kind::Num,
     Default::Num(0.0),
 );
+/// Smallest size of a built-in profile (slot width and centre distance, polygon side):
+/// shorter edges are below what the kernel resolves.
+const MIN_SIZE: f64 = 1e-6;
+/// Most sides of `regular_polygon`; more only slows the kernel down (use `circle`).
+const MAX_SIDES: usize = 1000;
 const PATTERN_COUNT: Param = p(&["count", "n", "copies", "number"], Kind::Num, REQ);
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
@@ -1901,8 +1906,115 @@ impl<K: Kernel> Ev<'_, K> {
                 let (r, at, pl) = (a.num(0)?, a.vec2(1)?, a.plane(2)?);
                 self.profile(a, pl, k.make_circle_profile(&pl, at, r))
             }
-            Op::Slot | Op::SlotCenter => todo!("T060 slot"),
-            Op::RegularPolygon => todo!("T060 regular_polygon"),
+            Op::Slot | Op::SlotCenter => {
+                let (size, w) = (a.num(0)?, a.num(1)?);
+                let (at, angle, pl) = (a.vec2(2)?, a.num(3)?, a.plane(4)?);
+                let arg_pos = |i: usize| a.slot(i).map_or(a.call, |s| s.1);
+                if !(w.is_finite() && w > MIN_SIZE) {
+                    return Err(err(
+                        arg_pos(1),
+                        format!(
+                            "`{fname}` width = {w} is not a positive size (at least \
+                             {MIN_SIZE})."
+                        ),
+                        "Give the slot width (the diameter of its round ends) as a positive \
+                         number, e.g. `slot(20, 8)`.",
+                    ));
+                }
+                let dist = if op == Op::Slot { size - w } else { size };
+                if !(size.is_finite() && dist > MIN_SIZE) {
+                    let message = if op == Op::Slot {
+                        format!(
+                            "`{fname}` length = {size} is not longer than the width {w} (by \
+                             at least {MIN_SIZE}); the length is the overall length, end to \
+                             end."
+                        )
+                    } else {
+                        format!(
+                            "`{fname}` distance = {size} is not positive (at least \
+                             {MIN_SIZE}); it is the distance between the centres of the two \
+                             round ends."
+                        )
+                    };
+                    return Err(err(
+                        arg_pos(0),
+                        message,
+                        "Give an overall length larger than the width (`slot(20, 8)`), or \
+                         the centre distance with `slot_center(12, 8)`; for a round hole \
+                         use `circle`.",
+                    ));
+                }
+                let (s, c) = sin_cos_deg(angle);
+                let (h, r) = (dist / 2.0, w / 2.0);
+                // Point at `along` on the slot axis and `across` to its left.
+                let pt = |along: f64, across: f64| {
+                    [
+                        at[0] + along * c - across * s,
+                        at[1] + along * s + across * c,
+                    ]
+                };
+                let segs = [
+                    Segment::Line(pt(h, -r)),
+                    Segment::Arc {
+                        through: pt(h + r, 0.0),
+                        to: pt(h, r),
+                    },
+                    Segment::Line(pt(-h, r)),
+                    Segment::Arc {
+                        through: pt(-h - r, 0.0),
+                        to: pt(-h, -r),
+                    },
+                ];
+                self.profile(a, pl, k.make_profile(&pl, pt(-h, -r), &segs))
+            }
+            Op::RegularPolygon => {
+                let (d, n) = (a.num(0)?, a.num(1)?);
+                let (at, angle, flats, pl) = (a.vec2(2)?, a.num(3)?, a.bool(4)?, a.plane(5)?);
+                let arg_pos = |i: usize| a.slot(i).map_or(a.call, |s| s.1);
+                if !(n.is_finite() && (3.0..=MAX_SIDES as f64).contains(&n) && n.fract() == 0.0) {
+                    return Err(err(
+                        arg_pos(1),
+                        format!(
+                            "`{fname}` sides = {n} is not a whole number from 3 to \
+                             {MAX_SIDES}."
+                        ),
+                        "Give the number of sides as a whole number, e.g. \
+                         `regular_polygon(11, 6)` for a hexagon; for a round shape use \
+                         `circle`.",
+                    ));
+                }
+                let n = n as usize;
+                let half_step = 180.0 / n as f64;
+                let r = if flats {
+                    d / 2.0 / half_step.to_radians().cos()
+                } else {
+                    d / 2.0
+                };
+                // Each side must be longer than the kernel can resolve.
+                if !(d.is_finite() && 2.0 * r * half_step.to_radians().sin() > MIN_SIZE) {
+                    return Err(err(
+                        arg_pos(0),
+                        format!(
+                            "`{fname}` diameter = {d} is not a positive size, or its sides \
+                             are shorter than {MIN_SIZE}."
+                        ),
+                        "Give the diameter through the corners, or the distance across flats \
+                         with `across_flats=true`, as a positive number.",
+                    ));
+                }
+                let pts: Vec<[f64; 2]> = (0..n)
+                    .map(|i| {
+                        let (s, c) = sin_cos_deg(angle + 2.0 * half_step * i as f64);
+                        [at[0] + r * c, at[1] + r * s]
+                    })
+                    .collect();
+                let segs: Vec<Segment> = pts[1..]
+                    .iter()
+                    .chain(std::iter::once(&pts[0]))
+                    .map(|&q| Segment::Line(q))
+                    .collect();
+                self.profile(a, pl, k.make_profile(&pl, pts[0], &segs))
+            }
             Op::Polygon | Op::Polyline => {
                 let pl = a.plane(1)?;
                 let (start, segs) = a.path(0, op == Op::Polyline)?;
