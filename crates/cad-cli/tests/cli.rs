@@ -332,6 +332,22 @@ fn spec_and_skill_describe_mirror_and_patterns() {
     );
 }
 
+/// T058: the reference and the modeling skill name profile booleans and `fillet2d`.
+#[test]
+fn spec_and_skill_describe_profile_booleans_and_fillet2d() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for text in ["fillet2d(", "profile + profile"] {
+        assert!(spec.contains(text), "spec lacks {text}");
+        assert!(skill.contains(text), "cadai-modeling skill lacks {text}");
+    }
+}
+
 /// T057: the reference and the modeling skill name `outline` and `offset2d`.
 #[test]
 fn spec_and_skill_describe_outline_and_offset2d() {

@@ -90,6 +90,8 @@ enum Kind {
     Profile,
     /// A list of 2D points (and arcs, for `polyline`).
     Points,
+    /// A 2D point `[x, y]` or a list of them.
+    Points2,
     /// A string like `"arc"`.
     Str,
 }
@@ -181,6 +183,7 @@ enum Op {
     Outline,
     Offset2d,
     Inset,
+    Fillet2d,
     Extrude,
     Pad,
     Pocket,
@@ -475,6 +478,19 @@ const BUILTINS: &[Builtin] = &[
         names: &["inset"],
         params: &[PROFILE, OFFSET_DISTANCE, OFFSET_KIND],
         op: Op::Inset,
+    },
+    Builtin {
+        names: &["fillet2d", "fillet_2d", "sketch_fillet", "round_corners"],
+        params: &[
+            PROFILE,
+            p(&["radius", "r"], Kind::Num, REQ),
+            p(
+                &["at", "corners", "corner", "points"],
+                Kind::Points2,
+                Default::Absent,
+            ),
+        ],
+        op: Op::Fillet2d,
     },
     Builtin {
         names: &["extrude", "extruded", "prism"],
@@ -1051,6 +1067,9 @@ impl<K: Kernel> Ev<'_, K> {
             (BinOp::Div, Value::Vector(v), Value::Num(s)) => {
                 vector(v.iter().map(|c| c / s).collect())
             }
+            (BinOp::Add | BinOp::Sub | BinOp::And, Value::Profile(..), Value::Profile(..)) => {
+                todo!("T058 profile booleans")
+            }
             (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
                 self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
             }
@@ -1310,11 +1329,29 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             }
             let number = match &recv {
-                Some((v, _)) => !matches!(v, Value::Shape(_) | Value::Selection(..)),
+                Some((v, _)) => !matches!(
+                    v,
+                    Value::Shape(_) | Value::Selection(..) | Value::Profile(..)
+                ),
                 None => args.iter().any(|a| a.keyword.as_deref() == Some("x")),
             };
-            if number {
+            if matches!(recv, Some((Value::Profile(..), _))) {
+                BUILTINS.iter().find(|b| matches!(b.op, Op::Fillet2d))
+            } else if number {
                 BUILTINS.iter().find(|b| matches!(b.op, Op::Round))
+            } else {
+                find_builtin(name)
+            }
+        } else if matches!(lower.as_str(), "fillet" | "rounded" | "filleted") {
+            // `fillet` of a profile rounds its corners in 2D.
+            if recv.is_none() {
+                if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
+                    recv = Some((self.eval(&first.value)?, first.pos));
+                    args = &args[1..];
+                }
+            }
+            if matches!(recv, Some((Value::Profile(..), _))) {
+                BUILTINS.iter().find(|b| matches!(b.op, Op::Fillet2d))
             } else {
                 find_builtin(name)
             }
@@ -1763,6 +1800,7 @@ impl<K: Kernel> Ev<'_, K> {
                 })?;
                 Ok(Value::Profile(Rc::new(face), pl))
             }
+            Op::Fillet2d => todo!("T058 fillet2d"),
             Op::Offset2d | Op::Inset => {
                 let (face, pl) = a.profile(0)?;
                 let given = a.num(1)?;
@@ -2849,6 +2887,7 @@ impl<S> Args<S> {
                  or `polyline(...)`"
             }
             Kind::Points => "a list of 2D points like `[[0, 0], [10, 0], [0, 5]]`",
+            Kind::Points2 => "a 2D point like `[20, 20]` or a list of them",
             Kind::Str => "a string like `\"arc\"`",
         };
         err(

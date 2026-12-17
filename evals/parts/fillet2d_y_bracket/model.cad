@@ -1,0 +1,14 @@
+# Y bracket 8 thick (like ModelMania 2010 Phase 1): hub r 20 at the origin, three arms 16
+# wide at 90, 210 and 330 degrees to end bosses r 12 at distance 60. The outline is the 2D
+# union of circles and arm polygons; every corner of the outline is rounded r 4.
+d1 = [cos(90), sin(90)]
+n1 = [-sin(90), cos(90)]
+d2 = [cos(210), sin(210)]
+n2 = [-sin(210), cos(210)]
+d3 = [cos(330), sin(330)]
+n3 = [-sin(330), cos(330)]
+arm1 = polygon([n1 * 8, d1 * 60 + n1 * 8, d1 * 60 - n1 * 8, n1 * -8]) + circle(12, at=d1 * 60)
+arm2 = polygon([n2 * 8, d2 * 60 + n2 * 8, d2 * 60 - n2 * 8, n2 * -8]) + circle(12, at=d2 * 60)
+arm3 = polygon([n3 * 8, d3 * 60 + n3 * 8, d3 * 60 - n3 * 8, n3 * -8]) + circle(12, at=d3 * 60)
+y = circle(20) + arm1 + arm2 + arm3
+result = extrude(y.fillet2d(4), 8)

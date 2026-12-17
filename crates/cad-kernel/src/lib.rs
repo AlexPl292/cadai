@@ -143,6 +143,14 @@ pub struct Plane {
     pub normal: [f64; 3],
 }
 
+/// A boolean of two profiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileOp {
+    Union,
+    Difference,
+    Intersection,
+}
+
 /// One piece of a profile path, in plane coordinates. Each piece starts where the previous
 /// one ends.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -286,6 +294,30 @@ pub trait Kernel {
         profile: &Self::Shape,
         distance: f64,
         round: bool,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Union, difference or intersection of two planar faces on one plane, merged into one
+    /// face (holes allowed) with the normal of `a`. A result with no area, or with several
+    /// separate regions, is an error.
+    fn profile_boolean(
+        &self,
+        a: &Self::Shape,
+        b: &Self::Shape,
+        op: ProfileOp,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Corners of the planar face `profile` in a fixed order: vertices where two edges meet
+    /// with a break in direction. Smooth joints and the seam of a circle are no corners.
+    fn profile_corners(&self, profile: &Self::Shape) -> Result<Vec<[f64; 3]>, KernelError>;
+
+    /// The planar face `profile` with the corners `corners` (indices into
+    /// [`Kernel::profile_corners`]) rounded with `radius`. A radius that does not fit an edge
+    /// is an error.
+    fn fillet_profile(
+        &self,
+        profile: &Self::Shape,
+        radius: f64,
+        corners: &[usize],
     ) -> Result<Self::Shape, KernelError>;
 
     /// Solid swept by the planar face `profile` along `vector`.
@@ -884,6 +916,28 @@ impl Kernel for OcctKernel {
                 "Try a smaller distance, or the other corner join.",
             )),
         }
+    }
+
+    fn profile_boolean(
+        &self,
+        _a: &OcctShape,
+        _b: &OcctShape,
+        _op: ProfileOp,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T058 profile_boolean")
+    }
+
+    fn profile_corners(&self, _profile: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
+        todo!("T058 profile_corners")
+    }
+
+    fn fillet_profile(
+        &self,
+        _profile: &OcctShape,
+        _radius: f64,
+        _corners: &[usize],
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T058 fillet_profile")
     }
 
     fn extrude(&self, profile: &OcctShape, vector: [f64; 3]) -> Result<OcctShape, KernelError> {

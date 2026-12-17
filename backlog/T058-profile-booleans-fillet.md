@@ -1,7 +1,7 @@
 ---
 id: T058
 title: Profile booleans and 2D corner fillets
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -33,5 +33,22 @@ a 2D fillet of profile corners let the agent write the outline from the drawing 
 - `cad spec` and the modeling skill mention them.
 
 ## Research
+- Booleans: `BRepAlgoAPI_Fuse/Cut/Common` on the two faces, then
+  `ShapeUpgrade_UnifySameDomain` merges the coplanar pieces and collinear edges into one face
+  (a plain fuse of faces keeps them split along the shared edges). Face count after unify:
+  1 → profile; 0 → "no area" error; >1 → "do not touch" (union) / "splits" (cut, common).
+  The result face is turned to the normal of the left operand; the result keeps its plane.
+- Same plane: normals parallel (either sign) and the origin of `b` on the plane of `a`
+  (tolerance 1e-7). Checked in the evaluator, error at the operator.
+- 2D fillet: `BRepFilletAPI_MakeFillet2d(face)` + `AddFillet(vertex, r)` (build123d
+  `fillet(vertices, r)` on a face uses the same class). Corners = vertices where two edges meet
+  with a tangent break (> 1e-6 rad); the seam vertex of a circle and a collinear joint are no
+  corners. A status other than `IsDone` → error ("radius too large for an edge").
+- `at=`: each point (plane coordinates) picks the nearest corner; a corner farther than
+  max(radius, 1) is an error that names the nearest corner. Points map to 3D through the plane.
+- `fillet` / `round` / `rounded` with a profile as first argument dispatch to `fillet2d`
+  (like `offset` → `offset2d`).
+- Rejected: `ChFi2d_FilletAPI` (works on two edges, not a face); merging with a 2D polygon
+  library (curves are arcs, OCCT already has them).
 
 ## Result
