@@ -1,0 +1,24 @@
+{
+  "provenance": "Owner's reference result (v3), built and printed outside cadai. External oracle; values are given, not derived from cadai.",
+  "units": "mm",
+  "tolerance_rel": 0.03,
+  "checks": {
+    "pz": 75.29,
+    "normal_A": [0.579, -0.263, 0.772],
+    "face_angle_to_wall_deg": 39.5,
+    "bbox_A": { "x": [-67, -13], "y": [-60, 30], "z": [0, 101.9], "note": "with peg; peg center at x=-40" },
+    "bbox_B": "bbox_A mirrored in x",
+    "volume_cm3": { "shell": 79.6, "skeleton": 67.3, "full": 332 }
+  },
+  "outputs": [
+    "Mount_Shell_A_v3.stl", "Mount_Shell_B_v3.stl",
+    "Mount_Skel_A_v3.stl", "Mount_Skel_B_v3.stl",
+    "Mount_Full_A_v3.stl", "Mount_Full_B_v3.stl"
+  ],
+  "not_machine_checkable": {
+    "cura_print_A_plus_B_shell": "21 h 37 min, 175 g, 58.5 m (0.2 mm, 20%, support 58 deg); needs a slicer, informational only"
+  },
+  "known_inconsistencies": [
+    "Prompt places the peg center at x=0, but the reference bbox puts it at x=-40 (base x in [-67,-13]). Compare bbox after translating by the peg center, or accept either placement."
+  ]
+}
