@@ -77,6 +77,7 @@ Select faces and edges by meaning, never by index:
 - Range keys: `radius=`, `min_length=`, `min_area=`, `min_x=` ... `max_z=` on the centre.
 
 Several filters must all hold: `part.edges("%CIRCLE", ">Z", radius=6)`.
+Combine selections of one part: selection + selection (union), `-` (except), `&` (both). "All edges R2 except the hole edges": `part.edges() - part.edges(created_by=bore)`, then `.fillet(2)`. Open top and bottom: `part.shell(part.faces(">Z") + part.faces("<Z"), 2)`.
 To see what exists, run `cad inspect part.cad` (MCP: `inspect`): every face and edge with kind, tags, size, centre and normal.
 
 ## Strategy

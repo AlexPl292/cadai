@@ -1285,9 +1285,11 @@ impl<K: Kernel> Ev<'_, K> {
                         )
                     })
             }
-            (BinOp::Add | BinOp::Sub | BinOp::And, Value::Selection(..), Value::Selection(..)) => {
-                todo!("T066: combine selections")
-            }
+            (
+                BinOp::Add | BinOp::Sub | BinOp::And,
+                Value::Selection(x, sx),
+                Value::Selection(y, sy),
+            ) => self.combine_selections(op, pos, (x, sx), (y, sy)),
             (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
                 self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
             }
@@ -1315,10 +1317,122 @@ impl<K: Kernel> Ev<'_, K> {
                     b.type_name()
                 ),
                 "Numbers combine with `+ - * /`; shapes with `+` (union), `-` (difference) \
-                 and `&` (intersection); vectors of equal length with `+ -`, and `*`/`/` by \
-                 a number.",
+                 and `&` (intersection); selections of one part with `+ - &`; vectors of \
+                 equal length with `+ -`, and `*`/`/` by a number.",
             )),
         }
+    }
+
+    /// `a + b` (union), `a - b` (difference), `a & b` (intersection) of two selections of the
+    /// same kind from the same part. The left order is kept; the union appends the new right
+    /// items. An empty result is an error at the operator.
+    #[allow(clippy::type_complexity)]
+    fn combine_selections(
+        &self,
+        op: BinOp,
+        pos: Pos,
+        (x, sx): (&Rc<Selection>, &Rc<K::Shape>),
+        (y, sy): (&Rc<Selection>, &Rc<K::Shape>),
+    ) -> Result<Value<K::Shape>, LangError> {
+        let (sym, name) = match op {
+            BinOp::Add => ('+', "union"),
+            BinOp::Sub => ('-', "difference"),
+            _ => ('&', "intersection"),
+        };
+        let kind = x.entity.plural();
+        if x.entity != y.entity {
+            return Err(err(
+                pos,
+                format!(
+                    "`{sym}` ({name} of selections) combines {kind} with {}.",
+                    y.entity.plural()
+                ),
+                format!(
+                    "Combine selections of one kind: `part.edges() - part.edges(\"|Z\")` or \
+                     `part.faces(\">Z\") + part.faces(\"<Z\")`. Select {kind} on both sides."
+                ),
+            ));
+        }
+        if !Rc::ptr_eq(sx, sy) {
+            return Err(err(
+                pos,
+                format!(
+                    "`{sym}` ({name} of selections) combines {kind} of different parts: the left \
+                     from {}, the right from {}.",
+                    self.name_of(sx),
+                    self.name_of(sy)
+                ),
+                format!(
+                    "Select both sides from the part you change, e.g. `part.{kind}() - \
+                     part.{kind}(\"|Z\")`. After a boolean or a move the result is a new part: \
+                     select from it."
+                ),
+            ));
+        }
+        let in_y = |i: &usize| y.indices.contains(i);
+        let mut keep: Vec<(usize, &cad_kernel::SubShape)> = match op {
+            BinOp::Sub => x
+                .indices
+                .iter()
+                .zip(&x.items)
+                .filter(|(i, _)| !in_y(i))
+                .map(|(i, s)| (*i, s))
+                .collect(),
+            BinOp::And => x
+                .indices
+                .iter()
+                .zip(&x.items)
+                .filter(|(i, _)| in_y(i))
+                .map(|(i, s)| (*i, s))
+                .collect(),
+            _ => x.indices.iter().copied().zip(&x.items).collect(),
+        };
+        if op == BinOp::Add {
+            for (i, s) in y.indices.iter().zip(&y.items) {
+                if !keep.iter().any(|(k, _)| k == i) {
+                    keep.push((*i, s));
+                }
+            }
+        }
+        if keep.is_empty() {
+            let (message, fix) = if op == BinOp::Sub {
+                (
+                    format!(
+                        "no {kind} left after `-`: every one of the {} left {kind} is also on \
+                         the right.",
+                        x.indices.len()
+                    ),
+                    "Make the left side larger or the right side smaller.",
+                )
+            } else {
+                (
+                    format!(
+                        "no {kind} in both sides of `&`: the left has {}, the right {}, none \
+                         shared.",
+                        x.indices.len(),
+                        y.indices.len()
+                    ),
+                    "`&` keeps only what both sides pick: widen either side so they overlap, \
+                     or use `+` to join them.",
+                )
+            };
+            return Err(err(
+                pos,
+                message,
+                format!(
+                    "{fix} `cad inspect <file>` lists every face and edge of the result part \
+                     with its tags."
+                ),
+            ));
+        }
+        Ok(Value::Selection(
+            Rc::new(Selection {
+                entity: x.entity,
+                indices: keep.iter().map(|(i, _)| *i).collect(),
+                items: keep.iter().map(|(_, s)| (*s).clone()).collect(),
+            }),
+            Rc::clone(sx),
+        ))
     }
 
     /// `faces/edges/face/edge(shape, "<selector>"..., keyword=value...)`.

@@ -200,6 +200,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error
      face(...)  edge(...)                             exactly 1 match, else an error
+     selection + selection (union, no duplicates), `-` (difference), `&` (intersection):
+       both sides of one kind (edges or faces) from the same part; an empty result is an
+       error. "All edges except the vertical ones": part.edges() - part.edges("|Z");
+       open top and bottom: part.shell(part.faces(">Z") + part.faces("<Z"), 2).
      sel strings: ">Z" "<Z" farthest along +Z / -Z (ties kept; applied after the other
        filters), "+Z" "-Z" planar faces facing +Z / -Z, "|Z" parallel, "#Z" perpendicular
        (planar face normal or line edge), "%CIRCLE" geometry type; axes X, Y, Z;
