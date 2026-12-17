@@ -44,3 +44,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Decisions: OCCT placement conventions at kernel level (box at corner, cylinder/cone on z=0, sphere centered); SimplifyResult after every boolean so face counts match build123d; empty boolean result = Err; degenerated edges not counted.
 - Lessons: the oracle caught an edge-count convention gap (degenerated edges) that analytic reasoning missed. Oracle scripts stay next to the tests so the values are reproducible.
 - Workflow change: Review phase now says how to fix a finding that needs a new check (red `test(TXXX)` commit first).
+
+## 2026-12-17 T004 Golden part eval harness — done
+- Built: `cad-evals` crate (runner lib + binary), 3 golden parts (`plate_with_holes`, `flanged_bushing`, `rounded_block`), `scripts/regen-expected.sh`, gate step `== evals`.
+- Checks: 24 (23 in the test commit + 1 from review, seen red first); provenance oracle (build123d 0.14.0), plate/bushing cross-checked analytically (4000 − 90π, 972π, area 678π).
+- Gate: green; evals 3/3 ok.
+- Review: 5 minor findings. Fixed: missing-file hints (with check), doubled `expected.json:` prefix, regen script left files 0600. Not fixed: NaN on zero expected volume (unreachable for valid solids), test scratch dirs not removed (harmless).
+- Decisions: models are generic `build<K: Kernel>` Rust files registered in `evals/src/parts.rs` via `#[path]`; tolerances live in the runner, not in `expected.json` (that file stays pure oracle output); build123d BEZIER+BSPLINE map to cadai `spline`, other non-analytic types to `other`.
+- Notes: the layout check passed on the stub because the part data lands in the test commit itself; it was red on the base commit.
+- Lessons / workflow changes: none needed; the phases fit this task.

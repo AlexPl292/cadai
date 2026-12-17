@@ -1,7 +1,7 @@
 ---
 id: T004
 title: Golden part eval harness
-status: in-progress
+status: done
 priority: 4
 depends: [T002, T003]
 ---
@@ -26,3 +26,7 @@ A suite of reference parts that every gate run checks, so regressions are caught
 - Edge cases: bbox at 0 needs absolute tolerance; empty suite must not pass; model error must be a reported failure, not a panic.
 
 ## Result
+- Built: `cad-evals` crate (`evals/`): `Expected::from_json`, `compare` with `TOLERANCES`, `report_line`, `run_suite`; binary prints one line per part + summary. `scripts/gate.sh` runs it; `scripts/regen-expected.sh [name ...]` regenerates from the oracle (byte-identical on rerun). Doc: `evals/README.md`.
+- Parts: `plate_with_holes` (box − 2 cylinders), `flanged_bushing` (union + bore), `rounded_block` (box ∩ sphere, rotated 30°). All 3 pass at the stated tolerances.
+- Checks: 24 in `evals/tests/harness.rs` (23 initial + 1 review).
+- Known limits: relative tolerance is undefined for an expected volume/area of 0 (not reachable for a valid solid); test scratch dirs in `$TMPDIR` are not removed; models are Rust until T005 moves them to `.cad`.
