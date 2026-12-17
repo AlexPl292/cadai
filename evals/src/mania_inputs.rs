@@ -48,6 +48,10 @@ pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 
 pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
 
+pub fn summarize(_manifest: &Value, _sessions: &Sessions) -> Result<Value, String> {
+    todo!()
+}
+
 pub fn run_sessions(
     root: &Path,
     scratch: &Path,
