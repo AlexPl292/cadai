@@ -1,5 +1,45 @@
 use cad_evals::mania_inputs::prepare;
+use cad_evals::mania_inputs::run_sessions;
 use serde_json::json;
+use std::process::Command;
+
+#[test]
+fn fresh_sessions() {
+    let root = fixture("sessions", "b.pdf");
+    let scratch = root.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    // Two copies of the fixture with distinct prompts.
+    fs::create_dir(root.join("2025")).unwrap();
+    fs::write(root.join("2025/task.md"), "older").unwrap();
+    fs::create_dir(root.join("data/2025")).unwrap();
+    fs::write(root.join("data/2025/a.pdf"), [1]).unwrap();
+    let manifest = json!({"years":([2025,2026].map(|year| json!({
+        "year":year,"status":"complete","sources":{"drawings":[{"file":"a.pdf"}]}
+    }))) });
+    fs::write(root.join("manifest.json"), manifest.to_string()).unwrap();
+    let mut cmd = Command::new("sh");
+    cmd.args(["-ec", "test ! -e marker; touch marker; test $(find . -type f | wc -l) -eq 3; cat bench/modelmania/task.md bench/modelmania/data/*/a.pdf"]);
+    let results = run_sessions(&root, &scratch, &mut cmd).unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[&2025].0, b"older\x01");
+    assert_eq!(results[&2026].0, b"prompt\xff");
+    assert!(results.values().all(|(_, elapsed)| !elapsed.is_zero()));
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn failed_session() {
+    let root = fixture("failed", "b.pdf");
+    let scratch = root.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "echo broken >&2; exit 3"]);
+    let error = run_sessions(&root, &scratch, &mut cmd).unwrap_err();
+    assert!(error.contains("2026") && error.contains("broken"));
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
 use std::{fs, path::PathBuf};
 
 fn fixture(name: &str, file: &str) -> PathBuf {

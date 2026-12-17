@@ -3,6 +3,16 @@ use std::path::{Path, PathBuf};
 
 pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 
+pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
+
+pub fn run_sessions(
+    _root: &Path,
+    _scratch: &Path,
+    _command: &mut std::process::Command,
+) -> Result<Sessions, String> {
+    todo!()
+}
+
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("check {}: {e}", path.display()))
 }

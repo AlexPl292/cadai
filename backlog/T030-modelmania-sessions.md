@@ -1,7 +1,7 @@
 ---
 id: T030
 title: Run and report ModelMania sessions
-status: ready
+status: in-progress
 priority: 9
 depends: [T027]
 ---
@@ -10,4 +10,7 @@ depends: [T027]
 Run the T027 bundles in isolated sessions.
 
 ## Acceptance criteria
-All remaining T027 criteria from Runner through Baseline apply verbatim, including Plan integration and failure triage.
+Run one supplied headless command per complete year in a fresh directory under a caller-supplied scratch root. Start with only the T027 bundle. Return stdout and elapsed time by year, clean up on success and failure, and identify year and stderr on nonzero exit.
+
+## Research
+T027 already validates input paths. Consume prepare directly so callers cannot inject absolute paths. Use a trusted scratch parent and exclusive directory creation. Separate process orchestration from live CLI configuration, sandboxing, scoring and baseline runs in T033. A working directory alone cannot restrict reads.
