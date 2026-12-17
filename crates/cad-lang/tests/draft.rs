@@ -201,3 +201,18 @@ fn spec_and_skill_document_draft() {
         "the modeling skill does not mention draft"
     );
 }
+
+/// The face that fails is named in the failure sentence itself, not only in the list of the
+/// whole selection. Box 40 × 30 × 20: bottom centre (20, 15, 0), top centre (20, 15, 20).
+#[test]
+fn review_failing_face_is_named_by_its_centre() {
+    let e = err(&format!("{BLANK}result = blank.faces().draft(5, XY)\n"));
+    let text = e.to_string();
+    let at = text.find("parallel").expect("mentions parallel");
+    let sentence_start = text[..at].rfind(':').unwrap_or(0);
+    let sentence = &text[sentence_start..at + 200.min(text.len() - at)];
+    assert!(
+        sentence.contains("(20, 15, 0)") || sentence.contains("(20, 15, 20)"),
+        "the failure sentence does not name the face: {text}"
+    );
+}
