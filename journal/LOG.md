@@ -266,3 +266,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T035 Codex benchmark usage — done
 - Lowest eligible priority 9 ID. Split 30 live sessions, isolation, scoring and reporting into T038 to test usage independently. No live benchmark ran.
 - Both synthetic checks failed on the stub first. Gate green, 12/12 evals. Automatic review denied the external CLI launch over repository disclosure risk. A fresh local reviewer ran the gate and found no issues.
+- Retro: documented the local independent review fallback so restricted environments can preserve review without external disclosure.
