@@ -45,6 +45,13 @@ def test_broken_grammar_is_an_error_not_a_rejection(tmp_path: Path):
         validate(broken, "a")
 
 
+def test_rejected_non_ascii_input_is_a_rejection_not_a_crash():
+    # Review check: the validator's error report splits UTF-8 sequences.
+    ok, out = validate(GBNF, "# °°\n@\n")
+    assert not ok
+    assert "invalid" in out
+
+
 def test_engine_rejects_and_accepts_a_trivial_grammar(tmp_path: Path):
     grammar = tmp_path / "ab.gbnf"
     grammar.write_text('root ::= "a" [b]+\n', encoding="utf-8")
