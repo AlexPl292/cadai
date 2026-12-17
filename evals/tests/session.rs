@@ -23,6 +23,20 @@ fn reports_pair() {
 }
 
 #[test]
+fn pin_reference() {
+    let root = Path::new(ROOT);
+    let job = &benchmark_jobs(root).unwrap()[2];
+    // Pin: radius 5, height 20. Preserve πr²h and the surfaces, shift one bound.
+    let mut part = load_reference(&root.join("pin/reference.json")).unwrap();
+    part.bbox.max[2] = 21.;
+    assert_eq!(
+        session_report(root, job, EVENTS, false, &part).unwrap(),
+        json!({"task":"pin","backend":"cadai","valid":false,"volume":true,
+            "bbox":false,"face_types":true,"turns":1,"input_tokens":17,"output_tokens":4})
+    );
+}
+
+#[test]
 fn contextual_errors() {
     let root = Path::new(ROOT);
     let job = &benchmark_jobs(root).unwrap()[1];
