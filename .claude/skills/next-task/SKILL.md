@@ -34,8 +34,9 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 1. Turn every acceptance criterion into an executable check: unit test, integration test, or golden eval in `evals/`.
 2. Expected values come from an analytic formula or the oracle (`oracle/`). Write the provenance in a comment or `expected.json`.
 3. Include negative checks: invalid input gives a clear error, not a panic or a wrong solid.
-4. Run the checks. They must fail, and fail for the expected reason (not a compile error in unrelated code, unless the API does not exist yet).
-5. Commit: `test(TXXX): ...`.
+4. If the API does not exist yet, add a stub API so the checks compile. Stub bodies use `todo!()`, never a fake `Err`: a fake `Err` makes negative checks pass before any implementation.
+5. Run the checks. Every new check must fail, and fail for the expected reason. A check that passes on the stub tests nothing: make it stricter.
+6. Commit: `test(TXXX): ...`. Gate state for this commit: fmt and clippy pass; only the new checks fail.
 
 ## 4. Implement
 

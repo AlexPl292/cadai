@@ -19,6 +19,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 2. **Independent oracle.** An expected value comes from an analytic formula or from the oracle (`oracle/`, build123d/FreeCAD). Never take an expected value from cadai's own output. Write the provenance next to the value.
 3. **Checks are immutable.** Do not change an expected value, loosen a tolerance, or skip/ignore a test to get green. Exception: the check is provably wrong. Then fix it in a separate commit `test-fix:` and write the proof in the journal.
 4. **Green gate before every commit.** `scripts/gate.sh` must pass. Never commit red. Never use `--no-verify`.
+   The only exception is the `test(TXXX)` commit of rule 1: fmt and clippy pass, and only the new checks of that task fail.
 5. **Independent review.** Before the implementation commit, the `reviewer` agent reviews the diff against the acceptance criteria. Fix every confirmed finding.
 6. **Honest status.** If a task fails after the attempt budget, mark it `blocked` with the reason. Do not mark it `done`.
 7. **Small steps.** One task per iteration. If a task is too big, split it in the backlog and do the first part.
