@@ -104,6 +104,13 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        no at= rounds every corner. profile.fillet(r) on a profile is fillet2d.
        Error if the radius does not fit an edge, the profile has no corners, or a point is
        not at a corner.
+     hull(items, plane=none)  [convex_hull, belt]   convex hull of circles and 2D points:
+       circle arcs joined by the lines tangent to them (a point is a sharp corner). Two
+       bosses joined by tangent lines: hull([circle(20), circle(8, at=[80, 0])]). The hull is
+       on the plane of the circles; points are in its coordinates; plane= (default XY) when
+       only points are given. A circle inside another adds nothing.
+       Error if there are fewer than two items, an item is not a circle or a point, the
+       circles are on different planes, or the points have no area (one line).
      A list with non-number items (e.g. [[0, 0], [10, 0], [0, 5]]) is a list value.
    Extrude (the new solid and its faces get the statement name as tag):
      extrude(profile, distance, symmetric=false)    [prism]   along the plane normal; negative

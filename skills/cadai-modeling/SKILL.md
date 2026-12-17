@@ -50,6 +50,7 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 - Repeated features: build one copy, then `pattern_linear(tool, X, count, spacing)` or `pattern_circular(tool, count, angle=360, axis=Z)`, and add or cut the whole pattern: `plate - bolt.pattern_circular(6)`. Change `count` instead of writing copies by hand.
 - Profiles: `rect`, `circle`, `polygon(points)`, `polyline(points with arc(through, to))`, on a `plane`.
 - Combine profiles like a sketch: profile + profile (union), `-` (cut), `&` (common), all on one plane. Round sketch corners with `fillet2d(profile, r)` (every corner) or `fillet2d(profile, r, at=[x, y])` (the nearest corner). Bosses joined by a bar with R4 blends: `extrude((circle(20) + bar + circle(12, at=[60, 0])).fillet2d(4), 8)`; no tangent points by hand.
+- Two bosses joined by lines tangent to both: `hull([circle(20), circle(8, at=[80, 0])])` (also points `[x, y]`); then cut the holes: `hull([...]) - circle(10)`. No tangent angles by hand.
 - Profile from a face: `part.face(">Z").outline()` (`outline(face)`). Offset a profile in its plane: `offset2d(profile, d)` grows (d > 0) or shrinks (d < 0); `kind="intersection"` keeps sharp corners. A pocket with a 3 mm wall that follows the outline: `part.pocket(part.face(">Z").outline().offset2d(-3), 7)`.
 - From profiles: `extrude`, `pad` (add), `pocket` (cut, `through=true` or a depth), `revolve`, `revolution` (add), `groove` (cut).
 - Finishing: `fillet`, `chamfer`, `shell(faces, thickness)`, `hole(face, at, diameter, ...)` with counterbore or countersink options.

@@ -9,6 +9,7 @@ pub use cad_core::select::Selection;
 use cad_kernel::Kernel;
 
 mod eval;
+mod hull;
 mod lexer;
 mod parser;
 mod session;
