@@ -1,0 +1,5 @@
+# Plate 100 x 100 x 10 centered at the origin with 6 through holes r=4 on a bolt circle
+# r=35 about Z, the first hole on +X.
+plate = box(100, 100, 10, center=true)
+bolt = cylinder(4, 20, center=true).move(35, 0, 0)
+result = plate - pattern_circular(bolt, 6)

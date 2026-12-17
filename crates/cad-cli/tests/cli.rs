@@ -303,6 +303,35 @@ fn spec_lists_the_number_functions_in_degrees() {
     assert!(section.contains("in degrees"), "{section}");
 }
 
+/// T056: the reference and the modeling skill name mirror and patterns, and the reference
+/// states that pattern copies may be disjoint.
+#[test]
+fn spec_and_skill_describe_mirror_and_patterns() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for f in ["mirror(", "pattern_linear(", "pattern_circular("] {
+        assert!(spec.contains(f), "spec lacks {f}");
+        assert!(skill.contains(f), "cadai-modeling skill lacks {f}");
+    }
+    for alias in [
+        "mirrored",
+        "linear_pattern",
+        "circular_pattern",
+        "polar_pattern",
+    ] {
+        assert!(spec.contains(alias), "spec lacks the alias {alias}");
+    }
+    assert!(
+        spec.contains("disjoint"),
+        "spec must state that copies may be disjoint"
+    );
+}
+
 #[test]
 fn usage_errors_list_the_commands() {
     for args in [

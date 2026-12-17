@@ -1,0 +1,7 @@
+# Plate 80 x 30 x 6 centered at the origin with a 3 x 1 row of through slots along X,
+# 20 apart, the middle one at the origin. Slot: 4 wide, 16 long overall (centres 12 apart)
+# along Y.
+plate = box(80, 30, 6, center=true)
+core = box(4, 12, 20, center=true)
+slot = core + cylinder(2, 20, center=true).move(0, 6, 0) + cylinder(2, 20, center=true).move(0, -6, 0)
+result = plate - slot.move(-20, 0, 0).pattern_linear(X, 3, 20)

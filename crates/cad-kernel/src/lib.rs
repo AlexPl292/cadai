@@ -196,6 +196,15 @@ pub trait Kernel {
         angle_deg: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Mirror image of `shape` about the plane through `origin` with normal `normal` (any
+    /// non-zero length). Faces keep their tags and point outward.
+    fn mirror(
+        &self,
+        shape: &Self::Shape,
+        origin: [f64; 3],
+        normal: [f64; 3],
+    ) -> Result<Self::Shape, KernelError>;
+
     /// `a ∪ b`.
     fn union(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
 
@@ -555,6 +564,15 @@ impl Kernel for OcctKernel {
             Ok(ptr) => self.checked(op, ptr),
             Err(e) => Err(occt_err(op, e, "")),
         }
+    }
+
+    fn mirror(
+        &self,
+        _shape: &OcctShape,
+        _origin: [f64; 3],
+        _normal: [f64; 3],
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T056 mirror")
     }
 
     fn union(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {

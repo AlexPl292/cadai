@@ -153,6 +153,9 @@ enum Op {
     Sphere,
     Move,
     Rotate,
+    Mirror,
+    PatternLinear,
+    PatternCircular,
     Union,
     Difference,
     Intersection,
@@ -236,6 +239,7 @@ const REV_ORIGIN: Param = p(
     Kind::Vec3,
     Default::Vec3([0.0, 0.0, 0.0]),
 );
+const PATTERN_COUNT: Param = p(&["count", "n", "copies", "number"], Kind::Num, REQ);
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
     p(&["b", "tool", "other"], Kind::Shape, REQ),
@@ -307,6 +311,44 @@ const BUILTINS: &[Builtin] = &[
             ),
         ],
         op: Op::Rotate,
+    },
+    Builtin {
+        names: &["mirror", "mirrored"],
+        params: &[
+            SHAPE,
+            p(&["plane", "about", "mirror_plane"], Kind::Plane, REQ),
+            p(
+                &["keep", "keep_original", "both"],
+                Kind::Bool,
+                Default::Bool(false),
+            ),
+        ],
+        op: Op::Mirror,
+    },
+    Builtin {
+        names: &["pattern_linear", "linear_pattern"],
+        params: &[
+            SHAPE,
+            p(&["direction", "dir", "axis"], Kind::Vec3, REQ),
+            PATTERN_COUNT,
+            p(&["spacing", "step", "distance", "pitch"], Kind::Num, REQ),
+        ],
+        op: Op::PatternLinear,
+    },
+    Builtin {
+        names: &["pattern_circular", "circular_pattern", "polar_pattern"],
+        params: &[
+            SHAPE,
+            PATTERN_COUNT,
+            p(
+                &["angle", "deg", "degrees", "total_angle"],
+                Kind::Num,
+                Default::Num(360.0),
+            ),
+            REV_AXIS,
+            REV_ORIGIN,
+        ],
+        op: Op::PatternCircular,
     },
     Builtin {
         names: &["union", "fuse", "add", "join"],
@@ -1460,6 +1502,7 @@ impl<K: Kernel> Ev<'_, K> {
                 let origin = a.vec3(3)?;
                 shape(k.rotate(&s, origin, axis, angle))
             }
+            Op::Mirror | Op::PatternLinear | Op::PatternCircular => todo!("T056"),
             Op::Union => self.fuse_connected(
                 a.call,
                 &format!("`{fname}`"),

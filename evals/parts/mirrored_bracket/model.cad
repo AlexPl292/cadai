@@ -1,0 +1,7 @@
+# Bracket made of a half and its mirror image about YZ. Half: base 30 x 20 x 5 from x = 0
+# to 30, an upright 5 x 20 x 20 on its outer end (x 25..30, z 5..25), a through hole r=3
+# in the base at (15, 10).
+base = box(30, 20, 5)
+upright = box(5, 20, 20).move(25, 0, 5)
+half = base + upright - cylinder(3, 5).move(15, 10, 0)
+result = half.mirror(YZ, keep=true)

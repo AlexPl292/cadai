@@ -1,7 +1,7 @@
 ---
 id: T056
 title: Mirror and linear / circular patterns of a feature
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -34,9 +34,30 @@ An agent must write each copy by hand, which costs tokens and turns and gives er
 - `cad spec`, the GBNF grammar (if it lists built-in names) and the modeling skill mention them.
 
 ## Research
-Filled in phase 2. Start points: `gp_Trsf::SetMirror(gp_Ax2)` with `BRepBuilderAPI_Transform`
-(check face orientation after a mirror); how `move`/`rotate` keep tags in `crates/cad-core`;
-build123d `mirror()` and `PolarLocations` semantics for angle < 360.
+- Kernel: new `Kernel::mirror(shape, origin, normal)` = `gp_Trsf::SetMirror(gp_Ax2(origin, normal))`
+  through the existing `transformed()` helper (`BRepBuilderAPI_Transform`, copy = true). That
+  helper already passes tags via `propagate()` (same as `move`/`rotate`). A mirror has a negative
+  determinant; `BRepBuilderAPI_Transform` reverses the shells, so the volume stays positive. The
+  checks assert a positive volume, validity and a correct cut on a mirrored solid.
+- Patterns are built in the evaluator from `translate`/`rotate` copies and a chain of
+  `Kernel::union` (OCCT fuse + `SimplifyResult`). Disjoint copies stay one compound of several
+  solids. No new kernel call.
+- Copy placement (build123d `PolarLocations`): `angle = ±360` → step `angle / count` (no copy on
+  top of the first); otherwise step `angle / (count − 1)`, so the last copy lands on `angle`.
+  Linear: copy i at `i · spacing · unit(direction)`; negative spacing goes the other way.
+- Validation: `count` an integer in 1..=1000 (a cap so a typo cannot hang the session); direction
+  not zero; spacing not 0; `0 < |angle| <= 360`. Errors at the argument, like `draft` angle.
+- Union rule with a multi-solid tool. Old rule: error if the result has more solids than either
+  operand. With a pattern of 3 bosses where only 2 touch the plate, the result has 2 solids
+  ≤ 3 → wrongly accepted. New rule: also an error if one operand is a single solid and the
+  result is not. Before patterns, every shape was one solid (cuts may not split), so this only
+  changes unions with a pattern. Cuts already compare with the part (`not_split`).
+- `mirror(shape, plane, keep=true)` = `shape + mirror` with the same union rule (`fuse_connected`).
+- No new tag for mirror/pattern copies (same as `move`/`rotate`); `created_by` of the original
+  statement selects the copies.
+- GBNF lists no built-in names → no grammar change. `cad spec` = `grammar/cad.ebnf`.
+- Rejected: a dedicated multi-solid "tool" value type (more surface, the agent sees a shape
+  anyway); `BRepAlgoAPI_BuilderAlgo` for one-shot fuse (chain of fuses is enough for ≤ 1000).
 
 ## Result
 Filled when closing.
