@@ -85,6 +85,33 @@ def test_spline_emboss_area_is_exact():
     assert m["area"] == pytest.approx(5860 + 3 * 97.004597010514, rel=1e-9)
 
 
+def test_internal_edge_does_not_change_area():
+    # A 10x10 square face with an INTERNAL edge inside: area = 10*10 (OCCT's own
+    # BRepGProp skips INTERNAL/EXTERNAL edges; they bound no region).
+    sys.path.insert(0, str(ORACLE))
+    from build123d import Face
+    from measure import precise_area
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakePolygon
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_INTERNAL
+    from OCP.TopoDS import TopoDS_Wire
+
+    square = BRepBuilderAPI_MakePolygon(
+        gp_Pnt(0, 0, 0), gp_Pnt(10, 0, 0), gp_Pnt(10, 10, 0), gp_Pnt(0, 10, 0), True
+    ).Wire()
+    face = BRepBuilderAPI_MakeFace(square).Face()
+    builder = BRep_Builder()
+    wire = TopoDS_Wire()
+    builder.MakeWire(wire)
+    edge = BRepBuilderAPI_MakeEdge(gp_Pnt(2, 2, 0), gp_Pnt(8, 7, 0)).Edge()
+    builder.Add(wire, edge.Oriented(TopAbs_INTERNAL))
+    face.Free(True)
+    builder.Add(face, wire.Oriented(TopAbs_INTERNAL))
+    assert precise_area(Face(face)) == pytest.approx(100.0, rel=1e-12)
+
+
 def test_step_export_roundtrip(tmp_path):
     step = tmp_path / "box.step"
     m = measure(FIXTURES / "box_2x3x4.py", "--step", step)
