@@ -35,6 +35,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 2. Expected values come from an analytic formula or the oracle (`oracle/`). Write the provenance in a comment or `expected.json`.
 3. Include negative checks: invalid input gives a clear error, not a panic or a wrong solid.
    A check asserts only what the criteria require. For external data (datasets, sources), do not assert facts you have not verified yet (e.g. "at least one entry is complete").
+   Error positions follow the parser convention: a method call is at its method name, a function call at its name, a binary operation at its operator, a named argument at its name (`at=`), a list item at the item. Check an existing error of the same kind before you write the expected position.
 4. If the API does not exist yet, add a stub API so the checks compile. Stub bodies use `todo!()`, never a fake `Err`: a fake `Err` makes negative checks pass before any implementation.
 5. Run the checks. Every new check must fail, and fail for the expected reason. A check that passes on the stub tests nothing: make it stricter.
 6. Commit: `test(TXXX): ...`. Gate state for this commit: fmt and clippy pass; only the new checks fail.

@@ -163,3 +163,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor, all fixed. `&` used the cut hint (wrong advice for an intersection) → own hint; pocket split hint named `through=true` even without it → reworded; this test-fix proof was missing from the journal → this entry. Text-only fixes, no new checks.
 - Decisions: `&` included although not in the criteria (same defect, one call). Shell: OCCT MakeThickSolid fails on disconnected walls (probed), so its check guards the current error.
 - Lessons / workflow changes: none; the phases fit. Position checks: a named argument is at its name, a list item at the item.
+
+## 2026-12-17 — workflow: error-position convention in phase 3
+- Reason: T020 and T022 each needed a test-fix because a check guessed an error position against the parser convention. Phase 3 now lists the convention and says to check an existing error of the same kind first.
