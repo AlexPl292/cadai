@@ -276,3 +276,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 17 earlier video searches into T040 for separate verification. No local community copy.
 - Read 128.69 g and 16498.09 mm³ in the official Mass Properties frame at 06:42. Single phase, so still partial.
 - New check failed on empty answers first. Gate green, 12/12 evals. Used local review after prior external review denial. No findings. Reviewer checked density consistency without viewing the video. No workflow changes.
+
+## 2026-12-17 T038 Single-solid session reports — done
+- Lowest eligible priority 9 ID. Split isolation, mount scoring and publication into T041 to verify host reporting separately. No live sessions ran.
+- Two checks failed on the stub. Independent local review flagged single-task coverage. A third check caught a deliberate stock-only lookup. Restored task lookup and passed the gate, 12/12 evals. No workflow changes.

@@ -1,7 +1,7 @@
 ---
 id: T038
 title: Report a single-solid benchmark session
-status: in-progress
+status: done
 priority: 9
 depends: [T035]
 ---
@@ -17,3 +17,4 @@ Measure agent performance on the T009 corpus.
 Keep scoring in the host because agents must never see references. Test with synthetic events and measured inputs before integrating two isolated environments and the mount's separate criteria in T041.
 
 ## Result
+session_report combines four verdicts with usage and job identity. Three synthetic checks cover both backends, two references and contextual failures. Live runs remain in T041.
