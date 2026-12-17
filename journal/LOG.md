@@ -297,3 +297,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T042 ModelMania planning — done
 - Lowest eligible priority 9 ID. Split process isolation, CLI adapters, live runs and triage into T045 for separate process verification. No benchmark ran.
 - Plan now prioritizes unresolved cadai failures from the latest publication. Both checks failed on the stub first. Gate green, 12/12 evals. Independent local review after prior external review denial found no issues. No additional workflow changes needed.
+
+## 2026-12-17 T043 Model Mania 2020 — done
+- Lowest eligible priority 9 ID. Split 15 earlier searches into T046 for independent frame verification.
+- Confirmed Min FOS 3.1 at 08:20. Ten-second samples and half-second samples around the phase change showed no mass. Scoring unchanged.
+- New check failed on approximate timestamp first. Gate green, 12/12 evals. Independent local review after prior external review denial found no issues. Reviewer did not replay video. No workflow changes.
