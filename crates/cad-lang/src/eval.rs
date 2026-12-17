@@ -349,7 +349,11 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             _ => None,
         })
         .collect();
-    Ok(Model { parts, result_name })
+    Ok(Model {
+        parts,
+        selections: Vec::new(),
+        result_name,
+    })
 }
 
 impl<K: Kernel> Ev<'_, K> {

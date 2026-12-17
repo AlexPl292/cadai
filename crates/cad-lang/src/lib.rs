@@ -5,6 +5,7 @@
 use std::fmt;
 use std::rc::Rc;
 
+pub use cad_core::select::Selection;
 use cad_kernel::Kernel;
 
 mod eval;
@@ -111,11 +112,22 @@ pub struct Model<S> {
     /// Named shapes in order of first assignment, each with its final value.
     /// Two names may share one shape (`b = a`).
     pub parts: Vec<(String, Rc<S>)>,
+    /// Named selections (`top = part.faces(">Z")`) in order of first assignment, each with
+    /// its final value.
+    pub selections: Vec<(String, Selection)>,
     /// Name of the output part: `result` if assigned, else the last assigned shape.
     pub result_name: String,
 }
 
 impl<S> Model<S> {
+    /// The selection assigned to `name`, if any.
+    pub fn selection(&self, name: &str) -> Option<&Selection> {
+        self.selections
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, s)| s)
+    }
+
     /// The output part.
     pub fn result(&self) -> &S {
         &self

@@ -15,6 +15,9 @@ version = "0.1.0"
 [[package]]
 name = "cad-core"
 version = "0.1.0"
+dependencies = [
+ "cad-kernel",
+]
 
 [[package]]
 name = "cad-evals"
@@ -37,6 +40,7 @@ dependencies = [
 name = "cad-lang"
 version = "0.1.0"
 dependencies = [
+ "cad-core",
  "cad-kernel",
 ]
 

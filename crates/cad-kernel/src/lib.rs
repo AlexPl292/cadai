@@ -56,10 +56,70 @@ pub struct Metrics {
     pub face_types: FaceTypeCounts,
 }
 
+/// Geometry type of a face (surface) or an edge (curve).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeomKind {
+    Plane,
+    Cylinder,
+    Cone,
+    Sphere,
+    Torus,
+    Line,
+    Circle,
+    Ellipse,
+    /// Bezier and B-spline surfaces or curves.
+    Spline,
+    /// Any other surface or curve.
+    Other,
+}
+
+impl GeomKind {
+    /// Lowercase name, as used by selectors (`type="circle"`).
+    pub fn name(self) -> &'static str {
+        match self {
+            GeomKind::Plane => "plane",
+            GeomKind::Cylinder => "cylinder",
+            GeomKind::Cone => "cone",
+            GeomKind::Sphere => "sphere",
+            GeomKind::Torus => "torus",
+            GeomKind::Line => "line",
+            GeomKind::Circle => "circle",
+            GeomKind::Ellipse => "ellipse",
+            GeomKind::Spline => "spline",
+            GeomKind::Other => "other",
+        }
+    }
+}
+
+/// Description of one face or edge of a shape.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubShape {
+    pub kind: GeomKind,
+    /// Tags of the features that created this face or edge, sorted, without duplicates.
+    pub tags: Vec<String>,
+    /// Centre of mass (of the face area or the edge length).
+    pub center: [f64; 3],
+    /// Area of a face, length of an edge.
+    pub size: f64,
+    /// Radius of a cylinder, sphere or circle.
+    pub radius: Option<f64>,
+    /// Outward unit normal of a planar face.
+    pub normal: Option<[f64; 3]>,
+    /// Unit direction of a line edge (its sign is arbitrary).
+    pub direction: Option<[f64; 3]>,
+    /// Unit axis of a cylinder, cone or circle (its sign is arbitrary).
+    pub axis: Option<[f64; 3]>,
+    pub bbox: BBox,
+}
+
 /// Operations a geometry kernel provides. Every constructive operation validates its result.
 ///
 /// Placement: a box has one corner at the origin; a cylinder and a cone stand on the plane
 /// z = 0 with the Z axis as their axis; a sphere is centered at the origin.
+///
+/// Tags: faces and edges carry tags (see [`Kernel::tagged`]). Transforms and booleans pass
+/// them on to the faces and edges that come from them (kernel history); an edge that a
+/// boolean creates where two faces meet gets the tags of both faces.
 pub trait Kernel {
     type Shape;
 
@@ -111,6 +171,16 @@ pub trait Kernel {
 
     /// `true` if the shape passes the kernel's topology and geometry check.
     fn is_valid(&self, shape: &Self::Shape) -> Result<bool, KernelError>;
+
+    /// Copy of `shape` whose every face and edge also carries `tag`.
+    fn tagged(&self, shape: &Self::Shape, tag: &str) -> Result<Self::Shape, KernelError>;
+
+    /// Faces of the shape, in a fixed order for a given shape.
+    fn faces(&self, shape: &Self::Shape) -> Result<Vec<SubShape>, KernelError>;
+
+    /// Edges of the shape without degenerated edges (sphere poles, cone apex), in a fixed
+    /// order for a given shape.
+    fn edges(&self, shape: &Self::Shape) -> Result<Vec<SubShape>, KernelError>;
 }
 
 /// Kernel backed by OpenCASCADE.
@@ -400,5 +470,17 @@ impl Kernel for OcctKernel {
 
     fn is_valid(&self, shape: &OcctShape) -> Result<bool, KernelError> {
         ffi::bridge::is_valid(shape.inner()).map_err(|e| occt_err("is_valid".into(), e, ""))
+    }
+
+    fn tagged(&self, _shape: &OcctShape, _tag: &str) -> Result<OcctShape, KernelError> {
+        todo!("T007: tag faces and edges")
+    }
+
+    fn faces(&self, _shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
+        todo!("T007: face descriptors")
+    }
+
+    fn edges(&self, _shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
+        todo!("T007: edge descriptors")
     }
 }

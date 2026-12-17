@@ -1,7 +1,7 @@
 ---
 id: T007
 title: Semantic, stable selectors (topological naming)
-status: ready
+status: in-progress
 priority: 6
 depends: [T005]
 ---
@@ -16,5 +16,23 @@ Agents refer to faces and edges by meaning, and references survive edits of earl
 - Ambiguous or empty selection → error listing what matched.
 
 ## Research
+Chosen approach:
+- **Tags in the kernel shape.** The C++ `Shape` holds a map sub-shape → tag list (faces and edges, keyed with `TopTools_ShapeMapHasher`, i.e. `IsSame`). `Kernel::tagged(shape, tag)` adds a tag to every face and edge. The evaluator tags every primitive with the name of the statement that creates it (`bore = cylinder(...)` → tag `bore`).
+- **Propagation by OCCT history.** For each tagged sub-shape S of an operand: images = `Modified(S)`, or S itself if not `IsDeleted(S)`; for a face, also its `Generated(S)` edges (section edges of a boolean). `BRepAlgoAPI_BuilderAlgo::SimplifyResult` merges its own history into the operation history (header doc), so merged faces keep tags. `BRepBuilderAPI_Transform` (`Modified`) does the same for move/rotate. Finally the map keeps only sub-shapes present in the result.
+  - Edge of a hole: the circle comes from the bore's cylindrical face and the plate's face (generated or modified), so it carries both tags; `created_by=bore` selects it.
+- **Descriptors.** `Kernel::faces/edges(shape)` give one `SubShape` per face / non-degenerated edge in `TopExp::MapShapes` order: geometry kind, tags, centre of mass, area/length, radius (cylinder, sphere, circle), outward normal (planar face, honors orientation), line direction, axis (cylinder, cone, circle), bbox.
+- **Selectors in `cad-core`** (pure Rust over descriptors). Filters AND-combine; extreme filters (`>Z`) apply after all others, in the given order.
+  - CadQuery string subset (LLMs know it): `>X <X` (max/min centre along axis, tol 1e-6), `+Z -Z` (planar face normal), `|Z` (planar face normal / line edge parallel), `#Z` (perpendicular), `%CIRCLE %PLANE ...`. Words: `top bottom left right front back` = `>Z <Z <X >X <Y >Y`.
+  - Keywords: `type=`, `created_by=` (a bare part name or a string), `radius=`, `min_radius/max_radius`, `min_length/max_length` (edges), `min_area/max_area` (faces), `min_x .. max_z` (centre position).
+- **Language**: `faces(part, ...)`, `edges(part, ...)` (plural, ≥ 1 match) and `face(...)`, `edge(...)` (exactly 1 match); method form `part.edges(...)`. Selections are values; `Model::selections` exposes named ones. Needs string literals (`"..."`, `'...'`) in lexer, EBNF and GBNF.
+- **Errors**: empty selection lists the count after each filter and the tags/types present; singular selector with ≠ 1 match lists the matches (type, centre, radius) and suggests a filter.
+
+Rejected:
+- Index-based or geometry-only naming: breaks when an earlier dimension changes (the point of the task).
+- Tags kept in Rust and matched by geometry after each op: fragile on splits/merges; OCCT history is exact.
+- Bare-word selectors `faces(top)`: collide with variable names; strings are unambiguous and match CadQuery.
+- Full CadQuery selector grammar (`and/or/not`, `>Z[1]`): later, if the benchmark shows the need.
+
+Edge cases: through-hole with coplanar caps (coincident faces), blind hole (bottom disk normal +Z), seam edges count (cylinder hole = 2 circles + 1 seam line), tag survives move/rotate after a boolean, ties in `>Z` (box top has 4 edges), `+Z` on edges (error: faces only), unknown tag (error lists tags).
 
 ## Result
