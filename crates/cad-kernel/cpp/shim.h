@@ -76,6 +76,15 @@ std::unique_ptr<Shape> make_profile(const RawPlane &plane,
 std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
                                            std::array<double, 2> center,
                                            double radius);
+// Copy of the planar face at `index` in the sub_shapes face list of `s`, with
+// the orientation it has in `s`; no tags. Rejects a non-planar face.
+std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index);
+// The planar face grown (distance > 0) or shrunk (distance < 0) in its plane,
+// round (`round`) or sharp joins; holes move the other way. Rejects an offset
+// that leaves no area or several regions. The caller checks the distance is
+// finite and non-zero.
+std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
+                                      bool round);
 // Prism of a planar face along (dx, dy, dz).
 std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
                                double dz);

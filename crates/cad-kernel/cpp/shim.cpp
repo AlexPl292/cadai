@@ -46,7 +46,9 @@
 #include <gp_Pln.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepTools.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -750,6 +752,155 @@ std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
     const TopoDS_Edge edge =
         BRepBuilderAPI_MakeEdge(gp_Circ(circle_ax, radius)).Edge();
     return face_of(ax, BRepBuilderAPI_MakeWire(edge).Wire());
+  });
+}
+
+namespace {
+const char *surface_name(GeomAbs_SurfaceType t);
+} // namespace
+
+std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index) {
+  return guarded([&] {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+    if (index >= static_cast<std::size_t>(all.Extent())) {
+      throw std::runtime_error("face index out of range");
+    }
+    const TopoDS_Face &face = TopoDS::Face(all(static_cast<int>(index) + 1));
+    BRepAdaptor_Surface surf(face);
+    if (surf.GetType() != GeomAbs_Plane) {
+      throw UserError(std::string("the face is a ") +
+                      surface_name(surf.GetType()) +
+                      " face, not planar; a profile must be a planar face.");
+    }
+    // The copy keeps the orientation the face has in the solid, so its normal
+    // is the outward normal of the solid.
+    BRepBuilderAPI_Copy copy(face);
+    return std::make_unique<Shape>(Shape{copy.Shape(), TagMap()});
+  });
+}
+
+std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
+                                      bool round) {
+  return guarded([&]() -> std::unique_ptr<Shape> {
+    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+      throw UserError("the shape is not a profile (a planar face).");
+    }
+    const TopoDS_Face &face = TopoDS::Face(profile.shape);
+    BRepAdaptor_Surface surf(face);
+    if (surf.GetType() != GeomAbs_Plane) {
+      throw UserError("the profile is not planar.");
+    }
+    const gp_Pln pln = surf.Plane();
+    std::ostringstream by;
+    by << "the offset by " << distance;
+    const std::string vanish =
+        by.str() +
+        " leaves no area: the profile is too narrow for this inward offset. "
+        "Use a smaller inward distance (less than half the narrowest width).";
+    const GeomAbs_JoinType join = round ? GeomAbs_Arc : GeomAbs_Intersection;
+    // Face on `pln` bounded by `wire`, with positive area.
+    auto region_of = [&](const TopoDS_Wire &wire) {
+      TopoDS_Face region =
+          BRepBuilderAPI_MakeFace(pln, wire, Standard_True).Face();
+      if (face_area(region) < 0) {
+        region = BRepBuilderAPI_MakeFace(pln, TopoDS::Wire(wire.Reversed()),
+                                         Standard_True)
+                     .Face();
+      }
+      return region;
+    };
+    // Smallest bounding-box width of a region in plane coordinates. An inward
+    // offset of at least half of it leaves nothing (the inscribed circle fits
+    // in the box).
+    gp_Trsf to_plane;
+    to_plane.SetTransformation(pln.Position());
+    auto min_width = [&](const TopoDS_Face &region) {
+      const TopoDS_Shape local =
+          BRepBuilderAPI_Transform(region, to_plane, Standard_True).Shape();
+      Bnd_Box box;
+      BRepBndLib::AddOptimal(local, box, Standard_False, Standard_False);
+      double x0, y0, z0, x1, y1, z1;
+      box.Get(x0, y0, z0, x1, y1, z1);
+      return std::min(x1 - x0, y1 - y0);
+    };
+    // Regions bounded by the offset of the one-wire `region` by `d`; empty when
+    // nothing remains. OCCT is never given an offset that closes a wire.
+    auto offset_regions = [&](const TopoDS_Face &region, double d) {
+      std::vector<TopoDS_Face> out;
+      if (d < 0 && -2 * d >= min_width(region) - 1e-9) {
+        return out;
+      }
+      TopoDS_Shape wires;
+      try {
+        BRepOffsetAPI_MakeOffset mk(region, join);
+        mk.Perform(d);
+        if (!mk.IsDone()) {
+          return out;
+        }
+        wires = mk.Shape();
+      } catch (const Standard_Failure &) {
+        return out;
+      }
+      for (TopExp_Explorer ex(wires, TopAbs_WIRE); ex.More(); ex.Next()) {
+        const TopoDS_Wire wire = TopoDS::Wire(ex.Current());
+        if (!BRep_Tool::IsClosed(wire)) {
+          continue;
+        }
+        const TopoDS_Face piece = region_of(wire);
+        if (std::abs(face_area(piece)) > 1e-9) {
+          out.push_back(piece);
+        }
+      }
+      return out;
+    };
+    // Each boundary on its own: the outer wire moves by `distance`, each hole
+    // (as a region) by -distance; a hole that closes is dropped.
+    const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+    const TopoDS_Wire outer_wire = BRepTools::OuterWire(forward);
+    const std::vector<TopoDS_Face> outer =
+        offset_regions(region_of(outer_wire), distance);
+    if (outer.empty()) {
+      throw UserError(vanish);
+    }
+    if (outer.size() != 1) {
+      throw UserError(by.str() + " splits the profile into " +
+                      std::to_string(outer.size()) +
+                      " separate regions; a profile must be one region. Use a "
+                      "smaller inward distance, or offset each region on its "
+                      "own.");
+    }
+    TopoDS_Shape result = outer[0];
+    for (TopExp_Explorer ex(forward, TopAbs_WIRE); ex.More(); ex.Next()) {
+      const TopoDS_Wire hole_wire = TopoDS::Wire(ex.Current());
+      if (hole_wire.IsSame(outer_wire)) {
+        continue;
+      }
+      for (const TopoDS_Face &hole :
+           offset_regions(region_of(hole_wire), -distance)) {
+        BRepAlgoAPI_Cut cut(result, hole);
+        if (!cut.IsDone()) {
+          throw std::runtime_error("BRepAlgoAPI_Cut of an offset hole failed");
+        }
+        result = cut.Shape();
+      }
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(result, TopAbs_FACE, faces);
+    if (faces.Extent() == 0) {
+      throw UserError(by.str() +
+                      " leaves no area: a grown hole covers the whole profile. "
+                      "Use a smaller inward distance.");
+    }
+    if (faces.Extent() != 1) {
+      throw UserError(by.str() + " gives " + std::to_string(faces.Extent()) +
+                      " separate regions; a profile must be one region.");
+    }
+    TopoDS_Face out = TopoDS::Face(faces(1));
+    if (face.Orientation() == TopAbs_REVERSED) {
+      out.Reverse();
+    }
+    return std::make_unique<Shape>(Shape{out, TagMap()});
   });
 }
 

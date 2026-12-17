@@ -1318,6 +1318,19 @@ impl<K: Kernel> Ev<'_, K> {
             } else {
                 find_builtin(name)
             }
+        } else if lower == "offset" {
+            // `offset` of a plane is an offset plane; `offset` of a profile is `offset2d`.
+            if recv.is_none() {
+                if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
+                    recv = Some((self.eval(&first.value)?, first.pos));
+                    args = &args[1..];
+                }
+            }
+            if matches!(recv, Some((Value::Profile(..), _))) {
+                BUILTINS.iter().find(|b| matches!(b.op, Op::Offset2d))
+            } else {
+                find_builtin(name)
+            }
         } else {
             find_builtin(name)
         };
@@ -1738,7 +1751,57 @@ impl<K: Kernel> Ev<'_, K> {
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
             Op::Arc => Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?)),
-            Op::Outline | Op::Offset2d | Op::Inset => todo!("T057 outline / offset2d"),
+            Op::Outline => {
+                let (sel, src, pos) = a.faces(0)?;
+                let pl = face_plane(&sel, pos, fname, None)?;
+                let face = k.face_profile(&src, sel.indices[0]).map_err(|e| {
+                    err(
+                        a.call,
+                        format!("`{fname}` in `{}` failed: {e}", self.stmt),
+                        "Pick one planar face, e.g. `part.face(\">Z\").outline()`.",
+                    )
+                })?;
+                Ok(Value::Profile(Rc::new(face), pl))
+            }
+            Op::Offset2d | Op::Inset => {
+                let (face, pl) = a.profile(0)?;
+                let given = a.num(1)?;
+                if !given.is_finite() || given == 0.0 {
+                    return Err(err(
+                        a.arg_pos(1),
+                        format!("`{fname}` distance = {given} changes nothing."),
+                        "Give a non-zero distance: `offset2d(profile, 3)` grows the profile by \
+                         3, `offset2d(profile, -3)` (or `inset(profile, 3)`) shrinks it by 3.",
+                    ));
+                }
+                let d = if op == Op::Inset { -given } else { given };
+                let round = match a.opt_str(2)? {
+                    None => true,
+                    Some(s) => match s.to_lowercase().as_str() {
+                        "arc" | "round" | "rounded" => true,
+                        "intersection" | "sharp" | "intersect" | "miter" => false,
+                        _ => {
+                            return Err(err(
+                                a.arg_pos(2),
+                                format!("`{fname}` kind = \"{s}\" is not a corner join."),
+                                "Use kind=\"arc\" (round corners, the default) or \
+                                 kind=\"intersection\" (sharp corners).",
+                            ))
+                        }
+                    },
+                };
+                k.offset_profile(&face, d, round)
+                    .map(|s| Value::Profile(Rc::new(s), pl))
+                    .map_err(|e| {
+                        err(
+                            a.call,
+                            format!("`{fname}` by {given} in `{}` failed: {e}", self.stmt),
+                            "Read the message for what failed. A positive distance grows the \
+                             profile and shrinks its holes; a negative one shrinks the profile \
+                             (keep it below half the narrowest width) and grows its holes.",
+                        )
+                    })
+            }
             Op::Extrude | Op::Pad => {
                 let (base, prof_i) = if op == Op::Pad {
                     (Some(a.shape(0)?), 1)
@@ -2962,6 +3025,14 @@ impl<S> Args<S> {
         match self.slot(i) {
             None => Ok(None),
             Some(_) => self.num(i).map(Some),
+        }
+    }
+
+    fn opt_str(&self, i: usize) -> Result<Option<&str>, LangError> {
+        match self.slot(i) {
+            None => Ok(None),
+            Some((Value::Str(s), _)) => Ok(Some(s)),
+            Some((v, pos)) => Err(self.type_err(i, "a string", v, *pos)),
         }
     }
 

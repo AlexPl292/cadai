@@ -847,17 +847,43 @@ impl Kernel for OcctKernel {
         self.profile_result(op, built)
     }
 
-    fn face_profile(&self, _shape: &OcctShape, _face: usize) -> Result<OcctShape, KernelError> {
-        todo!("T057 face_profile")
+    fn face_profile(&self, shape: &OcctShape, face: usize) -> Result<OcctShape, KernelError> {
+        let op = format!("face_profile(face {face})");
+        let built = ffi::bridge::face_profile(shape.inner(), face);
+        match built {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(
+                op,
+                e,
+                "Pick one planar face, e.g. `part.face(\">Z\")`.",
+            )),
+        }
     }
 
     fn offset_profile(
         &self,
-        _profile: &OcctShape,
-        _distance: f64,
-        _round: bool,
+        profile: &OcctShape,
+        distance: f64,
+        round: bool,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T057 offset_profile")
+        let op = format!("offset_profile({distance:?})");
+        if !distance.is_finite() || distance.abs() <= 1e-7 {
+            return Err(KernelError {
+                op,
+                message: format!(
+                    "distance = {distance:?} is not valid. Give a non-zero finite distance: \
+                     positive grows the profile, negative shrinks it."
+                ),
+            });
+        }
+        match ffi::bridge::offset_profile(profile.inner(), distance, round) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(
+                op,
+                e,
+                "Try a smaller distance, or the other corner join.",
+            )),
+        }
     }
 
     fn extrude(&self, profile: &OcctShape, vector: [f64; 3]) -> Result<OcctShape, KernelError> {

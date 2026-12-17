@@ -49,6 +49,7 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 - Transforms: `.move(x, y, z)`, `.rotate(angle, axis=X, origin=[...])`, `mirror(part, YZ)`; `half.mirror(YZ, keep=true)` joins a half and its image.
 - Repeated features: build one copy, then `pattern_linear(tool, X, count, spacing)` or `pattern_circular(tool, count, angle=360, axis=Z)`, and add or cut the whole pattern: `plate - bolt.pattern_circular(6)`. Change `count` instead of writing copies by hand.
 - Profiles: `rect`, `circle`, `polygon(points)`, `polyline(points with arc(through, to))`, on a `plane`.
+- Profile from a face: `part.face(">Z").outline()` (`outline(face)`). Offset a profile in its plane: `offset2d(profile, d)` grows (d > 0) or shrinks (d < 0); `kind="intersection"` keeps sharp corners. A pocket with a 3 mm wall that follows the outline: `part.pocket(part.face(">Z").outline().offset2d(-3), 7)`.
 - From profiles: `extrude`, `pad` (add), `pocket` (cut, `through=true` or a depth), `revolve`, `revolution` (add), `groove` (cut).
 - Finishing: `fillet`, `chamfer`, `shell(faces, thickness)`, `hole(face, at, diameter, ...)` with counterbore or countersink options.
 - Draft: `part.faces("#Z").draft(5, XY)` tilts walls about a neutral plane (`draft(part, faces, angle, neutral_plane)`). A positive angle removes material on the plane-normal side: outer walls lean in, pocket walls lean out. Draft before fillets.

@@ -131,6 +131,11 @@ pub(crate) mod bridge {
             center: [f64; 2],
             radius: f64,
         ) -> Result<UniquePtr<Shape>>;
+        /// Copy of the planar face at this index into the `sub_shapes` face list.
+        fn face_profile(s: &Shape, index: usize) -> Result<UniquePtr<Shape>>;
+        /// Planar face grown or shrunk in its plane; errors when no area or several
+        /// regions remain.
+        fn offset_profile(profile: &Shape, distance: f64, round: bool) -> Result<UniquePtr<Shape>>;
         /// Prism of a planar face along the vector.
         fn extrude(profile: &Shape, dx: f64, dy: f64, dz: f64) -> Result<UniquePtr<Shape>>;
         /// Solid of revolution of a planar face; errors when the axis is off the profile
