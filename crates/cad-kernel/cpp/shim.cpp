@@ -281,6 +281,18 @@ std::unique_ptr<Shape> rotate(const Shape &s, double ox, double oy, double oz,
   });
 }
 
+std::unique_ptr<Shape> mirror(const Shape &s, double ox, double oy, double oz,
+                              double nx, double ny, double nz) {
+  return guarded([&] {
+    gp_Trsf t;
+    // gp_Ax2 overload: symmetry about the plane through the location, normal to
+    // the main direction. BRepBuilderAPI_Transform reverses the shells of a
+    // negative-determinant transform, so faces stay outward.
+    t.SetMirror(gp_Ax2(gp_Pnt(ox, oy, oz), gp_Dir(nx, ny, nz)));
+    return transformed(s, t);
+  });
+}
+
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op) {
   return guarded([&]() -> std::unique_ptr<Shape> {

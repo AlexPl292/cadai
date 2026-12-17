@@ -46,7 +46,8 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 
 - Solids: `box`, `cylinder(r, h)` (axis Z, from z 0), `cone(r1, r2, h)`, `sphere(r)`.
 - Booleans: `a + b` union, `a - b` cut, `a & b` intersection.
-- Transforms: `.move(x, y, z)`, `.rotate(angle, axis=X, origin=[...])`.
+- Transforms: `.move(x, y, z)`, `.rotate(angle, axis=X, origin=[...])`, `mirror(part, YZ)`; `half.mirror(YZ, keep=true)` joins a half and its image.
+- Repeated features: build one copy, then `pattern_linear(tool, X, count, spacing)` or `pattern_circular(tool, count, angle=360, axis=Z)`, and add or cut the whole pattern: `plate - bolt.pattern_circular(6)`. Change `count` instead of writing copies by hand.
 - Profiles: `rect`, `circle`, `polygon(points)`, `polyline(points with arc(through, to))`, on a `plane`.
 - From profiles: `extrude`, `pad` (add), `pocket` (cut, `through=true` or a depth), `revolve`, `revolution` (add), `groove` (cut).
 - Finishing: `fillet`, `chamfer`, `shell(faces, thickness)`, `hole(face, at, diameter, ...)` with counterbore or countersink options.

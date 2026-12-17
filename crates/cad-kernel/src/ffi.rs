@@ -86,6 +86,17 @@ pub(crate) mod bridge {
             az: f64,
             angle_rad: f64,
         ) -> Result<UniquePtr<Shape>>;
+        /// Mirror about the plane through (ox, oy, oz) with normal (nx, ny, nz).
+        #[allow(clippy::too_many_arguments)]
+        fn mirror(
+            s: &Shape,
+            ox: f64,
+            oy: f64,
+            oz: f64,
+            nx: f64,
+            ny: f64,
+            nz: f64,
+        ) -> Result<UniquePtr<Shape>>;
 
         /// `op`: 0 = union, 1 = difference, 2 = intersection.
         fn boolean_op(a: &Shape, b: &Shape, op: u8) -> Result<UniquePtr<Shape>>;

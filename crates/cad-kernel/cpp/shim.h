@@ -41,6 +41,8 @@ std::unique_ptr<Shape> translate(const Shape &s, double dx, double dy,
 std::unique_ptr<Shape> rotate(const Shape &s, double ox, double oy, double oz,
                               double ax, double ay, double az,
                               double angle_rad);
+std::unique_ptr<Shape> mirror(const Shape &s, double ox, double oy, double oz,
+                              double nx, double ny, double nz);
 
 // op: 0 = union, 1 = difference, 2 = intersection.
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,

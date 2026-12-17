@@ -40,12 +40,27 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Transforms:
      move(shape, x, y=0, z=0) | move(shape, [x, y, z])   [translate, moved, translated]
      rotate(shape, angle, axis=Z, origin=[0, 0, 0])      [rotated, rot]   degrees, right-hand rule
+     mirror(shape, plane, keep=false)                    [mirrored]   mirror image about a plane
+       value (YZ, XZ, XY, plane(origin=[10, 0, 0], normal=X), part.face(">X")); keep=true
+       returns shape + its image as one part (same union rule as +): half.mirror(YZ, keep=true)
+   Patterns (copies of a feature; the original is copy 0; faces keep their created_by tags):
+     pattern_linear(shape, direction, count, spacing)    [linear_pattern]
+       copy i moved by i * spacing along the unit direction (negative spacing: the other way)
+     pattern_circular(shape, count, angle=360, axis=Z, origin=[0, 0, 0])
+                                                         [circular_pattern, polar_pattern]
+       copy i turned about the axis; angle=360 spreads count copies over the full circle
+       (step 360/count, no copy on the first); a smaller angle puts the last copy on angle
+       (step angle/(count - 1)). 0 < |angle| <= 360; count is a whole number 1..1000.
+     The result is the union of the copies. The copies may be disjoint (a tool of several
+     solids, e.g. holes); use it with + or -: plate - bolt.pattern_circular(6). The one-solid
+     rule applies when the pattern is added to or cut from a part: every copy of a pattern
+     added with + must touch the part, and a cut must not split it.
    Booleans (also operators + - &):
      union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
      intersection(a, b) [intersect, common]
      One part is one connected solid: union, +, pad and revolution give an error when the
      operands do not touch (or touch only along an edge or at a point), i.e. when the result
-     has more solids than either operand. A cut that splits the part is an error too:
+     has more solids than either operand, or than one solid when one operand is one solid. A cut that splits the part is an error too:
      -, difference, &, intersection, pocket, groove, hole and shell give an error when the
      result has more solids than the part (pieces that touch only along an edge or at a
      point count as separate).

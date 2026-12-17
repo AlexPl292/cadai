@@ -121,6 +121,14 @@ const INTERSECT_HINT: &str = "The intersection keeps only the shared volume, and
                               position, i.e. the `.move(...)` offsets). For separate parts, build each in its own \
                               statement.";
 
+const MIRROR_HINT: &str = "With keep=true the half must touch the mirror plane along a face, so \
+                           that the half and its image join. Check the plane position against \
+                           the part (e.g. `plane(origin=[x, 0, 0], normal=X)`), or use \
+                           keep=false for a separate mirrored part.";
+
+/// Most copies one pattern may make.
+const MAX_PATTERN_COUNT: usize = 1000;
+
 const PLANE_XY: Plane = Plane {
     origin: [0.0; 3],
     x_dir: [1.0, 0.0, 0.0],
@@ -1502,7 +1510,82 @@ impl<K: Kernel> Ev<'_, K> {
                 let origin = a.vec3(3)?;
                 shape(k.rotate(&s, origin, axis, angle))
             }
-            Op::Mirror | Op::PatternLinear | Op::PatternCircular => todo!("T056"),
+            Op::Mirror => {
+                let s = a.shape(0)?;
+                let plane = a.plane(1)?;
+                let image = k
+                    .mirror(&s, plane.origin, plane.normal)
+                    .map_err(|e| kernel_err(a.call, "`mirror`", e))?;
+                if a.bool(2)? {
+                    self.fuse_connected(a.call, "`mirror` with keep=true", &s, &image, MIRROR_HINT)
+                } else {
+                    Ok(Value::Shape(Rc::new(image)))
+                }
+            }
+            Op::PatternLinear => {
+                let s = a.shape(0)?;
+                let dir = a.vec3(1)?;
+                let len = dir.iter().map(|c| c * c).sum::<f64>().sqrt();
+                if !(len.is_finite() && len > 1e-12) {
+                    return Err(err(
+                        a.arg_pos(1),
+                        format!("`pattern_linear` direction {dir:?} has no length."),
+                        "Give the direction of the row as a non-zero vector, e.g. `X` or \
+                         `[1, 1, 0]`; `spacing` sets the distance between copies.",
+                    ));
+                }
+                let count = a.pattern_count(2)?;
+                let spacing = a.num(3)?;
+                if !(spacing.is_finite() && spacing != 0.0) {
+                    return Err(err(
+                        a.arg_pos(3),
+                        format!(
+                            "`pattern_linear` spacing = {spacing} is not valid; it must not be 0."
+                        ),
+                        "Give the distance between neighbouring copies, e.g. \
+                         `part.pattern_linear(X, 3, 20)`; a negative spacing goes against the \
+                         direction.",
+                    ));
+                }
+                let step = dir.map(|c| c / len * spacing);
+                self.pattern(a, &s, count, |s, i| {
+                    k.translate(s, step.map(|c| c * i as f64))
+                })
+            }
+            Op::PatternCircular => {
+                let s = a.shape(0)?;
+                let count = a.pattern_count(1)?;
+                let angle = a.num(2)?;
+                if !(angle.is_finite() && angle != 0.0 && angle.abs() <= 360.0) {
+                    return Err(err(
+                        a.arg_pos(2),
+                        format!(
+                            "`pattern_circular` angle = {angle} is not valid; it must be \
+                             0 < |angle| <= 360 degrees."
+                        ),
+                        "Leave out `angle` (360) to spread the copies over the full circle, or \
+                         give the angle of the last copy, e.g. `angle=90` with 3 copies puts \
+                         them at 0, 45 and 90 degrees.",
+                    ));
+                }
+                let axis = a.vec3(3)?;
+                if axis.iter().map(|c| c * c).sum::<f64>().sqrt() <= 1e-12 {
+                    return Err(err(
+                        a.arg_pos(3),
+                        format!("`pattern_circular` axis {axis:?} has no direction."),
+                        "Give a non-zero axis, e.g. `axis=Z` (default) or `axis=[1, 0, 0]`.",
+                    ));
+                }
+                let origin = a.vec3(4)?;
+                let step = if angle.abs() == 360.0 || count == 1 {
+                    angle / count as f64
+                } else {
+                    angle / (count - 1) as f64
+                };
+                self.pattern(a, &s, count, |s, i| {
+                    k.rotate(s, origin, axis, step * i as f64)
+                })
+            }
             Op::Union => self.fuse_connected(
                 a.call,
                 &format!("`{fname}`"),
@@ -2289,8 +2372,31 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(current))
     }
 
-    /// `a ∪ b`; an error if the result has more solids than either operand, i.e. some
-    /// material does not share a face with the rest. `what` names the operation, `hint`
+    /// Union of `count` copies of `shape`: copy 0 is `shape`, copy i is `place(shape, i)`.
+    /// Copies may be disjoint; the result is then one shape of several solids.
+    fn pattern(
+        &self,
+        a: &Args<K::Shape>,
+        shape: &Rc<K::Shape>,
+        count: usize,
+        place: impl Fn(&K::Shape, usize) -> Result<K::Shape, KernelError>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let what = format!("`{}`", a.b.names[0]);
+        let mut acc = Rc::clone(shape);
+        for i in 1..count {
+            let copy = place(shape, i).map_err(|e| kernel_err(a.call, &what, e))?;
+            let joined = self
+                .k
+                .union(&acc, &copy)
+                .map_err(|e| kernel_err(a.call, &what, e))?;
+            acc = Rc::new(joined);
+        }
+        Ok(Value::Shape(acc))
+    }
+
+    /// `a ∪ b`; an error if some material does not share a face with the rest: the result
+    /// has more solids than either operand, or one operand is a single solid and the result
+    /// is not (every copy of a pattern must join it). `what` names the operation, `hint`
     /// says what to change.
     fn fuse_connected(
         &self,
@@ -2308,6 +2414,23 @@ impl<K: Kernel> Ev<'_, K> {
                 .map_err(|e| kernel_err(pos, what, e))
         };
         let (na, nb, n) = (solids(a)?, solids(b)?, solids(&fused)?);
+        // A single solid joined with a tool of several solids (a pattern) must stay one
+        // solid: every copy has to touch it.
+        if n <= na.max(nb) && na.min(nb) == 1 && n > 1 {
+            return Err(err(
+                pos,
+                format!(
+                    "{what} in `{}` gives {n} separate solids: one operand has {} solids (a \
+                     pattern), and not all of its copies share a face with the single solid. \
+                     One part must be one connected solid.",
+                    self.stmt,
+                    na.max(nb)
+                ),
+                "Add a pattern to a part only where every copy touches it. To make a \
+                 bigger tool, build the finished single feature first, then pattern it: \
+                 `(bolt + head).pattern_circular(6)`.",
+            ));
+        }
         if n > na.max(nb) {
             return Err(err(
                 pos,
@@ -2653,6 +2776,29 @@ impl<S> Args<S> {
 
     fn slot(&self, i: usize) -> Option<&(Value<S>, Pos)> {
         self.slots.get(i).and_then(|s| s.as_ref())
+    }
+
+    /// Position of argument `i`, or of the call if the argument is not given.
+    fn arg_pos(&self, i: usize) -> Pos {
+        self.slot(i).map_or(self.call, |s| s.1)
+    }
+
+    /// Parameter `i` as a pattern copy count: an integer in 1..=`MAX_PATTERN_COUNT`.
+    fn pattern_count(&self, i: usize) -> Result<usize, LangError> {
+        let n = self.num(i)?;
+        if n.fract() == 0.0 && (1.0..=MAX_PATTERN_COUNT as f64).contains(&n) {
+            return Ok(n as usize);
+        }
+        Err(err(
+            self.arg_pos(i),
+            format!(
+                "`{}` count = {n} is not valid; it must be a whole number from 1 to \
+                 {MAX_PATTERN_COUNT}.",
+                self.b.names[0]
+            ),
+            "Give the number of copies including the original, e.g. 6 for six holes on a \
+             bolt circle.",
+        ))
     }
 
     fn num(&self, i: usize) -> Result<f64, LangError> {

@@ -568,11 +568,28 @@ impl Kernel for OcctKernel {
 
     fn mirror(
         &self,
-        _shape: &OcctShape,
-        _origin: [f64; 3],
-        _normal: [f64; 3],
+        shape: &OcctShape,
+        origin: [f64; 3],
+        normal: [f64; 3],
     ) -> Result<OcctShape, KernelError> {
-        todo!("T056 mirror")
+        let op = format!("mirror(origin {origin:?}, normal {normal:?})");
+        check_finite(&op, "origin", &origin)?;
+        check_finite(&op, "normal", &normal)?;
+        let len = normal.iter().map(|c| c * c).sum::<f64>().sqrt();
+        if len <= 1e-12 {
+            return Err(KernelError {
+                op,
+                message: "the plane normal is a zero vector. Give a non-zero normal, e.g. \
+                          [1, 0, 0] for a plane parallel to YZ."
+                    .into(),
+            });
+        }
+        let [ox, oy, oz] = origin;
+        let [nx, ny, nz] = normal;
+        match ffi::bridge::mirror(shape.inner(), ox, oy, oz, nx, ny, nz) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(occt_err(op, e, "")),
+        }
     }
 
     fn union(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
