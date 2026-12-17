@@ -408,3 +408,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 22 language checks + 1 CLI spec/skill check + 3 golden parts; all failed first on the `todo!()` stub. Provenance analytic; build123d oracle values equal the analytic volumes.
 - Review: 2 minor findings, both confirmed. A misplaced doc comment (fixed). A solid that overlaps one copy of a pattern got "does not touch the part" → red check e0d6e98, then a separate error that names the copies and says to pattern the finished feature.
 - No syntax change, so no GBNF run. Gate green, 17/17 evals. No workflow changes.
+
+## 2026-12-17 Plan T057–T059, T057 Profile offset and face outline — done
+- Plan: no ready task; `bench/results/` does not exist. Read the scorable drawings not read before (2009, 2010, 2011, 2013, 2019, 2022). Their outlines need 2D tools: walls that follow an outline (2010, 2011, 2013), circles joined by bars with corner arcs (2010, 2013), tangent lines between bosses (2009, 2010). New tasks: T057 profile offset (prio 3), T058 profile booleans + 2D fillets (prio 4), T059 tangent hull (prio 5).
+- Built: `outline(face)`, `offset2d(profile, d, kind=)`, `inset`, `profile.offset(d)` over `BRepOffsetAPI_MakeOffset`; `Kernel::face_profile`, `Kernel::offset_profile`.
+- Checks: 16 language + 1 CLI + golden part `offset_pocket_link` (build123d). 15 failed on the `todo!()` stub; `offset_still_moves_planes` passed by design (guard that `offset` of a plane keeps its meaning).
+- Review: 1 major, 1 minor, both confirmed. Growing a ring until its hole closed made OCCT segfault (caught as OSD_SIGSEGV) → red check dd26155, fixed by offsetting each boundary on its own and dropping closed holes. The error hint spoke only of negative distances → reworded (no behavior change).
+- Spec text in `grammar/cad.ebnf` changed (no syntax); GBNF pytest green anyway. Gate green, 18/18 evals. No workflow changes.

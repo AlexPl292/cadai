@@ -1,7 +1,7 @@
 ---
 id: T057
 title: Profile offset and face outline as a profile
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -38,5 +38,24 @@ profile.
 - `cad spec` and the modeling skill mention both functions.
 
 ## Research
+- Kernel: `BRepOffsetAPI_MakeOffset(face, GeomAbs_Arc | GeomAbs_Intersection)` + `Perform(d)`
+  (build123d `offset` of a 2D face uses the same call). A positive distance grows a FORWARD face.
+- Each boundary is offset on its own: the outer wire by d, each hole (as a region) by −d, then
+  holes are cut from the outer region. Offsetting the whole face at once segfaults in OCCT when a
+  hole closes (review finding). A bounding-box pre-check in plane coordinates (|d| ≥ half the
+  smallest width ⇒ the region vanishes) keeps OCCT away from vanishing wires.
+- `outline`: copy of the face with the orientation it has in the solid (normal = outward), plane
+  from the existing `face_plane` (same as `plane=part.face(...)`).
+- `offset` on a profile dispatches to `offset2d` (like `round` for numbers / fillets); on a plane
+  or a face selection it stays an offset plane.
+- Rejected: one `offset` builtin with type dispatch only (no discoverable name for the spec);
+  `ShapeFix_Face` to orient hole wires (a boolean cut is simpler and orients them).
 
 ## Result
+- `outline(face)` [face_profile, convert], `offset2d(profile, d, kind="arc"|"intersection")`
+  [offset_2d, offset_profile], `inset(profile, d)`, `profile.offset(d)`.
+- Kernel: `Kernel::face_profile`, `Kernel::offset_profile`.
+- Checks: 17 language tests (16 first + 1 review check), 1 CLI spec/skill test, golden part
+  `offset_pocket_link` (build123d oracle, V = 11228.818). Gate green, 18/18 evals.
+- Limits: a hole that a negative offset grows into the outer boundary is merged by the cut; a
+  split result is an error (no multi-region profiles).
