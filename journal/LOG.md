@@ -210,3 +210,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 15 tasks across five estimated difficulty tiers. Two analytic solids, twelve T004 build123d references and the unchanged owner mount.
 - Missing order failed first. Gate green with 12/12 evals. Review found one major and two minor test gaps. Added coverage for units and multiple numbers, tier order, provenance and analytic metrics. Prompt semantics still require human or agent judgment.
 - No benchmark sessions yet. No workflow changes.
+
+## 2026-12-17 T014 ModelMania phase scoring — done
+- Lowest eligible priority 9 ID. Split the runner and baseline into T027 because T013 has zero complete years and scoring can be verified independently.
+- Three checks failed on the stub. Analytic bounds, validity and malformed inputs passed after implementation. Gate green, 12/12 evals.
+- Review added decimal boundary and positive custom tolerance rejection coverage. Both passed immediately.
+- Caller supplies same-unit values and solid validity. No sessions run. No workflow changes.
