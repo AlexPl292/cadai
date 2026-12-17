@@ -9,6 +9,14 @@ use cad_kernel::{Kernel, KernelError, Plane, ProfileOp, Segment};
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
 
+/// A `spline(...)` item of a polyline.
+#[allow(dead_code)]
+struct SplineItem {
+    /// The points with their source positions; the last one is the end point.
+    points: Vec<([f64; 2], Pos)>,
+    tangents: Option<[[f64; 2]; 2]>,
+}
+
 enum Value<S> {
     Num(f64),
     Bool(bool),
@@ -23,6 +31,10 @@ enum Value<S> {
     Profile(Rc<S>, Plane),
     /// A three-point arc piece of a polyline: through point, end point.
     Arc([f64; 2], [f64; 2]),
+    /// A spline piece of a polyline: its points with their source positions (the last one
+    /// is the end point) and the optional start and end tangents.
+    #[allow(dead_code)]
+    Spline(Rc<SplineItem>),
     /// A list whose items are not all numbers, e.g. a list of points; each item keeps its
     /// source position.
     List(Vec<(Value<S>, Pos)>),
@@ -40,6 +52,7 @@ impl<S> Clone for Value<S> {
             Value::Plane(p) => Value::Plane(*p),
             Value::Profile(s, p) => Value::Profile(Rc::clone(s), *p),
             Value::Arc(t, e) => Value::Arc(*t, *e),
+            Value::Spline(s) => Value::Spline(Rc::clone(s)),
             Value::List(items) => Value::List(items.clone()),
         }
     }
@@ -57,6 +70,7 @@ impl<S> Value<S> {
             Value::Plane(_) => "a plane",
             Value::Profile(..) => "a profile",
             Value::Arc(..) => "an arc",
+            Value::Spline(_) => "a spline",
             Value::List(_) => "a list",
         }
     }
@@ -187,6 +201,7 @@ enum Op {
     Polygon,
     Polyline,
     Arc,
+    Spline,
     Outline,
     Offset2d,
     Inset,
@@ -529,6 +544,14 @@ const BUILTINS: &[Builtin] = &[
             p(&["to", "end"], Kind::Vec2, REQ),
         ],
         op: Op::Arc,
+    },
+    Builtin {
+        names: &["spline", "bspline", "interp_spline"],
+        params: &[
+            p(&["points", "pts", "through"], Kind::Points2, REQ),
+            p(&["tangents", "tangent"], Kind::Points, Default::Absent),
+        ],
+        op: Op::Spline,
     },
     Builtin {
         names: &["outline", "face_profile", "convert"],
@@ -2021,6 +2044,7 @@ impl<K: Kernel> Ev<'_, K> {
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
             Op::Arc => Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?)),
+            Op::Spline => todo!("T061 spline"),
             Op::Outline => {
                 let (sel, src, pos) = a.faces(0)?;
                 let pl = face_plane(&sel, pos, fname, None)?;
@@ -3663,11 +3687,12 @@ impl<S> Args<S> {
                          first point.",
                     ))
                 }
+                Value::Spline(_) => todo!("T061 spline items"),
                 v => Segment::Line(self.point(i, v, *pos)?),
             };
             match (start, seg) {
                 (None, Segment::Line(p)) => start = Some(p),
-                (None, Segment::Arc { .. }) => {
+                (None, _) => {
                     return Err(err(
                         *pos,
                         format!("the `{fname}` path starts with an arc."),
@@ -3688,10 +3713,7 @@ impl<S> Args<S> {
                 ));
             }
             // Close the polygon unless the last point repeats the first.
-            let last = match segs[segs.len() - 1] {
-                Segment::Line(p) | Segment::Arc { to: p, .. } => p,
-            };
-            if last != start {
+            if segs[segs.len() - 1].end() != start {
                 segs.push(Segment::Line(start));
             }
         }

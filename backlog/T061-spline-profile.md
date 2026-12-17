@@ -1,7 +1,7 @@
 ---
 id: T061
 title: Spline segments in profiles
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -30,5 +30,32 @@ points inside a `polyline` profile.
 - `cad spec` and the modeling skill mention it.
 
 ## Research
+- Approach: kernel `Segment::Spline { through, to, tangents }` built with
+  `GeomAPI_Interpolate(points, periodic=false, tol=1e-6)` and, with tangents,
+  `Load(t0, t1, scale=true)` (two points: the per-point `Load`), exactly as build123d
+  `Edge.make_spline` does for `Spline(..., tangents=...)` (it normalizes the tangents first).
+  Language: `spline(points, tangents=)` returns a polyline item like `arc(...)`; `path()`
+  checks repeated points with the item positions.
+- Tangent check: no kernel query gave edge tangents, so a new `Kernel::edge_ends` returns
+  the point and unit tangent at both ends of an edge (curve parameter direction).
+- Rejected: Bezier / control-point splines (agents and the task speak of points on the curve);
+  periodic splines (a polyline item has a previous point; a closed outline ends at its start).
+- Edge cases: empty list; one point (straight piece); a point equal to the previous point
+  (OCCT interpolation fails); collinear points (straight B-spline); zero or wrong number of
+  tangents; spline in `polygon`; path starting with a spline; self-crossing outline
+  (`BRepCheck_Wire::SelfIntersect` in `face_of`).
+- Oracle values (build123d, `oracle/` env):
+  ```python
+  with BuildSketch() as s:
+      with BuildLine():
+          Line((0, 0), (20, 0))
+          Spline((20, 0), (25, 8), (18, 16), (0, 12), tangents=((1, 0), (-1, 0)))
+          Line((0, 12), (0, 0))
+      make_face()
+  s.sketch.area  # 316.23573820601354; without tangents 388.18811870490316
+  # Spline((20, 0), (0, 12), tangents=((0, 1), (-1, 0))) instead: 205.33333333333331
+  ```
+- Golden part `spline_emboss_plate`: plate 60 × 40 × 5 with a padded spline outline, V =
+  14535.7600 (build123d).
 
 ## Result

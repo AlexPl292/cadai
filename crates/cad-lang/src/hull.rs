@@ -211,7 +211,9 @@ fn path(disks: &[Disk], edges: &[Edge], eps: f64) -> Hull {
     }
     // The path ends exactly where it starts.
     match segs.last_mut() {
-        Some(Segment::Line(p)) | Some(Segment::Arc { to: p, .. }) => *p = start,
+        Some(Segment::Line(p))
+        | Some(Segment::Arc { to: p, .. })
+        | Some(Segment::Spline { to: p, .. }) => *p = start,
         None => {}
     }
     Hull::Path(start, segs)

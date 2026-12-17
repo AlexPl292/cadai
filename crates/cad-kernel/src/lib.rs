@@ -153,12 +153,36 @@ pub enum ProfileOp {
 
 /// One piece of a profile path, in plane coordinates. Each piece starts where the previous
 /// one ends.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Segment {
     /// Straight line to the point.
     Line([f64; 2]),
     /// Circular arc through `through` to `to`.
     Arc { through: [f64; 2], to: [f64; 2] },
+    /// Interpolating B-spline through the points `through` (may be empty) to `to`
+    /// (`GeomAPI_Interpolate`, as build123d `Spline`). `tangents`: directions at the start
+    /// and the end; only their directions count (their length is scaled to the curve).
+    Spline {
+        through: Vec<[f64; 2]>,
+        to: [f64; 2],
+        tangents: Option<[[f64; 2]; 2]>,
+    },
+}
+
+impl Segment {
+    /// End point of the piece.
+    pub fn end(&self) -> [f64; 2] {
+        match *self {
+            Segment::Line(to) | Segment::Arc { to, .. } | Segment::Spline { to, .. } => to,
+        }
+    }
+}
+
+/// One end of an edge: the point and the unit tangent along the curve's parameter direction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeEnd {
+    pub point: [f64; 3],
+    pub tangent: [f64; 3],
 }
 
 /// Operations a geometry kernel provides. Every constructive operation validates its result.
@@ -240,6 +264,10 @@ pub trait Kernel {
     /// Edges of the shape without degenerated edges (sphere poles, cone apex), in a fixed
     /// order for a given shape.
     fn edges(&self, shape: &Self::Shape) -> Result<Vec<SubShape>, KernelError>;
+
+    /// Start and end of the edge `edge` (index into [`Kernel::edges`]), in the parameter
+    /// direction of its curve.
+    fn edge_ends(&self, shape: &Self::Shape, edge: usize) -> Result<[EdgeEnd; 2], KernelError>;
 
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
@@ -719,6 +747,10 @@ impl Kernel for OcctKernel {
         sub_shapes(shape, false)
     }
 
+    fn edge_ends(&self, _shape: &OcctShape, _edge: usize) -> Result<[EdgeEnd; 2], KernelError> {
+        todo!("T061 edge_ends")
+    }
+
     fn fillet(
         &self,
         shape: &OcctShape,
@@ -766,6 +798,7 @@ impl Kernel for OcctKernel {
             let (through, to) = match *seg {
                 Segment::Line(to) => (None, to),
                 Segment::Arc { through, to } => (Some(through), to),
+                Segment::Spline { .. } => todo!("T061 spline segments"),
             };
             let all: Vec<f64> = [from, to]
                 .iter()
@@ -830,9 +863,7 @@ impl Kernel for OcctKernel {
         }
         // Corners: the start and every segment end but the last (which closes at the start).
         let corners: Vec<[f64; 2]> = std::iter::once(start)
-            .chain(segments[..n - 1].iter().map(|s| match *s {
-                Segment::Line(to) | Segment::Arc { to, .. } => to,
-            }))
+            .chain(segments[..n - 1].iter().map(Segment::end))
             .collect();
         for (i, a) in corners.iter().enumerate() {
             if let Some(j) = corners[i + 1..].iter().position(|b| dist2(*a, *b) <= 1e-7) {

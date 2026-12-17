@@ -1,0 +1,7 @@
+# Plate 60 × 40 × 5 with an embossed smooth outline (3 high) on top: a straight base from
+# (20, 8) to (40, 8), then a spline through (50, 20), (30, 32), (10, 20) back to (20, 8);
+# both spline end tangents point along +X, so the outline is smooth at both joints.
+top = XY.offset(5)
+plate = box(60, 40, 5)
+outline = polyline([[20, 8], [40, 8], spline([[50, 20], [30, 32], [10, 20], [20, 8]], tangents=[[1, 0], [1, 0]])], plane=top)
+result = plate.pad(outline, 3)
