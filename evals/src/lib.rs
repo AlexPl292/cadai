@@ -10,8 +10,42 @@ use serde_json::Value;
 
 pub mod mania_inputs;
 
-pub fn load_reference(_path: &Path) -> Result<SolidMeasurement, String> {
-    todo!()
+/// Read a trusted benchmark reference, following at most one oracle link.
+pub fn load_reference(path: &Path) -> Result<SolidMeasurement, String> {
+    fn read(path: &Path) -> Result<Value, String> {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    }
+    let mut data = read(path)?;
+    let mut source = path.to_owned();
+    if let Some(link) = data.get("oracle") {
+        let relative = link
+            .as_str()
+            .ok_or_else(|| format!("{}: expected oracle path", path.display()))?;
+        source.set_file_name(relative);
+        data = read(&source)?;
+    }
+    let error = |field: &str| format!("{}: invalid or missing {field}", source.display());
+    let axis = |key: &str| {
+        serde_json::from_value(data["bbox"][key].clone()).map_err(|_| error(&format!("bbox.{key}")))
+    };
+    let volume = data["volume"]
+        .as_f64()
+        .filter(|v| *v > 0.0)
+        .ok_or_else(|| error("volume"))?;
+    let bbox = BBox {
+        min: axis("min")?,
+        max: axis("max")?,
+    };
+    if (0..3).any(|i| bbox.min[i] >= bbox.max[i]) {
+        return Err(error("bbox"));
+    }
+    Ok(SolidMeasurement {
+        volume,
+        bbox,
+        face_types: serde_json::from_value(data["face_types"].clone())
+            .map_err(|_| error("face_types"))?,
+    })
 }
 
 #[derive(Clone)]
