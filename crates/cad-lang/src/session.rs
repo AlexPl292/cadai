@@ -3,8 +3,8 @@
 use std::fmt;
 use std::rc::Rc;
 
-use cad_core::observe::Snapshot;
-use cad_kernel::Kernel;
+use cad_core::observe::{observe, Snapshot};
+use cad_kernel::{Kernel, KernelError};
 
 use crate::{LangError, Model};
 
@@ -53,27 +53,100 @@ impl<'k, K: Kernel> Session<'k, K> {
     /// Evaluates `src`. On success commits it and returns the observation of the result part
     /// against the previous model. On failure returns the error; the session is unchanged.
     pub fn eval(&mut self, src: &str) -> Result<String, LangError> {
-        let _ = (self.kernel, src);
-        todo!()
+        let program = crate::parse(src)?;
+        let model = crate::eval::run(self.kernel, &program)?;
+        let result = model.result();
+        let at = program
+            .statements
+            .iter()
+            .rev()
+            .find(|s| s.name == model.result_name)
+            .map_or(crate::Pos { line: 1, col: 1 }, |s| s.pos);
+        let measure_err = |e: KernelError| LangError {
+            line: at.line,
+            col: at.col,
+            message: format!(
+                "measuring the result part `{}` failed: {e}",
+                model.result_name
+            ),
+            hint: "The model evaluated but cannot be measured; simplify the last feature."
+                .to_string(),
+        };
+        let metrics = self.kernel.metrics(result).map_err(measure_err)?;
+        let faces = self.kernel.faces(result).map_err(measure_err)?;
+        let order: Vec<String> = program.statements.iter().map(|s| s.name.clone()).collect();
+        let snapshot = Snapshot::new(&model.result_name, metrics, &faces, &order);
+        Ok(self.commit(Rc::new(State {
+            source: src.to_string(),
+            model,
+            snapshot,
+        })))
     }
 
     /// Returns to the model before the last commit and returns its observation against the
     /// model it replaces.
     pub fn undo(&mut self) -> Result<String, SessionError> {
-        todo!()
+        if self.history.len() < 2 {
+            return Err(SessionError {
+                message: format!(
+                    "nothing to undo: {} committed.",
+                    if self.history.is_empty() {
+                        "no model is"
+                    } else {
+                        "only one model is"
+                    }
+                ),
+                hint: "Evaluate a model first; undo steps back one successful eval.".to_string(),
+            });
+        }
+        let gone = self.history.pop().expect("history has 2 states");
+        let now = self.history.last().expect("history has 1 state");
+        Ok(observe(Some(&gone.snapshot), &now.snapshot))
     }
 
     /// Stores the current model under `name` (replaces an earlier checkpoint of that name).
     pub fn checkpoint(&mut self, name: &str) -> Result<(), SessionError> {
-        let _ = (name, &self.checkpoints);
-        todo!()
+        let Some(now) = self.history.last() else {
+            return Err(SessionError {
+                message: format!("cannot create checkpoint `{name}`: no model is committed."),
+                hint: "Evaluate a model first, then create the checkpoint.".to_string(),
+            });
+        };
+        let now = Rc::clone(now);
+        match self.checkpoints.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) => slot.1 = now,
+            None => self.checkpoints.push((name.to_string(), now)),
+        }
+        Ok(())
     }
 
     /// Commits the model stored under `name` again and returns its observation against the
     /// model it replaces. [`Session::undo`] reverts a restore.
     pub fn restore(&mut self, name: &str) -> Result<String, SessionError> {
-        let _ = name;
-        todo!()
+        let Some((_, state)) = self.checkpoints.iter().find(|(n, _)| n == name) else {
+            let known: Vec<String> = self
+                .checkpoints
+                .iter()
+                .map(|(n, _)| format!("`{n}`"))
+                .collect();
+            return Err(SessionError {
+                message: format!("no checkpoint named `{name}`."),
+                hint: if known.is_empty() {
+                    "No checkpoints exist yet; create one with checkpoint(name).".to_string()
+                } else {
+                    format!("Known checkpoints: {}.", known.join(", "))
+                },
+            });
+        };
+        let state = Rc::clone(state);
+        Ok(self.commit(state))
+    }
+
+    /// Makes `state` the current model and returns its observation against the previous one.
+    fn commit(&mut self, state: Rc<State<K::Shape>>) -> String {
+        let text = observe(self.snapshot(), &state.snapshot);
+        self.history.push(state);
+        text
     }
 
     /// Source of the current model.
