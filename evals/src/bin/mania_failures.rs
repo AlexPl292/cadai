@@ -1,7 +1,22 @@
 use serde_json::Value;
 
-fn failures(_run: &Value) -> Result<String, String> {
-    todo!()
+fn failures(run: &Value) -> Result<String, String> {
+    let years = run["cadai"]["years"]
+        .as_object()
+        .ok_or("check cadai.years in the paired result")?;
+    let mut output = String::new();
+    for (year, row) in years {
+        let passed: [bool; 2] = serde_json::from_value(row["passed"].clone())
+            .map_err(|e| format!("{year}: check passed flags: {e}"))?;
+        let phases = match passed {
+            [true, true] => continue,
+            [false, true] => "phase1",
+            [true, false] => "phase2",
+            [false, false] => "phase1 phase2",
+        };
+        output.push_str(&format!("{year} {phases}\n"));
+    }
+    Ok(output)
 }
 
 fn main() -> Result<(), String> {

@@ -84,6 +84,13 @@ Ask: did the workflow itself cause waste or a bad result in this iteration (uncl
 
 # Plan (when no task is ready)
 
+First, if bench/results contains dated modelmania-<date>.json publications, run
+`cargo run -q -p cad-evals --bin mania_failures -- <latest-file>` on the newest date.
+Inspect each listed year and phase against its drawing, report and journal triage.
+Give unresolved cadai failures first priority when creating tasks. Avoid duplicates
+and distinguish agent mistakes and ambiguous drawings from engine defects.
+Investigate malformed results before treating the list as empty.
+
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
 3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Commit `docs: plan tasks TXXX-TYYY`.
