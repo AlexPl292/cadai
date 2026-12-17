@@ -1,7 +1,7 @@
 ---
 id: T063
 title: Loft between profiles
-status: in-progress
+status: done
 priority: 6
 depends: []
 ---
@@ -59,3 +59,17 @@ cadai has no way to build such a solid today.
   transition.
 
 ## Result
+- Built: `loft(profiles, ruled=false)` [thru_sections, lofted, blend], `loft_add`, `loft_cut`
+  over `BRepOffsetAPI_ThruSections` (build123d settings). New kernel queries `profile_holes`,
+  `extent` (sampled signed distance range to a plane). Tags: statement name on every loft face.
+- Section checks before the kernel: holes (not supported), same plane, crossing planes,
+  a section that goes back (fold). After the kernel: BRepCheck (`checked()`) and a volume
+  > 1e-9 · bbox volume.
+- Checks: 21 language (20 first + 1 review check), 1 CLI, golden `square_round_transition`.
+  Gate green, 24/24 evals, GBNF pytest 20/20.
+- Known limit: the criterion "a twisted result that fails BRepCheck gives an error" is
+  covered only by the shared `checked()` path. No probe (twists 45°/90°/135°/180°, triangle
+  180°) gives an invalid loft, so no check exercises that path for loft. The wrong-but-valid
+  cases that do occur (crossing, coplanar, fold) have checks.
+- Not done: lofts with holes (build123d matches holes by centre distance), vertex end
+  sections (a point apex).

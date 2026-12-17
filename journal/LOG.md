@@ -466,3 +466,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - test-fix d0126a6, proof: (1) `disk_along_a_quarter_arc` drew the disk at z = 0 with the path starting at z = 15; Pappus V = A·R·θ needs the disk centre on the arc, so the disk moves to `XY.offset(15)`; 45π² unchanged. (2) `arc_that_starts_off_tangent_is_an_error` used arc (0,0,15) → (5,0,20) → (10,0,15): circumcentre (5,0,15), so the start tangent is +Z, equal to the line — no kink. The arc now ends at (0,0,25), centre (0,0,20), start tangent +X (90° kink). Position 41 and assertions unchanged.
 - Review: 2 minor, both confirmed. Doc comment of `spline` moved onto `sweep` (fixed; the same slip as T061). Test-fix proof only in the commit (this entry).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 23/23 evals. No workflow changes: both test bugs were hand geometry slips the red run could not show (the stub panics before any value is compared).
+
+## 2026-12-18 T063 Loft between profiles — done
+- Selection: T063 was the lowest ready task (priority 6). T051 stays blocked: `bench/results/` does not exist.
+- Built: `loft(profiles, ruled=false)`, `loft_add`, `loft_cut` over `BRepOffsetAPI_ThruSections` (build123d settings); kernel queries `profile_holes`, `extent`.
+- Finding: BRepCheck accepts wrong lofts. build123d gives volume 0 "valid" solids for crossing or coplanar sections and an overlapping "valid" solid for sections that go back (z 0 → 20 → 10). cadai checks the section order before the kernel (each neighbour fully on one side of the other's plane; previous and next on opposite sides of a middle section) and rejects an empty result.
+- Decision: added `loft_cut` (not in the criteria) for tapered pockets, same pattern as `sweep_cut`.
+- Checks: 20 language + 1 CLI + golden `square_round_transition` (build123d; GK volume converged at eps 1e-6/1e-9/1e-11). All failed first on the `todo!()` stub. Slip: my first draft assumed `rect` is centred (it is corner-anchored); found on the red run (`rect` has no `at`) and fixed before the test commit.
+- Review: 2 minor, both confirmed. The empty-loft guard used an absolute volume 1e-9 and rejected micro-scale lofts → red check 82a315c, now relative to the bbox volume. The "twisted result fails BRepCheck" criterion has no input that reaches it (no twist probe is invalid) → written as a known limit in the task Result.
+- Slip: the review check was appended with a heredoc `>>`, not the edit tool (fourth iteration with a shell-edit slip).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 24/24 evals. No workflow changes: the shell-edit slip is already a written rule; repeating it is my discipline, not a missing step.
