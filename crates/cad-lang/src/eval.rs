@@ -105,6 +105,11 @@ enum Default {
     Absent,
 }
 
+const UNION_HINT: &str = "Move one operand so that the two share a face (overlap or touch along \
+                          an area); check the `.move(...)` offsets against the sizes. To join \
+                          several parts, add them in an order where each step touches the \
+                          result so far.";
+
 const PLANE_XY: Plane = Plane {
     origin: [0.0; 3],
     x_dir: [1.0, 0.0, 0.0],
@@ -841,9 +846,11 @@ impl<K: Kernel> Ev<'_, K> {
             (BinOp::Div, Value::Vector(v), Value::Num(s)) => {
                 vector(v.iter().map(|c| c / s).collect())
             }
-            (BinOp::Add | BinOp::Sub | BinOp::And, Value::Shape(x), Value::Shape(y)) => {
+            (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
+                self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
+            }
+            (BinOp::Sub | BinOp::And, Value::Shape(x), Value::Shape(y)) => {
                 let (name, r) = match op {
-                    BinOp::Add => ("union", self.k.union(x, y)),
                     BinOp::Sub => ("difference", self.k.difference(x, y)),
                     _ => ("intersection", self.k.intersection(x, y)),
                 };
@@ -1298,7 +1305,13 @@ impl<K: Kernel> Ev<'_, K> {
                 let origin = a.vec3(3)?;
                 shape(k.rotate(&s, origin, axis, angle))
             }
-            Op::Union => shape(k.union(&*a.shape(0)?, &*a.shape(1)?)),
+            Op::Union => self.fuse_connected(
+                a.call,
+                &format!("`{fname}`"),
+                &*a.shape(0)?,
+                &*a.shape(1)?,
+                UNION_HINT,
+            ),
             Op::Difference => shape(k.difference(&*a.shape(0)?, &*a.shape(1)?)),
             Op::Intersection => shape(k.intersection(&*a.shape(0)?, &*a.shape(1)?)),
             Op::Fillet | Op::Chamfer => {
@@ -1433,7 +1446,16 @@ impl<K: Kernel> Ev<'_, K> {
                 let tool = self.prism(a, &face, &pl, span)?;
                 match base {
                     None => Ok(Value::Shape(Rc::new(tool))),
-                    Some(part) => shape(k.union(&part, &tool)),
+                    Some(part) => self.fuse_connected(
+                        a.call,
+                        &format!("`{fname}`"),
+                        &part,
+                        &tool,
+                        "Move the profile onto the part: check `at=` and the plane (origin, \
+                         `offset` distance, normal direction; a pad grows along the plane \
+                         normal, a negative distance grows the other way). Sketching on a face \
+                         of the part (`plane=part.face(\">Z\")`) puts the profile on it.",
+                    ),
                 }
             }
             Op::Pocket => {
@@ -1558,7 +1580,15 @@ impl<K: Kernel> Ev<'_, K> {
                         "Check the profile position: it must overlap the part's material \
                          when turned about the axis (radius = distance from the axis).",
                     ),
-                    (_, Some(part)) => shape(k.union(&part, &tool)),
+                    (_, Some(part)) => self.fuse_connected(
+                        a.call,
+                        &format!("`{fname}`"),
+                        &part,
+                        &tool,
+                        "Check the profile position: turned about the axis (`axis=` through \
+                         `origin=`), it must reach the part's material (radius = distance from \
+                         the axis).",
+                    ),
                     (_, None) => Ok(Value::Shape(Rc::new(tool))),
                 }
             }
@@ -1916,6 +1946,40 @@ impl<K: Kernel> Ev<'_, K> {
             };
         }
         Ok(Value::Shape(current))
+    }
+
+    /// `a ∪ b`; an error if the result has more solids than either operand, i.e. some
+    /// material does not share a face with the rest. `what` names the operation, `hint`
+    /// says what to change.
+    fn fuse_connected(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        hint: &str,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let fused = k.union(a, b).map_err(|e| kernel_err(pos, what, e))?;
+        let solids = |s: &K::Shape| {
+            k.metrics(s)
+                .map(|m| m.solids)
+                .map_err(|e| kernel_err(pos, what, e))
+        };
+        let (na, nb, n) = (solids(a)?, solids(b)?, solids(&fused)?);
+        if n > na.max(nb) {
+            return Err(err(
+                pos,
+                format!(
+                    "{what} in `{}` gives {n} separate solids: the new material does not touch \
+                     the part, or touches it only along an edge or at a point. One part must be \
+                     one connected solid.",
+                    self.stmt
+                ),
+                hint,
+            ));
+        }
+        Ok(Value::Shape(Rc::new(fused)))
     }
 
     /// `part − tool`; an error if that removes nothing. `tool_desc` names the tool in the
