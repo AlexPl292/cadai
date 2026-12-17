@@ -4,6 +4,26 @@ use serde_json::json;
 use std::process::Command;
 
 #[test]
+fn capture_redirected_streams_under_scratch() {
+    use std::process::Stdio;
+    let root = fixture("streams", "b.pdf");
+    let scratch = root.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let mut cmd = Command::new("sh");
+    cmd.stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .args(["-c", "cd ..; pwd -P; echo diagnostic >&2; exit \"$CODE\""]);
+    cmd.env("CODE", "1");
+    let error = run_sessions(&root, &scratch, &mut cmd).unwrap_err();
+    cmd.env("CODE", "0");
+    let results = run_sessions(&root, &scratch, &mut cmd).unwrap();
+    let expected = format!("{}\n", scratch.canonicalize().unwrap().display());
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(results[&2026].0, expected.as_bytes());
+    assert!(error.contains("diagnostic"));
+}
+
+#[test]
 fn fresh_sessions() {
     let root = fixture("sessions", "b.pdf");
     let scratch = root.join("scratch");
