@@ -1,7 +1,7 @@
 ---
 id: T022
 title: A cut that splits the part into separate solids gives a clear error
-status: in-progress
+status: done
 priority: 8
 depends: [T021]
 ---
@@ -36,3 +36,12 @@ later unions too (T021 review). Close the gap at the source.
   in OCCT → error, consistent with T021.
 
 ## Result
+- Built: `not_split` in `cad-lang`: `-`, `difference` (+ aliases), `&`, `intersection`
+  (+ aliases), `pocket`, `groove`, `hole` and `shell` reject a result with more solids than
+  the part; message names the operation, the statement and the solid count; hint per
+  operation. Rule in `grammar/cad.ebnf`.
+- Checks: 9 in `crates/cad-lang/tests/split.rs` (7 red first; 2 guards: one-solid cut, shell).
+- Gate green, evals 12/12 unchanged.
+- Known limits: shell has no red check — OCCT fails before it could split, so the rule there
+  is defensive. The first operand is "the part"; a multi-solid first operand is compared by
+  count only.

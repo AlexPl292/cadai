@@ -153,3 +153,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor: a part already split by a cut passes a later union that touches one piece. Root cause is `difference`, out of scope → T022.
 - Decisions: error instead of a multi-solid result; edge/point contact counts as not touching.
 - Lessons / workflow changes: none; the phases fit. One two-line fix used `sed -i`; the Edit tool is the rule.
+
+## 2026-12-17 T022 A cut that splits the part gives a clear error — done
+- Selection: T008 and T022 both priority 8 with deps done. T022 first: small correctness fix that closes the T021 gap.
+- Built: `not_split` in `cad-lang`; `-`/`difference`, `&`/`intersection`, `pocket`, `groove`, `hole`, `shell` reject a result with more solids than the part; rule in `grammar/cad.ebnf`.
+- Checks: 9 (7 red on the test commit; 2 guards). Provenance analytic.
+- Gate: green, evals 12/12 unchanged.
+- test-fix f332a37 proof: the hole check expected the error at the value `[15, 2, 10]` (col 37). A named argument slot carries the position of its name (`Args::slot` → `points3` returns the slot position for a single point), as for every argument error, so the error is at `at=` (col 34). Intent — the error points at the hole's point argument — is unchanged. (Multi-point lists keep per-item positions; T019 check unaffected.)
+- Review: 3 minor, all fixed. `&` used the cut hint (wrong advice for an intersection) → own hint; pocket split hint named `through=true` even without it → reworded; this test-fix proof was missing from the journal → this entry. Text-only fixes, no new checks.
+- Decisions: `&` included although not in the criteria (same defect, one call). Shell: OCCT MakeThickSolid fails on disconnected walls (probed), so its check guards the current error.
+- Lessons / workflow changes: none; the phases fit. Position checks: a named argument is at its name, a list item at the item.
