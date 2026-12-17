@@ -244,3 +244,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T030 ModelMania process runner — done
 - Lowest eligible priority 9 ID. Split live CLI isolation, scoring and baseline into T033 to verify process execution independently. Only synthetic commands ran.
 - Two checks failed on the stub. Review exposed lost output with redirected streams. Reproduced it with a third check covering scratch location too, then forced both pipes. Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T031 Model Mania 2024 — done
+- Lowest eligible priority 9 ID. Split 19 earlier searches into T034 for separate frame verification. No community copy present.
+- Read 155.58 g and 201.62 g on the official results slide at 49:38. Three complete years.
+- New check failed on empty answers first. Gate green, 12/12 evals. Independent review found no issues. No workflow changes.
