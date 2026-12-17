@@ -53,6 +53,11 @@ def test_solid_count():
     assert measure(FIXTURES / "two_boxes.py")["solids"] == 2
 
 
+def test_script_output_stays_out_of_json():
+    # The script prints; stdout must still be one JSON document. volume = 2*3*4
+    assert measure(FIXTURES / "prints.py")["volume"] == pytest.approx(24.0, rel=REL)
+
+
 def test_cylinder_r1_h2_metrics():
     m = measure(FIXTURES / "cylinder_r1_h2.py")
     # volume = pi * r^2 * h

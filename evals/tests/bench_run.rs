@@ -72,6 +72,8 @@ fn fixture(name: &str) -> PathBuf {
     git(&root, &["init", "-q"]);
     git(&root, &["config", "user.email", "bench@example.com"]);
     git(&root, &["config", "user.name", "bench"]);
+    // The host's global signing setting must not reach the throwaway repo.
+    git(&root, &["config", "commit.gpgsign", "false"]);
     git(&root, &["add", "."]);
     git(&root, &["commit", "-q", "-m", "fixture"]);
     root
@@ -280,6 +282,42 @@ fn limit_rotates_pairs_and_publishes_each_run() {
         run("2099-01-03"),
         "tasks cadai 1/1, build123d 1/1; modelmania phase1 0/0, phase2 0/0"
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn measurement_cannot_link_to_a_reference() {
+    // FAKE_AGENT_MEASURE replaces the fake build123d measurement. A measurement that links to
+    // the trusted reference must not score as that reference.
+    let root = fixture("link");
+    let reference = root.join("bench/tasks/cube/reference.json");
+    let link = format!(
+        r#"{{"oracle":"{}","is_valid":true,"solids":1}}"#,
+        reference.display()
+    );
+    let out = bench(
+        &root,
+        &["--suite", "tasks"],
+        &[("FAKE_AGENT_MEASURE", &link)],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 1/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    assert_eq!(rows[1]["volume"], false, "{}", rows[1]);
+    assert!(rows[1]["error"].is_string(), "{}", rows[1]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn failed_run_keeps_the_cursor() {
+    // Without the drawing the ModelMania data fails. The tasks of the run still publish,
+    // but the cursor does not move, so the next run starts at the same units.
+    let root = fixture("cursor");
+    fs::remove_file(root.join("bench/modelmania/data/2099/drawing.pdf")).unwrap();
+    let out = bench(&root, &["--suite", "all", "--limit", "2"], &[]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(root.join(format!("bench/results/{DATE}.json")).exists());
+    assert!(!root.join("bench/results/cursor.json").exists());
     fs::remove_dir_all(root).unwrap();
 }
 
