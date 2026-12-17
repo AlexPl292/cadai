@@ -154,6 +154,14 @@ fn big_circle_appears_twice_on_the_hull() {
     );
 }
 
+/// Review check: with only points, `plane=` places the hull.
+#[test]
+fn points_on_a_given_plane() {
+    let m = metrics("result = extrude(hull([[0, 0], [40, 0], [0, 30]], plane=XY.offset(7)), 1)\n");
+    assert_close(m.volume, 600.0);
+    assert!((m.bbox.min[2] - 7.0).abs() < 1e-6, "{m:?}");
+}
+
 #[test]
 fn hull_on_the_plane_of_the_circles() {
     let src = "p = XY.offset(5)\n\
