@@ -1,7 +1,7 @@
 ---
 id: T054
 title: Draft angle on selected faces
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -33,9 +33,31 @@ either Phase 2. Both phases have official masses, so this feature unblocks two s
   mention `draft`.
 
 ## Research
-Filled in phase 2. Start points: OCCT `BRepOffsetAPI_DraftAngle` (`Add(face, direction, angle,
-neutral_plane)`, then `Build`, check `AddDone`/`ProblematicShape`); build123d `draft()` in
-`operations_part.py`; how `shell` in `crates/cad-kernel` maps selected faces to OCCT faces.
+- Kernel op: `BRepOffsetAPI_DraftAngle` (TKOffset, already linked). Per face
+  `Add(face, neutral.normal, angle_rad, gp_Pln(neutral), Flag=true)`, check `AddDone()` after
+  each Add (`ProblematicShape()` names the failing face), then `Build()`. OCCT doc: "Direction
+  indicates the side of NeutralPlane from which matter is removed if Angle is positive". Only
+  planar, cylindrical and conical faces can be drafted; the taper propagates along tangent
+  chains of such faces.
+- Same call as build123d `Solid.draft(faces, neutral_plane, angle)` (direction = plane z_dir,
+  Flag=True), so the oracle is build123d `draft()` on the same faces: counts and face types match.
+- Sign rule (from the OCCT doc): pull direction = neutral plane normal; a positive angle removes
+  matter on the normal side, so an outer wall leans in and a pocket wall leans out (pocket wider
+  at its open face). With `XY` and side faces: the part gets smaller going up.
+- Language: `draft(part, faces, angle, neutral_plane)`, aliases `taper`; selection receiver form
+  like `shell`. `neutral_plane` is required (no silent default). Face plane works (`plane()` arg
+  logic accepts a planar face selection).
+- Checks before OCCT: angle finite and 0 < |angle| < 90; faces planar/cylinder/cone (error names
+  the face type and the face, hint: draft side walls); a planar face parallel to the neutral plane
+  is rejected (it has no hinge line).
+- Tags: result faces from `Modified(f)` for every selected face and every face in
+  `ConnectedFaces(f)` get the statement name, with their edges (as `shell`).
+- Result check: valid (`checked`), exactly one solid.
+- Analytic values: box a×b×h, sides drafted t = tan 5° about its bottom: A(z) = (a−2zt)(b−2zt)
+  is quadratic, so the prismatoid formula V = h/6·(A(0) + 4A(h/2) + A(h)) is exact. Pocket
+  floor-hinged: removed volume ∫₀ᵈ (w+2st)(l+2st) ds, same formula.
+- Rejected: default neutral plane `XY` (hides the hinge choice; draft about the wrong plane
+  gives a plausible but wrong mass); `Flag=false` (build123d uses true).
 
 ## Result
 Filled when closing.

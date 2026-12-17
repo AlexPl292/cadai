@@ -1,0 +1,4 @@
+# Box 40 x 30 x 20 with its four side faces drafted 5 degrees about its bottom face (XY):
+# the part gets smaller going up.
+blank = box(40, 30, 20)
+result = blank.faces("#Z").draft(5, XY)

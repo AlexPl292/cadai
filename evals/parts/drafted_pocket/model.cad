@@ -1,0 +1,5 @@
+# Block 60 x 40 x 20, a pocket 30 x 20 x 10 deep in the top face, its four walls drafted
+# 5 degrees about the pocket floor (z = 10): the pocket gets wider toward its open face.
+block = box(60, 40, 20)
+cut = block.pocket(rect(30, 20, plane=plane(origin=[15, 10, 20])), 10)
+result = cut.faces("#Z", created_by=cut).draft(5, XY.offset(10))

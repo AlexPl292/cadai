@@ -289,6 +289,21 @@ pub trait Kernel {
         tag: &str,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// `shape` with the faces `faces` (indices into [`Kernel::faces`]) tilted by `angle_deg`
+    /// about their intersection lines with the plane `neutral`. The pull direction is
+    /// `neutral.normal`: a positive angle removes matter on that side of the plane (an outer
+    /// wall leans in, a pocket wall leans out). `0 < |angle_deg| < 90`. Only planar,
+    /// cylindrical and conical faces can be drafted. The drafted faces and their edges carry
+    /// `tag` (none if `tag` is empty); the other faces and edges keep their tags.
+    fn draft(
+        &self,
+        shape: &Self::Shape,
+        faces: &[usize],
+        angle_deg: f64,
+        neutral: &Plane,
+        tag: &str,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Writes `shape` as a STEP file (AP214, millimetres). A missing parent directory is an
     /// error.
     fn export_step(&self, shape: &Self::Shape, path: &Path) -> Result<(), KernelError>;
@@ -901,6 +916,17 @@ impl Kernel for OcctKernel {
             )));
         }
         Ok(built)
+    }
+
+    fn draft(
+        &self,
+        _shape: &OcctShape,
+        _faces: &[usize],
+        _angle_deg: f64,
+        _neutral: &Plane,
+        _tag: &str,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T054 draft")
     }
 
     fn export_step(&self, shape: &OcctShape, path: &Path) -> Result<(), KernelError> {

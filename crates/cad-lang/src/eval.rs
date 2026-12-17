@@ -172,6 +172,7 @@ enum Op {
     Revolution,
     Groove,
     Shell,
+    Draft,
     Hole,
     Sqrt,
     Abs,
@@ -441,6 +442,20 @@ const BUILTINS: &[Builtin] = &[
             p(&["thickness", "t", "wall", "amount"], Kind::Num, REQ),
         ],
         op: Op::Shell,
+    },
+    Builtin {
+        names: &["draft", "taper"],
+        params: &[
+            SHAPE,
+            p(&["faces", "selection"], Kind::Faces, REQ),
+            p(&["angle", "draft_angle", "degrees"], Kind::Num, REQ),
+            p(
+                &["neutral_plane", "neutral", "plane", "pull_plane"],
+                Kind::Plane,
+                REQ,
+            ),
+        ],
+        op: Op::Draft,
     },
     Builtin {
         names: &["hole", "drill"],
@@ -1646,6 +1661,7 @@ impl<K: Kernel> Ev<'_, K> {
                      kept faces stay connected.",
                 )
             }
+            Op::Draft => todo!("T054 draft"),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;
