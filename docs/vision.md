@@ -5,6 +5,9 @@
 An LLM agent describes a mechanical part as text and gets a valid, exact solid with real CAD output (STEP).
 Measure of success: on a benchmark of part prompts, agents reach a correct part in few turns and few tokens.
 
+North-star metric: **SOLIDWORKS Model Mania, all years** (T013, T014). A fresh agent with cadai reads the drawing, builds Phase 1, applies the Phase 2 change by editing the model, and matches the official mass. Target: every year, both phases.
+Second acceptance case: the owner's speaker wall mount (`bench/tasks/speaker-wall-mount`, T012).
+
 ## Non-goals (for now)
 
 - GUI. Rendering exists only so an agent can look at its result.

@@ -4,3 +4,4 @@
 __pycache__/
 *.step.tmp
 .DS_Store
+/bench/modelmania/data/
