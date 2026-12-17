@@ -420,6 +420,33 @@ fn grammar_examples_parse_and_evaluate() {
     );
 }
 
+/// `grammar/invalid/*.cad` are the negative fixtures of the GBNF check (`grammar/check/`).
+/// The parser must reject each of them, so both sides agree on the same programs.
+#[test]
+fn grammar_invalid_programs_are_parse_errors() {
+    let dir = repo().join("grammar/invalid");
+    let mut names = Vec::new();
+    for e in fs::read_dir(&dir).unwrap() {
+        let path = e.unwrap().path();
+        if path.extension().is_some_and(|x| x == "cad") {
+            let src = fs::read_to_string(&path).unwrap();
+            let err = parse(&src).expect_err(&format!("{} must not parse", path.display()));
+            assert!(
+                !err.hint.is_empty(),
+                "{}: error without a hint",
+                path.display()
+            );
+            names.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        ["missing_equals.cad", "stray_at.cad", "unclosed_paren.cad"],
+        "the T015 criteria name these three invalid programs"
+    );
+}
+
 // ---- review checks ---------------------------------------------------------------------
 
 /// Runs `eval` on a thread with the default test stack (2 MiB); a stack overflow aborts

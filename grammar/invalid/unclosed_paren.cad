@@ -1,0 +1,2 @@
+# Invalid: the call `box(` is never closed.
+result = box(10, 20, 30

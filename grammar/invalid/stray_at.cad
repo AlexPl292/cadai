@@ -1,0 +1,2 @@
+# Invalid: `@` is not an operator of the language.
+result = box(10, 20, 30) @ sphere(5)

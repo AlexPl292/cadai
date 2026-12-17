@@ -1,0 +1,53 @@
+"""grammar/cad.gbnf under llama.cpp's GBNF engine agrees with the cadai parser.
+
+Expected values: `grammar/examples/*.cad` parse and evaluate in cadai
+(`crates/cad-lang/tests/lang.rs`, `grammar_examples_parse_and_evaluate`), so the GBNF must
+accept them. `grammar/invalid/*.cad` are rejected by the cadai parser
+(`grammar_invalid_programs_are_parse_errors`), so the GBNF must reject them.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from llama_gbnf import GRAMMAR_DIR, GrammarError, validate
+
+GBNF = GRAMMAR_DIR / "cad.gbnf"
+EXAMPLES = sorted((GRAMMAR_DIR / "examples").glob("*.cad"))
+INVALID = sorted((GRAMMAR_DIR / "invalid").glob("*.cad"))
+
+
+def test_fixture_sets_are_present():
+    assert len(EXAMPLES) >= 3
+    assert [p.name for p in INVALID] == [
+        "missing_equals.cad",
+        "stray_at.cad",
+        "unclosed_paren.cad",
+    ]
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)
+def test_gbnf_accepts_example(path: Path):
+    ok, out = validate(GBNF, path.read_text(encoding="utf-8"))
+    assert ok, f"{path.name} rejected by cad.gbnf:\n{out}"
+
+
+@pytest.mark.parametrize("path", INVALID, ids=lambda p: p.name)
+def test_gbnf_rejects_invalid(path: Path):
+    ok, out = validate(GBNF, path.read_text(encoding="utf-8"))
+    assert not ok, f"{path.name} accepted by cad.gbnf"
+
+
+def test_broken_grammar_is_an_error_not_a_rejection(tmp_path: Path):
+    broken = tmp_path / "broken.gbnf"
+    broken.write_text('root ::= "a" (\n', encoding="utf-8")
+    with pytest.raises(GrammarError):
+        validate(broken, "a")
+
+
+def test_engine_rejects_and_accepts_a_trivial_grammar(tmp_path: Path):
+    grammar = tmp_path / "ab.gbnf"
+    grammar.write_text('root ::= "a" [b]+\n', encoding="utf-8")
+    assert validate(grammar, "abb")[0]
+    assert not validate(grammar, "ab@")[0]
+    assert not validate(grammar, "a")[0]
