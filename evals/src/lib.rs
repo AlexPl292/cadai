@@ -11,6 +11,16 @@ use serde_json::Value;
 pub mod mania_inputs;
 pub mod usage;
 
+pub fn session_report(
+    _root: &Path,
+    _job: &Job,
+    _events: &str,
+    _valid: bool,
+    _actual: &SolidMeasurement,
+) -> Result<Value, String> {
+    todo!()
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Backend {
     Cadai,

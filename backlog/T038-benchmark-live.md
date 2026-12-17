@@ -1,7 +1,7 @@
 ---
 id: T038
-title: Run and report paired benchmark sessions
-status: ready
+title: Report a single-solid benchmark session
+status: in-progress
 priority: 9
 depends: [T035]
 ---
@@ -10,11 +10,10 @@ depends: [T035]
 Measure agent performance on the T009 corpus.
 
 ## Acceptance criteria
-- Run each T032 job in a fresh headless agent (claude -p with cadai MCP or Codex equivalent) and repeat each prompt with build123d as baseline. Hide references and eval solutions.
-- Use T029 references. Record T026 verdicts, turns and tokens. Use T012 criteria for the mount.
-- Store results in bench/results/<date>.json and summarize them in the journal.
-- Verify Plan prioritizes failing benchmark cases.
+- For a trusted T032 single-solid job produce JSON with task, backend, T026 verdicts against its T029 reference and T035 usage. Exclude prompts and events.
+- Identify task and backend on bad usage, reference or measurement.
 
 ## Research
+Keep scoring in the host because agents must never see references. Test with synthetic events and measured inputs before integrating two isolated environments and the mount's separate criteria in T041.
 
 ## Result
