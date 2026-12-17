@@ -1,0 +1,40 @@
+# cadai — agent instructions
+
+cadai is an AI-native mechanical CAD engine: a Rust layer over the OpenCASCADE (OCCT) B-Rep kernel.
+Agents (LLMs) are the primary users. Read `docs/vision.md` for goals and architecture.
+
+The project is built autonomously by agents. A human does not review each step.
+Quality comes only from the checks. Treat the rules below as hard constraints.
+
+## How work happens
+
+- One iteration = one backlog task, run by the `next-task` skill (`.claude/skills/next-task/SKILL.md`).
+- Backlog: `backlog/*.md` (format in `backlog/README.md`).
+- Journal: `journal/LOG.md`, append-only. Read the last entries before you start.
+- Autopilot: `scripts/autopilot.sh` runs iterations in fresh headless sessions until a stop condition.
+
+## Constitution (no task and no workflow edit may weaken these)
+
+1. **Checks before code.** Write the acceptance checks first. Run them and see them fail for the expected reason. Commit them before the implementation.
+2. **Independent oracle.** An expected value comes from an analytic formula or from the oracle (`oracle/`, build123d/FreeCAD). Never take an expected value from cadai's own output. Write the provenance next to the value.
+3. **Checks are immutable.** Do not change an expected value, loosen a tolerance, or skip/ignore a test to get green. Exception: the check is provably wrong. Then fix it in a separate commit `test-fix:` and write the proof in the journal.
+4. **Green gate before every commit.** `scripts/gate.sh` must pass. Never commit red. Never use `--no-verify`.
+5. **Independent review.** Before the implementation commit, the `reviewer` agent reviews the diff against the acceptance criteria. Fix every confirmed finding.
+6. **Honest status.** If a task fails after the attempt budget, mark it `blocked` with the reason. Do not mark it `done`.
+7. **Small steps.** One task per iteration. If a task is too big, split it in the backlog and do the first part.
+
+## Engineering rules
+
+- Rust stable, Cargo workspace. `cargo fmt`, `cargo clippy -D warnings`.
+- Every geometric operation validates its result (`BRepCheck_Analyzer`). An invalid result is an error, never a silent output.
+- No panics across the FFI boundary. OCCT exceptions become `Result::Err` with a clear message.
+- Error messages are written for an LLM reader: what failed, where (line/col for DSL), what to try.
+- Comments describe the current code, not its history.
+- Edit files directly; do not write scripts that edit files.
+
+## Commits
+
+- Conventional prefix + task id: `feat(T004): boolean ops with validity check`.
+- Types: `test`, `feat`, `fix`, `refactor`, `docs`, `workflow`, `test-fix`, `chore`.
+- End every message with:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`

@@ -1,0 +1,6 @@
+/target
+/.autopilot
+.venv/
+__pycache__/
+*.step.tmp
+.DS_Store

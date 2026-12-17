@@ -1,0 +1,86 @@
+---
+name: next-task
+description: Run one autonomous iteration of cadai development - pick the next backlog task, research it, write failing checks, implement, verify, review, commit, and log. Use when asked to continue the project, do the next task, or run the build loop.
+---
+
+# One iteration
+
+Run the phases in order. Do not ask the human anything; decide and write the reason in the journal.
+The constitution in `AGENTS.md` overrides everything here.
+
+## 0. Orient
+
+1. Read `AGENTS.md`, `docs/vision.md`, the last ~5 entries of `journal/LOG.md`.
+2. `git status`: the tree must be clean. If not, inspect: finish or revert leftovers of a crashed iteration, write what you did in the journal.
+3. If `scripts/gate.sh` exists, run it. If it is red on a clean tree, the next task is to make it green (fix, not weaken).
+
+## 1. Select
+
+1. Pick the `ready` task in `backlog/` with the lowest priority number whose `depends` are all `done`.
+2. If a task is `in-progress` (crashed iteration), resume it.
+3. If none is ready: run **Plan** (below). If Plan adds nothing, write `STOP: backlog empty` to `.autopilot/STOP` and end.
+4. Set the task to `in-progress`.
+
+## 2. Research
+
+Goal: know exactly what to build and how it can fail, before writing checks.
+- Read the related code and earlier tasks.
+- Read external sources as needed: OCCT docs/headers, build123d/CadQuery/FreeCAD behavior, the Sculta repo (`https://github.com/wrong-nebula/sculta`) for agent-interface ideas.
+- Write findings in the task's `## Research` section: chosen approach, rejected options with one-line reasons, edge cases.
+- If the task is too big for one iteration, split it in the backlog now and continue with the first part.
+
+## 3. Specify checks (red)
+
+1. Turn every acceptance criterion into an executable check: unit test, integration test, or golden eval in `evals/`.
+2. Expected values come from an analytic formula or the oracle (`oracle/`). Write the provenance in a comment or `expected.json`.
+3. Include negative checks: invalid input gives a clear error, not a panic or a wrong solid.
+4. Run the checks. They must fail, and fail for the expected reason (not a compile error in unrelated code, unless the API does not exist yet).
+5. Commit: `test(TXXX): ...`.
+
+## 4. Implement
+
+- Write the minimum code that makes the checks pass and fits the architecture in `docs/vision.md`.
+- Do not touch the checks from phase 3 (constitution rule 3).
+
+## 5. Verify
+
+1. Run `scripts/gate.sh`.
+2. On red: diagnose the root cause, fix, rerun. Budget: 6 fix cycles.
+3. Budget spent: revert the implementation (keep the test commit), set the task `blocked`, write the cause and what to try next in the task and the journal, commit `chore(TXXX): mark blocked`. End the iteration.
+
+## 6. Review
+
+1. Launch the `reviewer` agent. Give it: the task file path, the base commit (before phase 3), and nothing about your own opinion.
+2. For each finding: confirm it yourself. Fix confirmed findings, rerun the gate.
+3. A finding that needs a new task: add it to the backlog instead.
+
+## 7. Commit
+
+- `feat|fix|refactor(TXXX): <what>` with a short body. Gate must be green right before.
+
+## 8. Close
+
+1. Task: status `done`, fill `## Result` (what was built, numbers, known limits).
+2. Journal: append an entry (format in `journal/LOG.md`).
+3. Follow-ups you found: add as new backlog tasks.
+4. Commit: `docs(TXXX): close task`.
+
+## 9. Retro
+
+Ask: did the workflow itself cause waste or a bad result in this iteration (unclear phase, missing tool, wrong budget, missing check type)?
+- If yes: edit this skill, `AGENTS.md`, or `scripts/` to fix it. Commit `workflow: <change>` and write the reason in the journal.
+- Never weaken the constitution.
+
+# Plan (when no task is ready)
+
+1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
+2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
+3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Commit `docs: plan tasks TXXX-TYYY`.
+
+# Task finish checklist
+
+- [ ] checks committed before the implementation, and they failed first
+- [ ] expected values have an independent provenance
+- [ ] gate green
+- [ ] reviewer findings handled
+- [ ] task file, journal updated; follow-ups in backlog

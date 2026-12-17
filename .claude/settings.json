@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo:*)",
+      "Bash(rustup:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git restore:*)",
+      "Bash(git revert:*)",
+      "Bash(uv:*)",
+      "Bash(brew install opencascade)",
+      "Bash(brew --prefix:*)",
+      "Bash(brew list:*)",
+      "Bash(scripts/gate.sh:*)",
+      "Bash(scripts/regen-expected.sh:*)",
+      "Bash(./scripts/gate.sh:*)",
+      "WebFetch",
+      "WebSearch"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git reset --hard:*)"
+    ]
+  }
+}
