@@ -24,6 +24,27 @@ const PHASES: [&str; 2] = ["phase1", "phase2"];
 const AGREE_REL: f64 = 0.001;
 
 #[test]
+fn official_2021_results() {
+    let m = manifest();
+    let y = years(&m).iter().find(|y| year_of(y) == 2021).unwrap();
+    // SOLIDWORKS 2021 simulation plot at 07:23, Min FOS annotation.
+    let results = y["other_answers"]["phase1"].as_array().unwrap();
+    assert!(results.iter().any(|a| {
+        a["quantity"] == "factor_of_safety"
+            && a["value"] == 3.3
+            && a["provenance"] == "official"
+            && a["source"] == "https://www.youtube.com/watch?v=qWKEk5rGo-4"
+            && a["where"].as_str().unwrap_or_default().contains("07:23")
+    }));
+    assert!(results.iter().any(|a| {
+        a["quantity"] == "factor_of_safety" && a["value"] == 3.3 && a["provenance"] == "community"
+    }));
+    for phase in PHASES {
+        assert_eq!(y["benchmark_ready"][phase], false);
+    }
+}
+
+#[test]
 fn official_2022_results() {
     let m = manifest();
     let y = years(&m).iter().find(|y| year_of(y) == 2022).unwrap();
