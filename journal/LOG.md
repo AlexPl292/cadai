@@ -249,3 +249,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 19 earlier searches into T034 for separate frame verification. No community copy present.
 - Read 155.58 g and 201.62 g on the official results slide at 49:38. Three complete years.
 - New check failed on empty answers first. Gate green, 12/12 evals. Independent review found no issues. No workflow changes.
+
+## 2026-12-17 T032 Paired benchmark inputs — done
+- Lowest eligible priority 9 ID. Split live isolation, scoring and reporting into T035 to verify prompt handling independently. No live sessions ran.
+- Both checks failed on the stub. Verified 15 unchanged prompts paired in corpus order and invalid input diagnostics. Gate green, 12/12 evals. Independent review found no issues. No workflow changes.
