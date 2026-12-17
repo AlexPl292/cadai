@@ -1,0 +1,5 @@
+# Box 30 x 20 x 10 with its vertical edges filleted r=2.
+# Inside ( ) a method chain may start each line with `.`, and a space may precede `(`.
+result = (box(30, 20, 10)
+  .edges("|Z")
+  .fillet (2))
