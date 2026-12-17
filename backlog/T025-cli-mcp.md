@@ -1,7 +1,7 @@
 ---
 id: T025
 title: cad CLI and stdio MCP server
-status: in-progress
+status: done
 priority: 8
 depends: [T008, T023, T024]
 ---
@@ -42,3 +42,6 @@ Thin surfaces over the session: a `cad` CLI for scripts and a stdio MCP server f
   undo with nothing committed, failing eval keeps the session state, malformed JSON line.
 
 ## Result
+The cad binary supports eval, inspect, export, spec and mcp. The stdio server
+offers five tools with session history and inline PNG previews. State lasts
+for one server process. All 14 CLI and 11 MCP integration checks passed.

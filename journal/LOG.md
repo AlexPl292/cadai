@@ -196,3 +196,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor, all handled. Fixed with checks (seen red): white pinholes on shared diagonals of one-layer meshes (edge function now uses a fixed endpoint order); a 4096-px-cell sheet needed ~740 MB (four-view cell now ≤ 2048). Coverage: iso orientation check added (passed at once).
 - Decisions: own rasterizer over OCCT V3d (no GPU/window, deterministic); pixel-center coverage, no anti-aliasing, so silhouettes are analytic; points welded by position so cylinder seams are not drawn.
 - Lessons / workflow changes: none; the phases fit. All edits used the Edit tool.
+
+## 2026-12-17 T025 cad CLI and stdio MCP server — done
+- Resumed after a usage limit interrupted review. Kept the pending CLI, MCP and observation formatter changes and verified them against the committed checks.
+- Built one cad binary with eval, inspect, export, spec and a five-tool stdio server. Session history is in memory.
+- Checks: prior log confirms 14 CLI and 9 MCP failures on stubs. Two new review checks failed before the fixes. Gate green, 12/12 evals.
+- test-fix 3df8082 proof: the original prefix filters included the required headers “faces 7” and “edges N” because they start with f and e. Seven face items plus the header therefore counted as eight. Requiring a digit after the prefix excludes both headers and preserves the analytic item counts.
+- Review: fixed invalid JSON-RPC requests that could be dropped or accepted, rejected non-object tool arguments before dispatch, and recorded the missing proof above.
+- Lessons / workflow changes: none. The existing resume procedure worked.
