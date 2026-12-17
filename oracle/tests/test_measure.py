@@ -101,3 +101,27 @@ def test_missing_script_file():
     assert proc.returncode != 0
     assert "does_not_exist.py" in proc.stderr
     assert "Traceback" not in proc.stderr
+
+
+def test_step_write_failure_is_clear_error(tmp_path):
+    proc = run(FIXTURES / "box_2x3x4.py", "--step", tmp_path / "missing_dir" / "x.step")
+    assert proc.returncode != 0
+    assert "missing_dir" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+def test_script_sys_exit_is_error():
+    proc = run(FIXTURES / "sys_exit.py")
+    assert proc.returncode != 0
+    assert proc.stdout == ""
+    assert "sys_exit.py" in proc.stderr
+    assert "exit" in proc.stderr
+
+
+def test_empty_part_is_rejected():
+    # An empty reference would turn into zero-valued expected metrics.
+    proc = run(FIXTURES / "empty_part.py")
+    assert proc.returncode != 0
+    assert "empty_part.py" in proc.stderr
+    assert "solid" in proc.stderr
+    assert "Traceback" not in proc.stderr
