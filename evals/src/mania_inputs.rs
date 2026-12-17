@@ -1,4 +1,9 @@
+use serde_json::Value;
 use std::collections::BTreeMap;
+
+pub fn score_session(_year: &Value, _report: &Value) -> Result<[bool; 2], String> {
+    todo!()
+}
 use std::path::{Path, PathBuf};
 
 pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
