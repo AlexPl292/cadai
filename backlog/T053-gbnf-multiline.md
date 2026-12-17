@@ -1,7 +1,7 @@
 ---
 id: T053
 title: GBNF accepts newlines inside ( ) and [ ]
-status: ready
+status: in-progress
 priority: 11
 depends: [T015]
 ---

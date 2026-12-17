@@ -1,0 +1,3 @@
+# Invalid: outside ( ) and [ ] a newline ends the statement, so `1 +` has no right operand.
+a = 1 +
+  2

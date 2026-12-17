@@ -1,0 +1,18 @@
+# L-shaped plate 40 x 30 x 5 with a through hole r=3 in the long leg.
+# Inside ( ) and [ ] a newline does not end the statement, and a comment may end an inner line.
+thick = (2 +
+  3)
+profile = polygon([
+  [0, 0],
+  [40, 0],     # long leg
+  [40, 10],
+
+  [10, 10],
+  [10, 30],
+  [0, 30],
+])
+plate = profile.extrude(thick)
+result = plate.pocket(
+  circle(3, at=[25, 5], plane=plate.face(">Z")),   # hole in the long leg
+  through=true,
+)

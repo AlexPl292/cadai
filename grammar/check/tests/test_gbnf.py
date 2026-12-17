@@ -38,6 +38,12 @@ def test_gbnf_rejects_invalid(path: Path):
     assert not ok, f"{path.name} accepted by cad.gbnf"
 
 
+def test_header_does_not_exclude_newlines_in_brackets():
+    # T053: the grammar models newlines inside ( ) and [ ], so the header must not deny it.
+    header = [l for l in GBNF.read_text(encoding="utf-8").splitlines() if l.startswith("#")]
+    assert not any("not modeled" in l for l in header), header
+
+
 def test_broken_grammar_is_an_error_not_a_rejection(tmp_path: Path):
     broken = tmp_path / "broken.gbnf"
     broken.write_text('root ::= "a" (\n', encoding="utf-8")
