@@ -1,7 +1,7 @@
 ---
 id: T026
 title: Score single-solid benchmark measurements
-status: in-progress
+status: done
 priority: 9
 depends: [T009]
 ---
@@ -16,3 +16,4 @@ Measure agent performance on the T009 corpus.
 Split 30 isolated sessions and reporting into T029. Both reference formats share volume, BBox and named surface counts. Use a shared typed input with caller-supplied solid validity. Golden Expected requires unrelated topology and area fields absent from primitive references. Use inclusive bounds as in score_phase to avoid subtraction error.
 
 ## Result
+cad_evals::score_solid reports four independent verdicts with inclusive bounds. Three tests cover tolerances, invalid measurements and surface maps. Caller supplies validity and resolved measurements. Sessions remain in T029.

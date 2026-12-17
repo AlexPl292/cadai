@@ -221,3 +221,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 21 earlier years into T028 because the video searches include long streams. No community copy present.
 - Located the recap via English captions and read both masses on the official slide at 10:25. Phase 1 is 300.90 g and Phase 2 is 248.21 g. First complete year.
 - New results check failed on empty answers before implementation. Review found missing README coverage. Added a consistency check that passed immediately. Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T026 Single-solid benchmark scoring — done
+- Lowest eligible priority 9 ID. Split 30 isolated sessions and reporting into T029 to verify scoring independently. No sessions run.
+- Two analytic cube checks failed on the stub. Implemented validity, relative volume, coordinate and named surface verdicts with malformed measurement errors.
+- Review identified three coverage gaps. Added a passing unit cube check for scale, independent verdicts and surface names. Gate green, 12/12 evals. No workflow changes.
