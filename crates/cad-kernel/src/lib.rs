@@ -182,6 +182,27 @@ pub trait Kernel {
     /// Edges of the shape without degenerated edges (sphere poles, cone apex), in a fixed
     /// order for a given shape.
     fn edges(&self, shape: &Self::Shape) -> Result<Vec<SubShape>, KernelError>;
+
+    /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
+    /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
+    /// faces and edges keep their tags.
+    fn fillet(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        radius: f64,
+        tag: &str,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) bevelled by
+    /// `distance` on both adjacent faces. Tags as for [`Kernel::fillet`].
+    fn chamfer(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        distance: f64,
+        tag: &str,
+    ) -> Result<Self::Shape, KernelError>;
 }
 
 /// Kernel backed by OpenCASCADE.
@@ -491,6 +512,26 @@ impl Kernel for OcctKernel {
 
     fn edges(&self, shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
         sub_shapes(shape, false)
+    }
+
+    fn fillet(
+        &self,
+        _shape: &OcctShape,
+        _edges: &[usize],
+        _radius: f64,
+        _tag: &str,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T006 fillet")
+    }
+
+    fn chamfer(
+        &self,
+        _shape: &OcctShape,
+        _edges: &[usize],
+        _distance: f64,
+        _tag: &str,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T006 chamfer")
     }
 }
 

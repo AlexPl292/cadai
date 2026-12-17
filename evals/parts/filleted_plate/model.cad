@@ -1,0 +1,6 @@
+# Plate 40 x 30 x 8 with its 4 vertical edges filleted r=5,
+# then a through bore r=4 at the plate centre (20, 15).
+plate = box(40, 30, 8)
+rounded = plate.edges("|Z").fillet(5)
+bore = cylinder(4, 8).move(20, 15, 0)
+result = rounded - bore

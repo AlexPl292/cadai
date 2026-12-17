@@ -3,7 +3,7 @@ id: T008
 title: Agent surface - transactions, observation diff, export, preview, CLI, MCP
 status: ready
 priority: 8
-depends: [T006]
+depends: [T006, T017, T018, T019]
 ---
 
 ## Goal

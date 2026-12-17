@@ -1,0 +1,3 @@
+# Block 30 x 20 x 10 with the 4 edges of its top face chamfered 2.
+block = box(30, 20, 10)
+result = block.edges(">Z").chamfer(2)
