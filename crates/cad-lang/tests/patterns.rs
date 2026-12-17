@@ -275,6 +275,23 @@ fn pattern_added_to_a_part_must_touch_it_with_every_copy() {
     assert_close(m.volume, 30000.0 + 3.0 * PI * 9.0 * 5.0);
 }
 
+/// Review: a solid that overlaps one copy of a pattern does touch it, so the error must not
+/// say it does not touch; it must say that the copies do not all join the solid and how to
+/// build the tool instead (pattern the finished single feature).
+#[test]
+fn solid_added_to_a_pattern_error_names_the_copies() {
+    let e = err("bolt = cylinder(4, 20, center=true).move(35, 0, 0)\n\
+                 holes = bolt.pattern_circular(6) + cylinder(6, 20, center=true).move(35, 0, 0)\n");
+    assert_eq!(e.line, 2, "{e}");
+    let message = e.message.to_lowercase();
+    assert!(!message.contains("does not touch the part"), "{e}");
+    assert_mentions_all(&e, &["copies", "pattern"]);
+    assert!(
+        e.hint.contains("pattern"),
+        "hint must say to pattern the finished feature: {e}"
+    );
+}
+
 #[test]
 fn pattern_cut_that_splits_the_part_is_an_error() {
     // Slabs 10 wide every 20 across a 50-long bar cut it into pieces.
