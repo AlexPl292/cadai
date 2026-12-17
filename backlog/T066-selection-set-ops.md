@@ -53,3 +53,13 @@ so agents already write this form.
   d = r(10 − 3π)/(12 − 3π); 4000 − 2·A·(80 − 8d) = 3966.43067.
 
 ## Result
+- Built: `selection + selection` (union, no duplicates), `-`, `&` in `Ev::combine_selections`
+  (`crates/cad-lang/src/eval.rs`). The result keeps the source part, so `fillet`, `chamfer`,
+  `shell`, `draft` and the rest take it unchanged.
+- Errors at the operator: mixed kinds, different parts (names both), empty `-` ("no edges left
+  after `-`"), empty `&`.
+- Checks: 12 language (11 failed first on the `todo!()` stub; the `selection * 2` guard
+  passes by design) + 1 CLI spec/skill check. Fillet of the 8 horizontal edges:
+  3966.4306688196 (build123d), shell tube 1440 (analytic).
+- Known limit: selections from two different variables that hold equal shapes count as
+  different parts (identity, not geometry).

@@ -496,3 +496,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 major (list capped at 6 edges; no tags), 3 minor (doc comment moved off `describe_selection`; no note when the 200 bound skips the probe; include order). All confirmed. Red check f60258b, then fixed.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 24/24 evals.
 - Workflow: Plan now says to dry-run a scorable year in a scratch dir when no bench results exist (this plan found two concrete engine gaps that reading drawings had not).
+
+## 2026-12-18 T066 Combine selections with + - & — done
+- Selection: T066 was the only ready task (priority 4). T051 stays blocked: `bench/results/` does not exist.
+- Built: `selection + selection` (union, no duplicates), `-`, `&` for edges or faces of one part (`Rc::ptr_eq` on the source shape). Empty `-`/`&`, mixed kinds and different parts are errors at the operator.
+- Checks: 12 language + 1 CLI. 11 failed first on the `todo!()` stub; the `selection * 2` guard passes by design. Negative checks assert the message, because the old "cannot combine" type error would pass a plain "is an error" check. Oracle: build123d fillet of the 8 horizontal edges, 3966.4306688196, cross-checked analytically (mitred rim, centroid path). Columns counted with `awk`.
+- Review: 1 minor, confirmed. The empty `&` shared the `-` hint "make the right side smaller", which cannot help an intersection → own hint (message text only).
+- Slip: one Bash call started with a no-op `sed -i` on `/dev/null`; the deny rule blocked it. No file touched.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 24/24 evals. No workflow changes.
