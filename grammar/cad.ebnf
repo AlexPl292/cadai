@@ -104,7 +104,12 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        each). depth = total depth from the face, flat bottom; or through=true.
        Counterbore: cbore_diameter and cbore_depth. Countersink: csk_diameter (at the face)
        and csk_angle (included cone angle, default 82). Not both. Also face.hole(at=...).
-   Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
+   Numbers: sqrt(x), abs(x), min(a, b), max(a, b), floor(x), ceil(x), pow(x, y),
+     round(x, digits=0) (half away from zero; on a shape or edges `round` is a fillet).
+     Angles are in degrees, as everywhere in the language: sin(a), cos(a), tan(a) take
+     degrees (exact at multiples of 90; tan(90) is an error); asin(x), acos(x), atan(x) and
+     atan2(y, x) return degrees (atan2: angle of the vector (x, y) from +X, -180..180).
+     radians(deg), degrees(rad) convert. Bolt circle: at=[cx + r*cos(a), cy + r*sin(a), z].
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error
      face(...)  edge(...)                             exactly 1 match, else an error

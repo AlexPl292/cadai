@@ -631,6 +631,21 @@ fn constant<S>(name: &str) -> Option<Value<S>> {
     })
 }
 
+/// Sine and cosine of an angle in degrees, exact at multiples of 90 degrees.
+fn sin_cos_deg(deg: f64) -> (f64, f64) {
+    let r = deg.rem_euclid(360.0);
+    if r % 90.0 == 0.0 {
+        // `rem_euclid` rounds a tiny negative angle up to exactly 360, so wrap the quarter.
+        return match (r / 90.0) as u8 % 4 {
+            0 => (0.0, 1.0),
+            1 => (1.0, 0.0),
+            2 => (0.0, -1.0),
+            _ => (-1.0, 0.0),
+        };
+    }
+    r.to_radians().sin_cos()
+}
+
 fn find_builtin(name: &str) -> Option<&'static Builtin> {
     let lower = name.to_lowercase();
     BUILTINS.iter().find(|b| b.names.contains(&lower.as_str()))
@@ -1213,7 +1228,8 @@ impl<K: Kernel> Ev<'_, K> {
         let mut args = args;
         let found = if lower == "round" {
             // `round` is both the number function and a fillet alias: the first argument
-            // decides. A number (or `x=`) rounds it; a shape or selection fillets.
+            // decides. A shape or selection fillets; anything else (or `x=`) is the number
+            // function, whose binder reports a wrong type.
             if recv.is_none() {
                 if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
                     recv = Some((self.eval(&first.value)?, first.pos));
@@ -1221,7 +1237,7 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             }
             let number = match &recv {
-                Some((v, _)) => matches!(v, Value::Num(_)),
+                Some((v, _)) => !matches!(v, Value::Shape(_) | Value::Selection(..)),
                 None => args.iter().any(|a| a.keyword.as_deref() == Some("x")),
             };
             if number {
@@ -1819,19 +1835,95 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Abs => Ok(Value::Num(a.num(0)?.abs())),
             Op::Min => Ok(Value::Num(a.num(0)?.min(a.num(1)?))),
             Op::Max => Ok(Value::Num(a.num(0)?.max(a.num(1)?))),
-            Op::Sin
-            | Op::Cos
-            | Op::Tan
-            | Op::Asin
-            | Op::Acos
-            | Op::Atan
-            | Op::Atan2
-            | Op::Radians
-            | Op::Degrees
-            | Op::Round
-            | Op::Floor
-            | Op::Ceil
-            | Op::Pow => todo!("T055 number functions"),
+            Op::Sin => Ok(Value::Num(sin_cos_deg(a.num(0)?).0)),
+            Op::Cos => Ok(Value::Num(sin_cos_deg(a.num(0)?).1)),
+            Op::Tan => {
+                let deg = a.num(0)?;
+                let (s, c) = sin_cos_deg(deg);
+                if c == 0.0 {
+                    return Err(err(
+                        a.call,
+                        format!("`tan({deg})` is undefined: the angle is 90 degrees plus a multiple of 180."),
+                        "The angle is in degrees. For a vertical direction use `sin`/`cos` \
+                         instead of a slope, or check the angle expression.",
+                    ));
+                }
+                Ok(Value::Num(s / c))
+            }
+            Op::Asin | Op::Acos => {
+                let x = a.num(0)?;
+                if x.is_nan() || x.abs() > 1.0 + 1e-12 {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "`{fname}({x})` is undefined: the argument must be between -1 and 1."
+                        ),
+                        format!(
+                            "Check the ratio inside `{fname}(...)`: it is a side divided by the \
+                             hypotenuse, so it is never larger than 1. The result is in degrees."
+                        ),
+                    ));
+                }
+                let x = x.clamp(-1.0, 1.0);
+                let rad = if matches!(op, Op::Asin) {
+                    x.asin()
+                } else {
+                    x.acos()
+                };
+                Ok(Value::Num(rad.to_degrees()))
+            }
+            Op::Atan => Ok(Value::Num(a.num(0)?.atan().to_degrees())),
+            Op::Atan2 => {
+                let (y, x) = (a.num(0)?, a.num(1)?);
+                if y == 0.0 && x == 0.0 {
+                    return Err(err(
+                        a.call,
+                        "`atan2(0, 0)` is undefined: the vector (0, 0) has no direction.",
+                        "Give the y and x components of a nonzero vector: `atan2(dy, dx)` \
+                         gives its angle from +X in degrees (-180 to 180).",
+                    ));
+                }
+                Ok(Value::Num(y.atan2(x).to_degrees()))
+            }
+            Op::Radians => Ok(Value::Num(a.num(0)?.to_radians())),
+            Op::Degrees => Ok(Value::Num(a.num(0)?.to_degrees())),
+            Op::Round => {
+                let x = a.num(0)?;
+                let digits = a.num(1)?;
+                if !(digits.fract() == 0.0 && (0.0..=15.0).contains(&digits)) {
+                    return Err(err(
+                        a.slot(1).map_or(a.call, |s| s.1),
+                        format!(
+                            "`round` digits = {digits} is not valid; it must be a whole number \
+                             from 0 to 15."
+                        ),
+                        "Write `round(x)` for a whole number or `round(x, 2)` for two decimals.",
+                    ));
+                }
+                let scale = 10f64.powi(digits as i32);
+                let scaled = x * scale;
+                if !scaled.is_finite() {
+                    // So large that it has no fractional digits left.
+                    return Ok(Value::Num(x));
+                }
+                Ok(Value::Num(scaled.round() / scale))
+            }
+            Op::Floor => Ok(Value::Num(a.num(0)?.floor())),
+            Op::Ceil => Ok(Value::Num(a.num(0)?.ceil())),
+            Op::Pow => {
+                let (x, y) = (a.num(0)?, a.num(1)?);
+                let r = x.powf(y);
+                if !r.is_finite() {
+                    return Err(err(
+                        a.call,
+                        format!("`pow({x}, {y})` has no real finite value."),
+                        "A negative base needs a whole exponent, and a zero base needs a \
+                         positive exponent. For a root of a positive number use `pow(x, 1 / n)` \
+                         or `sqrt(x)`.",
+                    ));
+                }
+                Ok(Value::Num(r))
+            }
         }
     }
 }
