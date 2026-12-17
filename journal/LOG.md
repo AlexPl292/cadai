@@ -34,3 +34,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 findings (STEP write failure gave a traceback, `sys.exit()` in a script escaped, empty part accepted as reference), 3 fixed, each with a new check seen red first.
 - Decisions: script contract = global `result` (Shape or BuildPart); user errors are one line on stderr, no traceback; empty parts are rejected so zero metrics never become expected values.
 - Notes: commit 6c2273f (workflow, Codex support) landed from outside this iteration between orientation and the test commit; not touched.
+- Workflow change: next-task Verify phase now runs the oracle self-test when `oracle/` changes. Reason: the oracle is outside the gate, so a broken oracle would go unnoticed until a later task authors expected values with it.
