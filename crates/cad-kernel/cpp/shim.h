@@ -56,6 +56,9 @@ bool is_valid(const Shape &s);
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
 // Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.
 rust::Vec<RawSub> sub_shapes(const Shape &s, bool faces);
+// Point and unit tangent at both ends of the edge at `index` in the sub_shapes
+// edge list, in the curve parameter direction: [x, y, z, tx, ty, tz] twice.
+rust::Vec<double> edge_ends(const Shape &s, std::size_t index);
 
 // Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
 // distance) of the edges with the given indices into the sub_shapes edge

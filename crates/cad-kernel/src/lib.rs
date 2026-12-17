@@ -747,8 +747,15 @@ impl Kernel for OcctKernel {
         sub_shapes(shape, false)
     }
 
-    fn edge_ends(&self, _shape: &OcctShape, _edge: usize) -> Result<[EdgeEnd; 2], KernelError> {
-        todo!("T061 edge_ends")
+    fn edge_ends(&self, shape: &OcctShape, edge: usize) -> Result<[EdgeEnd; 2], KernelError> {
+        let op = format!("edge_ends(edge {edge})");
+        let v = ffi::bridge::edge_ends(shape.inner(), edge)
+            .map_err(|e| user_or_occt_err(op, e, "Pick an edge from `edges`."))?;
+        let end = |o: usize| EdgeEnd {
+            point: [v[o], v[o + 1], v[o + 2]],
+            tangent: [v[o + 3], v[o + 4], v[o + 5]],
+        };
+        Ok([end(0), end(6)])
     }
 
     fn fillet(
@@ -795,10 +802,22 @@ impl Kernel for OcctKernel {
         let mut raw = Vec::with_capacity(n);
         let mut from = start;
         for (i, seg) in segments.iter().enumerate() {
-            let (through, to) = match *seg {
-                Segment::Line(to) => (None, to),
-                Segment::Arc { through, to } => (Some(through), to),
-                Segment::Spline { .. } => todo!("T061 spline segments"),
+            let (through, to) = match seg {
+                Segment::Line(to) => (None, *to),
+                Segment::Arc { through, to } => (Some(*through), *to),
+                Segment::Spline {
+                    through,
+                    to,
+                    tangents,
+                } => {
+                    raw.push(
+                        spline_segment(i, from, through, *to, tangents.as_ref()).map_err(fail)?,
+                    );
+                    points.extend(through.iter().copied());
+                    points.push(*to);
+                    from = *to;
+                    continue;
+                }
             };
             let all: Vec<f64> = [from, to]
                 .iter()
@@ -842,9 +861,11 @@ impl Kernel for OcctKernel {
             }
             points.push(to);
             raw.push(ffi::bridge::RawSegment {
-                arc: through.is_some(),
-                through: through.unwrap_or([0.0; 2]),
+                kind: u8::from(through.is_some()),
+                through: through.map(Vec::from).unwrap_or_default(),
                 to,
+                tangents: [0.0; 4],
+                has_tangents: false,
             });
             from = to;
         }
@@ -885,7 +906,16 @@ impl Kernel for OcctKernel {
             ));
         }
         let built = ffi::bridge::make_profile(&raw_plane, start, &raw);
-        self.profile_result(op.clone(), built)
+        let has_spline = segments.iter().any(|s| matches!(s, Segment::Spline { .. }));
+        self.profile_result(op.clone(), built).map_err(|mut e| {
+            if has_spline && e.message.contains("crosses itself") {
+                e.message.push_str(
+                    " A spline bulges between its points: move its points, add a point where \
+                     it swings out, or check that `tangents=` point along the path, not back.",
+                );
+            }
+            e
+        })
     }
 
     fn make_circle_profile(
@@ -1277,6 +1307,52 @@ fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
 
 fn fmt2(p: [f64; 2]) -> String {
     format!("[{}, {}]", p[0], p[1])
+}
+
+/// Checks the spline piece `i` (0-based) from `from` through `through` to `to` and converts
+/// it for the bridge. The error is the message for the caller's `KernelError`.
+fn spline_segment(
+    i: usize,
+    from: [f64; 2],
+    through: &[[f64; 2]],
+    to: [f64; 2],
+    tangents: Option<&[[f64; 2]; 2]>,
+) -> Result<ffi::bridge::RawSegment, String> {
+    let pts: Vec<[f64; 2]> = std::iter::once(from)
+        .chain(through.iter().copied())
+        .chain(std::iter::once(to))
+        .collect();
+    let all = pts.iter().chain(tangents.into_iter().flatten()).flatten();
+    if !all.clone().all(|v| v.is_finite()) {
+        return Err(format!(
+            "the spline of segment {} has a non-finite coordinate. Use finite numbers.",
+            i + 1
+        ));
+    }
+    if let Some(k) = pts.windows(2).position(|w| dist2(w[0], w[1]) <= 1e-7) {
+        return Err(format!(
+            "the spline of segment {} repeats the point {} (spline point {} equals the point \
+             before it), so no curve passes through them. Remove the repeated point.",
+            i + 1,
+            fmt2(pts[k + 1]),
+            k + 1
+        ));
+    }
+    if let Some(t) = tangents.and_then(|t| t.iter().find(|t| t[0].hypot(t[1]) <= 1e-12)) {
+        return Err(format!(
+            "the spline of segment {} has the tangent {}, which has zero length and no \
+             direction. Give a direction like [1, 0].",
+            i + 1,
+            fmt2(*t)
+        ));
+    }
+    Ok(ffi::bridge::RawSegment {
+        kind: 2,
+        through: through.iter().flatten().copied().collect(),
+        to,
+        tangents: tangents.map_or([0.0; 4], |t| [t[0][0], t[0][1], t[1][0], t[1][1]]),
+        has_tangents: tangents.is_some(),
+    })
 }
 
 /// `true` if all points lie on one line (within a tolerance relative to their spread).

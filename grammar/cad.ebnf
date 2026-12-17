@@ -98,6 +98,12 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      polyline(points, plane=XY)          [path]    points and arc(through, to) items; must end
                                                    at its first point
      arc(through, to)                              three-point arc from the previous point
+     spline(points, tangents=none)  [bspline, interp_spline]   smooth curve (interpolating
+       B-spline, like build123d Spline) from the previous point through `points`; the last
+       point is its end. tangents=[start, end] fixes the end directions (only the direction
+       counts): polyline([[0, 0], [20, 0], spline([[25, 8], [0, 12]], tangents=[[1, 0],
+       [-1, 0]]), [0, 0]]). Its edges select as type="spline". Error if a point repeats the
+       point before it, a tangent is zero, or the outline crosses itself.
      outline(face)  [face_profile, convert]   one planar face as a profile, holes included, in
        place on the face plane (normal = outward): part.face(">Z").outline()
      offset2d(profile, distance, kind="arc")  [offset_2d, offset_profile]   distance > 0 grows,

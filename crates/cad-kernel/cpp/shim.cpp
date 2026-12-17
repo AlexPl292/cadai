@@ -41,6 +41,11 @@
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <ElSLib.hxx>
 #include <GC_MakeArcOfCircle.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <TColStd_HArray1OfBoolean.hxx>
+#include <TColgp_Array1OfVec.hxx>
+#include <TColgp_HArray1OfPnt.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
@@ -337,15 +342,27 @@ std::size_t solid_count(const Shape &s) {
   return guarded([&] { return count(s.shape, TopAbs_SOLID); });
 }
 
+namespace {
+
+// Volume by adaptive Gauss-Kronrod integration to a relative error of 1e-9. The
+// default fixed-order integration is exact for analytic faces but off by ~1e-4
+// on faces bounded by B-splines.
+double precise_volume(const TopoDS_Shape &shape) {
+  GProp_GProps props;
+  BRepGProp::VolumePropertiesGK(shape, props, 1e-9, Standard_False,
+                                Standard_True);
+  return props.Mass();
+}
+
+} // namespace
+
 RawMetrics metrics(const Shape &s) {
   return guarded([&] {
     RawMetrics m{};
     BRepCheck_Analyzer analyzer(s.shape);
     m.valid = analyzer.IsValid();
 
-    GProp_GProps vprops;
-    BRepGProp::VolumeProperties(s.shape, vprops);
-    m.volume = vprops.Mass();
+    m.volume = precise_volume(s.shape);
     GProp_GProps sprops;
     BRepGProp::SurfaceProperties(s.shape, sprops);
     m.area = sprops.Mass();
@@ -405,11 +422,7 @@ RawMetrics metrics(const Shape &s) {
 }
 
 double volume(const Shape &s) {
-  return guarded([&] {
-    GProp_GProps props;
-    BRepGProp::VolumeProperties(s.shape, props);
-    return props.Mass();
-  });
+  return guarded([&] { return precise_volume(s.shape); });
 }
 
 bool is_valid(const Shape &s) {
@@ -588,6 +601,34 @@ std::vector<TopoDS_Edge> listed_edges(const TopoDS_Shape &s) {
   return out;
 }
 
+} // namespace
+
+rust::Vec<double> edge_ends(const Shape &s, std::size_t index) {
+  return guarded([&] {
+    const std::vector<TopoDS_Edge> edges = listed_edges(s.shape);
+    if (index >= edges.size()) {
+      throw std::runtime_error("edge index out of range");
+    }
+    BRepAdaptor_Curve curve(edges[index]);
+    rust::Vec<double> out;
+    for (const double t : {curve.FirstParameter(), curve.LastParameter()}) {
+      gp_Pnt p;
+      gp_Vec d;
+      curve.D1(t, p, d);
+      if (d.Magnitude() <= 1e-12) {
+        throw UserError("the edge has no tangent at one of its ends.");
+      }
+      d.Normalize();
+      for (const double v : {p.X(), p.Y(), p.Z(), d.X(), d.Y(), d.Z()}) {
+        out.push_back(v);
+      }
+    }
+    return out;
+  });
+}
+
+namespace {
+
 // Builds `mk` (a fillet or chamfer maker with its edges added), moves the
 // tags of `s` through its history and tags the faces generated from the
 // picked edges and their vertices, plus the edges of those faces.
@@ -674,6 +715,53 @@ gp_Pnt point_on(const gp_Ax3 &ax, const std::array<double, 2> &uv) {
   return ElSLib::PlaneValue(uv[0], uv[1], ax);
 }
 
+// Unit 3D direction of the plane direction (u, v).
+gp_Vec direction_on(const gp_Ax3 &ax, double u, double v) {
+  gp_Vec d = gp_Vec(ax.XDirection()) * u + gp_Vec(ax.YDirection()) * v;
+  if (d.Magnitude() <= 1e-12) {
+    throw UserError("a spline tangent has zero length, so it has no direction.");
+  }
+  return d.Normalized();
+}
+
+// Interpolating B-spline from `from_uv` through the inner points of `seg` to
+// `seg.to`, like build123d Edge.make_spline (tolerance 1e-6, tangents
+// normalized and scaled to the curve).
+Handle(Geom_BSplineCurve) spline_of(const gp_Ax3 &ax,
+                                    const std::array<double, 2> &from_uv,
+                                    const RawSegment &seg) {
+  const std::size_t inner = seg.through.size() / 2;
+  const int n = static_cast<int>(inner) + 2;
+  Handle(TColgp_HArray1OfPnt) pts = new TColgp_HArray1OfPnt(1, n);
+  pts->SetValue(1, point_on(ax, from_uv));
+  for (std::size_t i = 0; i < inner; ++i) {
+    pts->SetValue(static_cast<int>(i) + 2,
+                  point_on(ax, {seg.through[2 * i], seg.through[2 * i + 1]}));
+  }
+  pts->SetValue(n, point_on(ax, seg.to));
+  GeomAPI_Interpolate interp(pts, Standard_False, 1e-6);
+  if (seg.has_tangents) {
+    const gp_Vec t0 = direction_on(ax, seg.tangents[0], seg.tangents[1]);
+    const gp_Vec t1 = direction_on(ax, seg.tangents[2], seg.tangents[3]);
+    if (n == 2) {
+      TColgp_Array1OfVec tangents(1, 2);
+      tangents.SetValue(1, t0);
+      tangents.SetValue(2, t1);
+      Handle(TColStd_HArray1OfBoolean) flags = new TColStd_HArray1OfBoolean(1, 2);
+      flags->Init(Standard_True);
+      interp.Load(tangents, flags, Standard_True);
+    } else {
+      interp.Load(t0, t1, Standard_True);
+    }
+  }
+  interp.Perform();
+  if (!interp.IsDone()) {
+    throw UserError("the spline could not be interpolated through its points; "
+                    "check that no two neighbouring points are equal.");
+  }
+  return interp.Curve();
+}
+
 double face_area(const TopoDS_Face &face) {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(face, props);
@@ -723,8 +811,11 @@ std::unique_ptr<Shape> make_profile(const RawPlane &plane,
       const TopoDS_Vertex to =
           last ? first : BRepBuilderAPI_MakeVertex(point_on(ax, seg.to)).Vertex();
       TopoDS_Edge edge;
-      if (seg.arc) {
-        GC_MakeArcOfCircle arc(point_on(ax, from_uv), point_on(ax, seg.through),
+      if (seg.kind == 2) {
+        edge = BRepBuilderAPI_MakeEdge(spline_of(ax, from_uv, seg), from, to).Edge();
+      } else if (seg.kind == 1) {
+        GC_MakeArcOfCircle arc(point_on(ax, from_uv),
+                               point_on(ax, {seg.through[0], seg.through[1]}),
                                point_on(ax, seg.to));
         if (!arc.IsDone()) {
           throw UserError("an arc of the profile could not be built from its "

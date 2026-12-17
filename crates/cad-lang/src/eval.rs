@@ -10,7 +10,6 @@ use crate::hull::{self, Disk, Hull, HullError};
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
 
 /// A `spline(...)` item of a polyline.
-#[allow(dead_code)]
 struct SplineItem {
     /// The points with their source positions; the last one is the end point.
     points: Vec<([f64; 2], Pos)>,
@@ -33,7 +32,6 @@ enum Value<S> {
     Arc([f64; 2], [f64; 2]),
     /// A spline piece of a polyline: its points with their source positions (the last one
     /// is the end point) and the optional start and end tangents.
-    #[allow(dead_code)]
     Spline(Rc<SplineItem>),
     /// A list whose items are not all numbers, e.g. a list of points; each item keeps its
     /// source position.
@@ -2044,7 +2042,7 @@ impl<K: Kernel> Ev<'_, K> {
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
             Op::Arc => Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?)),
-            Op::Spline => todo!("T061 spline"),
+            Op::Spline => self.spline(a),
             Op::Outline => {
                 let (sel, src, pos) = a.faces(0)?;
                 let pl = face_plane(&sel, pos, fname, None)?;
@@ -2978,6 +2976,70 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(Rc::new(result)))
     }
 
+    /// `spline(points, tangents=)`: a polyline item; `path` joins it to the previous point.
+    fn spline(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        let fname = a.b.names[0];
+        let items: Vec<(&Value<K::Shape>, Pos)> = match a.slot(0) {
+            Some((Value::List(items), _)) => items.iter().map(|(v, p)| (v, *p)).collect(),
+            Some((Value::Vector(v), _)) if v.is_empty() => Vec::new(),
+            Some((v, pos)) => vec![(v, *pos)],
+            None => unreachable!("spline points are required"),
+        };
+        if items.is_empty() {
+            return Err(err(
+                a.call,
+                format!("`{fname}` needs at least one point, got none."),
+                "Give the points the curve passes through; the last one is its end: \
+                 `polyline([[0, 0], [20, 0], spline([[25, 8], [0, 12]]), [0, 0]])`.",
+            ));
+        }
+        let points = items
+            .into_iter()
+            .map(|(v, pos)| Ok((a.point(0, v, pos)?, pos)))
+            .collect::<Result<Vec<_>, LangError>>()?;
+        const TANGENT_HINT: &str = "Give the start and the end direction as two 2D vectors: \
+                                    `spline([[25, 8], [0, 12]], tangents=[[1, 0], [-1, 0]])`.";
+        let tangents = match a.slot(1) {
+            None => None,
+            Some((Value::List(items), _)) if items.len() == 2 => {
+                let mut t = [[0.0; 2]; 2];
+                for (k, (v, pos)) in items.iter().enumerate() {
+                    t[k] = a.point(1, v, *pos)?;
+                    if t[k][0].hypot(t[k][1]) <= 1e-12 {
+                        return Err(err(
+                            *pos,
+                            format!(
+                                "the {} tangent of `{fname}` is [{}, {}], which has zero length \
+                                 and no direction.",
+                                if k == 0 { "start" } else { "end" },
+                                t[k][0],
+                                t[k][1]
+                            ),
+                            TANGENT_HINT,
+                        ));
+                    }
+                }
+                Some(t)
+            }
+            Some((v, pos)) => {
+                let got = match v {
+                    Value::List(items) => format!("{} items", items.len()),
+                    Value::Vector(c) => format!("a vector of {} numbers", c.len()),
+                    v => v.type_name().to_string(),
+                };
+                return Err(err(
+                    *pos,
+                    format!(
+                        "`tangents` of `{fname}` must be two directions [start, end], got \
+                         {got}."
+                    ),
+                    TANGENT_HINT,
+                ));
+            }
+        };
+        Ok(Value::Spline(Rc::new(SplineItem { points, tangents })))
+    }
+
     /// `hull(items, plane=)`: the convex hull profile of circles and 2D points.
     fn hull(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let k = self.k;
@@ -3679,26 +3741,63 @@ impl<S> Args<S> {
                     through: *through,
                     to: *to,
                 },
-                Value::Arc(..) => {
+                Value::Spline(s) if arcs => {
+                    // The previous point: the end of the last piece, or the start point.
+                    let mut prev = segs.last().map(Segment::end).or(start);
+                    for (p, ppos) in &s.points {
+                        if prev.is_some_and(|q| (p[0] - q[0]).hypot(p[1] - q[1]) <= 1e-7) {
+                            return Err(err(
+                                *ppos,
+                                format!(
+                                    "the `spline` point [{}, {}] is the same as the previous \
+                                     point of the path, so no curve passes through them.",
+                                    p[0], p[1]
+                                ),
+                                "Remove the repeated point; the spline starts at the point \
+                                 before it in the polyline.",
+                            ));
+                        }
+                        prev = Some(*p);
+                    }
+                    let (to, _) = s.points[s.points.len() - 1];
+                    Segment::Spline {
+                        through: s.points[..s.points.len() - 1]
+                            .iter()
+                            .map(|(p, _)| *p)
+                            .collect(),
+                        to,
+                        tangents: s.tangents,
+                    }
+                }
+                Value::Arc(..) | Value::Spline(_) => {
+                    let what = if matches!(item, Value::Arc(..)) {
+                        "an `arc(...)`"
+                    } else {
+                        "a `spline(...)`"
+                    };
                     return Err(err(
                         *pos,
-                        format!("`{fname}` has straight sides only; it got an `arc(...)`."),
-                        "Use `polyline([...])` for a path with arcs; it must end at its \
-                         first point.",
-                    ))
+                        format!("`{fname}` has straight sides only; it got {what}."),
+                        "Use `polyline([...])` for a path with arcs or splines; it must end \
+                         at its first point.",
+                    ));
                 }
-                Value::Spline(_) => todo!("T061 spline items"),
                 v => Segment::Line(self.point(i, v, *pos)?),
             };
             match (start, seg) {
                 (None, Segment::Line(p)) => start = Some(p),
-                (None, _) => {
+                (None, s) => {
+                    let what = if matches!(s, Segment::Arc { .. }) {
+                        "an arc"
+                    } else {
+                        "a spline"
+                    };
                     return Err(err(
                         *pos,
-                        format!("the `{fname}` path starts with an arc."),
+                        format!("the `{fname}` path starts with {what}."),
                         "Start the path with a point: `polyline([[0, 0], [10, 0], \
                          arc([12, 2], [10, 4]), [0, 4], [0, 0]])`.",
-                    ))
+                    ));
                 }
                 (Some(_), s) => segs.push(s),
             }

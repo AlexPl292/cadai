@@ -50,11 +50,16 @@ pub(crate) mod bridge {
         normal: [f64; 3],
     }
 
-    /// Line (`arc = false`) or three-point arc to `to`; `through` is used only for arcs.
+    /// Piece of a profile path to `to`. `kind`: 0 line, 1 three-point arc (`through` holds
+    /// the middle point), 2 interpolating spline (`through` holds the inner points,
+    /// flattened [u, v, u, v, ...]; `tangents` the start and end directions
+    /// [u0, v0, u1, v1] when `has_tangents`).
     struct RawSegment {
-        arc: bool,
-        through: [f64; 2],
+        kind: u8,
+        through: Vec<f64>,
         to: [f64; 2],
+        tangents: [f64; 4],
+        has_tangents: bool,
     }
 
     /// Flat mesh: `positions` holds x, y, z per point; `triangles` three point indices per
@@ -109,6 +114,9 @@ pub(crate) mod bridge {
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
         /// Faces (`faces = true`) or non-degenerated edges.
         fn sub_shapes(s: &Shape, faces: bool) -> Result<Vec<RawSub>>;
+        /// Point and unit tangent at the first and the last parameter of the edge at this
+        /// index into the `sub_shapes` edge list: [x, y, z, tx, ty, tz] twice.
+        fn edge_ends(s: &Shape, index: usize) -> Result<Vec<f64>>;
 
         /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
         /// distance) of the edges with these indices into the `sub_shapes` edge list.
