@@ -1,7 +1,7 @@
 ---
 id: T052
 title: MCP Skills extension (SEP-2640) on protocol revision 2026-07-28
-status: ready
+status: in-progress
 priority: 2
 depends: [T050]
 ---
@@ -20,5 +20,25 @@ Spec pages (read them again before coding; do not work from memory): https://mod
 - Protocol tests use the spec's message shapes (`resultType`, `ttlMs`, `cacheScope`, request `_meta`).
 
 ## Research
+
+Sources read 2026-12-17: skills overview, SEP-2640 (first ~60 %), draft `server/discover`, draft `basic/versioning`, draft stdio transport, Claude connector skills docs. The draft schema could not be fetched (permission).
+
+Facts used:
+- Dual-era server: a request with `_meta["io.modelcontextprotocol/protocolVersion"]` is served statelessly by the modern revision; `initialize` selects legacy semantics. Client probes with `server/discover` first; any non-modern error → falls back to `initialize`.
+- Unsupported version → error `-32022` "Unsupported protocol version", `data: {supported, requested}` (versioning page example; schema unverified).
+- Discover result: `resultType: "complete"`, `supportedVersions`, `capabilities`, `_meta["io.modelcontextprotocol/serverInfo"]`, `instructions`, `ttlMs`, `cacheScope` (`public`/`private`).
+- Skills list/get/resources/read results: `resultType`, `ttlMs`, `cacheScope` MUST. Entry: `uri`, `frontmatter`, `resources` (`{uri, digest, size}`; SKILL.md included; Claude rejects `"dynamic"`). Unknown skill/file → -32602.
+
+Chosen approach:
+- `mcp.rs`: before dispatch, read the request `_meta` version. Present and unsupported → -32022 for any method. Present and `2026-07-28` → add `resultType: "complete"` to the result object. Old clients see no change.
+- New methods `server/discover`, `skills/list`, `skills/get`, `resources/read`, `resources/list` (empty). Served in both eras (harmless; only discover declares them).
+- `directoryRead` not declared (`{}`): the skills have one level of files and the manifest lists them all; `resources/directory/read` stays an unknown method.
+- Digest with the `sha2` crate at runtime over the embedded bytes. The test recomputes with system `shasum`, an independent implementation.
+- mimeType: `.md` → `text/markdown`, other → `text/plain`.
+- `ttlMs` 3600000, `cacheScope` `public`: content is compiled into the binary.
+
+Rejected: a hand-written SHA-256 (more code to trust); listing skill files in `resources/list` (allowed empty; avoids duplicating the manifest); requiring `_meta` on modern-only methods (the spec does not say a server must reject it).
+
+Edge cases: `..` in a uri, a directory uri, a non-`skill://` uri, a supporting file passed to `skills/get` → -32602.
 
 ## Result
