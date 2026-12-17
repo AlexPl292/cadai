@@ -46,6 +46,9 @@
 #include <gp_Pln.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepFilletAPI_MakeFillet2d.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <BRepTools.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
@@ -898,6 +901,234 @@ std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
     }
     TopoDS_Face out = TopoDS::Face(faces(1));
     if (face.Orientation() == TopAbs_REVERSED) {
+      out.Reverse();
+    }
+    return std::make_unique<Shape>(Shape{out, TagMap()});
+  });
+}
+
+namespace {
+// The planar face of a profile; rejects other shapes.
+TopoDS_Face planar_face(const Shape &profile) {
+  if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+    throw UserError("the shape is not a profile (a planar face).");
+  }
+  const TopoDS_Face face = TopoDS::Face(profile.shape);
+  if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) {
+    throw UserError("the profile is not planar.");
+  }
+  return face;
+}
+
+// Normal of a planar face, with its orientation.
+gp_Dir face_normal(const TopoDS_Face &face) {
+  gp_Dir n = BRepAdaptor_Surface(face).Plane().Axis().Direction();
+  if (face.Orientation() == TopAbs_REVERSED) {
+    n.Reverse();
+  }
+  return n;
+}
+
+// Vertices of a planar face where exactly two edges meet with a break in
+// direction, in TopExp map order. The seam vertex of a closed edge and a
+// tangent joint are no corners.
+std::vector<TopoDS_Vertex> corners_of(const TopoDS_Face &face) {
+  std::vector<TopoDS_Vertex> out;
+  TopTools_IndexedDataMapOfShapeListOfShape map;
+  TopExp::MapShapesAndAncestors(face, TopAbs_VERTEX, TopAbs_EDGE, map);
+  for (int i = 1; i <= map.Extent(); ++i) {
+    const TopoDS_Vertex v = TopoDS::Vertex(map.FindKey(i));
+    std::vector<TopoDS_Edge> edges;
+    for (TopTools_ListIteratorOfListOfShape it(map(i)); it.More(); it.Next()) {
+      const TopoDS_Edge e = TopoDS::Edge(it.Value());
+      if (std::none_of(edges.begin(), edges.end(),
+                       [&](const TopoDS_Edge &x) { return x.IsSame(e); })) {
+        edges.push_back(e);
+      }
+    }
+    if (edges.size() != 2) {
+      continue;
+    }
+    gp_Vec t[2];
+    bool ok = true;
+    for (int k = 0; k < 2; ++k) {
+      BRepAdaptor_Curve c(edges[k]);
+      gp_Pnt p;
+      c.D1(BRep_Tool::Parameter(v, edges[k]), p, t[k]);
+      ok = ok && t[k].Magnitude() > 1e-12;
+    }
+    if (!ok) {
+      continue;
+    }
+    const double angle = t[0].Angle(t[1]);
+    if (angle > 1e-6 && angle < M_PI - 1e-6) {
+      out.push_back(v);
+    }
+  }
+  return out;
+}
+
+std::string point_text(const gp_Pnt &p) {
+  std::ostringstream s;
+  auto num = [](double x) { return std::abs(x) < 5e-10 ? 0.0 : x; };
+  s << "(" << num(p.X()) << ", " << num(p.Y()) << ", " << num(p.Z()) << ")";
+  return s.str();
+}
+} // namespace
+
+std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
+                                       std::uint8_t op) {
+  return guarded([&]() -> std::unique_ptr<Shape> {
+    const TopoDS_Face fa = planar_face(a);
+    TopoDS_Face fb = planar_face(b);
+    // Faces with opposite normals do not merge; turn `b` to the normal of `a`.
+    if (face_normal(fb).Dot(face_normal(fa)) < 0) {
+      fb.Reverse();
+    }
+    TopoDS_Shape raw;
+    if (op == 0) {
+      BRepAlgoAPI_Fuse mk(fa, fb);
+      if (!mk.IsDone()) {
+        throw std::runtime_error("BRepAlgoAPI_Fuse of two profiles failed");
+      }
+      raw = mk.Shape();
+    } else if (op == 1) {
+      BRepAlgoAPI_Cut mk(fa, fb);
+      if (!mk.IsDone()) {
+        throw std::runtime_error("BRepAlgoAPI_Cut of two profiles failed");
+      }
+      raw = mk.Shape();
+    } else {
+      BRepAlgoAPI_Common mk(fa, fb);
+      if (!mk.IsDone()) {
+        throw std::runtime_error("BRepAlgoAPI_Common of two profiles failed");
+      }
+      raw = mk.Shape();
+    }
+    // The boolean keeps the pieces split along the shared edges; merge the
+    // coplanar pieces and the collinear edges.
+    ShapeUpgrade_UnifySameDomain unify(raw, Standard_True, Standard_True,
+                                       Standard_True);
+    unify.Build();
+    const TopoDS_Shape merged = unify.Shape();
+    std::vector<TopoDS_Face> faces;
+    TopTools_IndexedMapOfShape map;
+    TopExp::MapShapes(merged, TopAbs_FACE, map);
+    for (int i = 1; i <= map.Extent(); ++i) {
+      const TopoDS_Face f = TopoDS::Face(map(i));
+      if (std::abs(face_area(f)) > 1e-9) {
+        faces.push_back(f);
+      }
+    }
+    if (faces.empty()) {
+      throw UserError(op == 1 ? "the result has no area: the second profile "
+                                "covers the whole first profile."
+                              : "the result has no area: the profiles do not "
+                                "overlap.");
+    }
+    if (faces.size() > 1) {
+      const std::string n = std::to_string(faces.size());
+      throw UserError(
+          op == 0 ? "the profiles do not touch: the union gives " + n +
+                        " separate regions (pieces that meet only at a point "
+                        "count as separate). A profile must be one region."
+                  : "the result splits into " + n +
+                        " separate regions. A profile must be one region.");
+    }
+    TopoDS_Face out = faces[0];
+    if (face_normal(out).Dot(face_normal(fa)) < 0) {
+      out.Reverse();
+    }
+    return std::make_unique<Shape>(Shape{out, TagMap()});
+  });
+}
+
+rust::Vec<double> profile_corners(const Shape &profile) {
+  return guarded([&] {
+    rust::Vec<double> out;
+    for (const TopoDS_Vertex &v : corners_of(planar_face(profile))) {
+      const gp_Pnt p = BRep_Tool::Pnt(v);
+      out.push_back(p.X());
+      out.push_back(p.Y());
+      out.push_back(p.Z());
+    }
+    return out;
+  });
+}
+
+std::unique_ptr<Shape> fillet_profile(const Shape &profile, double radius,
+                                      rust::Slice<const std::size_t> corners) {
+  return guarded([&]() -> std::unique_ptr<Shape> {
+    const TopoDS_Face face = planar_face(profile);
+    const std::vector<TopoDS_Vertex> all = corners_of(face);
+    for (std::size_t i : corners) {
+      if (i >= all.size()) {
+        throw std::runtime_error("corner index out of range");
+      }
+    }
+    const gp_Pln pln = BRepAdaptor_Surface(face).Plane();
+    std::ostringstream r;
+    r << radius;
+    // The region bounded by `wire` with the picked corners on it rounded.
+    // MakeFillet2d gives an invalid face when the face has holes, so each
+    // boundary is rounded as its own region and the holes are cut afterwards.
+    auto rounded = [&](const TopoDS_Wire &wire) {
+      TopoDS_Face region = BRepBuilderAPI_MakeFace(pln, wire, Standard_True).Face();
+      if (face_area(region) < 0) {
+        region = BRepBuilderAPI_MakeFace(pln, TopoDS::Wire(wire.Reversed()),
+                                         Standard_True)
+                     .Face();
+      }
+      TopTools_IndexedMapOfShape on_wire;
+      TopExp::MapShapes(wire, TopAbs_VERTEX, on_wire);
+      BRepFilletAPI_MakeFillet2d mk(region);
+      bool any = false;
+      for (std::size_t i : corners) {
+        if (!on_wire.Contains(all[i])) {
+          continue;
+        }
+        any = true;
+        mk.AddFillet(all[i], radius);
+        if (mk.Status() != ChFi2d_IsDone) {
+          throw UserError(
+              "the fillet radius " + r.str() + " does not fit at the corner " +
+              point_text(BRep_Tool::Pnt(all[i])) +
+              ": an edge next to it is too short for the radius (or for the "
+              "fillets at both of its ends). Use a smaller radius.");
+        }
+      }
+      if (!any) {
+        return region;
+      }
+      mk.Build();
+      if (!mk.IsDone()) {
+        throw UserError("the fillets with radius " + r.str() +
+                        " do not fit together. Use a smaller radius.");
+      }
+      return TopoDS::Face(mk.Shape());
+    };
+    const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+    const TopoDS_Wire outer_wire = BRepTools::OuterWire(forward);
+    TopoDS_Shape result = rounded(outer_wire);
+    for (TopExp_Explorer ex(forward, TopAbs_WIRE); ex.More(); ex.Next()) {
+      const TopoDS_Wire hole = TopoDS::Wire(ex.Current());
+      if (hole.IsSame(outer_wire)) {
+        continue;
+      }
+      BRepAlgoAPI_Cut cut(result, rounded(hole));
+      if (!cut.IsDone()) {
+        throw std::runtime_error("BRepAlgoAPI_Cut of a rounded hole failed");
+      }
+      result = cut.Shape();
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(result, TopAbs_FACE, faces);
+    if (faces.Extent() != 1) {
+      throw UserError("the rounded profile is " + std::to_string(faces.Extent()) +
+                      " regions instead of one. Use a smaller radius.");
+    }
+    TopoDS_Face out = TopoDS::Face(faces(1));
+    if (face_normal(out).Dot(face_normal(face)) < 0) {
       out.Reverse();
     }
     return std::make_unique<Shape>(Shape{out, TagMap()});

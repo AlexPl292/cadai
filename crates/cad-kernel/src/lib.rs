@@ -920,24 +920,54 @@ impl Kernel for OcctKernel {
 
     fn profile_boolean(
         &self,
-        _a: &OcctShape,
-        _b: &OcctShape,
-        _op: ProfileOp,
+        a: &OcctShape,
+        b: &OcctShape,
+        op: ProfileOp,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T058 profile_boolean")
+        let (code, name) = match op {
+            ProfileOp::Union => (0, "union"),
+            ProfileOp::Difference => (1, "difference"),
+            ProfileOp::Intersection => (2, "intersection"),
+        };
+        let op = format!("profile {name}");
+        match ffi::bridge::profile_boolean(a.inner(), b.inner(), code) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(
+                op,
+                e,
+                "Check that the profiles lie on one plane and overlap or share an edge.",
+            )),
+        }
     }
 
-    fn profile_corners(&self, _profile: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
-        todo!("T058 profile_corners")
+    fn profile_corners(&self, profile: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
+        let flat = ffi::bridge::profile_corners(profile.inner()).map_err(|e| {
+            user_or_occt_err(
+                "profile_corners".into(),
+                e,
+                "Pass a planar profile, e.g. `rect(60, 40)`.",
+            )
+        })?;
+        Ok(flat.as_chunks::<3>().0.to_vec())
     }
 
     fn fillet_profile(
         &self,
-        _profile: &OcctShape,
-        _radius: f64,
-        _corners: &[usize],
+        profile: &OcctShape,
+        radius: f64,
+        corners: &[usize],
     ) -> Result<OcctShape, KernelError> {
-        todo!("T058 fillet_profile")
+        let op = format!("fillet_profile({radius:?})");
+        if !radius.is_finite() || radius <= 0.0 {
+            return Err(KernelError {
+                op,
+                message: format!("radius = {radius:?} is not a positive size."),
+            });
+        }
+        match ffi::bridge::fillet_profile(profile.inner(), radius, corners) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(op, e, "Use a smaller radius.")),
+        }
     }
 
     fn extrude(&self, profile: &OcctShape, vector: [f64; 3]) -> Result<OcctShape, KernelError> {

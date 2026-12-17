@@ -93,6 +93,17 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        profile.offset(d) on a profile is offset2d. A wall that follows the outline:
        part.pocket(part.face(">Z").outline().offset2d(-3), 7)
        Error if the offset leaves no area or splits the profile into several regions.
+     profile + profile, profile - profile, profile & profile   2D union, cut, intersection of
+       profiles on one plane: one profile (holes allowed) on the plane of the left one.
+       circle(20) + rect(60, 16, plane=plane([0, -8, 0], Z)) + circle(12, at=[60, 0])
+       Error if the planes differ, the union gives separate regions ("do not touch"), a cut
+       or intersection splits the profile, or nothing remains.
+     fillet2d(profile, radius, at=none)  [fillet_2d, sketch_fillet, round_corners]   rounds
+       corners of a profile (convex and concave), like a sketch fillet. at=[x, y] or a list of
+       points (plane coordinates) rounds only the nearest corners (within max(radius, 1));
+       no at= rounds every corner. profile.fillet(r) on a profile is fillet2d.
+       Error if the radius does not fit an edge, the profile has no corners, or a point is
+       not at a corner.
      A list with non-number items (e.g. [[0, 0], [10, 0], [0, 5]]) is a list value.
    Extrude (the new solid and its faces get the statement name as tag):
      extrude(profile, distance, symmetric=false)    [prism]   along the plane normal; negative

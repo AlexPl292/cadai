@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
-use cad_kernel::{Kernel, KernelError, Plane, Segment};
+use cad_kernel::{Kernel, KernelError, Plane, ProfileOp, Segment};
 
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
 
@@ -1067,8 +1067,58 @@ impl<K: Kernel> Ev<'_, K> {
             (BinOp::Div, Value::Vector(v), Value::Num(s)) => {
                 vector(v.iter().map(|c| c / s).collect())
             }
-            (BinOp::Add | BinOp::Sub | BinOp::And, Value::Profile(..), Value::Profile(..)) => {
-                todo!("T058 profile booleans")
+            (
+                BinOp::Add | BinOp::Sub | BinOp::And,
+                Value::Profile(x, px),
+                Value::Profile(y, py),
+            ) => {
+                if !same_plane(px, py) {
+                    return Err(err(
+                        pos,
+                        format!(
+                            "`{sym}` combines profiles on different planes: the left one is on \
+                             the plane {}, the right one on the plane {}.",
+                            describe_plane(px),
+                            describe_plane(py)
+                        ),
+                        "Draw both profiles on the same plane: give both the same `plane=`, \
+                         e.g. `p = XY.offset(5)` then `rect(10, 10, plane=p) + circle(3, \
+                         plane=p)`. Place a profile in its plane with `at=` or the plane origin.",
+                    ));
+                }
+                let (kop, name, hint) = match op {
+                    BinOp::Add => (
+                        ProfileOp::Union,
+                        "union",
+                        "The profiles of a union must overlap or share an edge. Check the \
+                         positions against the sizes, or make two separate features.",
+                    ),
+                    BinOp::Sub => (
+                        ProfileOp::Difference,
+                        "difference",
+                        "A cut must leave one region with an area. Cut less, or cut each \
+                         piece out of its own profile.",
+                    ),
+                    _ => (
+                        ProfileOp::Intersection,
+                        "intersection",
+                        "An intersection keeps the area both profiles cover. Make them \
+                         overlap in one region.",
+                    ),
+                };
+                self.k
+                    .profile_boolean(x, y, kop)
+                    .map(|s| Value::Profile(Rc::new(s), *px))
+                    .map_err(|e| {
+                        err(
+                            pos,
+                            format!(
+                                "`{sym}` ({name} of two profiles) in `{}` failed: {e}",
+                                self.stmt
+                            ),
+                            hint,
+                        )
+                    })
             }
             (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
                 self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
@@ -1800,7 +1850,91 @@ impl<K: Kernel> Ev<'_, K> {
                 })?;
                 Ok(Value::Profile(Rc::new(face), pl))
             }
-            Op::Fillet2d => todo!("T058 fillet2d"),
+            Op::Fillet2d => {
+                let (face, pl) = a.profile(0)?;
+                let r = a.num(1)?;
+                if !(r.is_finite() && r > 0.0) {
+                    return Err(err(
+                        a.arg_pos(1),
+                        format!("`{fname}` radius = {r} is not a positive size."),
+                        "Give a positive radius, e.g. `profile.fillet2d(3)`.",
+                    ));
+                }
+                let what = format!("`{fname}`");
+                let corners: Vec<[f64; 2]> = k
+                    .profile_corners(&face)
+                    .map_err(|e| kernel_err(a.call, &what, e))?
+                    .into_iter()
+                    .map(|c| plane_local(&pl, c))
+                    .collect();
+                if corners.is_empty() {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "`{fname}`: the profile has no corners; it is smooth everywhere \
+                             (e.g. a circle)."
+                        ),
+                        "Round only profiles with sharp corners, e.g. `rect(60, 40).fillet2d(5)`.",
+                    ));
+                }
+                let mut picked: Vec<usize> = Vec::new();
+                match a.slot(2) {
+                    None => picked.extend(0..corners.len()),
+                    Some((v, at_pos)) => {
+                        let points: Vec<(&Value<K::Shape>, Pos)> = match v {
+                            Value::List(items) => items.iter().map(|(v, p)| (v, *p)).collect(),
+                            v => vec![(v, *at_pos)],
+                        };
+                        for (v, ppos) in points {
+                            let p = a.point(2, v, ppos)?;
+                            let dist = |c: &[f64; 2]| (c[0] - p[0]).hypot(c[1] - p[1]);
+                            let (i, near) = corners
+                                .iter()
+                                .enumerate()
+                                .min_by(|x, y| dist(x.1).total_cmp(&dist(y.1)))
+                                .expect("corners is not empty");
+                            let d = dist(near);
+                            if d.is_nan() || d > r.max(1.0) {
+                                return Err(err(
+                                    ppos,
+                                    format!(
+                                        "`{fname}` point [{}, {}] is not at a corner of the \
+                                         profile: the nearest corner is [{}, {}], {} away.",
+                                        p[0],
+                                        p[1],
+                                        tidy(near[0]),
+                                        tidy(near[1]),
+                                        tidy(d)
+                                    ),
+                                    format!(
+                                        "Give the corner point in plane coordinates (within \
+                                         max(radius, 1) of it). The corners are: {}. Leave \
+                                         out `at=` to round every corner.",
+                                        corners
+                                            .iter()
+                                            .map(|c| format!("[{}, {}]", tidy(c[0]), tidy(c[1])))
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    ),
+                                ));
+                            }
+                            if !picked.contains(&i) {
+                                picked.push(i);
+                            }
+                        }
+                    }
+                }
+                k.fillet_profile(&face, r, &picked)
+                    .map(|s| Value::Profile(Rc::new(s), pl))
+                    .map_err(|e| {
+                        err(
+                            a.call,
+                            format!("`{fname}` with radius {r} in `{}` failed: {e}", self.stmt),
+                            "Use a smaller radius: a fillet needs room on both edges of its \
+                             corner, and two fillets on one edge share its length.",
+                        )
+                    })
+            }
             Op::Offset2d | Op::Inset => {
                 let (face, pl) = a.profile(0)?;
                 let given = a.num(1)?;
@@ -2684,6 +2818,54 @@ impl<K: Kernel> Ev<'_, K> {
         })();
         built.map_err(|e| kernel_err(a.call, &format!("`{}`", a.b.names[0]), e))
     }
+}
+
+fn dot3(p: [f64; 3], q: [f64; 3]) -> f64 {
+    p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+}
+
+fn cross3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+    [
+        p[1] * q[2] - p[2] * q[1],
+        p[2] * q[0] - p[0] * q[2],
+        p[0] * q[1] - p[1] * q[0],
+    ]
+}
+
+/// True when the two planes are the same geometric plane (normals of either sign).
+fn same_plane(p: &Plane, q: &Plane) -> bool {
+    let c = cross3(p.normal, q.normal);
+    let d = [
+        q.origin[0] - p.origin[0],
+        q.origin[1] - p.origin[1],
+        q.origin[2] - p.origin[2],
+    ];
+    dot3(c, c).sqrt() <= 1e-9 && dot3(d, p.normal).abs() <= 1e-7
+}
+
+/// Plane coordinates of the global point `g` on `pl`.
+fn plane_local(pl: &Plane, g: [f64; 3]) -> [f64; 2] {
+    let d = [
+        g[0] - pl.origin[0],
+        g[1] - pl.origin[1],
+        g[2] - pl.origin[2],
+    ];
+    [dot3(d, pl.x_dir), dot3(d, cross3(pl.normal, pl.x_dir))]
+}
+
+/// A number for a message: rounding noise below 1e-9 removed.
+fn tidy(x: f64) -> f64 {
+    let r = (x * 1e9).round() / 1e9;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+fn describe_plane(p: &Plane) -> String {
+    let v = |a: [f64; 3]| format!("[{}, {}, {}]", tidy(a[0]), tidy(a[1]), tidy(a[2]));
+    format!("with origin {} and normal {}", v(p.origin), v(p.normal))
 }
 
 /// Plane with unit normal and x axis; the x axis defaults to X (or Y when the normal is X)

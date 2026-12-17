@@ -136,6 +136,17 @@ pub(crate) mod bridge {
         /// Planar face grown or shrunk in its plane; errors when no area or several
         /// regions remain.
         fn offset_profile(profile: &Shape, distance: f64, round: bool) -> Result<UniquePtr<Shape>>;
+        /// Boolean of two planar faces on one plane (op 0 union, 1 difference, 2 common),
+        /// merged into one face; errors when no area or several regions remain.
+        fn profile_boolean(a: &Shape, b: &Shape, op: u8) -> Result<UniquePtr<Shape>>;
+        /// Corner points of a planar face, flattened [x, y, z, x, y, z, ...].
+        fn profile_corners(profile: &Shape) -> Result<Vec<f64>>;
+        /// Planar face with the corners at these indices into `profile_corners` rounded.
+        fn fillet_profile(
+            profile: &Shape,
+            radius: f64,
+            corners: &[usize],
+        ) -> Result<UniquePtr<Shape>>;
         /// Prism of a planar face along the vector.
         fn extrude(profile: &Shape, dx: f64, dy: f64, dz: f64) -> Result<UniquePtr<Shape>>;
         /// Solid of revolution of a planar face; errors when the axis is off the profile
