@@ -355,3 +355,77 @@ fn flat_mesh_renders_without_panic() {
         assert_eq!(img.rgb.len(), 3 * (img.width * img.height) as usize);
     }
 }
+
+// ---------- review checks ----------
+
+#[test]
+fn open_quad_has_no_pinholes_on_its_diagonal() {
+    // A 30 × 20 quad in the XZ plane, two triangles sharing the diagonal; one layer, so no
+    // back face hides a gap. analytic: front view fills the same rectangle as a 30 × 20 box,
+    // scale = 0.8·S / 30, at any cell size.
+    let quad = Mesh {
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [30.0, 0.0, 0.0],
+            [30.0, 0.0, 20.0],
+            [0.0, 0.0, 20.0],
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+    };
+    for cell in 50..120u32 {
+        let img = render(&quad, Layout::Single(View::Front), cell).unwrap();
+        let c = cell as f64;
+        let s = 0.8 * c / 30.0;
+        let (x0, x1) = ((c - 30.0 * s) / 2.0, (c + 30.0 * s) / 2.0);
+        let (y0, y1) = ((c - 20.0 * s) / 2.0, (c + 20.0 * s) / 2.0);
+        for j in 0..cell {
+            for i in 0..cell {
+                let (cx, cy) = (i as f64 + 0.5, j as f64 + 0.5);
+                if cx > x0 + BAND && cx < x1 - BAND && cy > y0 + BAND && cy < y1 - BAND {
+                    assert!(
+                        !is_bg(&img, i, j),
+                        "cell {cell}: pixel ({i},{j}) inside the quad is background"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn iso_view_is_seen_from_front_right_top() {
+    // analytic: iso eye (1,−1,1)/√3, screen right = (1,1,0)/√2, up = (−1,1,2)/√6.
+    // Asymmetric part: u = (x+y)/√2 spans [0, 40/√2]; v = (−x+y+2z)/√6 spans
+    // [−30/√6 (at (30,0,0)), 65/√6 (tower top corner (0,5,30))].
+    let img = render(&asymmetric(), Layout::Single(View::Iso), S as u32).unwrap();
+    let (r2, r6) = (2f64.sqrt(), 6f64.sqrt());
+    let (u_lo, u_hi, v_lo, v_hi) = (0.0, 40.0 / r2, -30.0 / r6, 65.0 / r6);
+    let s = 0.8 * S / (u_hi - u_lo).max(v_hi - v_lo);
+    let px = |u: f64, v: f64| {
+        let x = (S - (u_hi - u_lo) * s) / 2.0 + (u - u_lo) * s;
+        let y = (S - (v_hi - v_lo) * s) / 2.0 + (v_hi - v) * s;
+        (x as u32, y as u32)
+    };
+    // Tower top center (5, 2.5, 30): visible, upper left.
+    let (x, y) = px(7.5 / r2, 57.5 / r6);
+    assert!(!is_bg(&img, x, y), "tower top at ({x},{y}) must be part");
+    // u = 25, v = 20 needs x+y ≈ 35 and z ≈ 32 > every height there: empty, upper right.
+    let (x, y) = px(25.0, 20.0);
+    assert!(
+        is_bg(&img, x, y),
+        "upper right ({x},{y}) must be background"
+    );
+}
+
+#[test]
+fn four_view_sheet_is_limited_to_4096_px() {
+    // 2·cell ≤ 4096 keeps a sheet's RGB + depth buffers far below 1 GB.
+    let m = box_30_10_20();
+    assert_err_words(
+        render(&m, Layout::FourView, 2049),
+        "sheet too large",
+        &["2048"],
+    );
+    let img = render(&m, Layout::Single(View::Front), 2049).unwrap();
+    assert_eq!(img.width, 2049);
+}
