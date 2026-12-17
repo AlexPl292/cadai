@@ -1,7 +1,7 @@
 ---
 id: T064
 title: Precise surface area on non-analytic faces
-status: ready
+status: in-progress
 priority: 7
 depends: []
 ---
@@ -27,5 +27,38 @@ because cadai and the oracle share the same imprecise integration (area 6150.600
 - Metrics of the 22 golden parts take no more than 2× the current time.
 
 ## Research
+Cause: `BRepGProp_Sinert` integrates by Green's theorem in UV, ∮ F(u,v) dv with
+F(u,v) = ∫ g(s,v) ds, g = |S_u × S_v|. The inner integral uses one fixed-order Gauss rule
+over the whole u range and splits at knots only for B-spline/Bézier surfaces. On an
+extrusion of a B-spline (Geom_SurfaceOfLinearExtrusion, u = curve parameter) g = |C'(u)|·h
+is piecewise smooth across the curve knots, so the rule does not converge. The eps
+variant also does not converge (262.01 / 297.98 / 307.72 at eps 1e-4 / 1e-6 / 1e-9). After
+`BRepBuilderAPI_NurbsConvert` it gets closer but still only 291.0131 at eps 1e-12
+(exact 291.0138).
+
+Chosen approach (same algorithm in `shim.cpp` and `oracle/measure.py`):
+- Per face (oriented FORWARD): area = |Σ_edges ∫ F(u(t), v(t))·v'(t) dt| over the edge
+  pcurves (`BRepAdaptor_Curve2d`; reversed edge → minus), F from u_ref = UV-bounds umin.
+- Adaptive Gauss-Kronrod 7-15, relative tolerance 1e-12 of ∫|f|, split at the C2
+  intervals of the pcurve (outer) and of the surface in u (inner; periodic surfaces:
+  breaks repeated by the period).
+- Plane, cylinder, cone, sphere, torus, surface of revolution: g does not depend on u, so
+  F = (u − u_ref)·g(u, v) (no inner integral).
+- v-constant pcurve lines (dv ≡ 0) are skipped.
+- Prototype in the oracle env: lateral emboss face 291.013791031542 = 3·L exactly
+  (L = 97.004597010514); planar spline face 845.5885441393332 (= Green, = eps-converged
+  OCCT); whole part 6151.013791032 in 12 ms. All other 23 golden parts unchanged (≤ 3e-16
+  relative; `rounded_block` +1.0e-8, inside the eval tolerance 1e-6).
+
+Rejected:
+- `SurfaceProperties` with eps: does not converge on extrusion faces (numbers above).
+- NurbsConvert + eps: 2e-6 off at eps 1e-12, slow.
+- Triangulation area: mesh error ~ deflection, far from 1e-7.
+- `math_KronrodSingleIntegration`: no Python equivalent with the same rules; an own 7-15
+  rule keeps cadai and the oracle on one algorithm.
+
+Edge cases: seam edges (two pcurves, chosen by edge orientation), degenerate edges at a
+pole (dv = 0), holes (same loop orientation, so they subtract), reversed faces (abs).
+Baseline time: `cad-evals` debug binary, 24 parts, 0.54 s wall (median of 5).
 
 ## Result

@@ -72,6 +72,19 @@ def test_cylinder_r1_h2_metrics():
     assert m["is_valid"] is True
 
 
+def test_sphere_r2_area():
+    # area = 4*pi*r^2 (pole edges are degenerate)
+    assert measure(FIXTURES / "sphere_r2.py")["area"] == pytest.approx(16 * math.pi, rel=1e-12)
+
+
+def test_spline_emboss_area_is_exact():
+    m = measure(FIXTURES / "spline_emboss.py")
+    # Plate 60x40x5: 2*2400 + 2*300 + 2*200 = 5800; straight emboss side 20*3 = 60; the
+    # spline side is the spline extruded by 3: 3*L, L = 97.004597010514 (spline length by
+    # GCPnts_AbscissaPoint at 1e-12; a curve length, not a surface integral).
+    assert m["area"] == pytest.approx(5860 + 3 * 97.004597010514, rel=1e-9)
+
+
 def test_step_export_roundtrip(tmp_path):
     step = tmp_path / "box.step"
     m = measure(FIXTURES / "box_2x3x4.py", "--step", step)
