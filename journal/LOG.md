@@ -240,3 +240,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 30 live sessions and reporting into T032 to check reference resolution first. No sessions run.
 - Two checks failed on the stub. Verified two inline primitives and twelve linked build123d measurements.
 - Review caught a filename masking a missing field diagnostic and acceptance of flat boxes. Added independent diagnostic coverage and reproduced flat box acceptance before fixing it. Gate green, 12/12 evals. No workflow changes.
+
+## 2026-12-17 T030 ModelMania process runner — done
+- Lowest eligible priority 9 ID. Split live CLI isolation, scoring and baseline into T033 to verify process execution independently. Only synthetic commands ran.
+- Two checks failed on the stub. Review exposed lost output with redirected streams. Reproduced it with a third check covering scratch location too, then forced both pipes. Gate green, 12/12 evals. No workflow changes.
