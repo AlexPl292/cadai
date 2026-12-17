@@ -403,3 +403,16 @@ fn regen_script_uses_only_the_oracle() {
         "expected values must never come from cadai"
     );
 }
+
+#[test]
+fn missing_expected_json_points_to_regen_script() {
+    let root = scratch("missing-hint");
+    copy_part("plate_with_holes", &root);
+    fs::remove_file(root.join("plate_with_holes/expected.json")).unwrap();
+    let report = run_suite(&root, &[model("plate_with_holes")]);
+    let f = failures(&report);
+    assert!(
+        f.len() == 1 && f[0].contains("scripts/regen-expected.sh"),
+        "{f:?}"
+    );
+}
