@@ -11,10 +11,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cad_evals::{
-    compare, models, report_line, run_suite, Expected, ModelFn, PartOutcome, TOLERANCES,
-};
-use cad_kernel::{BBox, FaceTypeCounts, Kernel, KernelError, Metrics, OcctKernel, OcctShape};
+use cad_evals::{compare, report_line, run_suite, Expected, PartOutcome, TOLERANCES};
+use cad_kernel::{BBox, FaceTypeCounts, Metrics};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -237,16 +235,29 @@ fn every_part_dir_has_model_oracle_expected() {
             continue;
         }
         n += 1;
-        for f in ["model.rs", "oracle.py", "expected.json"] {
+        for f in ["model.cad", "oracle.py", "expected.json"] {
             assert!(dir.join(f).is_file(), "{} lacks {f}", dir.display());
         }
+        assert!(
+            !dir.join("model.rs").exists(),
+            "{}: models are .cad files now; remove model.rs",
+            dir.display()
+        );
     }
     assert!(n >= 3, "the suite starts with at least 3 parts, found {n}");
 }
 
 #[test]
+fn no_rust_model_registry() {
+    assert!(
+        !repo().join("evals/src/parts.rs").exists(),
+        "the runner finds models by directory; evals/src/parts.rs must not exist"
+    );
+}
+
+#[test]
 fn suite_passes() {
-    let report = run_suite(&parts_root(), models());
+    let report = run_suite(&parts_root());
     assert!(report.parts.len() >= 3, "{report:?}");
     assert!(report.ok(), "\n{}", report.render());
     let text = report.render();
@@ -256,6 +267,18 @@ fn suite_passes() {
         report.parts.len() + 1,
         "{text}"
     );
+}
+
+#[test]
+fn the_t004_parts_run_from_cad_files() {
+    let report = run_suite(&parts_root());
+    for name in ["flanged_bushing", "plate_with_holes", "rounded_block"] {
+        let outcome = report.parts.iter().find(|(n, _)| n == name).map(|(_, o)| o);
+        assert!(
+            matches!(outcome, Some(Ok(_))),
+            "{name} must pass from model.cad: {outcome:?}"
+        );
+    }
 }
 
 // ---------- failure detection on a scratch copy ----------
@@ -270,13 +293,13 @@ fn scratch(name: &str) -> PathBuf {
 fn copy_part(src: &str, dst_root: &Path) {
     let dst = dst_root.join(src);
     fs::create_dir_all(&dst).unwrap();
-    for f in ["model.rs", "oracle.py", "expected.json"] {
+    for f in ["model.cad", "oracle.py", "expected.json"] {
         fs::copy(parts_root().join(src).join(f), dst.join(f)).unwrap();
     }
 }
 
-fn model(name: &str) -> (&'static str, ModelFn) {
-    *models().iter().find(|(n, _)| *n == name).unwrap()
+fn write_model(root: &Path, part: &str, src: &str) {
+    fs::write(root.join(part).join("model.cad"), src).unwrap();
 }
 
 fn failures(report: &cad_evals::SuiteReport) -> Vec<String> {
@@ -297,7 +320,7 @@ fn wrong_expected_value_fails_the_suite() {
     json["volume"] = serde_json::json!(4000.0); // the plate without its holes
     fs::write(&path, json.to_string()).unwrap();
 
-    let report = run_suite(&root, &[model("plate_with_holes")]);
+    let report = run_suite(&root);
     assert!(!report.ok());
     let f = failures(&report);
     assert_eq!(f.len(), 1, "{f:?}");
@@ -306,63 +329,106 @@ fn wrong_expected_value_fails_the_suite() {
 }
 
 #[test]
+fn wrong_model_fails_the_suite() {
+    // The plate without its holes: volume 40·20·5 = 4000 ≠ expected 4000 − 90π (analytic).
+    let root = scratch("wrongmodel");
+    copy_part("plate_with_holes", &root);
+    write_model(&root, "plate_with_holes", "result = box(40, 20, 5)\n");
+    let report = run_suite(&root);
+    let f = failures(&report);
+    assert!(f.len() == 1 && f[0].contains("volume"), "{f:?}");
+}
+
+#[test]
 fn missing_expected_json_is_named() {
     let root = scratch("missing");
     copy_part("plate_with_holes", &root);
     fs::remove_file(root.join("plate_with_holes/expected.json")).unwrap();
-    let report = run_suite(&root, &[model("plate_with_holes")]);
+    let report = run_suite(&root);
     assert!(!report.ok());
     let f = failures(&report);
     assert!(f.len() == 1 && f[0].contains("expected.json"), "{f:?}");
 }
 
 #[test]
-fn part_dir_without_model_fails() {
+fn part_dir_without_model_cad_fails() {
     let root = scratch("nomodel");
     copy_part("plate_with_holes", &root);
     copy_part("rounded_block", &root);
-    let report = run_suite(&root, &[model("plate_with_holes")]);
+    fs::remove_file(root.join("rounded_block/model.cad")).unwrap();
+    let report = run_suite(&root);
     assert!(!report.ok());
     let f = failures(&report);
     assert!(
-        f.len() == 1 && f[0].starts_with("rounded_block") && f[0].contains("model"),
+        f.len() == 1 && f[0].starts_with("rounded_block") && f[0].contains("model.cad"),
         "{f:?}"
     );
 }
 
+/// Position of the first problem as `model.cad:LINE:COL`.
+fn assert_position(f: &str, line: usize, col: usize) {
+    let want = format!("model.cad:{line}:{col}");
+    assert!(f.contains(&want), "report must contain {want:?}: {f}");
+}
+
 #[test]
-fn model_without_part_dir_fails() {
-    let root = scratch("nodir");
+fn syntax_error_reports_line_and_col() {
+    // Line 3 `result = box(40, 20 5)`: the `5` at column 21 follows `20` without a comma.
+    let root = scratch("syntax");
     copy_part("plate_with_holes", &root);
-    let report = run_suite(&root, &[model("plate_with_holes"), model("rounded_block")]);
-    assert!(!report.ok());
+    copy_part("rounded_block", &root);
+    write_model(
+        &root,
+        "plate_with_holes",
+        "# broken plate\nhole = cylinder(3, 5)\nresult = box(40, 20 5)\n",
+    );
+    let report = run_suite(&root);
     let f = failures(&report);
     assert!(
-        f.len() == 1 && f[0].starts_with("rounded_block") && f[0].contains("directory"),
+        f.len() == 1 && f[0].starts_with("plate_with_holes"),
         "{f:?}"
     );
-}
-
-fn failing_model(k: &OcctKernel) -> Result<OcctShape, KernelError> {
-    let a = k.make_box(1.0, 1.0, 1.0)?;
-    let b = k.translate(&a, [5.0, 0.0, 0.0])?;
-    k.intersection(&a, &b) // disjoint: kernel error
+    assert_position(&f[0], 3, 21);
+    // The other part still runs and passes.
+    let block = report.parts.iter().find(|(n, _)| n == "rounded_block");
+    assert!(matches!(block, Some((_, Ok(_)))), "{report:?}");
+    assert!(report.render().contains("model.cad:3:21"));
 }
 
 #[test]
-fn model_error_is_reported_not_panicked() {
+fn unknown_name_reports_line_and_col() {
+    // Line 2 `result = plate - hoel`: the name `hoel` starts at column 18.
+    let root = scratch("unknown");
+    copy_part("plate_with_holes", &root);
+    write_model(
+        &root,
+        "plate_with_holes",
+        "plate = box(40, 20, 5)\nresult = plate - hoel\n",
+    );
+    let f = failures(&run_suite(&root));
+    assert!(f.len() == 1 && f[0].contains("hoel"), "{f:?}");
+    assert_position(&f[0], 2, 18);
+}
+
+#[test]
+fn kernel_error_in_model_is_reported_not_panicked() {
+    // Disjoint boxes: their intersection is empty, a kernel error. `&` is at line 2, col 12.
     let root = scratch("modelerr");
     copy_part("plate_with_holes", &root);
-    let report = run_suite(&root, &[("plate_with_holes", failing_model)]);
-    assert!(!report.ok());
-    let f = failures(&report);
+    write_model(
+        &root,
+        "plate_with_holes",
+        "a = box(1, 1, 1)\nresult = a & a.move(5, 0, 0)\n",
+    );
+    let f = failures(&run_suite(&root));
     assert!(f.len() == 1 && f[0].contains("intersection"), "{f:?}");
+    assert_position(&f[0], 2, 12);
 }
 
 #[test]
 fn empty_suite_is_not_ok() {
     let root = scratch("empty");
-    let report = run_suite(&root, &[]);
+    let report = run_suite(&root);
     assert!(!report.ok(), "a suite with no parts must not pass");
 }
 
@@ -399,7 +465,10 @@ fn regen_script_uses_only_the_oracle() {
         "must read each part's oracle.py"
     );
     assert!(
-        !code.contains("cargo") && !code.contains("cad-evals") && !code.contains("model.rs"),
+        !code.contains("cargo")
+            && !code.contains("cad-evals")
+            && !code.contains("model.rs")
+            && !code.contains("model.cad"),
         "expected values must never come from cadai"
     );
 }
@@ -409,10 +478,20 @@ fn missing_expected_json_points_to_regen_script() {
     let root = scratch("missing-hint");
     copy_part("plate_with_holes", &root);
     fs::remove_file(root.join("plate_with_holes/expected.json")).unwrap();
-    let report = run_suite(&root, &[model("plate_with_holes")]);
+    let report = run_suite(&root);
     let f = failures(&report);
     assert!(
         f.len() == 1 && f[0].contains("scripts/regen-expected.sh"),
         "{f:?}"
+    );
+}
+
+#[test]
+fn readme_describes_the_cad_layout() {
+    let text = fs::read_to_string(repo().join("evals/README.md")).unwrap();
+    assert!(text.contains("model.cad"), "README must describe model.cad");
+    assert!(
+        !text.contains("model.rs") && !text.contains("parts.rs"),
+        "README must not describe the Rust model registry"
     );
 }

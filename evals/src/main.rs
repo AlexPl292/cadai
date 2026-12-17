@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("parts");
-    let report = cad_evals::run_suite(&root, cad_evals::models());
+    let report = cad_evals::run_suite(&root);
     print!("{}", report.render());
     if report.ok() {
         ExitCode::SUCCESS

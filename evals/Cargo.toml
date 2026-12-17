@@ -6,7 +6,5 @@ license.workspace = true
 
 [dependencies]
 cad-kernel = { path = "../crates/cad-kernel" }
-serde_json = "1"
-
-[dev-dependencies]
 cad-lang = { path = "../crates/cad-lang" }
+serde_json = "1"

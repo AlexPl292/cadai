@@ -1,11 +1,10 @@
 //! Golden part evals: build each part in `evals/parts/<name>/` with cadai and compare its
 //! metrics with `expected.json`, which the independent oracle (build123d) generates.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use cad_kernel::{BBox, FaceTypeCounts, Kernel, KernelError, Metrics, OcctKernel, OcctShape};
+use cad_kernel::{BBox, FaceTypeCounts, KernelError, Metrics, OcctKernel, OcctShape};
 use serde_json::Value;
 
 mod parts;
@@ -259,72 +258,10 @@ impl SuiteReport {
     }
 }
 
-/// Runs every part directory under `root` with the matching model from `models`.
-/// A directory without a model, a model without a directory, or a missing `model.rs`,
-/// `oracle.py` or `expected.json` is a failed part.
-pub fn run_suite(root: &Path, models: &[(&'static str, ModelFn)]) -> SuiteReport {
-    let mut names: BTreeSet<String> = models.iter().map(|(n, _)| n.to_string()).collect();
-    let mut dirs = BTreeSet::new();
-    if let Ok(entries) = fs::read_dir(root) {
-        for e in entries.flatten() {
-            if e.path().is_dir() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                names.insert(name.clone());
-                dirs.insert(name);
-            }
-        }
-    }
-    let parts = names
-        .into_iter()
-        .map(|name| {
-            let model = models.iter().find(|(n, _)| *n == name).map(|(_, f)| *f);
-            let outcome = run_part(&root.join(&name), dirs.contains(&name), model);
-            (name, outcome)
-        })
-        .collect();
-    SuiteReport { parts }
-}
-
-fn run_part(dir: &Path, dir_exists: bool, model: Option<ModelFn>) -> PartOutcome {
-    if !dir_exists {
-        return Err(vec![format!(
-            "no part directory {}; add model.rs, oracle.py and expected.json there, \
-             or remove the model from evals/src/parts.rs",
-            dir.display()
-        )]);
-    }
-    let mut problems: Vec<String> = ["model.rs", "oracle.py", "expected.json"]
-        .iter()
-        .filter(|f| !dir.join(f).is_file())
-        .map(|f| {
-            let hint = match *f {
-                "expected.json" => "generate it with scripts/regen-expected.sh",
-                "oracle.py" => "write the part in build123d and bind it to `result`",
-                _ => "write the cadai model with `pub fn build<K: Kernel>`",
-            };
-            format!("missing {f} in {}; {hint}", dir.display())
-        })
-        .collect();
-    let Some(model) = model else {
-        problems.push("no model registered in evals/src/parts.rs for this directory".into());
-        return Err(problems);
-    };
-    if !problems.is_empty() {
-        return Err(problems);
-    }
-    let expected = fs::read_to_string(dir.join("expected.json"))
-        .map_err(|e| e.to_string())
-        .and_then(|t| Expected::from_json(&t))
-        .map_err(|e| vec![format!("expected.json: {e}")])?;
-    let kernel = OcctKernel;
-    let shape = model(&kernel).map_err(|e| vec![format!("model: {e}")])?;
-    let metrics = kernel
-        .metrics(&shape)
-        .map_err(|e| vec![format!("metrics: {e}")])?;
-    let problems = compare(&metrics, &expected, &TOLERANCES);
-    if problems.is_empty() {
-        Ok(metrics)
-    } else {
-        Err(problems)
-    }
+/// Runs every part directory under `root`: evaluates its `model.cad` with `cad-lang` and
+/// compares the result with `expected.json`. A missing `model.cad`, `oracle.py` or
+/// `expected.json`, a language error or a metric mismatch is a failed part.
+pub fn run_suite(root: &Path) -> SuiteReport {
+    let _ = root;
+    todo!("T011: run model.cad files")
 }
