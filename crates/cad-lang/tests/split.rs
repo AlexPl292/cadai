@@ -6,7 +6,7 @@
 //! Provenance of expected values: analytic.
 //! - Error positions: counted from the source text; a method call is placed at its method
 //!   name, a function call at its name, a binary operation at its operator, a hole error at
-//!   its point (parser and T019 convention).
+//!   its point argument (a named argument at its name; parser and T019 convention).
 //! - `box(30, 10, 10)` spans x ∈ [0, 30]; the cutter `box(10, 10, 10).move(10, 0, 0)` spans
 //!   x ∈ [10, 20] over the full y and z range, so x ∈ [0, 10] and [20, 30] remain apart.
 //! - `rect(10, 10)` on a plane with origin [10, 0, 10] and normal +Z covers the same
@@ -91,7 +91,8 @@ fn groove_that_splits_the_part_is_an_error() {
 fn hole_that_splits_the_part_is_an_error() {
     let line = "parts = bar.hole(bar.face(\">Z\"), at=[15, 2, 10], diameter=6, through=true)";
     let e = err(&format!("bar = box(30, 4, 10)\n{line}"));
-    let col = line.find("[15, 2, 10]").unwrap() + 1;
+    // A named argument is placed at its name (`at=`).
+    let col = line.find("at=[15, 2, 10]").unwrap() + 1;
     assert_at(&e, 2, col);
     assert_mentions(&e.message, &["`parts`", "hole", "2 separate solids"]);
     assert_mentions(&e.hint, &["diameter", "position"]);
