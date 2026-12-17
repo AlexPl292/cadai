@@ -1,7 +1,7 @@
 ---
 id: T026
-title: Run and score the LLM benchmark
-status: ready
+title: Score single-solid benchmark measurements
+status: in-progress
 priority: 9
 depends: [T009]
 ---
@@ -10,11 +10,9 @@ depends: [T009]
 Measure agent performance on the T009 corpus.
 
 ## Acceptance criteria
-- Run each prompt in a fresh headless agent (claude -p with cadai MCP or Codex equivalent) and repeat with build123d as baseline. Hide references and eval solutions.
-- Record valid solid, volume and bbox within tolerance, exact face-type counts, turns and tokens. Use T012 criteria for the mount.
-- Store results in bench/results/<date>.json and summarize them in the journal.
-- Verify Plan prioritizes failing benchmark cases.
+- Return separate validity, relative volume (1e-6), absolute bbox (1e-5 mm per coordinate) and exact face-type verdicts for typed single-solid measurements. Reject nonfinite coordinates, inverted boxes and nonpositive or nonfinite volumes.
 
 ## Research
+Split 30 isolated sessions and reporting into T029. Both reference formats share volume, BBox and named surface counts. Use a shared typed input with caller-supplied solid validity. Golden Expected requires unrelated topology and area fields absent from primitive references. Use inclusive bounds as in score_phase to avoid subtraction error.
 
 ## Result

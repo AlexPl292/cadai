@@ -8,6 +8,29 @@ use std::path::Path;
 use cad_kernel::{BBox, FaceTypeCounts, Kernel, Metrics, OcctKernel};
 use serde_json::Value;
 
+#[derive(Clone)]
+pub struct SolidMeasurement {
+    pub volume: f64,
+    pub bbox: BBox,
+    pub face_types: BTreeMap<String, usize>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct SolidScore {
+    pub valid: bool,
+    pub volume: bool,
+    pub bbox: bool,
+    pub face_types: bool,
+}
+
+pub fn score_solid(
+    _valid: bool,
+    _actual: &SolidMeasurement,
+    _reference: &SolidMeasurement,
+) -> Result<SolidScore, String> {
+    todo!()
+}
+
 /// Score a ModelMania phase using same-unit quantities and a fractional tolerance.
 pub fn score_phase(
     valid: bool,
