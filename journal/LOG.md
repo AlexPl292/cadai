@@ -85,3 +85,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 — renumber GBNF task T013 → T015
 - Commit 63fcbdf (outside this iteration) added `T013-modelmania-dataset.md`, so two tasks had id T013. The GBNF check became T015; T005's reference updated. The ModelMania tasks keep their ids (vision.md and T014 refer to them).
 - Note for T015: T007 added string literals to the GBNF; its check must cover them.
+
+## 2026-12-17 — workflow: guard against task-id collisions
+- Reason: ids collided twice (T012 in T005, T013 in T007) because other sessions add tasks in parallel. The Close and Plan steps now check `backlog/` for duplicate ids right before the commit and renumber only one's own task.

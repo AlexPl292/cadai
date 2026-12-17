@@ -68,7 +68,8 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 1. Task: status `done`, fill `## Result` (what was built, numbers, known limits).
 2. Journal: append an entry (format in `journal/LOG.md`).
 3. Follow-ups you found: add as new backlog tasks.
-4. Commit: `docs(TXXX): close task`.
+4. Before this commit, run `ls backlog/` and check that no two files share a task id. Other sessions add tasks in parallel: a new task takes the next id after the highest one in `backlog/` at commit time. If ids collide, renumber your own task, not the other one.
+5. Commit: `docs(TXXX): close task`.
 
 ## 9. Retro
 
@@ -80,7 +81,7 @@ Ask: did the workflow itself cause waste or a bad result in this iteration (uncl
 
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
-3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Commit `docs: plan tasks TXXX-TYYY`.
+3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Commit `docs: plan tasks TXXX-TYYY`.
 
 # Task finish checklist
 
