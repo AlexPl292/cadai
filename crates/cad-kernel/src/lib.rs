@@ -21,12 +21,90 @@ impl fmt::Display for KernelError {
 
 impl std::error::Error for KernelError {}
 
+/// Axis-aligned bounding box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BBox {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+/// Number of faces per underlying surface type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FaceTypeCounts {
+    pub plane: usize,
+    pub cylinder: usize,
+    pub cone: usize,
+    pub sphere: usize,
+    pub torus: usize,
+    /// Bezier and B-spline surfaces.
+    pub spline: usize,
+    /// Surfaces of revolution and extrusion, offset and other surfaces.
+    pub other: usize,
+}
+
+/// Measured properties of a shape. Topology counts are of distinct sub-shapes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Metrics {
+    pub valid: bool,
+    pub volume: f64,
+    pub area: f64,
+    pub bbox: BBox,
+    pub solids: usize,
+    pub faces: usize,
+    pub edges: usize,
+    pub vertices: usize,
+    pub face_types: FaceTypeCounts,
+}
+
 /// Operations a geometry kernel provides. Every constructive operation validates its result.
+///
+/// Placement: a box has one corner at the origin; a cylinder and a cone stand on the plane
+/// z = 0 with the Z axis as their axis; a sphere is centered at the origin.
 pub trait Kernel {
     type Shape;
 
     /// Axis-aligned box with one corner at the origin and size `dx × dy × dz`.
     fn make_box(&self, dx: f64, dy: f64, dz: f64) -> Result<Self::Shape, KernelError>;
+
+    /// Cylinder of `radius` from z = 0 to z = `height`.
+    fn make_cylinder(&self, radius: f64, height: f64) -> Result<Self::Shape, KernelError>;
+
+    /// Sphere of `radius` centered at the origin.
+    fn make_sphere(&self, radius: f64) -> Result<Self::Shape, KernelError>;
+
+    /// Cone (or frustum) with `radius_bottom` at z = 0 and `radius_top` at z = `height`.
+    /// One radius may be 0 (pointed cone); equal radii are a cylinder and are rejected.
+    fn make_cone(
+        &self,
+        radius_bottom: f64,
+        radius_top: f64,
+        height: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Copy of `shape` moved by `offset`.
+    fn translate(&self, shape: &Self::Shape, offset: [f64; 3]) -> Result<Self::Shape, KernelError>;
+
+    /// Copy of `shape` rotated by `angle_deg` degrees (right-hand rule) about the axis
+    /// through `origin` with direction `axis`.
+    fn rotate(
+        &self,
+        shape: &Self::Shape,
+        origin: [f64; 3],
+        axis: [f64; 3],
+        angle_deg: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// `a ∪ b`.
+    fn union(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
+
+    /// `a − b`. An empty result is an error.
+    fn difference(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
+
+    /// `a ∩ b`. An empty result is an error.
+    fn intersection(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
+
+    /// Volume, area, bounding box, topology counts and validity.
+    fn metrics(&self, shape: &Self::Shape) -> Result<Metrics, KernelError>;
 
     /// Volume of the shape (mass properties).
     fn volume(&self, shape: &Self::Shape) -> Result<f64, KernelError>;
@@ -114,6 +192,53 @@ impl Kernel for OcctKernel {
                 "Every size must be positive and larger than 1e-7 (Precision::Confusion).",
             )),
         }
+    }
+
+    fn make_cylinder(&self, _radius: f64, _height: f64) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn make_sphere(&self, _radius: f64) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn make_cone(
+        &self,
+        _radius_bottom: f64,
+        _radius_top: f64,
+        _height: f64,
+    ) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn translate(&self, _shape: &OcctShape, _offset: [f64; 3]) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn rotate(
+        &self,
+        _shape: &OcctShape,
+        _origin: [f64; 3],
+        _axis: [f64; 3],
+        _angle_deg: f64,
+    ) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn union(&self, _a: &OcctShape, _b: &OcctShape) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn difference(&self, _a: &OcctShape, _b: &OcctShape) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn intersection(&self, _a: &OcctShape, _b: &OcctShape) -> Result<OcctShape, KernelError> {
+        todo!()
+    }
+
+    fn metrics(&self, _shape: &OcctShape) -> Result<Metrics, KernelError> {
+        todo!()
     }
 
     fn volume(&self, shape: &OcctShape) -> Result<f64, KernelError> {
