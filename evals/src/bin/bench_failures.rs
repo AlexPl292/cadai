@@ -1,7 +1,29 @@
 use serde_json::Value;
 
-fn failures(_rows: &[Value]) -> Result<String, String> {
-    todo!()
+fn failures(rows: &[Value]) -> Result<String, String> {
+    let mut output = String::new();
+    for (index, row) in rows.iter().enumerate() {
+        let task = row["task"]
+            .as_str()
+            .ok_or_else(|| format!("report {}: check task name", index + 1))?;
+        match row["backend"].as_str() {
+            Some("build123d") => continue,
+            Some("cadai") if task == "speaker-wall-mount" => continue,
+            Some("cadai") => {}
+            _ => return Err(format!("{task}: expected cadai or build123d backend")),
+        }
+        let mut passed = true;
+        for flag in ["valid", "volume", "bbox", "face_types"] {
+            passed &= row[flag]
+                .as_bool()
+                .ok_or_else(|| format!("{task}: expected boolean {flag} score"))?;
+        }
+        if !passed {
+            output.push_str(task);
+            output.push('\n');
+        }
+    }
+    Ok(output)
 }
 
 fn main() -> Result<(), String> {

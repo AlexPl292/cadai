@@ -91,6 +91,13 @@ Give unresolved cadai failures first priority when creating tasks. Avoid duplica
 and distinguish agent mistakes and ambiguous drawings from engine defects.
 Investigate malformed results before treating the list as empty.
 
+For the newest bench/results/YYYY-MM-DD.json, if present, run
+`cargo run -q -p cad-evals --bin bench_failures -- <latest-file>`.
+Check publication completeness against tasks/order.txt under bench and inspect
+speaker-wall-mount separately against T012. Investigate malformed reports.
+Compare listed failures with prompts, references and baseline results. Give
+unresolved cadai defects the same first priority as ModelMania failures.
+
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
 3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Commit `docs: plan tasks TXXX-TYYY`.
