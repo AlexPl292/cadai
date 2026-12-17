@@ -655,9 +655,9 @@
     },
     {
       "year": 2026,
-      "status": "partial",
-      "status_reason": "Drawings available; the overview blog has no answers in text; answers only in the solution video, not reached.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status": "complete",
+      "status_reason": "Both drawings and official results slide available.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
@@ -669,7 +669,10 @@
         "solution_videos": ["https://youtu.be/UrFIXB3230w"],
         "solution_models": ["https://drive.google.com/drive/folders/1UFyjlNkza-fz5s-bGgeG_pTFG-Ny9v1Y"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [{"quantity": "mass", "value": 300.90, "unit": "g", "provenance": "official", "source": "https://youtu.be/UrFIXB3230w", "where": "Results slide at 10:25"}],
+        "phase2": [{"quantity": "mass", "value": 248.21, "unit": "g", "provenance": "official", "source": "https://youtu.be/UrFIXB3230w", "where": "Results slide at 10:25"}]
+      },
       "disagreements": [],
       "notes": [
         "Official leaderboard tolerance for the mass: 1%.",

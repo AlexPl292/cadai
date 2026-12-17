@@ -16,6 +16,6 @@ SOLIDWORKS Model Mania, every year from 2000 to 2026: the north-star benchmark (
 
 ## State (2026-12-17)
 
-- 27 years: 0 complete, 27 partial, 0 missing.
-- Phase 1 scorable: 2009, 2010, 2011, 2013, 2019. Phase 2 scorable: none.
-- Gaps: 2000–2007 give no material and no answer; 2008–2022 ask a factor of safety in Phase 2; 2023–2026 answers are in videos not yet read; the community answer spreadsheet needs a 3DEXPERIENCE login.
+- 27 years: 1 complete, 26 partial, 0 missing.
+- Phase 1 scorable: 2009, 2010, 2011, 2013, 2019, 2026. Phase 2 scorable: 2026.
+- Gaps: 2000–2007 give no material and no answer. 2008–2022 ask for a factor of safety in Phase 2. Videos for 2023–2025 still need review. The migrated community post lacks its spreadsheet attachment.

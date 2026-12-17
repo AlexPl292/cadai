@@ -42,6 +42,28 @@ fn official_2026_results() {
     assert_eq!(y["status"], "complete");
 }
 
+#[test]
+fn readme_matches_manifest() {
+    let m = manifest();
+    let rows = years(&m);
+    let readme = fs::read_to_string(mm_dir().join("README.md")).unwrap();
+    let counts = STATUSES.map(|s| rows.iter().filter(|y| y["status"] == s).count());
+    let [complete, partial, missing] = counts;
+    let total = rows.len();
+    assert!(readme.contains(&format!(
+        "{total} years: {complete} complete, {partial} partial, {missing} missing."
+    )));
+    for (i, phase) in PHASES.iter().enumerate() {
+        let list = rows
+            .iter()
+            .filter(|y| y["benchmark_ready"][phase] == true)
+            .map(|y| year_of(y).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert!(readme.contains(&format!("Phase {} scorable: {list}.", i + 1)));
+    }
+}
+
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
