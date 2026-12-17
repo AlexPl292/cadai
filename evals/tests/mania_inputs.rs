@@ -40,6 +40,30 @@ fn only_declared_inputs() {
 }
 
 #[test]
+fn separate_complete_years() {
+    let root = fixture("two", "b.pdf");
+    let path = root.join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut second = manifest["years"][1].clone();
+    second["year"] = json!(2027);
+    manifest["years"].as_array_mut().unwrap().push(second);
+    fs::write(path, manifest.to_string()).unwrap();
+    fs::create_dir(root.join("2027")).unwrap();
+    fs::write(root.join("2027/task.md"), "second").unwrap();
+    fs::create_dir(root.join("data/2027")).unwrap();
+    for file in ["a.pdf", "b.pdf"] {
+        fs::write(root.join("data/2027").join(file), [9]).unwrap();
+    }
+    let bundles = prepare(&root).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    // Each synthetic prompt belongs to its own year.
+    let task = PathBuf::from("bench/modelmania/task.md");
+    assert_eq!(bundles[&2026][&task], b"prompt");
+    assert_eq!(bundles[&2027][&task], b"second");
+}
+
+#[test]
 fn bad_drawings() {
     for (name, file, reason) in [
         ("missing", "missing.pdf", "missing.pdf"),
