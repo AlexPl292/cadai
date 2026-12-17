@@ -235,3 +235,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 20 earlier video searches into T031 because each requires separate frame verification. No community copy present.
 - Read both masses and volumes at 07:43 and 10:50 in the official solution. Both agree with the listed steel density to displayed mass precision. Two complete years.
 - The new check failed on empty answers before implementation. Gate green, 12/12 evals. Review found no issues. No workflow changes.
+
+## 2026-12-17 T029 Benchmark references — done
+- Lowest eligible priority 9 ID. Split 30 live sessions and reporting into T032 to check reference resolution first. No sessions run.
+- Two checks failed on the stub. Verified two inline primitives and twelve linked build123d measurements.
+- Review caught a filename masking a missing field diagnostic and acceptance of flat boxes. Added independent diagnostic coverage and reproduced flat box acceptance before fixing it. Gate green, 12/12 evals. No workflow changes.
