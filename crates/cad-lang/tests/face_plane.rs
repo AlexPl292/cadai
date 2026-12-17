@@ -207,7 +207,8 @@ fn pocket_on_a_face_cuts_into_the_part() {
 fn more_than_one_face_is_an_error() {
     let e = err(&format!("{BOX}p = b.faces(\"|Z\").plane()\n"));
     assert_mentions_all(&e, &["exactly one", "2 faces"]);
-    assert_eq!((e.line, e.col), (2, 5));
+    // At the selection: a method call sits at its method name, `faces` in column 7.
+    assert_eq!((e.line, e.col), (2, 7));
     let e = err(&format!(
         "{BOX}s = rect(4, 2, plane=b.faces(\"|X\")).extrude(1)\n"
     ));
