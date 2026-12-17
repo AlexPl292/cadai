@@ -7,6 +7,23 @@ pub mod export;
 mod ffi;
 pub mod preview;
 
+/// Hooks for tests of the FFI safety net. Not part of the kernel API.
+#[doc(hidden)]
+pub mod testing {
+    use crate::KernelError;
+
+    /// Calls a virtual method through a null OCCT handle inside the shim's exception
+    /// guard. The hardware signal must come back as `Err`.
+    pub fn null_handle_deref() -> Result<(), KernelError> {
+        todo!()
+    }
+
+    /// True when OCCT's signal handlers (`OSD::SetSignal`) are installed in this process.
+    pub fn signal_handlers_installed() -> bool {
+        todo!()
+    }
+}
+
 /// A failed kernel operation. The message is written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KernelError {
