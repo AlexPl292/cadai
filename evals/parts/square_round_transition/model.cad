@@ -1,0 +1,6 @@
+# Plate 40 × 40 × 5 with a square-to-round transition on top: square 30 at z 5 lofted to a
+# circle r 8 at z 35, both centred at (20, 20); then a bore r 4 through the whole part.
+plate = box(40, 40, 5)
+base = rect(30, 30, plane=plane(origin=[5, 5, 5], normal=Z))
+neck = plate.loft_add([base, circle(8, at=[20, 20], plane=XY.offset(35))])
+result = neck.pocket(circle(4, at=[20, 20], plane=XY.offset(35)), through=true)

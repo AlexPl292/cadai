@@ -397,6 +397,25 @@ pub trait Kernel {
         path: &[PathSegment],
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Number of holes (inner boundaries) of the planar face `profile`.
+    fn profile_holes(&self, profile: &Self::Shape) -> Result<usize, KernelError>;
+
+    /// Smallest and largest signed distance `(p − origin) · dir` over the edges of `shape`,
+    /// sampled along each edge. `dir` is a unit vector.
+    fn extent(
+        &self,
+        shape: &Self::Shape,
+        origin: [f64; 3],
+        dir: [f64; 3],
+    ) -> Result<[f64; 2], KernelError>;
+
+    /// Solid through the outer boundaries of the planar faces `profiles`, in order
+    /// (`BRepOffsetAPI_ThruSections`, as build123d `loft`). `ruled` joins neighbouring
+    /// sections with straight faces; otherwise the faces pass smoothly through them. The
+    /// caller checks that the sections have no holes and follow each other without crossing;
+    /// an invalid result is an error.
+    fn loft(&self, profiles: &[&Self::Shape], ruled: bool) -> Result<Self::Shape, KernelError>;
+
     /// Hollow copy of the solid `shape`: walls `thickness` thick, offset inward from the
     /// faces; the faces `faces` (indices into [`Kernel::faces`]) are removed, so the shell is
     /// open there. The new inner faces and their edges carry `tag` (none if `tag` is empty);
@@ -1154,6 +1173,23 @@ impl Kernel for OcctKernel {
             Ok(ptr) => self.checked(op, ptr),
             Err(e) => Err(user_or_occt_err(op, e, "")),
         }
+    }
+
+    fn profile_holes(&self, _profile: &OcctShape) -> Result<usize, KernelError> {
+        todo!("T063: loft")
+    }
+
+    fn extent(
+        &self,
+        _shape: &OcctShape,
+        _origin: [f64; 3],
+        _dir: [f64; 3],
+    ) -> Result<[f64; 2], KernelError> {
+        todo!("T063: loft")
+    }
+
+    fn loft(&self, _profiles: &[&OcctShape], _ruled: bool) -> Result<OcctShape, KernelError> {
+        todo!("T063: loft")
     }
 
     fn shell(

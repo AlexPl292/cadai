@@ -129,6 +129,8 @@ enum Kind {
     Str,
     /// A 3D sweep path: a `path3d(...)` value or its list of 3D points and arcs.
     Path3,
+    /// A list of profiles (`loft` sections).
+    Profiles,
 }
 
 #[derive(Clone, Copy)]
@@ -234,6 +236,9 @@ enum Op {
     Sweep,
     SweepAdd,
     SweepCut,
+    Loft,
+    LoftAdd,
+    LoftCut,
     Shell,
     Draft,
     Hole,
@@ -300,6 +305,12 @@ const REV_ORIGIN: Param = p(
     Default::Vec3([0.0, 0.0, 0.0]),
 );
 const SWEEP_PATH: Param = p(&["path", "spine", "along", "route"], Kind::Path3, REQ);
+const LOFT_PROFILES: Param = p(
+    &["profiles", "sections", "sketches", "faces"],
+    Kind::Profiles,
+    REQ,
+);
+const LOFT_RULED: Param = p(&["ruled", "straight"], Kind::Bool, Default::Bool(false));
 // Distance and corner join of `offset2d` and `inset`.
 const OFFSET_DISTANCE: Param = p(&["distance", "d", "amount", "by"], Kind::Num, REQ);
 const OFFSET_KIND: Param = p(&["kind", "join", "corners"], Kind::Str, Default::Absent);
@@ -670,6 +681,21 @@ const BUILTINS: &[Builtin] = &[
         names: &["sweep_cut", "pipe_cut", "cut_sweep"],
         params: &[SHAPE, PROFILE, SWEEP_PATH],
         op: Op::SweepCut,
+    },
+    Builtin {
+        names: &["loft", "thru_sections", "lofted", "blend"],
+        params: &[LOFT_PROFILES, LOFT_RULED],
+        op: Op::Loft,
+    },
+    Builtin {
+        names: &["loft_add", "add_loft"],
+        params: &[SHAPE, LOFT_PROFILES, LOFT_RULED],
+        op: Op::LoftAdd,
+    },
+    Builtin {
+        names: &["loft_cut", "cut_loft"],
+        params: &[SHAPE, LOFT_PROFILES, LOFT_RULED],
+        op: Op::LoftCut,
     },
     Builtin {
         names: &["shell", "hollow", "shelled"],
@@ -2422,6 +2448,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             Op::Path3d => Ok(Value::Path3(a.path3(0)?)),
             Op::Sweep | Op::SweepAdd | Op::SweepCut => self.sweep(a, op),
+            Op::Loft | Op::LoftAdd | Op::LoftCut => todo!("T063: loft"),
             Op::Shell => {
                 let part = a.shape(0)?;
                 let (faces, src, faces_pos) = a.faces(1)?;
@@ -3632,6 +3659,10 @@ impl<S> Args<S> {
             Kind::Path3 => {
                 "a 3D path like `path3d([[0, 0, 0], [0, 0, 15], arc([10 - 10 * cos(45), 0, \
                  15 + 10 * sin(45)], [10, 0, 25])])`"
+            }
+            Kind::Profiles => {
+                "a list of profiles on different planes like `[rect(20, 20), circle(8, \
+                 plane=XY.offset(25))]`"
             }
         };
         err(

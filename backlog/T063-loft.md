@@ -1,7 +1,7 @@
 ---
 id: T063
 title: Loft between profiles
-status: ready
+status: in-progress
 priority: 6
 depends: []
 ---
@@ -28,5 +28,34 @@ cadai has no way to build such a solid today.
 - `cad spec` and the modeling skill mention it.
 
 ## Research
+- build123d `loft` = `BRepOffsetAPI_ThruSections(solid=true, ruled)`, `AddWire` of each outer
+  wire, default compatibility check (splits a circle to match a square's edges, orients the
+  wires). cadai uses the same call. build123d also lofts holes (matched by centre distance);
+  the task says holes are unsupported: cadai rejects them before the kernel
+  (`Kernel::profile_holes`).
+- Probe (build123d 0.10, OCCT 8.0.1): frustum ruled/smooth 3665.1914291880917 = π·20·175/3;
+  pyramid frustum 7000.000000000001; three circles r 5 smooth 1570.79633 (default
+  integration; ruled 1570.7963267948965 = 500π); square → circle valid, 7 faces.
+- Finding: BRepCheck accepts wrong lofts. Sections on crossing planes (XY and XZ squares):
+  volume 0, `is_valid` true. Sections on one plane: volume 0, valid. Sections that go back
+  (z 0 → 20 → 10): valid, overlapping solid (5792 smooth, 4450 ruled). Twists (square
+  rotated 45°/90°/180°, triangle 180°) all stay valid and correct. So the language checks
+  the section order before the kernel:
+  - each pair of neighbours: each section lies strictly on one side of the other's plane
+    (sampled edge extent, `Kernel::extent`); both extents ~0 → "same plane", else "cross".
+  - each middle section: previous and next sections lie on opposite sides of its plane,
+    else the loft goes back (fold).
+  - after the kernel: the volume must be > 0.
+- Rejected: a pre-check with the bbox (too coarse for tilted planes); relying on BRepCheck
+  (misses all three cases).
+- Also `loft_cut` (as `sweep_cut`): pockets with tapered walls; cheap with `cut_some`.
+- `rect` is corner-anchored by default (`center=false`); the checks use `center=true` or a
+  plane origin.
+- Golden part `square_round_transition`: plate + loft_add square 30 → circle r 8 over 30 +
+  bore r 4. GK volume converges (1e-6/1e-9/1e-11 all 21572.84572964118; default
+  integration 21572.84572964121). Cross-check: the loft alone is 21572.85 − 8000 +
+  16π·35 = 15332.14 = 30·(900 + 64π + M)/3 with mixed area M = 432.2, between the
+  geometric mean √(900·64π) = 425.4 and the arithmetic mean 550.5 — plausible for a ruled
+  transition.
 
 ## Result
