@@ -1,7 +1,7 @@
 ---
 id: T053
 title: GBNF accepts newlines inside ( ) and [ ]
-status: in-progress
+status: done
 priority: 11
 depends: [T015]
 ---
@@ -16,5 +16,14 @@ The cadai parser accepts a call or a list split over several lines (`result = bo
 - The header comment of `grammar/cad.gbnf` no longer says newlines inside brackets are not modeled.
 
 ## Research
+- Lexer (`crates/cad-lang/src/lexer.rs`): with bracket depth > 0 it drops `\n`; comments are always skipped up to `\n`. So inside brackets newlines and comments are plain whitespace, also between operators (`(2 +\n 3)` parses).
+- Parser checked first: `a = 1 +\n 2` → "line 2, col 8: expected a value, found end of line".
+- Chosen: duplicate the expression rules for bracket context (`bexpr`, `bsum`, `bterm`, `bunary`, `bpostfix`, `bprimary`) with `bws ::= ([ \t\n] | comment "\n")*`. Calls, groups and lists always switch to bracket context.
+- Rejected: one set of rules with `bws` everywhere (would accept newlines outside brackets); a depth counter (GBNF has none).
+- Edge cases: blank and comment-only lines inside a list, trailing comma before a newline, leading-dot chain inside `( )`.
 
 ## Result
+- `grammar/cad.gbnf` models newlines and comments inside `( )` and `[ ]`. Inside brackets a chain may break before `.`, and a space may precede `(`.
+- New fixtures: `grammar/examples/multiline.cad` (V 2858.63 = 600·5 − π·9·5), `grammar/examples/method_chain.cad` (V 5965.66 = 6000 − 4·(4 − π)·10), `grammar/invalid/newline_outside_brackets.cad`.
+- Checks: GBNF pytest 20/20, gate green, 12/12 evals.
+- Known limits: outside brackets the GBNF still accepts only a subset of the parser (no space before `(` or `.`, no `\r`). The GBNF is a generation grammar; a subset is enough.
