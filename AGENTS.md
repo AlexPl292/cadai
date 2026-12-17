@@ -8,10 +8,18 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 
 ## How work happens
 
-- One iteration = one backlog task, run by the `next-task` skill (`.claude/skills/next-task/SKILL.md`).
+- One iteration = one backlog task, run by the `next-task` skill (`.agents/skills/next-task/SKILL.md`). If your tool does not load skills, read that file and follow it.
 - Backlog: `backlog/*.md` (format in `backlog/README.md`).
 - Journal: `journal/LOG.md`, append-only. Read the last entries before you start.
 - Autopilot: `scripts/autopilot.sh` runs iterations in fresh headless sessions until a stop condition.
+
+## Tool-neutral repo (Claude Code and Codex both work here)
+
+- Shared instructions live only in `AGENTS.md`. `CLAUDE.md` just imports it; never put content there.
+- Skills live in `.agents/skills/<name>/SKILL.md`; `.claude/skills/<name>` is a symlink to it. Add new skills the same way.
+- Agent prompts (reviewer, ...) live in `docs/agents/*.md`. Tool-specific files (`.claude/agents/*.md`) are thin wrappers that point there.
+- Scripts take `AGENT=claude|codex` where they launch an agent (`scripts/autopilot.sh`, `scripts/review.sh`).
+- Never make a workflow step depend on a feature only one tool has without a fallback for the other.
 
 ## Constitution (no task and no workflow edit may weaken these)
 
@@ -32,6 +40,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 - Error messages are written for an LLM reader: what failed, where (line/col for DSL), what to try.
 - Comments describe the current code, not its history.
 - Edit files directly; do not write scripts that edit files.
+- Never `git push`, never `git reset --hard`, never rewrite published history. All work stays local.
 
 ## Commits
 
