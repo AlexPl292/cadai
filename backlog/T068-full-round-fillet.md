@@ -1,0 +1,38 @@
+---
+id: T068
+title: Full round fillet
+status: ready
+priority: 4
+depends: []
+---
+
+## Goal
+Ribs and webs in drawings often have a full round top: the top face is replaced by a half
+round tangent to both side faces (SOLIDWORKS "full round fillet"; ModelMania 2024 rib,
+"Detail A"). cadai has no way to write it. A fillet of both top edges with radius = half the
+width fails in OCCT ("BRepFilletAPI_MakeFillet did not finish"), and the error hint ("apply
+`fillet` to the edges in groups") cannot help: the two fillets must meet. Radius 1.999 on a
+width 4 works but leaves a sliver face and slows later steps (see T067). Found in the Plan of
+2026-12-18 while modelling ModelMania 2024 Phase 1.
+
+## Acceptance criteria
+- New built-in `full_round(part, face)` (aliases to decide in research, e.g. `full_round_fillet`):
+  the selected face is replaced by a round tangent to its two neighbour faces along the long
+  sides. The round's faces get the statement name as tag. The result passes `BRepCheck`.
+- Box 40 × 4 × 10 (`box(40, 4, 10)`), `full_round` on the top face: volume = 40·(4·8 + π·2²/2)
+  = 1280 + 80π, bbox z max = 10 (analytic). The top has one cylinder face of radius 2.
+- Sloped rib: a triangle on XZ extruded 4 thick and fused to a plate; `full_round` on its
+  sloped top face gives a valid part whose volume matches the oracle (build123d: plate + rib
+  with the top replaced by a cylinder of radius 2 along the slope, cut to the rib ends) to
+  1e-6 relative; provenance next to the value.
+- Negative checks: a face whose two long-side neighbours are not parallel planes at a
+  constant distance (e.g. the top of a cylinder, or a tapered face) gives an error that names
+  the face and says what is needed; not a panic and not a wrong solid. A selection of more
+  than one face is an error at the argument.
+- `fillet` of two edges of one planar face whose width equals 2·radius: the error hint names
+  `full_round` instead of "apply in groups".
+- Spec text (`cad spec`) and the modelling skill mention `full_round` with a short example.
+
+## Research
+
+## Result
