@@ -293,3 +293,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T041 Paired benchmark publication — done
 - Lowest eligible priority 9 ID. Split isolation, live runs and mount scoring into T044 to verify publication independently. No live benchmark ran.
 - Synthetic check failed on the stub first. Verified 30 ordered reports, rejection of missing, extra and swapped rows, path separators and overwrite protection. Gate green, 12/12 evals. Independent local review after prior external review denial found no issues. No workflow changes.
+
+## 2026-12-17 T042 ModelMania planning — done
+- Lowest eligible priority 9 ID. Split process isolation, CLI adapters, live runs and triage into T045 for separate process verification. No benchmark ran.
+- Plan now prioritizes unresolved cadai failures from the latest publication. Both checks failed on the stub first. Gate green, 12/12 evals. Independent local review after prior external review denial found no issues. No additional workflow changes needed.
