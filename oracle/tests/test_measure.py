@@ -135,8 +135,11 @@ def test_missing_result_is_clear_error():
 
 def test_blend_rib_area_finishes_and_is_precise():
     # T067: a fillet blend face whose area integrand is noisy at the 1e-12 level.
-    # Expected: BRepGProp.SurfaceProperties_s with eps 1e-10 on the same part
-    # (eps 1e-9 / 1e-10 / 1e-11 agree to 8e-12 relative).
+    # Expected: BRepGProp.SurfaceProperties_s with eps 1e-10 on the part the script builds
+    # in memory (eps 1e-9 / 1e-10 / 1e-11: 6543.449177025256 / 6543.449177011235 /
+    # 6543.4491769721, 8e-12 relative). The STEP fixture of cad-kernel is a different
+    # value (6543.438949581821): the STEP round trip moves the edges of a 0.002 wide
+    # sliver face.
     proc = subprocess.run(
         [sys.executable, str(MEASURE), str(FIXTURES / "blend_rib.py")],
         capture_output=True,
@@ -146,7 +149,7 @@ def test_blend_rib_area_finishes_and_is_precise():
     )
     assert proc.returncode == 0, proc.stderr
     m = json.loads(proc.stdout)
-    assert m["area"] == pytest.approx(6543.438949581821, rel=1e-6)
+    assert m["area"] == pytest.approx(6543.449177011235, rel=1e-6)
 
 
 def test_script_exception_is_reported():
