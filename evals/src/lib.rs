@@ -23,8 +23,40 @@ pub struct Job {
     pub prompt: String,
 }
 
-pub fn benchmark_jobs(_root: &Path) -> Result<Vec<Job>, String> {
-    todo!()
+/// Prepare paired sessions from a trusted corpus. Only prompt goes to the agent.
+pub fn benchmark_jobs(root: &Path) -> Result<Vec<Job>, String> {
+    let read =
+        |path: &Path| fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+    let path = root.join("order.txt");
+    let order = read(&path)?;
+    let mut seen = BTreeSet::new();
+    let mut jobs = Vec::new();
+    for (i, name) in order.lines().enumerate() {
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || !seen.insert(name)
+        {
+            return Err(format!("{}:{}: expected a unique task name using letters, digits, underscores or hyphens, got {name:?}", path.display(), i+1));
+        }
+        let source = root.join(name).join("prompt.md");
+        let prompt = read(&source)?;
+        if prompt.trim().is_empty() {
+            return Err(format!("{}: expected nonblank prompt", source.display()));
+        }
+        for backend in [Backend::Cadai, Backend::Build123d] {
+            jobs.push(Job {
+                task: name.to_owned(),
+                backend,
+                prompt: prompt.clone(),
+            });
+        }
+    }
+    if jobs.is_empty() {
+        return Err(format!("{}: expected at least one task", path.display()));
+    }
+    Ok(jobs)
 }
 
 /// Read a trusted benchmark reference, following at most one oracle link.
