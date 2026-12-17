@@ -2,6 +2,8 @@ use cad_evals::score_phase;
 
 #[test]
 fn default_band() {
+    // 1 + 0.005 = 1.005.
+    assert!(score_phase(true, 1.005, 1., None).unwrap());
     // 0.005 × 200 = 1, inclusive on both sides.
     for m in [199., 201.] {
         assert!(score_phase(true, m, 200., None).unwrap());
@@ -16,6 +18,7 @@ fn validity_and_override() {
     assert!(!score_phase(false, 200., 200., None).unwrap());
     // 2% × 200 = 4, zero tolerance requires equality.
     assert!(score_phase(true, 204., 200., Some(0.02)).unwrap());
+    assert!(!score_phase(true, 205., 200., Some(0.02)).unwrap());
     assert!(!score_phase(true, 200.1, 200., Some(0.)).unwrap());
 }
 

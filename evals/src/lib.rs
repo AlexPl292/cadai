@@ -15,8 +15,18 @@ pub fn score_phase(
     official: f64,
     tolerance: Option<f64>,
 ) -> Result<bool, String> {
-    let _ = (valid, measured, official, tolerance);
-    todo!()
+    for (name, value) in [("measured", measured), ("official", official)] {
+        if !value.is_finite() || value <= 0.0 {
+            return Err(format!("ModelMania: supply a finite positive {name} value"));
+        }
+    }
+    let fraction = tolerance.unwrap_or(0.005);
+    if !fraction.is_finite() || fraction < 0.0 {
+        return Err("ModelMania: supply a finite nonnegative tolerance fraction".into());
+    }
+    let lower = (-fraction).mul_add(official, official);
+    let upper = fraction.mul_add(official, official);
+    Ok(valid && (lower..=upper).contains(&measured))
 }
 
 /// Reference metrics as printed by `oracle/measure.py`.
