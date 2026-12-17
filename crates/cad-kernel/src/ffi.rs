@@ -57,6 +57,13 @@ pub(crate) mod bridge {
         to: [f64; 2],
     }
 
+    /// Flat mesh: `positions` holds x, y, z per point; `triangles` three point indices per
+    /// triangle, wound outward.
+    struct RawMesh {
+        positions: Vec<f64>,
+        triangles: Vec<u32>,
+    }
+
     unsafe extern "C++" {
         include!("cad-kernel/cpp/shim.h");
 
@@ -127,6 +134,10 @@ pub(crate) mod bridge {
         /// face list removed; new faces and their edges get `tag` unless it is empty.
         fn shell(s: &Shape, faces: &[usize], thickness: f64, tag: &str)
             -> Result<UniquePtr<Shape>>;
+
+        fn export_step(s: &Shape, path: &str) -> Result<()>;
+        fn import_step(path: &str) -> Result<UniquePtr<Shape>>;
+        fn mesh(s: &Shape, tolerance: f64) -> Result<RawMesh>;
     }
 }
 

@@ -94,4 +94,14 @@ std::unique_ptr<Shape> shell(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double thickness, rust::Str tag);
 
+struct RawMesh;
+
+// STEP file of the shape (AP214, mm). The caller checks the directory.
+void export_step(const Shape &s, rust::Str path);
+// Shape of a STEP file; a compound of only one solid becomes that solid. No tags.
+std::unique_ptr<Shape> import_step(rust::Str path);
+// Triangulation of a copy of `s` with linear deflection `tolerance`;
+// triangles wind outward. The caller checks the tolerance.
+RawMesh mesh(const Shape &s, double tolerance);
+
 } // namespace cadai

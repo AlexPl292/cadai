@@ -274,8 +274,9 @@ pub trait Kernel {
     /// error.
     fn export_step(&self, shape: &Self::Shape, path: &Path) -> Result<(), KernelError>;
 
-    /// Reads the shape of a STEP file, validated. One solid in a compound comes back as that
-    /// solid. STEP stores no tags, so the faces and edges carry none.
+    /// Reads the shape of a STEP file, validated. A compound that holds only one solid comes
+    /// back as that solid; other content is kept as it is. STEP stores no tags, so the faces
+    /// and edges carry none.
     fn import_step(&self, path: &Path) -> Result<Self::Shape, KernelError>;
 
     /// Triangle mesh of the surface of `shape`. Every mesh point is on the surface, and the
@@ -883,17 +884,89 @@ impl Kernel for OcctKernel {
         Ok(built)
     }
 
-    fn export_step(&self, _shape: &OcctShape, _path: &Path) -> Result<(), KernelError> {
-        todo!("T023")
+    fn export_step(&self, shape: &OcctShape, path: &Path) -> Result<(), KernelError> {
+        let op = format!("export_step({})", path.display());
+        let p = writable_path(&op, path)?;
+        ffi::bridge::export_step(shape.inner(), p).map_err(|e| user_or_occt_err(op, e, ""))
     }
 
-    fn import_step(&self, _path: &Path) -> Result<OcctShape, KernelError> {
-        todo!("T023")
+    fn import_step(&self, path: &Path) -> Result<OcctShape, KernelError> {
+        let op = format!("import_step({})", path.display());
+        let fail = |message: String| KernelError {
+            op: op.clone(),
+            message,
+        };
+        if !path.is_file() {
+            return Err(fail(format!(
+                "the file {} does not exist (or is not a file). Check the path.",
+                path.display()
+            )));
+        }
+        let p = path_str(&op, path)?;
+        let built = ffi::bridge::import_step(p).map_err(|e| {
+            user_or_occt_err(op.clone(), e, "Check that the file is a valid STEP file.")
+        })?;
+        self.checked(op.clone(), built)
     }
 
-    fn mesh(&self, _shape: &OcctShape, _tolerance: f64) -> Result<Mesh, KernelError> {
-        todo!("T023")
+    fn mesh(&self, shape: &OcctShape, tolerance: f64) -> Result<Mesh, KernelError> {
+        let op = format!("mesh(tolerance {tolerance:?})");
+        if !tolerance.is_finite() || tolerance <= 0.0 {
+            return Err(KernelError {
+                op,
+                message: format!(
+                    "tolerance = {tolerance:?} is not valid. The mesh tolerance (largest \
+                     distance between mesh and surface) must be a positive finite number, \
+                     e.g. 0.01 for a part in mm."
+                ),
+            });
+        }
+        let raw = ffi::bridge::mesh(shape.inner(), tolerance)
+            .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
+        Ok(Mesh {
+            positions: raw.positions.as_chunks::<3>().0.to_vec(),
+            triangles: raw.triangles.as_chunks::<3>().0.to_vec(),
+        })
     }
+}
+
+/// `path` as UTF-8 (the shim takes UTF-8 strings).
+fn path_str<'p>(op: &str, path: &'p Path) -> Result<&'p str, KernelError> {
+    path.to_str().ok_or_else(|| KernelError {
+        op: op.into(),
+        message: format!(
+            "the path {} is not valid UTF-8. Use a path with UTF-8 characters only.",
+            path.display()
+        ),
+    })
+}
+
+/// `path` as UTF-8, after checking that its directory exists (an empty parent is the current
+/// directory) and that the path itself is not a directory.
+pub(crate) fn writable_path<'p>(op: &str, path: &'p Path) -> Result<&'p str, KernelError> {
+    if path.is_dir() {
+        return Err(KernelError {
+            op: op.into(),
+            message: format!(
+                "{} is a directory; give a file path inside it, e.g. {}.",
+                path.display(),
+                path.join("part.step").display()
+            ),
+        });
+    }
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        if !dir.is_dir() {
+            return Err(KernelError {
+                op: op.into(),
+                message: format!(
+                    "the directory {} does not exist; create it first, or write to an \
+                     existing directory.",
+                    dir.display()
+                ),
+            });
+        }
+    }
+    path_str(op, path)
 }
 
 fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {

@@ -9,6 +9,16 @@
 #include <string>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <IFSelect_ReturnStatus.hxx>
+#include <Message.hxx>
+#include <Message_Messenger.hxx>
+#include <Poly_Triangulation.hxx>
+#include <STEPControl_Reader.hxx>
+#include <STEPControl_Writer.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -839,6 +849,105 @@ std::unique_ptr<Shape> shell(const Shape &s,
       TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
       for (int j = 1; j <= face_edges.Extent(); ++j) {
         add_tags(out->tags, face_edges(j), tags);
+      }
+    }
+    return out;
+  });
+}
+
+namespace {
+
+// OCCT data exchange prints transfer statistics through the default
+// messenger. cadai serves stdout protocols (MCP stdio), so the printers go.
+void silence_messages() {
+  static const bool done = [] {
+    Message::DefaultMessenger()->ChangePrinters().Clear();
+    return true;
+  }();
+  (void)done;
+}
+
+} // namespace
+
+void export_step(const Shape &s, rust::Str path) {
+  guarded([&] {
+    silence_messages();
+    STEPControl_Writer writer;
+    if (writer.Transfer(s.shape, STEPControl_AsIs) != IFSelect_RetDone) {
+      throw UserError("the shape could not be translated to STEP entities.");
+    }
+    const std::string p(path);
+    if (writer.Write(p.c_str()) != IFSelect_RetDone) {
+      throw UserError("writing the file failed. Check that the path is "
+                      "writable and the disk is not full.");
+    }
+  });
+}
+
+std::unique_ptr<Shape> import_step(rust::Str path) {
+  return guarded([&] {
+    silence_messages();
+    STEPControl_Reader reader;
+    const std::string p(path);
+    if (reader.ReadFile(p.c_str()) != IFSelect_RetDone) {
+      throw UserError("the file is not a readable STEP file (ISO 10303-21).");
+    }
+    reader.TransferRoots();
+    if (reader.NbShapes() == 0) {
+      throw UserError("the STEP file contains no shape.");
+    }
+    TopoDS_Shape shape = reader.OneShape();
+    // A compound that holds one solid and nothing else becomes that solid;
+    // loose faces, edges or vertices next to it keep the compound.
+    TopTools_IndexedMapOfShape solids;
+    TopExp::MapShapes(shape, TopAbs_SOLID, solids);
+    if (shape.ShapeType() == TopAbs_COMPOUND && solids.Extent() == 1 &&
+        count(shape, TopAbs_VERTEX) == count(solids(1), TopAbs_VERTEX)) {
+      shape = solids(1);
+    }
+    return std::make_unique<Shape>(Shape{shape, TagMap()});
+  });
+}
+
+RawMesh mesh(const Shape &s, double tolerance) {
+  return guarded([&] {
+    // Mesh a copy: triangulations attach to faces, which other shapes may
+    // share.
+    BRepBuilderAPI_Copy copy(s.shape, Standard_True, Standard_False);
+    const TopoDS_Shape shape = copy.Shape();
+    BRepMesh_IncrementalMesh mesher(shape, tolerance, Standard_False, 0.3,
+                                    Standard_False);
+    if (!mesher.IsDone()) {
+      throw std::runtime_error("BRepMesh_IncrementalMesh did not finish");
+    }
+    RawMesh out;
+    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+      const TopoDS_Face &face = TopoDS::Face(ex.Current());
+      TopLoc_Location loc;
+      const Handle(Poly_Triangulation) tri =
+          BRep_Tool::Triangulation(face, loc);
+      if (tri.IsNull()) {
+        throw UserError("a face could not be triangulated.");
+      }
+      const gp_Trsf trsf = loc.Transformation();
+      const std::uint32_t base =
+          static_cast<std::uint32_t>(out.positions.size() / 3);
+      for (int i = 1; i <= tri->NbNodes(); ++i) {
+        const gp_Pnt p = tri->Node(i).Transformed(trsf);
+        out.positions.push_back(p.X());
+        out.positions.push_back(p.Y());
+        out.positions.push_back(p.Z());
+      }
+      const bool reversed = face.Orientation() == TopAbs_REVERSED;
+      for (int i = 1; i <= tri->NbTriangles(); ++i) {
+        int a, b, c;
+        tri->Triangle(i).Get(a, b, c);
+        if (reversed) {
+          std::swap(b, c);
+        }
+        out.triangles.push_back(base + static_cast<std::uint32_t>(a - 1));
+        out.triangles.push_back(base + static_cast<std::uint32_t>(b - 1));
+        out.triangles.push_back(base + static_cast<std::uint32_t>(c - 1));
       }
     }
     return out;
