@@ -282,3 +282,33 @@ fn tags_survive_a_move_after_a_boolean() {
         assert!(close(e.radius.unwrap(), 2.0));
     }
 }
+
+#[test]
+fn hole_circle_tags_do_not_depend_on_a_flush_cutter() {
+    // Review check: a circle where the bore meets the plate lies on a plate face and a
+    // bore face, so it is created by both, whether the cutter is flush (z 0..5) or
+    // overshoots (z -1..6).
+    let plate = K
+        .tagged(&K.make_box(40.0, 20.0, 5.0).unwrap(), "plate")
+        .unwrap();
+    for (z0, h) in [(0.0, 5.0), (-1.0, 7.0)] {
+        let bore = K
+            .make_cylinder(3.0, h)
+            .and_then(|c| K.translate(&c, [20.0, 10.0, z0]))
+            .and_then(|c| K.tagged(&c, "bore"))
+            .unwrap();
+        let s = K.difference(&plate, &bore).unwrap();
+        let circles: Vec<_> = edges(&s)
+            .into_iter()
+            .filter(|e| e.kind == GeomKind::Circle)
+            .collect();
+        assert_eq!(circles.len(), 2);
+        for c in circles {
+            assert_eq!(
+                c.tags,
+                vec!["bore".to_string(), "plate".to_string()],
+                "cutter z0 = {z0}: {c:?}"
+            );
+        }
+    }
+}

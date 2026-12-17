@@ -279,3 +279,11 @@ fn selections_are_not_parts() {
     let e = err(&format!("{BOX}s = b.faces(\">Z\")\nx = s + b"));
     assert!(e.to_string().contains("selection"), "{e}");
 }
+
+#[test]
+fn type_selector_without_a_name_is_not_a_selector() {
+    // Review check: `"%"` names no geometry type.
+    let e = err(&format!("{BOX}x = b.faces(\"%\")"));
+    assert!(!e.to_string().contains("type ``"), "empty type name: {e}");
+    assert!(e.to_string().contains("not a selector"), "{e}");
+}
