@@ -90,6 +90,8 @@ enum Kind {
     Profile,
     /// A list of 2D points (and arcs, for `polyline`).
     Points,
+    /// A string like `"arc"`.
+    Str,
 }
 
 #[derive(Clone, Copy)]
@@ -176,6 +178,9 @@ enum Op {
     Polygon,
     Polyline,
     Arc,
+    Outline,
+    Offset2d,
+    Inset,
     Extrude,
     Pad,
     Pocket,
@@ -247,6 +252,9 @@ const REV_ORIGIN: Param = p(
     Kind::Vec3,
     Default::Vec3([0.0, 0.0, 0.0]),
 );
+// Distance and corner join of `offset2d` and `inset`.
+const OFFSET_DISTANCE: Param = p(&["distance", "d", "amount", "by"], Kind::Num, REQ);
+const OFFSET_KIND: Param = p(&["kind", "join", "corners"], Kind::Str, Default::Absent);
 const PATTERN_COUNT: Param = p(&["count", "n", "copies", "number"], Kind::Num, REQ);
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
@@ -452,6 +460,21 @@ const BUILTINS: &[Builtin] = &[
             p(&["to", "end"], Kind::Vec2, REQ),
         ],
         op: Op::Arc,
+    },
+    Builtin {
+        names: &["outline", "face_profile", "convert"],
+        params: &[p(&["face", "faces", "selection"], Kind::Faces, REQ)],
+        op: Op::Outline,
+    },
+    Builtin {
+        names: &["offset2d", "offset_2d", "offset_profile"],
+        params: &[PROFILE, OFFSET_DISTANCE, OFFSET_KIND],
+        op: Op::Offset2d,
+    },
+    Builtin {
+        names: &["inset"],
+        params: &[PROFILE, OFFSET_DISTANCE, OFFSET_KIND],
+        op: Op::Inset,
     },
     Builtin {
         names: &["extrude", "extruded", "prism"],
@@ -1715,6 +1738,7 @@ impl<K: Kernel> Ev<'_, K> {
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
             Op::Arc => Ok(Value::Arc(a.vec2(0)?, a.vec2(1)?)),
+            Op::Outline | Op::Offset2d | Op::Inset => todo!("T057 outline / offset2d"),
             Op::Extrude | Op::Pad => {
                 let (base, prof_i) = if op == Op::Pad {
                     (Some(a.shape(0)?), 1)
@@ -2762,6 +2786,7 @@ impl<S> Args<S> {
                  or `polyline(...)`"
             }
             Kind::Points => "a list of 2D points like `[[0, 0], [10, 0], [0, 5]]`",
+            Kind::Str => "a string like `\"arc\"`",
         };
         err(
             pos,

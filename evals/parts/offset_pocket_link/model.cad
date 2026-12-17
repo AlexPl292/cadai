@@ -1,0 +1,5 @@
+# Link plate 10 thick: circle r 20 at (0, 0), circle r 12 at (60, 0), joined by a bar
+# x 0..60, y -8..8. A pocket 7 deep follows the outline with a wall of 3 (outline offset
+# inward by 3, round joins).
+plate = cylinder(20, 10) + box(60, 16, 10).move(0, -8, 0) + cylinder(12, 10).move(60, 0, 0)
+result = plate.pocket(plate.face(">Z").outline().offset2d(-3), 7)

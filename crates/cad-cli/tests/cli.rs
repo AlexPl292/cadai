@@ -332,6 +332,25 @@ fn spec_and_skill_describe_mirror_and_patterns() {
     );
 }
 
+/// T057: the reference and the modeling skill name `outline` and `offset2d`.
+#[test]
+fn spec_and_skill_describe_outline_and_offset2d() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for f in ["outline(", "offset2d("] {
+        assert!(spec.contains(f), "spec lacks {f}");
+        assert!(skill.contains(f), "cadai-modeling skill lacks {f}");
+    }
+    for alias in ["face_profile", "offset_2d", "offset_profile", "inset("] {
+        assert!(spec.contains(alias), "spec lacks the alias {alias}");
+    }
+}
+
 #[test]
 fn usage_errors_list_the_commands() {
     for args in [

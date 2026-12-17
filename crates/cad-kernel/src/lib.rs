@@ -272,6 +272,22 @@ pub trait Kernel {
         radius: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Planar face profile copied from the face `face` (index into [`Kernel::faces`]) of
+    /// `shape`, with its outer and inner boundaries, in place. No tags. A non-planar face is
+    /// an error.
+    fn face_profile(&self, shape: &Self::Shape, face: usize) -> Result<Self::Shape, KernelError>;
+
+    /// The planar face `profile` grown outward by `distance` > 0 or shrunk inward by
+    /// `distance` < 0 in its own plane; holes move the other way. Corners that the offset
+    /// opens get round joins (`round = true`) or sharp extended corners. An offset that makes
+    /// the profile vanish or splits it into separate regions is an error.
+    fn offset_profile(
+        &self,
+        profile: &Self::Shape,
+        distance: f64,
+        round: bool,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Solid swept by the planar face `profile` along `vector`.
     fn extrude(&self, profile: &Self::Shape, vector: [f64; 3]) -> Result<Self::Shape, KernelError>;
 
@@ -829,6 +845,19 @@ impl Kernel for OcctKernel {
         }
         let built = ffi::bridge::make_circle_profile(&raw_plane, center, radius);
         self.profile_result(op, built)
+    }
+
+    fn face_profile(&self, _shape: &OcctShape, _face: usize) -> Result<OcctShape, KernelError> {
+        todo!("T057 face_profile")
+    }
+
+    fn offset_profile(
+        &self,
+        _profile: &OcctShape,
+        _distance: f64,
+        _round: bool,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T057 offset_profile")
     }
 
     fn extrude(&self, profile: &OcctShape, vector: [f64; 3]) -> Result<OcctShape, KernelError> {
