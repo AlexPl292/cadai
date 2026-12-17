@@ -1,7 +1,7 @@
 ---
 id: T055
 title: Trigonometric and angle number functions
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -45,4 +45,16 @@ compute such numbers by hand, which costs turns and gives errors.
 - Grammar: function calls are generic in the parser and GBNF; no syntax change.
 
 ## Result
-Filled when closing.
+- Built: 13 number functions in `crates/cad-lang/src/eval.rs` (aliases `ceiling`, `power`),
+  spec section `Numbers:` in `grammar/cad.ebnf` states "in degrees" and the bolt-circle form.
+- `round` was already a fillet alias. The first argument decides: shape or selection → fillet,
+  anything else (or `x=`) → number round. Check `round_of_edges_is_still_a_fillet`.
+- Checks: `crates/cad-lang/tests/trig.rs` (18) + `spec_lists_the_number_functions_in_degrees`.
+  Bolt circle: 3 through holes d 8 at r 30, 120° apart in 100×100×10 → 100000 − 480π.
+- Passed on the stub: `wrong_argument_count` (arity comes from the builtin table, part of the
+  stub) and the fillet-alias guard (precondition).
+- Review: 3 findings, all fixed with red checks first: `rem_euclid` maps a tiny negative angle
+  to exactly 360 (sin = −1); `round(1e300, 15)` overflowed to inf; `round(true)` gave a fillet
+  error.
+- Limits: `tan` is an error only at exact odd multiples of 90 after reduction; `tan(90 + 1e-13)`
+  returns a huge number.

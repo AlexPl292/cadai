@@ -391,3 +391,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Finding: OCCT `Modified()` does not return the drafted faces; `ModifiedShape()` does. Without it the drafted faces lost all tags.
 - Review: 2 minor findings, both confirmed. Errors did not name the failing face → red check 9e30eed, fixed (face centre in the message). One hint for every kernel failure → reworded (no behavior change).
 - Gate green, 14/14 evals, GBNF pytest 20/20. No workflow changes.
+
+## 2026-12-17 T055 Trigonometric and angle number functions — done
+- Selection: T055 and T056 tie at priority 4; took the lower id. T051 stays blocked: `bench/results/` does not exist.
+- Built: `sin cos tan` (degrees, exact at multiples of 90), `asin acos atan atan2` (degrees out), `radians degrees round floor ceil pow`. Domain errors at the call name with a hint.
+- Decision: `round` was already a fillet alias. The first argument decides (shape/selection → fillet). Kept both because removing the alias could break agent programs.
+- Checks: 16 first; 14 failed on the `todo!()` stub. `wrong_argument_count` passed on the stub (the builtin table does arity). The fillet-alias guard passed by design (precondition). Provenance: closed-form identities.
+- Slip: the first test commit had a clippy error (`3.14159` is `approx_constant`); my pipe to `tail` hid the exit code. Amended the local commit before any other commit.
+- Review: 1 major, 2 minor, all confirmed. A tiny negative angle gave sin = −1 (`rem_euclid` returns 360). `round(1e300, 15)` gave inf. `round(true)` gave a fillet error. Red checks c5805e4, then fixed.
+- No syntax change (calls are generic), so no GBNF run. Gate green, 14/14 evals. No workflow changes.
