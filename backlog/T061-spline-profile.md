@@ -1,7 +1,7 @@
 ---
 id: T061
 title: Spline segments in profiles
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -52,10 +52,30 @@ points inside a `polyline` profile.
           Spline((20, 0), (25, 8), (18, 16), (0, 12), tangents=((1, 0), (-1, 0)))
           Line((0, 12), (0, 0))
       make_face()
-  s.sketch.area  # 316.23573820601354; without tangents 388.18811870490316
+  g = GProp_GProps(); BRepGProp.SurfaceProperties_s(s.sketch.faces()[0].wrapped, g, 1e-9)
+  g.Mass()  # 316.2288773427338; without tangents 388.18811870490316
   # Spline((20, 0), (0, 12), tangents=((0, 1), (-1, 0))) instead: 205.33333333333331
   ```
-- Golden part `spline_emboss_plate`: plate 60 × 40 × 5 with a padded spline outline, V =
-  14535.7600 (build123d).
+  The default `s.sketch.area` (316.2357) is off by 2e-4: OCCT's fixed-order integration is
+  imprecise on B-spline boundaries. The eps value is converged and equals Green's theorem.
+- OCCT versions: the oracle runs OCCT 8.0.1 (OCP), cadai 7.9.3. `GeomAPI_Interpolate` and
+  its `ScaleTangents` are the same code in both; the curves agree (end derivative lengths
+  1.98169 and 3.99931).
+- Golden part `spline_emboss_plate`: plate 60 × 40 × 5 with a padded spline outline,
+  V = 14536.765632 (Gauss-Kronrod; exact 12000 + 3 · 845.588544).
 
 ## Result
+- Built: `spline(points, tangents=)` [bspline, interp_spline] as a `polyline` item;
+  `Segment::Spline` in the kernel (`GeomAPI_Interpolate`, build123d `Edge.make_spline`
+  semantics: tolerance 1e-6, normalized tangents scaled to the curve); `Kernel::edge_ends`.
+- Volume metrics (cadai and `oracle/measure.py`) now use `VolumePropertiesGK` (eps 1e-9). The
+  default integration was off by 7e-5 on the golden part. Analytic parts unchanged.
+- Checks: 11 language + 1 CLI + golden part `spline_emboss_plate`; all failed first on the
+  `todo!()` stub. Two `test-fix` commits: ae07ab3 (edge locator used the bbox, which includes
+  the 1e-7 edge tolerance), 9855790 (oracle values from imprecise integration; proof in the
+  journal).
+- Review: 3 minor findings, all confirmed. A misplaced doc comment (fixed); the self-crossing
+  error gave only "reorder the points" for splines (now a spline hint, message text only);
+  the test-fix proofs belong in the journal (done).
+- Limits: surface area of spline and extrusion faces stays imprecise (~1e-3 on one face;
+  follow-up T064). No periodic or control-point splines.

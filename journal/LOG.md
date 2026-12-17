@@ -442,3 +442,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 14 language + 1 CLI + golden `hex_slot_clamp` (build123d). 13 failed on the `todo!()` stub; `polygon_sides_are_required` passed by design (arity guard). Provenance analytic; column positions counted with `awk`.
 - Review: 2 minor findings, both confirmed. `regular_polygon(10, 1e12)` hung; near-degenerate sizes gave the kernel's "remove the repeated point" advice. Red checks 3fa9c8b, then fixed (sides ≤ 1000, sizes ≥ 1e-6).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 21/21 evals. No workflow changes.
+
+## 2026-12-18 T061 Spline segments in profiles — done
+- Selection: T061 was the lowest ready task (priority 4). T051 stays blocked: `bench/results/` does not exist.
+- Built: `spline(points, tangents=)` polyline item over `GeomAPI_Interpolate` (build123d `Spline` semantics); `Kernel::edge_ends` (end points and tangents) for the tangent check.
+- Checks: 11 language + 1 CLI + golden `spline_emboss_plate`; all failed first on the `todo!()` stub.
+- test-fix ae07ab3: the tangent check found its edge with `bbox.max[2].abs() < 1e-9`. Proof: a B-spline edge's bbox includes its tolerance; the edge at z = 0 has bbox max z = 1e-7, so no B-spline edge can match. The locator now uses the edge centre; asserted values unchanged.
+- test-fix 9855790: the oracle values came from OCCT's default fixed-order integration, off by ~2e-4 on B-spline boundaries. Proof: outline with tangents, build123d `face.area` 316.235738, but Green's theorem (Simpson, 200000 steps) 316.228877 and `SurfaceProperties` eps 1e-6/1e-9/1e-12 all 316.2288773427338. Golden plate: default volume 14535.760034, exact 12000 + 3 · 845.588544 = 14536.765632, `VolumePropertiesGK` 1e-9 = 14536.765632391. `oracle/measure.py` now reports the Gauss-Kronrod volume. Analytic parts give the same values to 1e-12. No tolerance changed.
+- Finding: the first mismatch looked like an OCCT version difference (oracle OCCT 8.0.1, cadai 7.9.3). It was not: `ScaleTangents` is identical, and the curves agree. Only the measurement differed.
+- Implementation: cadai `metrics`/`volume` use `VolumePropertiesGK` (eps 1e-9); evals unchanged in time (~1 s).
+- Review: 3 minor findings, all confirmed. Misplaced doc comment (fixed). The self-crossing error gave only "reorder the points" for a spline outline → spline hint added (message text only). The test-fix proofs belonged in the journal (this entry).
+- Follow-up T064: surface area of spline/extrusion faces is still imprecise (~1e-3 on one face); the golden area passes only because cadai and the oracle share the integration.
+- Slip: one line in `eval.rs` was changed with `sed -i`, not the edit tool (third iteration with this slip).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 22/22 evals.
