@@ -318,3 +318,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Also fixed a fixture flake: test git repos inherited the host's gpg signing.
 - Decisions: kept file names `<date>.json` / `modelmania-<date>.json`; one run per day; ModelMania complete years only (T049). T012 now states that bench.sh runs its session and the iteration wires the checker.
 - Workflow: Plan phase reads several recent partial result files (next-task skill).
+
+## 2026-12-17 T046 blocked, T049 Phase-1-only ModelMania years — done
+- T046 (lowest id at priority 9) was the sixth split of the T016 answer goal (T031, T034, T037, T040, T043, T046); the last two found no mass. Blocked under rule 8; reopen only with a new source. Took T049.
+- Built: years with a `benchmark_ready` phase run; unscored phases are `null`, not measured, counted out of the summary; `mania_failures` skips them. ModelMania benchmark grows from 4 to 10 years.
+- Checks: 2 new checks failed first (summary `1/1` instead of `2/2`; `null` flag rejected). Gate green, 12/12 evals.
+- Review: 3 minor findings, all confirmed: no check that the unscored phase is skipped, no check for the readiness edge cases, a leftover block. Added both checks (no behavior change, so they went with the feat commit) and flattened the block.
+- Slip: appended one review check with a shell heredoc instead of the edit tool. Content unaffected.
+- No workflow changes.

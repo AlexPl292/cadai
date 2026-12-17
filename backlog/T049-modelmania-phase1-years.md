@@ -1,7 +1,7 @@
 ---
 id: T049
 title: Benchmark ModelMania years with only Phase 1 scorable
-status: in-progress
+status: done
 priority: 9
 depends: [T048]
 ---
@@ -25,3 +25,8 @@ depends: [T048]
 - Edge cases: `benchmark_ready.phase1` false but `phase2` true (Phase 2 scored alone); a partial year without `benchmark_ready` (not run).
 
 ## Result
+- `mania_inputs::{scored, runnable, score_year, phase_summary}`. `prepare`, `summarize` and `bench_run` select runnable years; unscored phases are `null` in the report and in `passed`, and the summary counts them out.
+- `mania_failures` reads `[Option<bool>; 2]` and lists only scored phases that failed.
+- Real dataset: 10 years run now (2009, 2010, 2011, 2013, 2019, 2022 Phase 1 only; 2023–2026 both phases), up from 4. One limited autopilot run (`--limit 12`) covers 6 units, so a full rotation over tasks and years takes more runs.
+- Checks: `bench_run::phase1_only_year_runs_and_scores_phase1` (fake agent, analytic 1 g), `mania_failures::unscored_phases_are_not_failures`, `mania_score::scored_phases_follow_readiness`.
+- Known limits: Phase 2 drawings of the Phase-1-only years (all but 2022) still go to the agent, which may build Phase 2; that model is not measured.
