@@ -1,7 +1,7 @@
 ---
 id: T050
 title: Agent skills for cadai users, served over MCP (Skills extension, SEP-2640)
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -47,3 +47,8 @@ Rejected: a `skills` MCP tool (the tool budget is 5; `spec` is the progressive-d
 Edge cases: unknown skill or file → error that lists the known ones; `../` paths are not in the table, so they fail the same way; CRLF not used.
 
 ## Result
+- Skills: `skills/cadai-modeling/` (SKILL.md + `references/errors.md`), `skills/cadai-from-drawing/SKILL.md`. Every documented claim and the example observation were checked against `cad` (reviewer reran them).
+- One source: `crates/cad-cli/build.rs` embeds every non-hidden file of `skills/`. CLI `cad skills list` / `cad skills show <name> [file]`; MCP `spec` with `skill` / `file`; `initialize.instructions` list the skills.
+- Bench: cadai sessions are told to run `cad skills show cadai-modeling` (+ `cadai-from-drawing` for ModelMania). Fake agent records the prompt via `FAKE_AGENT_PROMPT_OUT`.
+- Checks: 8 in `tests/skills.rs`, 2 in `tests/mcp.rs`. The integrity scan uses every number of answers, references and eval expected values that is non-integer or >= 100; it caught `2.5` in a draft.
+- Limits: the MCP Skills extension itself (protocol 2026-07-28) is T052. Small integers (< 100) are not scanned, they are ordinary example sizes. Whether skills shorten live sessions is only visible in the next bench run.

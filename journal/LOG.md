@@ -344,3 +344,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: my first pz check had a wrong analytic value (5/nz instead of 5 for a vertical raise); fixed before its commit.
 - Retro: a task can wait for outer-loop data with no unblock step. Select step 0 now reopens such tasks when `bench/results/` has the data.
 - Gate green, 12/12 evals.
+
+## 2026-12-17 T050 Product skills for cadai users — done (MCP extension split to T052)
+- Selection: T050 lowest ready (priority 2). T051 stays blocked: `bench/results/` is empty.
+- Research: the MCP Skills extension needs protocol revision 2026-07-28 (`server/discover`, request `_meta`); the server speaks 2024–2025 `initialize`. Split 1 of the goal: T052 (protocol route). Spec facts in T050 Research.
+- Built: `skills/cadai-modeling`, `skills/cadai-from-drawing`; `build.rs` embeds `skills/`; `cad skills list|show`; MCP `spec` with `skill`/`file`; instructions list skills; bench prompt points cadai sessions to the skills.
+- Checks: 10 new. 9 failed first (no `skills/`, no CLI command, no prompt line). The integrity-scan self-test passed on the stub; it tests the scanner, not the feature. Provenance: files on disk, agentskills.io rules, bench/evals values.
+- Review: 2 minor findings, both confirmed and fixed: help line misaligned; a hidden non-UTF-8 file (`.DS_Store`) in `skills/` broke the build. No automatic check for the second (it needs a file in the source tree); verified by hand with a binary `skills/.DS_Store`.
+- Gate green, 12/12 evals. No workflow changes.
