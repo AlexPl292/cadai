@@ -61,6 +61,30 @@ pub fn file(name: &str, file: &str) -> Result<&'static str, String> {
     ))
 }
 
+/// The flat `key: value` frontmatter of skill `name`'s SKILL.md, in file order.
+pub fn frontmatter(name: &str) -> Vec<(&'static str, &'static str)> {
+    let Ok(text) = file(name, "SKILL.md") else {
+        return Vec::new();
+    };
+    let Some(rest) = text.strip_prefix("---\n") else {
+        return Vec::new();
+    };
+    let end = rest.find("\n---\n").unwrap_or(0);
+    rest[..end]
+        .lines()
+        .filter_map(|l| l.split_once(": "))
+        .collect()
+}
+
+/// Every file of skill `name`: (path relative to the skill directory, content), sorted.
+pub fn files(name: &str) -> Vec<(&'static str, &'static str)> {
+    let prefix = format!("{name}/");
+    FILES
+        .iter()
+        .filter_map(|(path, text)| Some((path.strip_prefix(&prefix)?, *text)))
+        .collect()
+}
+
 /// One line per skill: `<name>: <description>`.
 pub fn listing() -> String {
     list()

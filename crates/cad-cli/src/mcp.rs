@@ -1,5 +1,10 @@
 //! MCP server over stdio: one JSON-RPC 2.0 message per line.
 //!
+//! Two protocol eras: `initialize` (2024-11-05 to 2025-06-18) and the stateless revision
+//! 2026-07-28 (`server/discover`, the version in every request's `_meta`). Product skills are
+//! served by the Skills extension (`skills/list`, `skills/get`, `resources/read` of
+//! `skill://<name>/<file>`) and by the `spec` tool.
+//!
 //! Tools: `eval`, `history` (undo, checkpoint, restore), `inspect`, `export` (files and inline
 //! PNG preview), `spec` (language reference, or a product skill with `skill` and `file`). A tool that fails returns `isError: true` with the message; a request
 //! the server cannot serve (unknown method or tool, bad arguments, bad JSON) gets a JSON-RPC
@@ -12,10 +17,18 @@ use base64::Engine;
 use cad_kernel::OcctKernel;
 use cad_lang::Session;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
-/// Protocol versions the server speaks, oldest first; the last one is the default.
+/// `initialize` protocol versions the server speaks, oldest first; the last one is the default.
 const VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
 
+/// The stateless protocol revision: no `initialize`, `server/discover` and request `_meta`.
+const MODERN: &str = "2026-07-28";
+/// Request `_meta` key that names the protocol revision of a modern request.
+const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const SKILLS_EXTENSION: &str = "io.modelcontextprotocol/skills";
+
+const UNSUPPORTED_VERSION: i64 = -32022;
 const PARSE_ERROR: i64 = -32700;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
@@ -88,8 +101,31 @@ impl<'k> Server<'k> {
         };
         let id = id?;
         let params = msg.get("params").cloned().unwrap_or(json!({}));
+        let asked = params.get("_meta").and_then(|m| m.get(META_VERSION));
+        if let Some(v) = asked.filter(|v| v.as_str() != Some(MODERN)) {
+            let shown = v.as_str().map_or_else(
+                || format!("{v} (it must be a string)"),
+                |s| format!("`{s}`"),
+            );
+            return Some(json!({"jsonrpc": "2.0", "id": id, "error": {
+                "code": UNSUPPORTED_VERSION,
+                "message": format!(
+                    "Unsupported protocol version {shown}. Hint: send `{MODERN}` in request \
+                    `_meta`, or open the session with `initialize` for {}.",
+                    VERSIONS.join(", ")
+                ),
+                "data": {"supported": [MODERN], "requested": v},
+            }}));
+        }
         Some(match self.dispatch(method, &params) {
-            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Ok(mut result) => {
+                if asked.is_some() {
+                    if let Some(obj) = result.as_object_mut() {
+                        obj.entry("resultType").or_insert(json!("complete"));
+                    }
+                }
+                json!({"jsonrpc": "2.0", "id": id, "result": result})
+            }
             Err(e) => error(id, e),
         })
     }
@@ -107,6 +143,51 @@ impl<'k> Server<'k> {
                     "serverInfo": {"name": "cadai", "version": env!("CARGO_PKG_VERSION")},
                     "instructions": instructions(),
                 }))
+            }
+            "server/discover" => Ok(cacheable(json!({
+                "supportedVersions": [MODERN],
+                "capabilities": {
+                    "tools": {},
+                    "resources": {},
+                    "extensions": {SKILLS_EXTENSION: {}},
+                },
+                "_meta": {"io.modelcontextprotocol/serverInfo":
+                    {"name": "cadai", "version": env!("CARGO_PKG_VERSION")}},
+                "instructions": instructions(),
+            }))),
+            "skills/list" => Ok(cacheable(json!({
+                "skills": crate::skills::list()
+                    .iter()
+                    .map(|s| skill_entry(s.name))
+                    .collect::<Vec<_>>(),
+            }))),
+            "skills/get" => {
+                let uri = uri_param(params, method)?;
+                let name = uri
+                    .strip_prefix("skill://")
+                    .and_then(|r| r.strip_suffix("/SKILL.md"))
+                    .filter(|n| crate::skills::list().iter().any(|s| s.name == *n))
+                    .ok_or_else(|| (INVALID_PARAMS, unknown_skill_uri(uri)))?;
+                Ok(cacheable(json!({"skill": skill_entry(name)})))
+            }
+            "resources/list" => Ok(json!({"resources": []})),
+            "resources/read" => {
+                let uri = uri_param(params, method)?;
+                let text = uri
+                    .strip_prefix("skill://")
+                    .and_then(|r| r.split_once('/'))
+                    .and_then(|(skill, file)| {
+                        crate::skills::files(skill)
+                            .into_iter()
+                            .find(|(f, _)| *f == file)
+                            .map(|(_, t)| t)
+                    })
+                    .ok_or_else(|| (INVALID_PARAMS, unknown_skill_uri(uri)))?;
+                Ok(cacheable(json!({"contents": [{
+                    "uri": uri,
+                    "mimeType": mime_type(uri),
+                    "text": text,
+                }]})))
             }
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tools()})),
@@ -241,6 +322,69 @@ fn instructions() -> String {
         s.push_str(&format!("- {}: {}\n", k.name, k.description));
     }
     s
+}
+
+/// Adds the cache fields of a 2026-07-28 result. Skill content is compiled into the binary,
+/// so it is the same for every client and changes only with a new build.
+fn cacheable(mut result: Value) -> Value {
+    result["resultType"] = json!("complete");
+    result["ttlMs"] = json!(3_600_000);
+    result["cacheScope"] = json!("public");
+    result
+}
+
+/// The Skills extension entry of skill `name`: uri, frontmatter and the manifest of its files.
+fn skill_entry(name: &str) -> Value {
+    let frontmatter: serde_json::Map<String, Value> = crate::skills::frontmatter(name)
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), json!(v)))
+        .collect();
+    let resources: Vec<Value> = crate::skills::files(name)
+        .into_iter()
+        .map(|(file, text)| {
+            let digest: String = Sha256::digest(text.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            json!({
+                "uri": format!("skill://{name}/{file}"),
+                "digest": format!("sha256:{digest}"),
+                "size": text.len(),
+            })
+        })
+        .collect();
+    json!({
+        "uri": format!("skill://{name}/SKILL.md"),
+        "frontmatter": frontmatter,
+        "resources": resources,
+    })
+}
+
+fn mime_type(uri: &str) -> &'static str {
+    if uri.ends_with(".md") {
+        "text/markdown"
+    } else {
+        "text/plain"
+    }
+}
+
+/// The string `uri` parameter of `method`.
+fn uri_param<'a>(params: &'a Value, method: &str) -> Result<&'a str, RpcError> {
+    params.get("uri").and_then(Value::as_str).ok_or((
+        INVALID_PARAMS,
+        format!("{method} needs a string `uri`, e.g. `skill://cadai-modeling/SKILL.md`."),
+    ))
+}
+
+fn unknown_skill_uri(uri: &str) -> String {
+    let uris: Vec<String> = crate::skills::list()
+        .iter()
+        .map(|s| format!("`skill://{}/SKILL.md`", s.name))
+        .collect();
+    format!(
+        "no skill file at `{uri}`. Hint: skills: {}; `skills/list` gives every file.",
+        uris.join(", ")
+    )
 }
 
 fn no_model() -> String {

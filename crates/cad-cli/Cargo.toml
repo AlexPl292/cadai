@@ -18,3 +18,4 @@ cad-core = { path = "../cad-core" }
 cad-lang = { path = "../cad-lang" }
 serde_json = "1"
 base64 = "0.22"
+sha2 = "0.10"
