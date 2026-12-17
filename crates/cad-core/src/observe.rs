@@ -255,12 +255,12 @@ fn capped(names: &[&str]) -> String {
 }
 
 /// `x` with 6 significant digits.
-fn num(x: f64) -> String {
+pub fn num(x: f64) -> String {
     fixed(x, x.abs())
 }
 
 /// `x` rounded to 6 significant digits of `scale`, trailing zeros trimmed, `-0` as `0`.
-fn fixed(x: f64, scale: f64) -> String {
+pub fn fixed(x: f64, scale: f64) -> String {
     if !x.is_finite() {
         return x.to_string();
     }

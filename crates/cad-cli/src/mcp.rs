@@ -1,9 +1,314 @@
 //! MCP server over stdio: one JSON-RPC 2.0 message per line.
+//!
+//! Tools: `eval`, `history` (undo, checkpoint, restore), `inspect`, `export` (files and inline
+//! PNG preview), `spec`. A tool that fails returns `isError: true` with the message; a request
+//! the server cannot serve (unknown method or tool, bad arguments, bad JSON) gets a JSON-RPC
+//! error. The server keeps running after every error.
 
 use std::io::{BufRead, Write};
+use std::path::Path;
+
+use base64::Engine;
+use cad_kernel::OcctKernel;
+use cad_lang::Session;
+use serde_json::{json, Value};
+
+/// Protocol versions the server speaks, oldest first; the last one is the default.
+const VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
+
+const PARSE_ERROR: i64 = -32700;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
 
 /// Serves MCP requests from `input` until end of input; writes responses to `output`.
-pub fn serve(input: impl BufRead, output: impl Write) -> std::io::Result<()> {
-    let _ = (input, output);
-    todo!("T025: MCP server")
+pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
+    let kernel = OcctKernel;
+    let mut server = Server {
+        session: Session::new(&kernel),
+        kernel: &kernel,
+    };
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(reply) = server.handle(&line) {
+            writeln!(output, "{reply}")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}
+
+struct Server<'k> {
+    kernel: &'k OcctKernel,
+    session: Session<'k, OcctKernel>,
+}
+
+/// A JSON-RPC error: code and message.
+type RpcError = (i64, String);
+
+/// One content item of a tool result.
+enum Output {
+    Text(String),
+    Image(Vec<u8>),
+}
+
+impl<'k> Server<'k> {
+    /// The response to one message, or `None` for a notification.
+    fn handle(&mut self, line: &str) -> Option<Value> {
+        let msg: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                return Some(error(
+                    Value::Null,
+                    (PARSE_ERROR, format!("invalid JSON: {e}")),
+                ))
+            }
+        };
+        let id = msg.get("id").cloned();
+        let method = msg.get("method").and_then(Value::as_str);
+        if msg.get("method").is_none()
+            && (msg.get("result").is_some() || msg.get("error").is_some())
+        {
+            return None;
+        }
+        let valid_id = id
+            .as_ref()
+            .is_none_or(|v| v.is_string() || v.is_number() || v.is_null());
+        let Some(method) = method.filter(|_| msg["jsonrpc"] == "2.0" && valid_id) else {
+            return Some(error(
+                id.filter(|_| valid_id).unwrap_or(Value::Null),
+                (
+                    -32600,
+                    "Expected JSON-RPC 2.0, a string method and a string or numeric request id."
+                        .into(),
+                ),
+            ));
+        };
+        let id = id?;
+        let params = msg.get("params").cloned().unwrap_or(json!({}));
+        Some(match self.dispatch(method, &params) {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err(e) => error(id, e),
+        })
+    }
+
+    fn dispatch(&mut self, method: &str, params: &Value) -> Result<Value, RpcError> {
+        match method {
+            "initialize" => {
+                let asked = params.get("protocolVersion").and_then(Value::as_str);
+                let version = asked
+                    .filter(|v| VERSIONS.contains(v))
+                    .unwrap_or(VERSIONS[VERSIONS.len() - 1]);
+                Ok(json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "cadai", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": "cadai builds exact solid parts from a text model. Call \
+                        `spec` once for the language, then `eval` the whole model; every eval \
+                        replaces the model and returns what changed.",
+                }))
+            }
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": tools()})),
+            "tools/call" => {
+                let name = params.get("name").and_then(Value::as_str).ok_or((
+                    INVALID_PARAMS,
+                    "tools/call needs a string `name`.".to_string(),
+                ))?;
+                let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                if !args.is_object() {
+                    return Err((
+                        INVALID_PARAMS,
+                        "tools/call arguments must be an object.".into(),
+                    ));
+                }
+                let content = match self.call(name, &args)? {
+                    Ok(out) => (out, false),
+                    Err(text) => (vec![Output::Text(text)], true),
+                };
+                Ok(json!({
+                    "content": content.0.into_iter().map(content_json).collect::<Vec<_>>(),
+                    "isError": content.1,
+                }))
+            }
+            _ => Err((METHOD_NOT_FOUND, format!("unknown method `{method}`."))),
+        }
+    }
+
+    /// Runs tool `name`. The outer error is a protocol error; the inner one is a tool error.
+    fn call(&mut self, name: &str, args: &Value) -> Result<Result<Vec<Output>, String>, RpcError> {
+        let text = |r: Result<String, String>| r.map(|t| vec![Output::Text(t)]);
+        match name {
+            "eval" => {
+                let src =
+                    string_arg(args, "source", name)?.ok_or_else(|| missing("source", name))?;
+                Ok(text(self.session.eval(&src).map_err(|e| e.to_string())))
+            }
+            "history" => {
+                let action =
+                    string_arg(args, "action", name)?.ok_or_else(|| missing("action", name))?;
+                let label = string_arg(args, "name", name)?;
+                let need_name = || {
+                    label.clone().ok_or_else(|| {
+                        format!("history action `{action}` needs a checkpoint `name`.")
+                    })
+                };
+                Ok(text(match action.as_str() {
+                    "undo" => self.session.undo().map_err(|e| e.to_string()),
+                    "checkpoint" => need_name().and_then(|n| {
+                        self.session
+                            .checkpoint(&n)
+                            .map(|()| format!("checkpoint `{n}` stored."))
+                            .map_err(|e| e.to_string())
+                    }),
+                    "restore" => need_name()
+                        .and_then(|n| self.session.restore(&n).map_err(|e| e.to_string())),
+                    other => Err(format!(
+                        "unknown history action `{other}`. Hint: use undo, checkpoint or restore."
+                    )),
+                }))
+            }
+            "inspect" => {
+                let part = string_arg(args, "part", name)?;
+                Ok(self.inspect(part.as_deref()).map(|t| vec![Output::Text(t)]))
+            }
+            "export" => {
+                let path = string_arg(args, "path", name)?;
+                let view = string_arg(args, "view", name)?;
+                Ok(self.export(path.as_deref(), view.as_deref()))
+            }
+            "spec" => Ok(Ok(vec![Output::Text(crate::SPEC.to_string())])),
+            _ => Err((
+                INVALID_PARAMS,
+                format!("unknown tool `{name}`. Tools: eval, history, inspect, export, spec."),
+            )),
+        }
+    }
+
+    fn inspect(&self, part: Option<&str>) -> Result<String, String> {
+        let model = self.session.model().ok_or_else(no_model)?;
+        let name = part.unwrap_or(&model.result_name);
+        let Some((_, shape)) = model.parts.iter().find(|(n, _)| n == name) else {
+            let known: Vec<String> = model.parts.iter().map(|(n, _)| format!("`{n}`")).collect();
+            return Err(format!(
+                "no part named `{name}`. Hint: parts of the model: {}.",
+                known.join(", ")
+            ));
+        };
+        crate::inspect(self.kernel, shape).map_err(|e| e.to_string())
+    }
+
+    fn export(&self, path: Option<&str>, view: Option<&str>) -> Result<Vec<Output>, String> {
+        let layout = crate::layout(view.unwrap_or("iso"))?;
+        let model = self.session.model().ok_or_else(no_model)?;
+        let shape = model.result();
+        match path {
+            Some(p) => {
+                crate::export_to(self.kernel, shape, Path::new(p), layout)?;
+                Ok(vec![Output::Text(format!("wrote {p}"))])
+            }
+            None => crate::preview(self.kernel, shape, layout)
+                .map(|png| vec![Output::Image(png)])
+                .map_err(|e| e.to_string()),
+        }
+    }
+}
+
+fn no_model() -> String {
+    "no model is committed. Hint: call `eval` with a model first.".to_string()
+}
+
+fn missing(arg: &str, tool: &str) -> RpcError {
+    (
+        INVALID_PARAMS,
+        format!("tool `{tool}` needs the string argument `{arg}`."),
+    )
+}
+
+/// Optional string argument `arg`; a value of another type is a protocol error.
+fn string_arg(args: &Value, arg: &str, tool: &str) -> Result<Option<String>, RpcError> {
+    match args.get(arg) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(other) => Err((
+            INVALID_PARAMS,
+            format!("tool `{tool}`: argument `{arg}` must be a string, got {other}."),
+        )),
+    }
+}
+
+fn content_json(out: Output) -> Value {
+    match out {
+        Output::Text(t) => json!({"type": "text", "text": t}),
+        Output::Image(png) => json!({
+            "type": "image",
+            "mimeType": "image/png",
+            "data": base64::engine::general_purpose::STANDARD.encode(png),
+        }),
+    }
+}
+
+fn error(id: Value, (code, message): RpcError) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "eval",
+            "description": "Evaluate a whole .cad model (it replaces the current one). Returns \
+                the observation: validity, volume, bbox, faces, edges, features, and what \
+                changed. On error the model stays as it was; the error has line, col and a \
+                hint. Call `spec` first for the language.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"source": {"type": "string", "description": "The model source."}},
+                "required": ["source"],
+            },
+        },
+        {
+            "name": "history",
+            "description": "undo: step back one successful eval. checkpoint: store the \
+                current model under `name`. restore: make the model stored under `name` \
+                current again (undo reverts it).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["undo", "checkpoint", "restore"]},
+                    "name": {"type": "string", "description": "Checkpoint name."},
+                },
+                "required": ["action"],
+            },
+        },
+        {
+            "name": "inspect",
+            "description": "List the faces and edges of a part (default: the result part): \
+                kind, tags (the statements that made them), area or length, center, normal, \
+                radius, axis. Use it to write selectors.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"part": {"type": "string", "description": "Part name."}},
+            },
+        },
+        {
+            "name": "export",
+            "description": "Without `path`: return a PNG preview of the result part. With \
+                `path`: write the result part; format from the extension (.step/.stp, .stl, \
+                .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "view": {"type": "string", "enum": ["front", "top", "right", "iso", "sheet"]},
+                },
+            },
+        },
+        {
+            "name": "spec",
+            "description": "The .cad language reference: grammar, built-ins, selectors.",
+            "inputSchema": {"type": "object", "properties": {}},
+        },
+    ])
 }
