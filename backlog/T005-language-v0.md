@@ -108,4 +108,4 @@ result = (cube & sphere(13)).rotate(30, axis=Z)
 - `grammar/cad.ebnf` (reference + built-in list), `grammar/cad.gbnf` (constrained decoding), 4 examples in `grammar/examples/`.
 - 3 eval parts as `evals/parts/*/model.cad`; they match the oracle `expected.json`.
 - Checks: 36 language tests + 1 eval test, provenance analytic / oracle. Gate ~4.5 s warm.
-- Known limits: GBNF is not machine-checked against a GBNF engine (T013); placement default (corner, not centered) is a bet for T009 to validate; no CLI entry yet (T008); eval runner still uses `model.rs` (T011).
+- Known limits: GBNF is not machine-checked against a GBNF engine (T015); placement default (corner, not centered) is a bet for T009 to validate; no CLI entry yet (T008); eval runner still uses `model.rs` (T011).

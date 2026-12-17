@@ -81,3 +81,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor findings, both fixed with checks: (1) a flush cutter left the hole circle tagged only `bore` (no `Generated` edge from the plate face), so tags depended on an invisible detail; now every edge also inherits the tags of its faces. (2) `"%"` gave "unknown geometry type ``"; now "is not a selector".
 - Decisions: CadQuery string selectors (LLMs know them) over bare words (collide with variables); `created_by=<name>` takes the bare statement name without evaluating it; extreme filters apply after all others; selector logic in `cad-core`, tags in the kernel.
 - Lessons / workflow changes: none; the phases fit. A `perl -0pi` edit with `|` delimiters mangled a file (`\|` became alternation) — edit with the Edit tool, as AGENTS.md says.
+
+## 2026-12-17 — renumber GBNF task T013 → T015
+- Commit 63fcbdf (outside this iteration) added `T013-modelmania-dataset.md`, so two tasks had id T013. The GBNF check became T015; T005's reference updated. The ModelMania tasks keep their ids (vision.md and T014 refer to them).
+- Note for T015: T007 added string literals to the GBNF; its check must cover them.
