@@ -1,7 +1,7 @@
 ---
 id: T016
 title: ModelMania - fill the missing official answers
-status: in-progress
+status: done
 priority: 9
 depends: [T013]
 ---
@@ -24,3 +24,4 @@ T013 found official mass/volume answers only for Phase 1 of 2009, 2010, 2011, 20
 - In T013 the 2014–2020 agent fetched captions and frames with yt-dlp + ffmpeg; the 2021–2026 agent was denied yt-dlp by the session's permission check. Decide the tool path first; if it is not allowed, mark the video part blocked with the reason.
 
 ## Result
+Verified 300.90 g and 248.21 g on the 2026 results slide at 10:25. One complete year, 26 partial. T028 covers the earlier videos.
