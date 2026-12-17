@@ -101,3 +101,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Note: yt-dlp was allowed for two research agents and denied for the 2021–2026 one; not worked around.
 - Follow-ups: T016.
 - Workflow change: phase 3 now says a check asserts only what the criteria require, not assumed facts about external data (cause of the test-fix).
+
+## 2026-12-17 T006 Fillet and chamfer on selected edges — done
+- Split: the original T006 (profiles, extrude, revolve, fillet, chamfer, shell, hole) was too big. T006 = fillet + chamfer; T017 profiles + extrude, T018 revolve, T019 shell + hole. T008 now depends on all four.
+- Built: kernel `fillet`/`chamfer` on edge indices with tag history; language functions and methods incl. CadQuery-style `part.edges("|Z").fillet(3)`; golden parts `filleted_plate`, `chamfered_block`.
+- Checks: 17 in the test commit + 4 from review (seen red first); provenance analytic (kernel/lang) and oracle build123d with analytic cross-check (evals).
+- Gate: green; evals 5/5.
+- Review: 5 minor. Fixed with checks: mismatched-selection error now names both parts; `fillet(sel, r)` and `sel.fillet(part, r)` no longer give misleading argument counts; invalid-result message no longer blames tiny sizes; advice not repeated in message and hint. Not fixed: seam edge counted in error text (cosmetic, listed as a known limit).
+- Decisions: selection values carry their source shape, so a selection of another part is an error, not wrong indices; new feature faces carry the statement name as tag.
+- Lessons / workflow changes: none; the phases fit this task.

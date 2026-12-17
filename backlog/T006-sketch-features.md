@@ -1,7 +1,7 @@
 ---
 id: T006
 title: Edge features - fillet and chamfer on selected edges
-status: in-progress
+status: done
 priority: 7
 depends: [T005, T007]
 ---
@@ -66,3 +66,13 @@ chamfer, shell, hole, one eval per feature) is too big for one iteration. Split:
 - Selection from `part` passed to `other.fillet(...)` → error naming both.
 
 ## Result
+- Kernel: `Kernel::fillet` / `Kernel::chamfer` (BRepFilletAPI, TKFillet linked). Old tags move
+  through the history; faces generated from the picked edges and their vertices, and their
+  edges, get the tag. Invalid result or OCCT failure → `Err` with one hint.
+- Language: `fillet(part, edges, radius)` [round], `chamfer(part, edges, distance)` [bevel];
+  method forms `part.fillet(sel, r)`, `part.edges(...).fillet(r)`, `fillet(part.edges(...), r)`.
+  Selection values remember their source shape (`Rc` identity).
+- Checks: 17 in the test commit + 4 from review; evals 5/5 (`filleted_plate` V = 8800 + 72π,
+  `chamfered_block` V = 5810.667, both equal to oracle within 1e-6).
+- Known limits: symmetric chamfer only; no fillet by face selection; a seam edge in the
+  selection (e.g. `cylinder.edges()`) is skipped by OCCT but still counted in error texts.
