@@ -2,6 +2,22 @@ use cad_evals::mania_inputs::score_session;
 use cad_evals::mania_inputs::{summarize, Sessions};
 
 #[test]
+fn distinct_phase_totals() {
+    let (mut year, mut report) = fixture();
+    year["status"] = json!("complete");
+    report["tokens"] = json!(20);
+    report["turns"] = json!(1);
+    // 101 exceeds 100 * 1.005 while 202 equals 200 * 1.01.
+    report["phase1"]["mass_g"] = json!(101);
+    let sessions = Sessions::from([(
+        2025,
+        (report.to_string().into_bytes(), std::time::Duration::ZERO),
+    )]);
+    let result = summarize(&json!({"years":[year]}), &sessions).unwrap();
+    assert_eq!(result["summary"], "phase1 0/1, phase2 1/1");
+}
+
+#[test]
 fn aggregate_sessions() {
     let (mut year, mut report) = fixture();
     year["status"] = json!("complete");

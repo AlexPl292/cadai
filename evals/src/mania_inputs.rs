@@ -48,8 +48,45 @@ pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 
 pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
 
-pub fn summarize(_manifest: &Value, _sessions: &Sessions) -> Result<Value, String> {
-    todo!()
+/// Each session must emit one JSON phase report with integer turns and tokens.
+pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String> {
+    let rows = manifest["years"].as_array().ok_or("check manifest years")?;
+    let mut years = serde_json::Map::new();
+    let mut counts = [0usize; 2];
+    for row in rows.iter().filter(|row| row["status"] == "complete") {
+        let id = row["year"].as_u64().ok_or("check complete year number")?;
+        if years.contains_key(&id.to_string()) {
+            return Err(format!("remove duplicate complete year {id}"));
+        }
+        let (bytes, elapsed) = sessions
+            .get(&id)
+            .ok_or_else(|| format!("run missing session {id}"))?;
+        let report: Value =
+            serde_json::from_slice(bytes).map_err(|e| format!("{id}: check session JSON: {e}"))?;
+        for field in ["turns", "tokens"] {
+            if !report[field].is_u64() {
+                return Err(format!("{id}: supply nonnegative integer {field}"));
+            }
+        }
+        let passed = score_session(row, &report)?;
+        for (count, pass) in counts.iter_mut().zip(passed) {
+            *count += usize::from(pass);
+        }
+        years.insert(
+            id.to_string(),
+            serde_json::json!({
+                "report": report, "passed": passed, "wall_ms": elapsed.as_millis() as u64
+            }),
+        );
+    }
+    for id in sessions.keys() {
+        if !years.contains_key(&id.to_string()) {
+            return Err(format!("remove unexpected session {id}"));
+        }
+    }
+    let n = years.len();
+    let summary = format!("phase1 {}/{n}, phase2 {}/{n}", counts[0], counts[1]);
+    Ok(serde_json::json!({"years": years, "summary": summary}))
 }
 
 pub fn run_sessions(
