@@ -257,3 +257,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T033 ModelMania session scoring — done
 - Lowest eligible priority 9 ID. Split live isolation, baseline and reporting into T036 to verify scoring independently of both CLI adapters. No live sessions ran.
 - Two checks failed on the stub first. Verified default and explicit tolerances, validity and contextual errors. Gate green, 12/12 evals. Independent review found no issues. No workflow changes.
+
+## 2026-12-17 T034 Model Mania 2023 — done
+- Lowest eligible priority 9 ID. Split 18 earlier searches into T037 for separate frame verification. No local community copy.
+- Read 337.97 g and 356.27 g on the in-person slide at 04:47:42.6 and 45675.53 mm³ in Phase 2 at 04:47:40. Four complete years.
+- New check failed on empty answers first. Gate green, 12/12 evals. Reviewer found no issues and did not recheck frames. No workflow changes.
