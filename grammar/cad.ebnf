@@ -74,6 +74,16 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        part draw half the cross-section on XZ (local x = radius, y = height), revolve about Z.
      revolution(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_add]  part + revolve
      groove(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_cut]  part - revolve
+   Shell and holes (new faces get the statement name as tag):
+     shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick inward; the selected
+       faces are removed (open). Also part.faces(">Z").shell(2).
+     hole(part, face, at, diameter, [depth], through=false, [cbore_diameter], [cbore_depth],
+          [csk_diameter], [csk_angle])  [drill]
+       face: exactly one planar face (part.face(">Z")); the hole goes against its outward
+       normal. at: global point [x, y, z] on the face plane, or a list of them (one hole
+       each). depth = total depth from the face, flat bottom; or through=true.
+       Counterbore: cbore_diameter and cbore_depth. Countersink: csk_diameter (at the face)
+       and csk_angle (included cone angle, default 82). Not both. Also face.hole(at=...).
    Numbers: sqrt(x), abs(x), min(a, b), max(a, b).
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error

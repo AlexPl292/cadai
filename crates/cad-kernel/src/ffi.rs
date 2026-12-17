@@ -123,6 +123,10 @@ pub(crate) mod bridge {
             axis: [f64; 3],
             angle_rad: f64,
         ) -> Result<UniquePtr<Shape>>;
+        /// Inward thick solid of `s` with the faces at these indices into the `sub_shapes`
+        /// face list removed; new faces and their edges get `tag` unless it is empty.
+        fn shell(s: &Shape, faces: &[usize], thickness: f64, tag: &str)
+            -> Result<UniquePtr<Shape>>;
     }
 }
 

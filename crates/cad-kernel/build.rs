@@ -19,6 +19,7 @@ const OCCT_LIBS: &[&str] = &[
     "TKBO",
     "TKBool",
     "TKFillet",
+    "TKOffset",
 ];
 
 fn occt_prefix() -> PathBuf {

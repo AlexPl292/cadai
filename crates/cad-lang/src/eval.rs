@@ -1331,7 +1331,7 @@ impl<K: Kernel> Ev<'_, K> {
                         format!(
                             "`{fname}` in `{}` failed on {}: {e}",
                             self.stmt,
-                            describe_edges(&edges)
+                            describe_selection(&edges)
                         ),
                         format!(
                             "Change the {} or the edge selection as the message says, e.g. \
@@ -1548,8 +1548,28 @@ impl<K: Kernel> Ev<'_, K> {
                     (_, None) => Ok(Value::Shape(Rc::new(tool))),
                 }
             }
-            Op::Shell => todo!("T019 shell"),
-            Op::Hole => todo!("T019 hole"),
+            Op::Shell => {
+                let part = a.shape(0)?;
+                let (faces, src, faces_pos) = a.faces(1)?;
+                self.same_part(fname, &part, &src, faces_pos)?;
+                let t = a.num(2)?;
+                k.shell(&part, &faces.indices, t, &self.stmt)
+                    .map(|s| Value::Shape(Rc::new(s)))
+                    .map_err(|e| {
+                        err(
+                            a.call,
+                            format!(
+                                "`shell` in `{}` failed with the open {}: {e}",
+                                self.stmt,
+                                describe_selection(&faces)
+                            ),
+                            "Use a thickness well below half the smallest wall-to-wall size, \
+                             and open faces of this part, e.g. \
+                             `part.faces(\">Z\").shell(2)`. Nothing was changed.",
+                        )
+                    })
+            }
+            Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;
                 if x < 0.0 {
@@ -1569,6 +1589,321 @@ impl<K: Kernel> Ev<'_, K> {
 }
 
 impl<K: Kernel> Ev<'_, K> {
+    /// An error unless the faces given to `fname` were selected from `part`.
+    fn same_part(
+        &self,
+        fname: &str,
+        part: &Rc<K::Shape>,
+        src: &Rc<K::Shape>,
+        pos: Pos,
+    ) -> Result<(), LangError> {
+        if Rc::ptr_eq(src, part) {
+            return Ok(());
+        }
+        Err(err(
+            pos,
+            format!(
+                "the faces were selected from another shape ({}), but `{fname}` changes {}.",
+                self.name_of(src),
+                self.name_of(part)
+            ),
+            format!("Select faces of the part you change: `part.faces(\">Z\").{fname}(...)`."),
+        ))
+    }
+
+    /// `hole(part, face, at, diameter, depth | through, cbore_*, csk_*)`: one hole per point,
+    /// cut against the outward normal of the planar face.
+    fn hole(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let part = a.shape(0)?;
+        let (faces, src, faces_pos) = a.faces(1)?;
+        self.same_part("hole", &part, &src, faces_pos)?;
+        let pick_one = "Pick one planar face, e.g. `part.face(\">Z\")`, and put the hole \
+                        centre on it with `at=[x, y, z]`.";
+        if faces.items.len() != 1 {
+            return Err(err(
+                faces_pos,
+                format!(
+                    "`hole` needs exactly one face, but the selection has {}.",
+                    describe_selection(&faces)
+                ),
+                pick_one,
+            ));
+        }
+        let face = &faces.items[0];
+        let n = match (face.kind, face.normal) {
+            (cad_kernel::GeomKind::Plane, Some(n)) => n,
+            _ => {
+                return Err(err(
+                    faces_pos,
+                    format!(
+                        "`hole` needs a planar face, but the selected face is a {} face.",
+                        face.kind.name()
+                    ),
+                    pick_one,
+                ))
+            }
+        };
+        let points = a.points3(2)?;
+        let num_at = |i: usize| a.slot(i).map_or(a.call, |s| s.1);
+        let positive = |i: usize, v: f64| -> Result<f64, LangError> {
+            if v.is_finite() && v > 0.0 {
+                Ok(v)
+            } else {
+                Err(err(
+                    num_at(i),
+                    format!(
+                        "`hole` {} = {v} is not valid; it must be a positive number.",
+                        a.b.params[i].names[0]
+                    ),
+                    "Give sizes as positive numbers, e.g. `diameter=6.6, depth=10`.",
+                ))
+            }
+        };
+        let r = positive(3, a.num(3)?)? / 2.0;
+        let depth = match (a.opt_num(4)?, a.bool(5)?) {
+            (Some(d), false) => Some(positive(4, d)?),
+            (None, true) => None,
+            (Some(_), true) => {
+                return Err(err(
+                    a.call,
+                    "`hole` got both a depth and `through=true`.",
+                    "Give either `depth=...` (blind hole) or `through=true`.",
+                ))
+            }
+            (None, false) => {
+                return Err(err(
+                    a.call,
+                    "`hole` needs a depth or `through=true`; neither is given.",
+                    "Give either `depth=...` (blind hole) or `through=true`.",
+                ))
+            }
+        };
+        let (cb_d, cb_depth) = (a.opt_num(6)?, a.opt_num(7)?);
+        let (csk_d, csk_angle) = (a.opt_num(8)?, a.opt_num(9)?);
+        if (cb_d.is_some() || cb_depth.is_some()) && (csk_d.is_some() || csk_angle.is_some()) {
+            return Err(err(
+                a.call,
+                "`hole` got counterbore (cbore_diameter, cbore_depth) and countersink \
+                 (csk_diameter, csk_angle) arguments; a hole has one or the other.",
+                "Remove the cbore_* or the csk_* arguments.",
+            ));
+        }
+        // The hole tool: half cross-section, u = radius, v = depth below the face.
+        let mut corners: Vec<[f64; 2]> = vec![[0.0, 0.0]];
+        // Depth the top part (counterbore or countersink) needs below the face.
+        let mut top_depth = 0.0;
+        match (cb_d, cb_depth, csk_d, csk_angle) {
+            (Some(cd), Some(cdep), None, None) => {
+                let rc = positive(6, cd)? / 2.0;
+                let cdep = positive(7, cdep)?;
+                if rc <= r {
+                    return Err(err(
+                        num_at(6),
+                        format!(
+                            "`hole` cbore_diameter = {cd} must be larger than the diameter {}.",
+                            2.0 * r
+                        ),
+                        "A counterbore is the wider, shallow bore at the top of the hole.",
+                    ));
+                }
+                corners.extend([[rc, 0.0], [rc, cdep], [r, cdep]]);
+                top_depth = cdep;
+                if let Some(d) = depth {
+                    if cdep >= d {
+                        return Err(err(
+                            num_at(7),
+                            format!(
+                                "`hole` cbore_depth = {cdep} must be smaller than the hole \
+                                 depth {d}."
+                            ),
+                            "The depth is the total depth of the hole from the face, \
+                             counterbore included.",
+                        ));
+                    }
+                }
+            }
+            (Some(_), None, None, None) | (None, Some(_), None, None) => {
+                let (given, missing) = if cb_d.is_some() {
+                    ("cbore_diameter", "cbore_depth")
+                } else {
+                    ("cbore_depth", "cbore_diameter")
+                };
+                return Err(err(
+                    a.call,
+                    format!("`hole` got {given} but no {missing}; a counterbore needs both."),
+                    "Give `cbore_diameter=...` and `cbore_depth=...`.",
+                ));
+            }
+            (None, None, Some(kd), angle) => {
+                let rk = positive(8, kd)? / 2.0;
+                let angle = angle.unwrap_or(82.0);
+                if !(angle.is_finite() && angle > 0.0 && angle < 180.0) {
+                    return Err(err(
+                        num_at(9),
+                        format!(
+                            "`hole` csk_angle = {angle} is not valid; it is the included cone \
+                             angle, 0 < csk_angle < 180."
+                        ),
+                        "Common countersink angles are 82 (default), 90 and 100 degrees.",
+                    ));
+                }
+                if rk <= r {
+                    return Err(err(
+                        num_at(8),
+                        format!(
+                            "`hole` csk_diameter = {kd} must be larger than the diameter {}.",
+                            2.0 * r
+                        ),
+                        "A countersink is the cone at the top of the hole; its diameter is \
+                         the diameter at the face.",
+                    ));
+                }
+                let h = (rk - r) / (angle.to_radians() / 2.0).tan();
+                if let Some(d) = depth {
+                    if h >= d {
+                        return Err(err(
+                            num_at(8),
+                            format!(
+                                "the countersink cone (csk_diameter = {kd}, csk_angle = \
+                                 {angle}) is {} deep, not less than the hole depth {d}.",
+                                short(h)
+                            ),
+                            "Give a larger depth or a smaller csk_diameter.",
+                        ));
+                    }
+                }
+                corners.extend([[rk, 0.0], [r, h]]);
+                top_depth = h;
+            }
+            (None, None, None, Some(_)) => {
+                return Err(err(
+                    num_at(9),
+                    "`hole` got csk_angle but no csk_diameter.",
+                    "Give `csk_diameter=...` for a countersink, or remove csk_angle.",
+                ))
+            }
+            (None, None, None, None) => corners.push([r, 0.0]),
+            _ => unreachable!("counterbore and countersink together are rejected above"),
+        }
+        let bbox = k
+            .metrics(&part)
+            .map_err(|e| kernel_err(a.call, "`hole`", e))?
+            .bbox;
+        let dot = |p: [f64; 3], q: [f64; 3]| (0..3).map(|i| p[i] * q[i]).sum::<f64>();
+        let tol = 1e-6
+            * bbox
+                .max
+                .iter()
+                .chain(&bbox.min)
+                .fold(1.0f64, |m, v| m.max(v.abs()));
+        let x_dir = make_plane([0.0; 3], n, None)
+            .map_err(|m| err(a.call, format!("`hole`: {m}"), pick_one))?
+            .x_dir;
+        let m = [
+            n[1] * x_dir[2] - n[2] * x_dir[1],
+            n[2] * x_dir[0] - n[0] * x_dir[2],
+            n[0] * x_dir[1] - n[1] * x_dir[0],
+        ];
+        let mut current = Rc::clone(&part);
+        for (p, ppos) in points {
+            if !p.iter().all(|c| c.is_finite()) {
+                return Err(err(
+                    ppos,
+                    format!("the hole point {p:?} has a non-finite coordinate."),
+                    "Use finite numbers.",
+                ));
+            }
+            let off = dot(
+                [
+                    p[0] - face.center[0],
+                    p[1] - face.center[1],
+                    p[2] - face.center[2],
+                ],
+                n,
+            );
+            if off.abs() > tol {
+                return Err(err(
+                    ppos,
+                    format!(
+                        "the hole point [{}, {}, {}] is {} away from the plane of the selected \
+                         face (normal {:?}, through ({}, {}, {})).",
+                        short(p[0]),
+                        short(p[1]),
+                        short(p[2]),
+                        short(off.abs()),
+                        n.map(short),
+                        short(face.center[0]),
+                        short(face.center[1]),
+                        short(face.center[2])
+                    ),
+                    "Give `at` on the face: its coordinate along the face normal must equal \
+                     the face's.",
+                ));
+            }
+            let d = match depth {
+                Some(d) => d,
+                None => {
+                    // Past the far side of the part's bbox, below the face.
+                    let mut far: f64 = 0.0;
+                    for i in 0..8 {
+                        let c = [
+                            if i & 1 == 0 { bbox.min[0] } else { bbox.max[0] },
+                            if i & 2 == 0 { bbox.min[1] } else { bbox.max[1] },
+                            if i & 4 == 0 { bbox.min[2] } else { bbox.max[2] },
+                        ];
+                        far = far.max(dot([p[0] - c[0], p[1] - c[1], p[2] - c[2]], n));
+                    }
+                    far.max(top_depth) + 1.0
+                }
+            };
+            let mut path = corners.clone();
+            path.extend([[r, d], [0.0, d]]);
+            let segs: Vec<Segment> = path[1..]
+                .iter()
+                .chain(std::iter::once(&path[0]))
+                .map(|q| Segment::Line(*q))
+                .collect();
+            let plane = Plane {
+                origin: p,
+                x_dir,
+                normal: m,
+            };
+            let tool = k
+                .make_profile(&plane, path[0], &segs)
+                .and_then(|prof| k.revolve(&prof, p, n, 360.0))
+                .and_then(|s| k.tagged(&s, &self.stmt))
+                .map_err(|e| kernel_err(a.call, "`hole`", e))?;
+            let cut = self
+                .cut_some(
+                    a,
+                    &current,
+                    &tool,
+                    "the hole",
+                    "Put `at` on the selected face, inside the part's material and not on an \
+                     earlier hole of the same call; the hole goes against the face's outward \
+                     normal.",
+                )
+                .map_err(|mut e| {
+                    e.line = ppos.line;
+                    e.col = ppos.col;
+                    e.message = format!(
+                        "the hole at [{}, {}, {}]: {}",
+                        short(p[0]),
+                        short(p[1]),
+                        short(p[2]),
+                        e.message
+                    );
+                    e
+                })?;
+            current = match cut {
+                Value::Shape(s) => s,
+                _ => unreachable!("cut_some returns a shape"),
+            };
+        }
+        Ok(Value::Shape(current))
+    }
+
     /// `part − tool`; an error if that removes nothing. `tool_desc` names the tool in the
     /// message.
     fn cut_some(
@@ -1702,9 +2037,14 @@ fn make_plane(
     })
 }
 
-/// "3 edges [line (length 10) at (0, 0, 5), ...]", at most 6 listed.
-fn describe_edges(s: &Selection) -> String {
+/// "3 edges [line (length 10) at (0, 0, 5), ...]" or "1 face [plane (area 1200) at
+/// (20, 15, 20)]", at most 6 listed.
+fn describe_selection(s: &Selection) -> String {
     const SHOWN: usize = 6;
+    let (noun, size_name) = match s.entity {
+        Entity::Edge => ("edge", "length"),
+        Entity::Face => ("face", "area"),
+    };
     let n = s.items.len();
     let mut parts: Vec<String> = s
         .items
@@ -1714,7 +2054,7 @@ fn describe_edges(s: &Selection) -> String {
             let [x, y, z] = e.center.map(short);
             let size = match e.radius {
                 Some(r) => format!("radius {}", short(r)),
-                None => format!("length {}", short(e.size)),
+                None => format!("{size_name} {}", short(e.size)),
             };
             format!("{} ({size}) at ({x}, {y}, {z})", e.kind.name())
         })
@@ -1723,7 +2063,7 @@ fn describe_edges(s: &Selection) -> String {
         parts.push(format!("and {} more", n - SHOWN));
     }
     let plural = if n == 1 { "" } else { "s" };
-    format!("{n} edge{plural} [{}]", parts.join(", "))
+    format!("{n} {noun}{plural} [{}]", parts.join(", "))
 }
 
 /// A number with at most 4 decimals, without trailing zeros.
@@ -1865,6 +2205,59 @@ impl<S> Args<S> {
             }
             Some((v, pos)) => Err(self.type_err(i, "a selection of edges", v, *pos)),
             None => unreachable!("edge arguments are required"),
+        }
+    }
+
+    /// Parameter `i`: a selection of faces, with the shape it was picked from and its position.
+    #[allow(clippy::type_complexity)]
+    fn faces(&self, i: usize) -> Result<(Rc<Selection>, Rc<S>, Pos), LangError> {
+        let fname = self.b.names[0];
+        match self.slot(i) {
+            Some((Value::Selection(sel, src), pos)) => {
+                if sel.entity != Entity::Face {
+                    return Err(err(
+                        *pos,
+                        format!(
+                            "`{fname}` works on faces, but the selection has {}.",
+                            sel.entity.plural()
+                        ),
+                        format!(
+                            "Use `faces(...)` or `face(...)` instead of `edges(...)`; e.g. \
+                             `part.{fname}(part.faces(\">Z\"), ...)` uses the top face."
+                        ),
+                    ));
+                }
+                Ok((Rc::clone(sel), Rc::clone(src), *pos))
+            }
+            Some((v, pos)) => Err(self.type_err(i, "a selection of faces", v, *pos)),
+            None => unreachable!("face arguments are required"),
+        }
+    }
+
+    /// Parameter `i`: one 3D point `[x, y, z]` or a list of them, each with its position.
+    fn points3(&self, i: usize) -> Result<Vec<([f64; 3], Pos)>, LangError> {
+        let fname = self.b.names[0];
+        let pname = self.b.params[i].names[0];
+        let one = |v: &Value<S>, pos: Pos| match v {
+            Value::Vector(c) if c.len() == 3 => Ok([c[0], c[1], c[2]]),
+            Value::Vector(c) => Err(err(
+                pos,
+                format!(
+                    "a point of `{fname}` `{pname}` must have 3 numbers [x, y, z] (global \
+                     coordinates), got {}.",
+                    c.len()
+                ),
+                "Write the point as `[x, y, z]` on the face, e.g. `at=[15, 20, 10]` on a top \
+                 face at z = 10.",
+            )),
+            v => Err(self.type_err(i, "a 3D point [x, y, z] or a list of them", v, pos)),
+        };
+        match self.slot(i) {
+            Some((Value::List(items), _)) => {
+                items.iter().map(|(v, p)| Ok((one(v, *p)?, *p))).collect()
+            }
+            Some((v, pos)) => Ok(vec![(one(v, *pos)?, *pos)]),
+            None => unreachable!("point arguments are required"),
         }
     }
 

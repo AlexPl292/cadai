@@ -1,0 +1,5 @@
+# Open box with 2 mm walls, a counterbored hole in its floor and a countersunk hole in a side.
+blank = box(60, 40, 25)
+cup = blank.faces(">Z").shell(2)
+floor_hole = cup.hole(cup.face("<Z"), at=[30, 20, 0], diameter=6.6, through=true, cbore_diameter=11, cbore_depth=1)
+result = floor_hole.hole(floor_hole.face("<Y"), at=[30, 0, 12], diameter=4, through=true, csk_diameter=8, csk_angle=90)

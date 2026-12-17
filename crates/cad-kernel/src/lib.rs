@@ -791,12 +791,73 @@ impl Kernel for OcctKernel {
 
     fn shell(
         &self,
-        _shape: &OcctShape,
-        _faces: &[usize],
-        _thickness: f64,
-        _tag: &str,
+        shape: &OcctShape,
+        faces: &[usize],
+        thickness: f64,
+        tag: &str,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T019 shell")
+        let mut picked = faces.to_vec();
+        picked.sort_unstable();
+        picked.dedup();
+        let plural = if picked.len() == 1 { "" } else { "s" };
+        let op = format!(
+            "shell(thickness {thickness:?}, {} open face{plural})",
+            picked.len()
+        );
+        let fail = |message: String| KernelError {
+            op: op.clone(),
+            message,
+        };
+        if !thickness.is_finite() || thickness <= 1e-7 {
+            return Err(fail(format!(
+                "thickness = {thickness:?} is not valid. The wall thickness must be a positive \
+                 finite number; the walls grow inward from the faces."
+            )));
+        }
+        if picked.is_empty() {
+            return Err(fail(
+                "no open faces given. Select the faces to remove, e.g. the top face `>Z`.".into(),
+            ));
+        }
+        let count = self.faces(shape)?.len();
+        if let Some(&bad) = picked.iter().find(|&&i| i >= count) {
+            return Err(fail(format!(
+                "face index {bad} is out of range; the shape has {count} faces \
+                 (indices 0 to {}).",
+                count.saturating_sub(1)
+            )));
+        }
+        let bbox = self.metrics(shape)?.bbox;
+        let size = (0..3)
+            .map(|i| bbox.max[i] - bbox.min[i])
+            .fold(0.0f64, f64::max);
+        let hint = if thickness < 1e-4 * size {
+            format!(
+                "The thickness {thickness} is tiny next to the part size {size}; the offset \
+                 cannot resolve walls that thin. Use a practical wall thickness."
+            )
+        } else {
+            format!(
+                "The thickness {thickness} is likely too large for the part (the inner walls \
+                 meet or cross), or a removed face meets the rest at a shape the offset cannot \
+                 follow. Try a smaller thickness or other open faces."
+            )
+        };
+        let built = match ffi::bridge::shell(shape.inner(), &picked, thickness, tag) {
+            Ok(ptr) => self.checked(op.clone(), ptr),
+            Err(e) => return Err(occt_err(op.clone(), e, &hint)),
+        };
+        let built = built.map_err(|e| fail(format!("{} {hint}", e.message)))?;
+        let m = self.metrics(&built)?;
+        let before = self.volume(shape)?;
+        if m.solids != 1 || !(m.volume > 0.0 && m.volume < before) {
+            return Err(fail(format!(
+                "the result is not one hollow solid ({} solids, volume {} of the original {}). \
+                 {hint}",
+                m.solids, m.volume, before
+            )));
+        }
+        Ok(built)
     }
 }
 

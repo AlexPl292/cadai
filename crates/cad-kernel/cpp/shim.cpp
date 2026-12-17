@@ -33,6 +33,7 @@
 #include <gp_Pln.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -787,6 +788,60 @@ std::unique_ptr<Shape> revolve(const Shape &profile,
 
     BRepPrimAPI_MakeRevol mk(face, gp_Ax1(o, d), angle_rad);
     return build(mk, "BRepPrimAPI_MakeRevol");
+  });
+}
+
+std::unique_ptr<Shape> shell(const Shape &s,
+                             rust::Slice<const std::size_t> faces,
+                             double thickness, rust::Str tag) {
+  return guarded([&]() -> std::unique_ptr<Shape> {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+    TopTools_ListOfShape open;
+    for (std::size_t index : faces) {
+      if (index >= static_cast<std::size_t>(all.Extent())) {
+        throw std::runtime_error("face index out of range");
+      }
+      open.Append(all(static_cast<int>(index) + 1));
+    }
+    BRepOffsetAPI_MakeThickSolid mk;
+    mk.MakeThickSolidByJoin(s.shape, open, -thickness, 1e-6, BRepOffset_Skin,
+                            Standard_False, Standard_False, GeomAbs_Arc);
+    mk.Build();
+    if (!mk.IsDone()) {
+      throw std::runtime_error("BRepOffsetAPI_MakeThickSolid did not finish");
+    }
+    auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+    out->tags = propagate(mk, {&s}, out->shape);
+    if (tag.empty()) {
+      return out;
+    }
+    // Faces that come from an input face (kept or modified, e.g. the rim left
+    // of an open face) are not new.
+    TopTools_IndexedMapOfShape from_input;
+    for (int i = 1; i <= all.Extent(); ++i) {
+      from_input.Add(all(i));
+      const TopTools_ListOfShape &modified = mk.Modified(all(i));
+      for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+        from_input.Add(m.Value());
+      }
+    }
+    const std::vector<std::string> tags{std::string(tag)};
+    TopTools_IndexedMapOfShape result_faces;
+    TopExp::MapShapes(out->shape, TopAbs_FACE, result_faces);
+    for (int i = 1; i <= result_faces.Extent(); ++i) {
+      const TopoDS_Shape &face = result_faces(i);
+      if (from_input.Contains(face)) {
+        continue;
+      }
+      add_tags(out->tags, face, tags);
+      TopTools_IndexedMapOfShape face_edges;
+      TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+      for (int j = 1; j <= face_edges.Extent(); ++j) {
+        add_tags(out->tags, face_edges(j), tags);
+      }
+    }
+    return out;
   });
 }
 

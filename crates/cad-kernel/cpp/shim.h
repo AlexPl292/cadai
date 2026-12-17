@@ -85,4 +85,13 @@ std::unique_ptr<Shape> revolve(const Shape &profile,
                                std::array<double, 3> origin,
                                std::array<double, 3> axis, double angle_rad);
 
+// Thick solid of `s` with walls `thickness` inward from its faces; the faces
+// with the given indices into the sub_shapes face list are removed (open).
+// Faces of the result that neither are nor come from (history: modified)
+// faces of `s` — the inner walls — and their edges get `tag` unless it is
+// empty.
+std::unique_ptr<Shape> shell(const Shape &s,
+                             rust::Slice<const std::size_t> faces,
+                             double thickness, rust::Str tag);
+
 } // namespace cadai
