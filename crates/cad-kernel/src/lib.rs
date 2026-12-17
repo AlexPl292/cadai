@@ -1,7 +1,9 @@
 //! Geometry kernel: the `Kernel` trait and its OCCT implementation.
 
 use std::fmt;
+use std::path::Path;
 
+pub mod export;
 mod ffi;
 
 /// A failed kernel operation. The message is written for an LLM reader.
@@ -267,6 +269,27 @@ pub trait Kernel {
         thickness: f64,
         tag: &str,
     ) -> Result<Self::Shape, KernelError>;
+
+    /// Writes `shape` as a STEP file (AP214, millimetres). A missing parent directory is an
+    /// error.
+    fn export_step(&self, shape: &Self::Shape, path: &Path) -> Result<(), KernelError>;
+
+    /// Reads the shape of a STEP file, validated. One solid in a compound comes back as that
+    /// solid. STEP stores no tags, so the faces and edges carry none.
+    fn import_step(&self, path: &Path) -> Result<Self::Shape, KernelError>;
+
+    /// Triangle mesh of the surface of `shape`. Every mesh point is on the surface, and the
+    /// mesh is within `tolerance` (linear deflection, model units) of it.
+    fn mesh(&self, shape: &Self::Shape, tolerance: f64) -> Result<Mesh, KernelError>;
+}
+
+/// Triangle mesh of a shape surface. Triangles wind counter-clockwise seen from outside, so
+/// their normals point out of the solid.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Mesh {
+    pub positions: Vec<[f64; 3]>,
+    /// Indices into `positions`.
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// Kernel backed by OpenCASCADE.
@@ -858,6 +881,18 @@ impl Kernel for OcctKernel {
             )));
         }
         Ok(built)
+    }
+
+    fn export_step(&self, _shape: &OcctShape, _path: &Path) -> Result<(), KernelError> {
+        todo!("T023")
+    }
+
+    fn import_step(&self, _path: &Path) -> Result<OcctShape, KernelError> {
+        todo!("T023")
+    }
+
+    fn mesh(&self, _shape: &OcctShape, _tolerance: f64) -> Result<Mesh, KernelError> {
+        todo!("T023")
     }
 }
 

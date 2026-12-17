@@ -1,7 +1,7 @@
 ---
 id: T023
 title: Export - STEP, STL, GLB
-status: ready
+status: in-progress
 priority: 8
 depends: [T008]
 ---
@@ -18,5 +18,26 @@ Real CAD output: the result part as STEP for CAD tools, STL/GLB for meshes and v
 - Export of a path in a missing directory is a clear error.
 
 ## Research
+Chosen approach:
+- Kernel trait gets `export_step`, `import_step` (round trip, and later STEP input) and
+  `mesh(shape, tolerance) -> Mesh` (positions + triangles, outward winding). OCCT:
+  `STEPControl_Writer`/`STEPControl_Reader` (TKDESTEP, TKXSBase), `BRepMesh_IncrementalMesh`
+  (TKMesh) on a `BRepBuilderAPI_Copy` so meshing never mutates a shared shape.
+- STL (binary) and GLB are written in Rust from `Mesh` (`cad_kernel::export`). Reason: the
+  same `Mesh` feeds the PNG preview (T024); GLB via `RWGltf_CafWriter` would need an XCAF
+  document and 5+ more libraries for a 1-mesh file.
+- GLB: one mesh, one primitive (POSITION + indices, no normals: glTF clients compute flat
+  normals). Positions stay in model mm, Z up; the node `matrix` scales by 0.001 and turns
+  Z-up to glTF Y-up, so viewers show the part in metres, upright.
+- Missing parent directory: checked in Rust before any write, error names the directory and
+  says to create it.
+- `import_step`: a compound with exactly one solid unwraps to the solid; the result is
+  validated; tags are not stored in STEP, so imported faces have none.
+Rejected:
+- `StlAPI_Writer`: fine for STL, but would give a second triangulation path next to `mesh`.
+- Asserting round-trip equality only against cadai's own metrics: the checks also compare
+  with analytic values (constitution rule 2).
+Edge cases: path not UTF-8, empty parent (current dir), reversed faces (flip winding),
+face without triangulation (error), mesh tolerance <= 0 or non-finite (error).
 
 ## Result
