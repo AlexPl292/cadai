@@ -181,6 +181,9 @@ enum Op {
     Offset,
     Rect,
     Circle,
+    Slot,
+    SlotCenter,
+    RegularPolygon,
     Polygon,
     Polyline,
     Arc,
@@ -263,6 +266,17 @@ const REV_ORIGIN: Param = p(
 // Distance and corner join of `offset2d` and `inset`.
 const OFFSET_DISTANCE: Param = p(&["distance", "d", "amount", "by"], Kind::Num, REQ);
 const OFFSET_KIND: Param = p(&["kind", "join", "corners"], Kind::Str, Default::Absent);
+// Centre and turn of `slot`, `slot_center` and `regular_polygon`.
+const AT: Param = p(
+    &["at", "center", "pos", "position"],
+    Kind::Vec2,
+    Default::Vec2([0.0, 0.0]),
+);
+const ANGLE: Param = p(
+    &["angle", "rotation", "rotate"],
+    Kind::Num,
+    Default::Num(0.0),
+);
 const PATTERN_COUNT: Param = p(&["count", "n", "copies", "number"], Kind::Num, REQ);
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
@@ -450,6 +464,48 @@ const BUILTINS: &[Builtin] = &[
             PLANE,
         ],
         op: Op::Circle,
+    },
+    Builtin {
+        names: &["slot", "slot_overall"],
+        params: &[
+            p(&["length", "l", "overall", "w"], Kind::Num, REQ),
+            p(&["width", "d", "diameter", "h"], Kind::Num, REQ),
+            AT,
+            ANGLE,
+            PLANE,
+        ],
+        op: Op::Slot,
+    },
+    Builtin {
+        names: &["slot_center", "slot_center_to_center", "slot_cc"],
+        params: &[
+            p(
+                &["distance", "separation", "center_separation"],
+                Kind::Num,
+                REQ,
+            ),
+            p(&["width", "d", "diameter", "h"], Kind::Num, REQ),
+            AT,
+            ANGLE,
+            PLANE,
+        ],
+        op: Op::SlotCenter,
+    },
+    Builtin {
+        names: &["regular_polygon", "regular_poly", "ngon"],
+        params: &[
+            p(&["diameter", "d", "dia"], Kind::Num, REQ),
+            p(&["sides", "n", "side_count", "count"], Kind::Num, REQ),
+            AT,
+            ANGLE,
+            p(
+                &["across_flats", "flats", "inscribed"],
+                Kind::Bool,
+                Default::Bool(false),
+            ),
+            PLANE,
+        ],
+        op: Op::RegularPolygon,
     },
     Builtin {
         names: &["polygon", "poly"],
@@ -1845,6 +1901,8 @@ impl<K: Kernel> Ev<'_, K> {
                 let (r, at, pl) = (a.num(0)?, a.vec2(1)?, a.plane(2)?);
                 self.profile(a, pl, k.make_circle_profile(&pl, at, r))
             }
+            Op::Slot | Op::SlotCenter => todo!("T060 slot"),
+            Op::RegularPolygon => todo!("T060 regular_polygon"),
             Op::Polygon | Op::Polyline => {
                 let pl = a.plane(1)?;
                 let (start, segs) = a.path(0, op == Op::Polyline)?;

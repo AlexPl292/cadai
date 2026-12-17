@@ -1,0 +1,10 @@
+# Clamp plate 60 × 30 × 12 (like the ModelMania 2023 lugs): a hex pocket (circumscribed
+# Ø11, 6 deep, one vertex on +X) over a Ø6.6 through hole at (15, 15), and a counterbored
+# slot at (45, 15): a 6.6 wide slot, arc centres 8 apart along X, through, under an 11 wide
+# slot of the same centres, 6 deep.
+top = XY.offset(12)
+plate = box(60, 30, 12)
+hexed = plate.pocket(regular_polygon(11, 6, at=[15, 15], plane=top), 6)
+holed = hexed.pocket(circle(3.3, at=[15, 15], plane=top), through=true)
+slotted = holed.pocket(slot_center(8, 6.6, at=[45, 15], plane=top), through=true)
+result = slotted.pocket(slot_center(8, 11, at=[45, 15], plane=top), 6)

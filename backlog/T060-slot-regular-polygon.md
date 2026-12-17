@@ -1,7 +1,7 @@
 ---
 id: T060
 title: Slot and regular polygon profiles
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -38,5 +38,17 @@ with no error. build123d and CadQuery have `RegularPolygon` / `SlotCenterToCente
 - `cad spec` and the modeling skill mention them.
 
 ## Research
+- Approach: language-only builtins. Both shapes are paths of lines and three-point arcs, built
+  with `Kernel::make_profile` (as `rect` and `hull`). No kernel change.
+- build123d (checked with the oracle env): `SlotOverall(20, 8)` and `SlotCenterToCenter(12, 8)`
+  both give area 146.2655 and bbox 20 × 8; `RegularPolygon(5.5, 6)` has a vertex on +x, area
+  78.5918; `major_radius=False` gives area 104.7891 and bbox 12.70 × 11, also vertex on +x.
+- Decision: `at` is the polygon centre. build123d `align=CENTER` centres the bounding box, which
+  moves an odd-sided polygon off its centre; an agent reads drawings dimensioned to the centre.
+- Rejected: a `sides` default of 6 (hidden choice); `hexagon()` alias (same reason).
+- Edge cases: width ≤ 0, length < width (no straight part), length = width (a circle; also an
+  error: use `circle`), sides < 3 or not whole, sides very large (allowed; many short edges).
+- Checks: `polygon_sides_are_required` passes on the stub by design: the builtin table already
+  makes `sides` required (guard against a later default).
 
 ## Result

@@ -349,6 +349,25 @@ fn spec_and_skill_describe_hull() {
     }
 }
 
+/// T060: the reference and the modeling skill name `slot`, `slot_center`, `regular_polygon`.
+#[test]
+fn spec_and_skill_describe_slot_and_regular_polygon() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for name in ["slot(", "slot_center(", "regular_polygon("] {
+        assert!(spec.contains(name), "spec lacks {name}");
+        assert!(skill.contains(name), "cadai-modeling skill lacks {name}");
+    }
+    for alias in ["slot_overall", "slot_center_to_center", "across_flats"] {
+        assert!(spec.contains(alias), "spec lacks {alias}");
+    }
+}
+
 /// T058: the reference and the modeling skill name profile booleans and `fillet2d`.
 #[test]
 fn spec_and_skill_describe_profile_booleans_and_fillet2d() {
