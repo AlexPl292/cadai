@@ -1,7 +1,7 @@
 ---
 id: T064
 title: Precise surface area on non-analytic faces
-status: in-progress
+status: done
 priority: 7
 depends: []
 ---
@@ -62,3 +62,14 @@ pole (dv = 0), holes (same loop orientation, so they subtract), reversed faces (
 Baseline time: `cad-evals` debug binary, 24 parts, 0.54 s wall (median of 5).
 
 ## Result
+- Built: `precise_area` in `shim.cpp` (used by `metrics`) and in `oracle/measure.py`, the
+  algorithm from Research. INTERNAL/EXTERNAL edges are skipped (review finding).
+- `spline_emboss_plate` area 6151.0137910315 (exact 5860 + 3·L; was 6150.6003, 6.7e-5 off).
+  Planar spline face = Green's value to < 1e-7. Analytic parts: same value to ≤ 4e-16;
+  `rounded_block` moves +1.0e-8 to the analytic 622·π (expected value kept, inside 1e-6).
+- Time: `cad-evals` debug, 24 parts, 0.54 s before and after (median of 5).
+- Checks: `crates/cad-lang/tests/precise_area.rs` (3), oracle pytest (3 new).
+- Known limits: `describe_face` size, `face_area` (profile checks) and `face_label` still use
+  OCCT's fixed-order `SurfaceProperties` (only for labels and > 0 tests). The
+  internal-edge case has only an oracle check: no cadai input reaches such a face (STEP
+  import drops INTERNAL edges; a hand-built one fails BRepCheck).

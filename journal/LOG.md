@@ -476,3 +476,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor, both confirmed. The empty-loft guard used an absolute volume 1e-9 and rejected micro-scale lofts → red check 82a315c, now relative to the bbox volume. The "twisted result fails BRepCheck" criterion has no input that reaches it (no twist probe is invalid) → written as a known limit in the task Result.
 - Slip: the review check was appended with a heredoc `>>`, not the edit tool (fourth iteration with a shell-edit slip).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 24/24 evals. No workflow changes: the shell-edit slip is already a written rule; repeating it is my discipline, not a missing step.
+
+## 2026-12-18 T064 Precise surface area — done
+- Selection: T064 was the only ready task (priority 7). T051 stays blocked: `bench/results/` does not exist.
+- Cause: OCCT `SurfaceProperties` integrates F(u,v) = ∫|S_u × S_v| du with one fixed Gauss rule; it splits at knots only on B-spline surfaces, so an extrusion of a B-spline does not converge (eps variant: 262.01 / 297.98 / 307.72; exact 291.0138).
+- Built: Green's theorem in UV with adaptive Gauss-Kronrod 7-15 (rel 1e-12), split at C2 breaks, in `shim.cpp` (`metrics`) and `oracle/measure.py` (same algorithm). Surfaces with u-free area element skip the inner integral.
+- Numbers: `spline_emboss_plate` 6151.0137910315 = 5860 + 3·L (L by `GCPnts_AbscissaPoint`). Other 23 golden areas unchanged ≤ 4e-16; `rounded_block` +1.0e-8 toward the analytic 622·π (kept, inside 1e-6). Evals 0.54 s before and after.
+- test-fix 17231f3, proof: the old golden area 6150.6003 came from the fixed-order rule. Exact = plate 5800 + straight side 20·3 + spline side 3·L = 6151.0137910315 (L = 97.004597010514, a curve length, not a surface integral). New oracle value 6151.0137910315425. Only that area changed; no tolerance changed.
+- Checks: 3 Rust (2 failed first; the analytic guard passes by design) + 2 oracle pytests (emboss failed first; sphere guard). A linear-in-height check passed on the old code and was dropped before the test commit.
+- Review: 1 minor, confirmed. INTERNAL edges were integrated (oracle 125 instead of 100 on a 10×10 face) → red oracle check 773ae8f, fixed in both implementations. No cadai input reaches such a face (STEP import drops INTERNAL edges), so the check lives in the oracle tests.
+- Slip: `import math` was added to `measure.py` with `sed -i` (fifth iteration with a shell edit).
+- Workflow: `.claude/settings.json` now denies `sed -i`, `perl -pi`, `perl -i` for Claude sessions; the written rule in the skill stays for Codex. Reason: five iterations in a row broke the written rule.
