@@ -49,13 +49,25 @@ pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
 
 pub fn publish(
-    _dir: &Path,
-    _date: &str,
-    _manifest: &Value,
-    _cadai: &Sessions,
-    _baseline: &Sessions,
+    dir: &Path,
+    date: &str,
+    manifest: &Value,
+    cadai: &Sessions,
+    baseline: &Sessions,
 ) -> Result<(), String> {
-    todo!()
+    use std::io::Write;
+    if date.contains(['/', '\\']) {
+        return Err("supply a date without path separators".into());
+    }
+    let pair = serde_json::json!({
+        "cadai": summarize(manifest, cadai).map_err(|e| format!("cadai: {e}"))?,
+        "build123d": summarize(manifest, baseline).map_err(|e| format!("build123d: {e}"))?,
+    });
+    let path = dir.join(format!("modelmania-{date}.json"));
+    std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::File::create_new(&path))
+        .and_then(|mut file| file.write_all(pair.to_string().as_bytes()))
+        .map_err(|e| format!("publish {}: {e}", path.display()))
 }
 
 /// Each session must emit one JSON phase report with integer turns and tokens.
