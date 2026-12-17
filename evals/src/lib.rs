@@ -8,6 +8,8 @@ use std::path::Path;
 use cad_kernel::{BBox, FaceTypeCounts, Kernel, Metrics, OcctKernel};
 use serde_json::Value;
 
+pub mod mania_inputs;
+
 #[derive(Clone)]
 pub struct SolidMeasurement {
     pub volume: f64,
