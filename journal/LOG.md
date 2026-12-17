@@ -374,3 +374,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - A rejected non-ASCII input crashed the output decoder (UnicodeDecodeError). I added a red check (b7e57be), then fixed it with `errors="replace"`.
 - Follow-up T053: the parser accepts newlines inside `( )`, but the GBNF rejects them (found with the new check).
 - Workflow: the next-task Verify step now runs the GBNF check after syntax changes. This is part of the criterion "documented how to run". Gate green, 12/12 evals.
+
+## 2026-12-17 T053 GBNF newlines inside brackets — done
+- Selection: T053 was the only ready task (priority 11). T051 stays blocked because `bench/results/` does not exist.
+- Built: `cad.gbnf` has bracket-context expression rules (`bexpr` ...) with `bws` = spaces, tabs, newlines and comments. Calls, groups and lists use them.
+- Checks: the new example `multiline.cad` and the header check failed first. The new invalid program passed on the old GBNF and the parser (precondition). Provenance analytic (volumes in the task Result).
+- test-fix 8a27fc4: both fixture-set checks pinned the exact T015 list of 3 invalid programs. The T053 criteria add a 4th file, which the parser rejects (line 2, col 8, "expected a value"). So the pinned list was wrong for the current criteria. The list grows; nothing is removed.
+- Review: 1 minor finding, confirmed. Inside brackets the GBNF rejected a leading-dot chain (`(b\n  .g())`) that the parser accepts. Red check 0cf38d7 (`method_chain.cad`), then fixed.
+- Slip: the close commit 215eba0 missed this entry (failed edit); added in a follow-up docs commit.
+- Gate green, 12/12 evals, GBNF pytest 20/20. No workflow changes.
