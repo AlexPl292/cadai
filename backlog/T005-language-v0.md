@@ -1,7 +1,7 @@
 ---
 id: T005
 title: Model language v0 - design and parser
-status: in-progress
+status: done
 priority: 5
 depends: [T003]
 ---
@@ -101,3 +101,11 @@ result = (cube & sphere(13)).rotate(30, axis=Z)
 - Trailing garbage, unclosed `(`/`[`, bad number literal → parse error with position.
 
 ## Result
+- `cad-lang`: lexer, recursive-descent parser (`parse`), evaluator (`eval<K: Kernel>`) → `Model { parts, result_name }`. ~1100 lines.
+- Language as decided in Research: assignments, named parts, `+ - * /`, `&`, vectors, constants, 13 built-ins with aliases, method sugar, `center=true`.
+- Errors: `LangError { line, col, message, hint }`; typo suggestions (edit distance ≤ 2) for functions, names, keywords; kernel errors point at the failing call or operator.
+- Expression tree depth capped at 100 (incl. operator/method chains): deep input is an error, never a stack overflow.
+- `grammar/cad.ebnf` (reference + built-in list), `grammar/cad.gbnf` (constrained decoding), 4 examples in `grammar/examples/`.
+- 3 eval parts as `evals/parts/*/model.cad`; they match the oracle `expected.json`.
+- Checks: 36 language tests + 1 eval test, provenance analytic / oracle. Gate ~4.5 s warm.
+- Known limits: GBNF is not machine-checked against a GBNF engine (T012); placement default (corner, not centered) is a bet for T009 to validate; no CLI entry yet (T008); eval runner still uses `model.rs` (T011).

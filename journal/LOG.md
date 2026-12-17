@@ -53,3 +53,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Decisions: models are generic `build<K: Kernel>` Rust files registered in `evals/src/parts.rs` via `#[path]`; tolerances live in the runner, not in `expected.json` (that file stays pure oracle output); build123d BEZIER+BSPLINE map to cadai `spline`, other non-analytic types to `other`.
 - Notes: the layout check passed on the stub because the part data lands in the test commit itself; it was red on the base commit.
 - Lessons / workflow changes: none needed; the phases fit this task.
+
+## 2026-12-17 T005 Model language v0 - design and parser — done
+- Built: `cad-lang` lexer/parser/evaluator, `grammar/` (EBNF, GBNF, 4 examples), the 3 eval parts as `model.cad`.
+- Design: compared Sculta-Pipe, build123d subset, OpenSCAD-like and a Python-expression subset on the 3 eval parts. Tokens (o200k): 154 / 210 / 133 / 127. Chose the Python-expression subset: named statement per line (observable parts, precise error positions), method chaining, `+ - &` booleans. Placement default = kernel convention (corner / z = 0), `center=true` opt-in; T009 validates.
+- Split: eval runner migration to `.cad` → T011 (scope).
+- Checks: 34 in the test commit + 3 from review (seen red first); provenance analytic, eval parts against oracle `expected.json`.
+- Gate: green, ~4.5 s warm.
+- Review: 1 major (long `+`/method chains overflowed the stack and aborted the process), 3 minor (misleading kernel-error hint naming a non-existent `metrics`, vector overflow reported at the wrong place, test-fix proof missing in journal). All fixed; the last one by this entry.
+- test-fix 7283428 proof: `parts_are_named_shapes_in_order` expected 4 − π/4, but the hole cylinder (axis z through the origin) sits on the box edge x = y = 0, so only the quadrant x, y ≥ 0 is inside the box: removed volume π·0.5²·1/4, expected 4 − π/16.
+- test-fix 9fb9c77 proof: the review check required an error for `x = ++…+1` (20000 `+`). Unary `+` is the identity (Python `++1 == 1`) and builds no tree node; the defect was only the stack overflow. The check now asserts no overflow for that input; the two chain inputs still must be errors.
+- Follow-ups: T012 (machine-check the GBNF).
+- Lessons / workflow changes: both test-fixes were over-specified expectations: one ignored placement in an analytic formula, one asserted a specific remedy instead of the absence of the defect. Review phase now says: a review check asserts that the defect is gone, not one chosen fix.
