@@ -1,0 +1,8 @@
+# Block 60 x 40 x 20, every feature sketched on a face of the part before it:
+# boss r=8 h=10 on the top face at (20, 20);
+# window pocket 8 deep in the +X face: y 15..25, z 5..12 (face plane: local x = +Y, y = +Z);
+# through hole r=3 in the -Y face at x = 10, z = 10 (face plane: local x = +X, y = +Z).
+block = box(60, 40, 20)
+boss = block.pad(circle(8, at=[20, 20], plane=block.face(">Z")), 10)
+window = boss.pocket(polygon([[15, 5], [25, 5], [25, 12], [15, 12]], plane=boss.face(">X")), 8)
+result = window.pocket(circle(3, at=[10, 10], plane=window.face("<Y").plane()), through=true)

@@ -1,7 +1,7 @@
 ---
 id: T020
 title: Sketch on a selected planar face
-status: ready
+status: in-progress
 priority: 7
 depends: [T017]
 ---
