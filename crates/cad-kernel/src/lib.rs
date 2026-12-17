@@ -244,6 +244,17 @@ pub trait Kernel {
 
     /// Solid swept by the planar face `profile` along `vector`.
     fn extrude(&self, profile: &Self::Shape, vector: [f64; 3]) -> Result<Self::Shape, KernelError>;
+
+    /// Solid swept by the planar face `profile` turning `angle_deg` degrees (right-hand rule)
+    /// about the axis through `origin` along `axis`. The axis must lie in the profile plane,
+    /// and the profile must not cross it (touching is allowed). `0 < |angle_deg| <= 360`.
+    fn revolve(
+        &self,
+        profile: &Self::Shape,
+        origin: [f64; 3],
+        axis: [f64; 3],
+        angle_deg: f64,
+    ) -> Result<Self::Shape, KernelError>;
 }
 
 /// Kernel backed by OpenCASCADE.
@@ -729,6 +740,16 @@ impl Kernel for OcctKernel {
             Ok(ptr) => self.checked(op, ptr),
             Err(e) => Err(user_or_occt_err(op, e, "")),
         }
+    }
+
+    fn revolve(
+        &self,
+        _profile: &OcctShape,
+        _origin: [f64; 3],
+        _axis: [f64; 3],
+        _angle_deg: f64,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T018: revolve")
     }
 }
 

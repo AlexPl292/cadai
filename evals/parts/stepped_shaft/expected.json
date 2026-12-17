@@ -1,0 +1,25 @@
+{
+  "volume": 25516.015532456302,
+  "area": 6139.271802983428,
+  "bbox": {
+    "min": [
+      -20.0,
+      -20.0,
+      0.0
+    ],
+    "max": [
+      20.0,
+      20.0,
+      40.0
+    ]
+  },
+  "face_count": 8,
+  "edge_count": 12,
+  "vertex_count": 7,
+  "is_valid": true,
+  "face_types": {
+    "CONE": 2,
+    "CYLINDER": 3,
+    "PLANE": 3
+  }
+}

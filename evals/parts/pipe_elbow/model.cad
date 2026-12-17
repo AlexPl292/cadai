@@ -1,0 +1,5 @@
+# Pipe elbow: disk r 3 at x 10 on XZ turned 90° about Z (toward +Y), plus a straight leg
+# of length 15 extruded from the same disk along the XZ normal (−Y).
+bend = revolve(circle(3, at=[10, 0], plane=XZ), 90)
+leg = extrude(circle(3, at=[10, 0], plane=XZ), 15)
+result = bend + leg

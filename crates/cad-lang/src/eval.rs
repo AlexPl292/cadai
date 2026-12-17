@@ -148,6 +148,9 @@ enum Op {
     Extrude,
     Pad,
     Pocket,
+    Revolve,
+    Revolution,
+    Groove,
     Sqrt,
     Abs,
     Min,
@@ -180,6 +183,22 @@ const SYMMETRIC: Param = p(
     &["symmetric", "both", "midplane"],
     Kind::Bool,
     Default::Bool(false),
+);
+// Angle, axis direction and axis point of `revolve`, `revolution` and `groove`.
+const REV_ANGLE: Param = p(
+    &["angle", "deg", "degrees", "revolution_arc"],
+    Kind::Num,
+    Default::Num(360.0),
+);
+const REV_AXIS: Param = p(
+    &["axis", "dir", "direction"],
+    Kind::Vec3,
+    Default::Vec3([0.0, 0.0, 1.0]),
+);
+const REV_ORIGIN: Param = p(
+    &["origin", "center", "about", "point"],
+    Kind::Vec3,
+    Default::Vec3([0.0, 0.0, 0.0]),
 );
 const AB: &[Param] = &[
     p(&["a", "shape", "part"], Kind::Shape, REQ),
@@ -372,6 +391,21 @@ const BUILTINS: &[Builtin] = &[
             SYMMETRIC,
         ],
         op: Op::Pocket,
+    },
+    Builtin {
+        names: &["revolve", "revolved", "lathe"],
+        params: &[PROFILE, REV_ANGLE, REV_AXIS, REV_ORIGIN],
+        op: Op::Revolve,
+    },
+    Builtin {
+        names: &["revolution", "revolve_add"],
+        params: &[SHAPE, PROFILE, REV_ANGLE, REV_AXIS, REV_ORIGIN],
+        op: Op::Revolution,
+    },
+    Builtin {
+        names: &["groove", "revolve_cut", "cut_revolve"],
+        params: &[SHAPE, PROFILE, REV_ANGLE, REV_AXIS, REV_ORIGIN],
+        op: Op::Groove,
     },
     Builtin {
         names: &["sqrt"],
@@ -1419,6 +1453,7 @@ impl<K: Kernel> Ev<'_, K> {
                 }
                 Ok(Value::Shape(Rc::new(cut)))
             }
+            Op::Revolve | Op::Revolution | Op::Groove => todo!("T018: revolve"),
             Op::Sqrt => {
                 let x = a.num(0)?;
                 if x < 0.0 {
