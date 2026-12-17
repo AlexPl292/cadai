@@ -108,8 +108,13 @@ fn inspect_lists_faces_and_edges_with_tags() {
     let o = cad(&["inspect", f.to_str().unwrap()]);
     assert_ok(&o);
     let out = stdout(&o);
-    let face_lines: Vec<&str> = out.lines().filter(|l| l.starts_with('f')).collect();
-    let edge_lines: Vec<&str> = out.lines().filter(|l| l.starts_with('e')).collect();
+    // An item line is `f<n> ...` / `e<n> ...`; the `faces N` / `edges N` headers are not items.
+    let item = |l: &str, c: char| {
+        l.strip_prefix(c)
+            .is_some_and(|r| r.starts_with(|d: char| d.is_ascii_digit()))
+    };
+    let face_lines: Vec<&str> = out.lines().filter(|l| item(l, 'f')).collect();
+    let edge_lines: Vec<&str> = out.lines().filter(|l| item(l, 'e')).collect();
     assert_eq!(face_lines.len(), 7, "7 face lines:\n{out}");
     assert!(
         out.lines().any(|l| l.starts_with("faces 7")),
