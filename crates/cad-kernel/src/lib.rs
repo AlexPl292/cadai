@@ -5,6 +5,7 @@ use std::path::Path;
 
 pub mod export;
 mod ffi;
+pub mod preview;
 
 /// A failed kernel operation. The message is written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
