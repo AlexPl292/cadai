@@ -255,6 +255,18 @@ pub trait Kernel {
         axis: [f64; 3],
         angle_deg: f64,
     ) -> Result<Self::Shape, KernelError>;
+
+    /// Hollow copy of the solid `shape`: walls `thickness` thick, offset inward from the
+    /// faces; the faces `faces` (indices into [`Kernel::faces`]) are removed, so the shell is
+    /// open there. The new inner faces and their edges carry `tag` (none if `tag` is empty);
+    /// the other faces and edges keep their tags.
+    fn shell(
+        &self,
+        shape: &Self::Shape,
+        faces: &[usize],
+        thickness: f64,
+        tag: &str,
+    ) -> Result<Self::Shape, KernelError>;
 }
 
 /// Kernel backed by OpenCASCADE.
@@ -775,6 +787,16 @@ impl Kernel for OcctKernel {
             Ok(ptr) => self.checked(op, ptr),
             Err(e) => Err(user_or_occt_err(op, e, "")),
         }
+    }
+
+    fn shell(
+        &self,
+        _shape: &OcctShape,
+        _faces: &[usize],
+        _thickness: f64,
+        _tag: &str,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T019 shell")
     }
 }
 

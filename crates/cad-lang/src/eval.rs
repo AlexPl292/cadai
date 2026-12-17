@@ -81,6 +81,10 @@ enum Kind {
     NumOrVec3,
     /// A selection of edges of the shape in parameter 0.
     Edges,
+    /// A selection of faces of the shape in parameter 0.
+    Faces,
+    /// A 3D point `[x, y, z]` or a list of them.
+    Points3,
     Vec2,
     Plane,
     Profile,
@@ -151,6 +155,8 @@ enum Op {
     Revolve,
     Revolution,
     Groove,
+    Shell,
+    Hole,
     Sqrt,
     Abs,
     Min,
@@ -406,6 +412,61 @@ const BUILTINS: &[Builtin] = &[
         names: &["groove", "revolve_cut", "cut_revolve"],
         params: &[SHAPE, PROFILE, REV_ANGLE, REV_AXIS, REV_ORIGIN],
         op: Op::Groove,
+    },
+    Builtin {
+        names: &["shell", "hollow", "shelled"],
+        params: &[
+            SHAPE,
+            p(
+                &["faces", "open_faces", "openings", "remove", "selection"],
+                Kind::Faces,
+                REQ,
+            ),
+            p(&["thickness", "t", "wall", "amount"], Kind::Num, REQ),
+        ],
+        op: Op::Shell,
+    },
+    Builtin {
+        names: &["hole", "drill"],
+        params: &[
+            SHAPE,
+            p(&["face", "on", "faces", "selection"], Kind::Faces, REQ),
+            p(
+                &[
+                    "at", "point", "points", "pos", "position", "location", "center",
+                ],
+                Kind::Points3,
+                REQ,
+            ),
+            p(&["diameter", "d", "dia"], Kind::Num, REQ),
+            p(&["depth", "distance"], Kind::Num, Default::Absent),
+            p(
+                &["through", "through_all", "thru"],
+                Kind::Bool,
+                Default::Bool(false),
+            ),
+            p(
+                &["cbore_diameter", "counterbore_diameter", "cbore_d"],
+                Kind::Num,
+                Default::Absent,
+            ),
+            p(
+                &["cbore_depth", "counterbore_depth"],
+                Kind::Num,
+                Default::Absent,
+            ),
+            p(
+                &["csk_diameter", "countersink_diameter", "csk_d"],
+                Kind::Num,
+                Default::Absent,
+            ),
+            p(
+                &["csk_angle", "countersink_angle"],
+                Kind::Num,
+                Default::Absent,
+            ),
+        ],
+        op: Op::Hole,
     },
     Builtin {
         names: &["sqrt"],
@@ -1051,11 +1112,21 @@ impl<K: Kernel> Ev<'_, K> {
         // Bind arguments to parameters.
         let mut slots: Vec<Option<(Value<K::Shape>, Pos)>> = vec![None; b.params.len()];
         let mut positional = 0;
-        let takes_edges = b.params.get(1).is_some_and(|p| p.kind == Kind::Edges);
+        let sel_kind = b
+            .params
+            .get(1)
+            .map(|p| p.kind)
+            .filter(|k| matches!(k, Kind::Edges | Kind::Faces));
+        let takes_selection = sel_kind.is_some();
+        let sel_fn = if sel_kind == Some(Kind::Faces) {
+            "faces"
+        } else {
+            "edges"
+        };
         let mut recv = recv;
         let mut args = args;
         // `fillet(part.edges(...), r)`: a selection as first argument stands for the receiver.
-        if recv.is_none() && takes_edges {
+        if recv.is_none() && takes_selection {
             if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
                 let v = self.eval(&first.value)?;
                 recv = Some((v, first.pos));
@@ -1065,7 +1136,7 @@ impl<K: Kernel> Ev<'_, K> {
         let mut from_selection = false;
         match recv {
             // `part.edges(...).fillet(r)`: the selection brings its shape.
-            Some((Value::Selection(sel, src), rpos)) if takes_edges => {
+            Some((Value::Selection(sel, src), rpos)) if takes_selection => {
                 slots[0] = Some((Value::Shape(Rc::clone(&src)), rpos));
                 slots[1] = Some((Value::Selection(sel, src), rpos));
                 positional = 2;
@@ -1089,11 +1160,11 @@ impl<K: Kernel> Ev<'_, K> {
                         return Err(err(
                             a.pos,
                             format!(
-                                "`edges(...).{fname}(...)` takes only {}; the part comes from \
+                                "`{sel_fn}(...).{fname}(...)` takes only {}; the part comes from \
                                  the selection.",
                                 rest.join(", ")
                             ),
-                            format!("Write it as `part.edges(\"|Z\").{fname}(1)`."),
+                            format!("Write it as `part.{sel_fn}(\">Z\").{fname}(...)`."),
                         ));
                     }
                     if i >= b.params.len() {
@@ -1477,6 +1548,8 @@ impl<K: Kernel> Ev<'_, K> {
                     (_, None) => Ok(Value::Shape(Rc::new(tool))),
                 }
             }
+            Op::Shell => todo!("T019 shell"),
+            Op::Hole => todo!("T019 hole"),
             Op::Sqrt => {
                 let x = a.num(0)?;
                 if x < 0.0 {
@@ -1691,6 +1764,8 @@ impl<S> Args<S> {
             Kind::Shape => "a shape like `box(1, 2, 3)` or a part name",
             Kind::NumOrVec3 => "numbers `x, y, z` or a vector `[x, y, z]`",
             Kind::Edges => "edges of the part like `part.edges(\"|Z\")`",
+            Kind::Faces => "faces of the part like `part.faces(\">Z\")`",
+            Kind::Points3 => "a 3D point like `[10, 5, 0]` or a list of them",
             Kind::Vec2 => "a 2D point like `[3, 4]`",
             Kind::Plane => "a plane like `XY`, `XZ`, `YZ`, `XY.offset(5)` or `plane(...)`",
             Kind::Profile => {

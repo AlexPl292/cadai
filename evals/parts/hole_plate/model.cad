@@ -1,0 +1,10 @@
+# Plate 80 x 50 x 12 with four holes:
+# counterbore at (20, 25) on top: d 6.6 through, cbore d 11 x 6.4;
+# countersink at (60, 25) on top: d 6 through, csk d 12, 90 degrees;
+# blind at (40, 25) on top: d 5 x 8 deep, flat bottom;
+# blind in the front face y = 0 at (40, 6): d 4 x 15 deep, along +Y.
+plate = box(80, 50, 12)
+cbore = plate.hole(plate.face(">Z"), at=[20, 25, 12], diameter=6.6, through=true, cbore_diameter=11, cbore_depth=6.4)
+csk = cbore.hole(cbore.face(">Z"), at=[60, 25, 12], diameter=6, through=true, csk_diameter=12, csk_angle=90)
+blind = csk.hole(csk.face(">Z"), at=[40, 25, 12], diameter=5, depth=8)
+result = blind.hole(blind.face("<Y"), at=[40, 0, 6], diameter=4, depth=15)

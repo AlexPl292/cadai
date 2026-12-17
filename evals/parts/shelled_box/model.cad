@@ -1,0 +1,4 @@
+# Box 60 x 40 x 25 with its 4 vertical edges filleted r=5, shelled inward 2 thick, top open.
+blank = box(60, 40, 25)
+rounded = blank.edges("|Z").fillet(5)
+result = rounded.faces(">Z").shell(2)
