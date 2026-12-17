@@ -5,8 +5,9 @@
 # measurement for a fake BENCH_MEASURE. FAKE_AGENT_SLEEP delays the session (timeout tests).
 # FAKE_AGENT_SOLIDS sets the solid count of that measurement (default 1; `none` leaves it out).
 # FAKE_AGENT_MEASURE replaces the whole measurement line. Every `*.stl` name in BENCH_PROMPT
-# gets an ASCII STL of the same cube.
+# gets an ASCII STL of the same cube. FAKE_AGENT_PROMPT_OUT, if set, receives BENCH_PROMPT.
 set -eu
+if [[ -n "${FAKE_AGENT_PROMPT_OUT:-}" ]]; then printf '%s' "$BENCH_PROMPT" >"$FAKE_AGENT_PROMPT_OUT"; fi
 sleep "${FAKE_AGENT_SLEEP:-0}"
 solids="${FAKE_AGENT_SOLIDS:-1}"
 if [[ "$solids" == none ]]; then solids_field=""; else solids_field="\"solids\":$solids,"; fi

@@ -337,6 +337,121 @@ fn review_arguments_must_be_an_object() {
     assert_eq!(r["error"]["code"], -32602, "{r}");
 }
 
+/// T050: skill directories of `skills/` and their files (relative, `/`-separated).
+fn skill_tree() -> Vec<(String, Vec<String>)> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else {
+                let parts: Vec<String> = p
+                    .strip_prefix(base)
+                    .unwrap()
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                out.push(parts.join("/"));
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+    let mut tree = Vec::new();
+    for e in std::fs::read_dir(&root).expect("skills/ exists") {
+        let dir = e.unwrap().path();
+        if dir.is_dir() {
+            let mut files = Vec::new();
+            walk(&dir, &dir, &mut files);
+            files.sort();
+            tree.push((
+                dir.file_name().unwrap().to_string_lossy().into_owned(),
+                files,
+            ));
+        }
+    }
+    tree.sort();
+    tree
+}
+
+#[test]
+fn skills_through_spec_are_byte_identical_to_cli_and_files() {
+    let tree = skill_tree();
+    assert!(
+        tree.iter().any(|(n, _)| n == "cadai-modeling"),
+        "skills/cadai-modeling exists"
+    );
+    let mut s = Server::initialized();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+    for (name, files) in &tree {
+        let main = s.ok("spec", json!({"skill": name}));
+        let disk = std::fs::read_to_string(root.join(name).join("SKILL.md")).unwrap();
+        assert!(main == disk, "spec skill={name} differs from SKILL.md");
+        for file in files {
+            let text = s.ok("spec", json!({"skill": name, "file": file}));
+            let disk = std::fs::read(root.join(name).join(file)).unwrap();
+            assert!(
+                text.as_bytes() == disk,
+                "spec {name}/{file} differs from the file"
+            );
+            let cli = Command::new(env!("CARGO_BIN_EXE_cad"))
+                .args(["skills", "show", name, file])
+                .output()
+                .unwrap();
+            assert!(cli.status.success(), "cad skills show {name} {file}");
+            assert!(cli.stdout == disk, "CLI {name}/{file} differs from MCP");
+        }
+    }
+}
+
+#[test]
+fn skills_are_discoverable_without_the_extension() {
+    let mut s = Server::start();
+    let r = s.request(
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {},
+               "clientInfo": {"name": "test", "version": "0"}}),
+    );
+    let instructions = r["result"]["instructions"].as_str().expect("instructions");
+    for (name, _) in skill_tree() {
+        assert!(
+            instructions.contains(&name),
+            "instructions list skill `{name}`: {instructions}"
+        );
+    }
+    s.notify("notifications/initialized");
+    let r = s.request("tools/list", json!({}));
+    let spec = r["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "spec")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        spec["inputSchema"]["properties"]["skill"]["type"], "string",
+        "{spec}"
+    );
+    assert_eq!(
+        spec["inputSchema"]["properties"]["file"]["type"], "string",
+        "{spec}"
+    );
+
+    let text = s.fails("spec", json!({"skill": "nope"}));
+    contains(&text, &["nope", "cadai-modeling", "cadai-from-drawing"]);
+    let text = s.fails(
+        "spec",
+        json!({"skill": "cadai-modeling", "file": "../x.md"}),
+    );
+    contains(&text, &["../x.md", "SKILL.md"]);
+    let text = s.fails("spec", json!({"file": "SKILL.md"}));
+    contains(&text, &["skill"]);
+    let r = s.request(
+        "tools/call",
+        json!({"name": "spec", "arguments": {"skill": 3}}),
+    );
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+}
+
 #[test]
 fn end_of_input_stops_the_server() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_cad"))

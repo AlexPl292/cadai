@@ -1,0 +1,422 @@
+//! T050: product skills in `skills/` — Agent Skills format, `cad skills` CLI, benchmark
+//! integrity and the benchmark session prompt.
+//!
+//! Provenance of expected values: the files in `skills/` themselves (the CLI must serve them
+//! byte for byte); the Agent Skills frontmatter rules from agentskills.io/specification
+//! (name 1–64 of `[a-z0-9-]`, no leading, trailing or double hyphen, equal to the directory;
+//! description 1–1024 characters; body under 500 lines); forbidden values from
+//! `bench/modelmania/manifest.json`, `bench/tasks/*/reference.json` and the
+//! `evals/parts/*/expected.json` they point to.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+/// Skills the task requires.
+const REQUIRED: &[&str] = &["cadai-modeling", "cadai-from-drawing"];
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn skills_dir() -> PathBuf {
+    root().join("skills")
+}
+
+/// Skill directory names on disk, sorted.
+fn skill_names() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(skills_dir())
+        .unwrap_or_else(|e| panic!("skills/ must exist: {e}"))
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_type().unwrap().is_dir())
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Files of one skill, relative to its directory with `/` separators, sorted.
+fn skill_files(name: &str) -> Vec<String> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else {
+                let rel = p.strip_prefix(base).unwrap();
+                let parts: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                out.push(parts.join("/"));
+            }
+        }
+    }
+    let base = skills_dir().join(name);
+    let mut out = Vec::new();
+    walk(&base, &base, &mut out);
+    out.sort();
+    out
+}
+
+/// Frontmatter key/value pairs and the body of a SKILL.md.
+fn frontmatter(text: &str) -> (BTreeMap<String, String>, String) {
+    let rest = text
+        .strip_prefix("---\n")
+        .expect("SKILL.md starts with `---` and a line feed");
+    let end = rest
+        .find("\n---\n")
+        .expect("frontmatter ends with a `---` line");
+    let mut map = BTreeMap::new();
+    for line in rest[..end].lines() {
+        let (k, v) = line
+            .split_once(": ")
+            .unwrap_or_else(|| panic!("frontmatter line `{line}` must be `key: value`"));
+        assert!(
+            map.insert(k.to_string(), v.to_string()).is_none(),
+            "duplicate key `{k}`"
+        );
+    }
+    (map, rest[end + 5..].to_string())
+}
+
+fn cad(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_cad"))
+        .args(args)
+        .output()
+        .expect("run cad")
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+#[test]
+fn required_skills_exist() {
+    let names = skill_names();
+    for r in REQUIRED {
+        assert!(names.iter().any(|n| n == r), "skill `{r}` in {names:?}");
+    }
+}
+
+#[test]
+fn skill_files_follow_the_agent_skills_format() {
+    let names = skill_names();
+    assert!(!names.is_empty(), "no skills in skills/");
+    for name in &names {
+        let path = skills_dir().join(name).join("SKILL.md");
+        let src =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let (fm, body) = frontmatter(&src);
+        for k in fm.keys() {
+            assert!(
+                ["name", "description", "license", "compatibility"].contains(&k.as_str()),
+                "{name}: unknown or non-flat frontmatter key `{k}`"
+            );
+        }
+        for (k, v) in &fm {
+            // A YAML plain scalar: no indicator at the start, no `: ` or ` #` inside.
+            assert!(
+                !v.is_empty()
+                    && !v.starts_with(|c: char| "-?:,[]{}#&*!|>'\"%@`".contains(c))
+                    && !v.contains(": ")
+                    && !v.contains(" #")
+                    && v.trim() == v,
+                "{name}: `{k}` must be a plain YAML scalar: `{v}`"
+            );
+        }
+        let n = fm.get("name").expect("frontmatter `name`");
+        assert_eq!(n, name, "frontmatter name equals the directory name");
+        assert!(
+            (1..=64).contains(&n.len())
+                && n.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                && !n.starts_with('-')
+                && !n.ends_with('-')
+                && !n.contains("--"),
+            "bad skill name `{n}`"
+        );
+        let d = fm.get("description").expect("frontmatter `description`");
+        assert!(
+            (1..=1024).contains(&d.chars().count()),
+            "{name}: description length {}",
+            d.chars().count()
+        );
+        if let Some(c) = fm.get("compatibility") {
+            assert!(c.chars().count() <= 500, "{name}: compatibility too long");
+        }
+        let lines = body.lines().count();
+        assert!(lines > 10, "{name}: body too short ({lines} lines)");
+        assert!(
+            lines < 500,
+            "{name}: body has {lines} lines, keep it under 500"
+        );
+        // Every relative link points at a file of the skill.
+        for file in skill_files(name) {
+            assert!(
+                !file.contains('\\') && !file.starts_with('.'),
+                "{name}: file `{file}`"
+            );
+        }
+        for target in body
+            .split("](")
+            .skip(1)
+            .filter_map(|s| s.split(')').next())
+            .filter(|t| !t.contains("://"))
+        {
+            assert!(
+                skill_files(name).iter().any(|f| f == target),
+                "{name}: link `{target}` is not a file of the skill"
+            );
+        }
+    }
+}
+
+#[test]
+fn cli_lists_every_skill_with_its_description() {
+    let o = cad(&["skills", "list"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    let names = skill_names();
+    assert_eq!(
+        out.lines().count(),
+        names.len(),
+        "one line per skill:\n{out}"
+    );
+    for name in names {
+        let src = std::fs::read_to_string(skills_dir().join(&name).join("SKILL.md")).unwrap();
+        let (fm, _) = frontmatter(&src);
+        let line = format!("{name}: {}", fm["description"]);
+        assert!(out.lines().any(|l| l == line), "line `{line}` in:\n{out}");
+    }
+}
+
+#[test]
+fn cli_shows_every_skill_file_byte_for_byte() {
+    for name in skill_names() {
+        let disk = std::fs::read(skills_dir().join(&name).join("SKILL.md")).unwrap();
+        let o = cad(&["skills", "show", &name]);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        assert!(
+            o.stdout == disk,
+            "`cad skills show {name}` differs from SKILL.md"
+        );
+        for file in skill_files(&name) {
+            let disk = std::fs::read(skills_dir().join(&name).join(&file)).unwrap();
+            let o = cad(&["skills", "show", &name, &file]);
+            assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+            assert!(o.stdout == disk, "`cad skills show {name} {file}` differs");
+        }
+    }
+}
+
+#[test]
+fn cli_unknown_skill_or_file_is_a_clear_error() {
+    let o = cad(&["skills", "show", "nope"]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = text(&o.stderr);
+    assert!(err.contains("nope"), "{err}");
+    for r in REQUIRED {
+        assert!(err.contains(r), "hint lists `{r}`: {err}");
+    }
+
+    for bad in [
+        "missing.md",
+        "../cadai-from-drawing/SKILL.md",
+        "/etc/passwd",
+    ] {
+        let o = cad(&["skills", "show", "cadai-modeling", bad]);
+        assert_eq!(o.status.code(), Some(1), "{bad}");
+        let err = text(&o.stderr);
+        assert!(err.contains(bad) && err.contains("SKILL.md"), "{err}");
+        assert!(o.stdout.is_empty(), "{bad}: no output on error");
+    }
+
+    let o = cad(&["skills"]);
+    assert_eq!(o.status.code(), Some(2), "usage error");
+    let o = cad(&["help"]);
+    assert!(text(&o.stdout).contains("skills"), "help mentions skills");
+}
+
+/// Every number in `v`, recursively.
+fn numbers(v: &Value, out: &mut Vec<f64>) {
+    match v {
+        Value::Number(n) => out.push(n.as_f64().unwrap()),
+        Value::Array(a) => a.iter().for_each(|x| numbers(x, out)),
+        Value::Object(o) => o.values().for_each(|x| numbers(x, out)),
+        _ => {}
+    }
+}
+
+fn read_json(p: &Path) -> Value {
+    let s = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    serde_json::from_str(&s).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// Numbers in `text` with their count of decimals.
+fn text_numbers(text: &str) -> Vec<(f64, usize, String)> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = chars[i].is_ascii_digit()
+            && (i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_'));
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < chars.len() && chars[j].is_ascii_digit() {
+            j += 1;
+        }
+        let mut decimals = 0;
+        if j + 1 < chars.len() && chars[j] == '.' && chars[j + 1].is_ascii_digit() {
+            j += 1;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+                decimals += 1;
+            }
+        }
+        let s: String = chars[i..j].iter().collect();
+        out.push((s.parse().unwrap(), decimals, s));
+        i = j;
+    }
+    out
+}
+
+/// A value that a skill must not contain: non-integer or at least 100 in magnitude.
+fn distinctive(v: f64) -> bool {
+    v.abs() >= 1e-6 && (v.fract() != 0.0 || v.abs() >= 100.0)
+}
+
+#[test]
+fn skills_hold_no_benchmark_answers() {
+    let mut forbidden: Vec<f64> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+
+    let manifest = read_json(&root().join("bench/modelmania/manifest.json"));
+    let years = manifest["years"].as_array().expect("manifest years");
+    assert!(!years.is_empty());
+    for y in years {
+        numbers(&y["answers"], &mut forbidden);
+        numbers(&y["other_answers"], &mut forbidden);
+        if let Some(t) = y["title"].as_str() {
+            names.push(t.to_lowercase());
+        }
+    }
+    let tasks = root().join("bench/tasks");
+    for e in std::fs::read_dir(&tasks).unwrap() {
+        let dir = e.unwrap().path();
+        if !dir.is_dir() {
+            continue;
+        }
+        names.push(dir.file_name().unwrap().to_string_lossy().to_lowercase());
+        let reference = read_json(&dir.join("reference.json"));
+        numbers(&reference, &mut forbidden);
+        if let Some(oracle) = reference["oracle"].as_str() {
+            numbers(&read_json(&dir.join(oracle)), &mut forbidden);
+        }
+    }
+    for e in std::fs::read_dir(root().join("evals/parts")).unwrap() {
+        let p = e.unwrap().path().join("expected.json");
+        if p.exists() {
+            numbers(&read_json(&p), &mut forbidden);
+        }
+    }
+    forbidden.retain(|v| distinctive(*v));
+    assert!(forbidden.len() > 20, "too few answers found: {forbidden:?}");
+
+    let required: Vec<String> = skill_names();
+    for r in REQUIRED {
+        assert!(required.iter().any(|n| n == r), "skill `{r}` must exist");
+    }
+    for name in skill_names() {
+        for file in skill_files(&name) {
+            let src = std::fs::read_to_string(skills_dir().join(&name).join(&file)).unwrap();
+            let lower = src.to_lowercase();
+            for n in &names {
+                assert!(
+                    !contains_word(&lower, n),
+                    "{name}/{file} names benchmark item `{n}`"
+                );
+            }
+            for (value, decimals, s) in text_numbers(&src) {
+                if !distinctive(value) {
+                    continue;
+                }
+                let half = 0.5 * 10f64.powi(-(decimals as i32));
+                for f in &forbidden {
+                    assert!(
+                        (f.abs() - value).abs() > half * (1.0 + 1e-9),
+                        "{name}/{file}: number {s} matches benchmark value {f}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// `word` occurs in `text` with no letter, digit, `_` or `-` right before or after it.
+fn contains_word(text: &str, word: &str) -> bool {
+    let inner = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    text.match_indices(word).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + word.len()..].chars().next();
+        !before.is_some_and(inner) && !after.is_some_and(inner)
+    })
+}
+
+#[test]
+fn integrity_scan_catches_a_rounded_answer() {
+    assert!(contains_word("build a pin here", "pin"));
+    assert!(!contains_word("spinning", "pin"));
+    assert!(contains_word("the l_bracket task", "l_bracket"));
+    // 1570.8 is π·5²·20 = 1570.796... rounded; 75.29 is 75.29.
+    let found = text_numbers("volume 1570.8 and pz 75.29, size 12");
+    let half = |d: usize| 0.5 * 10f64.powi(-(d as i32));
+    let hit = |f: f64| {
+        found
+            .iter()
+            .any(|(v, d, _)| distinctive(*v) && (f - v).abs() <= half(*d) * (1.0 + 1e-9))
+    };
+    assert!(hit(std::f64::consts::PI * 25.0 * 20.0));
+    assert!(hit(75.29));
+    assert!(!hit(12.5));
+}
+
+/// The prompt that `scripts/bench-agent.sh` gives a session.
+fn bench_prompt(suite: &str, backend: &str) -> String {
+    let job = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("skills-bench")
+        .join(format!("{suite}-{backend}"));
+    let _ = std::fs::remove_dir_all(&job);
+    std::fs::create_dir_all(&job).unwrap();
+    let out = job.with_extension("prompt");
+    let o = Command::new("bash")
+        .arg(root().join("scripts/bench-agent.sh"))
+        .current_dir(&job)
+        .env("BENCH_AGENT", "fake")
+        .env("BENCH_SUITE", suite)
+        .env("BENCH_BACKEND", backend)
+        .env("FAKE_AGENT_PROMPT_OUT", &out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("prompt file: {e}"))
+}
+
+#[test]
+fn bench_sessions_get_the_skills_like_a_cli_user() {
+    let p = bench_prompt("tasks", "cadai");
+    assert!(p.contains("cad skills show cadai-modeling"), "{p}");
+    let p = bench_prompt("modelmania", "cadai");
+    assert!(p.contains("cad skills show cadai-modeling"), "{p}");
+    assert!(p.contains("cad skills show cadai-from-drawing"), "{p}");
+    let p = bench_prompt("tasks", "build123d");
+    assert!(
+        !p.contains("cad skills"),
+        "build123d sessions get no cadai skills: {p}"
+    );
+}
