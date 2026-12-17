@@ -61,6 +61,11 @@
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <functional>
+#include <set>
+#include <vector>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
@@ -356,6 +361,173 @@ double precise_volume(const TopoDS_Shape &shape) {
   return props.Mass();
 }
 
+// Gauss-Kronrod 7-15 nodes and weights (the same rule as oracle/measure.py).
+constexpr double kXgk[7] = {
+    0.991455371120812639206854697526329, 0.949107912342758524526189684047851,
+    0.864864423359769072789712788640926, 0.741531185599394439863864773280788,
+    0.586087235467691130294144845693013, 0.405845151377397166906606412076961,
+    0.207784955007898467600689403773245};
+constexpr double kWgk[7] = {
+    0.022935322010529224963732008058970, 0.063092092629978553290700663189204,
+    0.104790010322250183839876322541518, 0.140653259715525918745189590510238,
+    0.169004726639267902826583426598550, 0.190350578064785409913256402421014,
+    0.204432940075298892414161999234649};
+constexpr double kWgkCenter = 0.209482141084727828012999174891714;
+constexpr double kWg[3] = {0.129484966168869693270611432679082,
+                           0.279705391489276667901467771423780,
+                           0.381830050505118944950369775488975};
+constexpr double kWgCenter = 0.417959183673469387755102040816327;
+constexpr double kAreaRel = 1e-12;
+constexpr int kMaxDepth = 30;
+
+using Fn = std::function<double(double)>;
+
+struct Gk15 {
+  double kronrod, gauss, abs_kronrod;
+};
+
+Gk15 gk15(const Fn &f, double a, double b) {
+  const double c = 0.5 * (a + b), h = 0.5 * (b - a);
+  const double fc = f(c);
+  double k = kWgkCenter * fc, g = kWgCenter * fc, ka = kWgkCenter * std::abs(fc);
+  for (int j = 0; j < 7; ++j) {
+    const double f1 = f(c - h * kXgk[j]), f2 = f(c + h * kXgk[j]);
+    k += kWgk[j] * (f1 + f2);
+    ka += kWgk[j] * (std::abs(f1) + std::abs(f2));
+    if (j % 2 == 1) {
+      g += kWg[j / 2] * (f1 + f2);
+    }
+  }
+  return {k * h, g * h, ka * std::abs(h)};
+}
+
+double adaptive(const Fn &f, double a, double b, const Gk15 &est, double tol,
+                int depth) {
+  if (std::abs(est.kronrod - est.gauss) <= tol || depth >= kMaxDepth) {
+    return est.kronrod;
+  }
+  const double m = 0.5 * (a + b);
+  return adaptive(f, a, m, gk15(f, a, m), tol / 2, depth + 1) +
+         adaptive(f, m, b, gk15(f, m, b), tol / 2, depth + 1);
+}
+
+// ∫f from a to b, split at the `breaks` inside the range, each piece adaptive.
+double integrate(const Fn &f, double a, double b,
+                 const std::vector<double> &breaks) {
+  const double lo = std::min(a, b), hi = std::max(a, b);
+  std::vector<double> points{lo};
+  for (double x : breaks) {
+    if (x > lo && x < hi) {
+      points.push_back(x);
+    }
+  }
+  points.push_back(hi);
+  double total = 0.0;
+  for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+    const double p = points[i], q = points[i + 1];
+    if (q > p) {
+      const Gk15 est = gk15(f, p, q);
+      total += adaptive(f, p, q, est, kAreaRel * est.abs_kronrod, 0);
+    }
+  }
+  return b >= a ? total : -total;
+}
+
+template <typename Adaptor, typename Count, typename Fill>
+std::vector<double> c2_breaks(const Adaptor &adaptor, Count count, Fill fill) {
+  const int n = (adaptor.*count)(GeomAbs_C2);
+  TColStd_Array1OfReal arr(1, n + 1);
+  (adaptor.*fill)(arr, GeomAbs_C2);
+  return std::vector<double>(arr.begin(), arr.end());
+}
+
+// Area of one face: Green's theorem in UV, ∮ F(u, v) dv with
+// F(u, v) = ∫ |S_u × S_v| du from the face's smallest u. Both integrals are
+// adaptive Gauss-Kronrod, split at the C2 breaks of the pcurve and of the
+// surface in u. OCCT's own SurfaceProperties uses a fixed-order rule that does
+// not converge on extrusions of B-splines.
+double face_area_precise(const TopoDS_Face &input) {
+  const TopoDS_Face face = TopoDS::Face(input.Oriented(TopAbs_FORWARD));
+  const BRepAdaptor_Surface surf(face);
+  double umin, umax, vmin, vmax;
+  BRepTools::UVBounds(face, umin, umax, vmin, vmax);
+  auto g = [&surf](double u, double v) {
+    gp_Pnt p;
+    gp_Vec du, dv;
+    surf.D1(u, v, p, du, dv);
+    return du.Crossed(dv).Magnitude();
+  };
+
+  std::function<double(double, double)> big_f;
+  switch (surf.GetType()) {
+  // On these surfaces |S_u × S_v| does not depend on u.
+  case GeomAbs_Plane:
+  case GeomAbs_Cylinder:
+  case GeomAbs_Cone:
+  case GeomAbs_Sphere:
+  case GeomAbs_Torus:
+  case GeomAbs_SurfaceOfRevolution:
+    big_f = [&g, umin](double u, double v) { return (u - umin) * g(u, v); };
+    break;
+  default: {
+    std::vector<double> breaks =
+        c2_breaks(surf, &BRepAdaptor_Surface::NbUIntervals,
+                  &BRepAdaptor_Surface::UIntervals);
+    if (surf.IsUPeriodic()) {
+      const double period = surf.UPeriod();
+      const long k0 =
+          static_cast<long>(std::floor((umin - breaks.back()) / period)) - 1;
+      const long k1 =
+          static_cast<long>(std::ceil((umax - breaks.front()) / period)) + 1;
+      std::set<double> all;
+      for (long k = k0; k <= k1; ++k) {
+        for (double x : breaks) {
+          all.insert(x + static_cast<double>(k) * period);
+        }
+      }
+      breaks.assign(all.begin(), all.end());
+    }
+    big_f = [&g, umin, breaks](double u, double v) {
+      return integrate([&g, v](double s) { return g(s, v); }, umin, u, breaks);
+    };
+  }
+  }
+
+  double total = 0.0;
+  for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+    if (edge.Orientation() != TopAbs_FORWARD &&
+        edge.Orientation() != TopAbs_REVERSED) {
+      continue; // INTERNAL / EXTERNAL edges bound no region
+    }
+    const BRepAdaptor_Curve2d curve(edge, face);
+    if (curve.GetType() == GeomAbs_Line &&
+        curve.Line().Direction().Y() == 0.0) {
+      continue; // dv = 0 along the whole edge
+    }
+    auto h = [&curve, &big_f](double t) {
+      gp_Pnt2d p;
+      gp_Vec2d d;
+      curve.D1(t, p, d);
+      return big_f(p.X(), p.Y()) * d.Y();
+    };
+    const double value =
+        integrate(h, curve.FirstParameter(), curve.LastParameter(),
+                  c2_breaks(curve, &BRepAdaptor_Curve2d::NbIntervals,
+                            &BRepAdaptor_Curve2d::Intervals));
+    total += edge.Orientation() == TopAbs_REVERSED ? -value : value;
+  }
+  return std::abs(total);
+}
+
+double precise_area(const TopoDS_Shape &shape) {
+  double total = 0.0;
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    total += face_area_precise(TopoDS::Face(ex.Current()));
+  }
+  return total;
+}
+
 } // namespace
 
 RawMetrics metrics(const Shape &s) {
@@ -365,9 +537,7 @@ RawMetrics metrics(const Shape &s) {
     m.valid = analyzer.IsValid();
 
     m.volume = precise_volume(s.shape);
-    GProp_GProps sprops;
-    BRepGProp::SurfaceProperties(s.shape, sprops);
-    m.area = sprops.Mass();
+    m.area = precise_area(s.shape);
 
     // Exact geometric box: no triangulation, no tolerance gap.
     Bnd_Box box;

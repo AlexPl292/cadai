@@ -206,6 +206,8 @@ def _face_area(face) -> float:
     while explorer.More():
         edge = TopoDS.Edge(explorer.Current())
         explorer.Next()
+        if edge.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED):
+            continue  # INTERNAL / EXTERNAL edges bound no region
         curve = BRepAdaptor_Curve2d(edge, face)
         if curve.GetType() == GeomAbs_Line and curve.Line().Direction().Y() == 0.0:
             continue  # dv = 0 along the whole edge
