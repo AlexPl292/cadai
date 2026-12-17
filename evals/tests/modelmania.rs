@@ -24,6 +24,25 @@ const PHASES: [&str; 2] = ["phase1", "phase2"];
 const AGREE_REL: f64 = 0.001;
 
 #[test]
+fn official_2024_results() {
+    let m = manifest();
+    let y = years(&m).iter().find(|y| year_of(y) == 2024).unwrap();
+    // SOLIDWORKS Model Mania 2024 results slide at 49:38.
+    for (phase, grams) in [("phase1", 155.58), ("phase2", 201.62)] {
+        assert!(answers(y, phase).iter().any(|a| {
+            a["quantity"] == "mass"
+                && a["value"] == grams
+                && a["unit"] == "g"
+                && a["provenance"] == "official"
+                && a["source"] == "https://www.youtube.com/watch?v=g-Ug-AsdfAI&t=2600s"
+                && a["where"].as_str().unwrap_or_default().contains("49:38")
+        }));
+        assert_eq!(y["benchmark_ready"][phase], true);
+    }
+    assert_eq!(y["status"], "complete");
+}
+
+#[test]
 fn official_2025_results() {
     let m = manifest();
     let y = years(&m).iter().find(|y| year_of(y) == 2025).unwrap();

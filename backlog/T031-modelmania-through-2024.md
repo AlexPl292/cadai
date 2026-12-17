@@ -1,18 +1,18 @@
 ---
 id: T031
-title: ModelMania official answers through 2024
-status: ready
+title: ModelMania official answers for 2024
+status: in-progress
 priority: 9
 depends: [T013]
 ---
 
 ## Goal
-Continue T016 for the remaining 20 videos.
+Continue T016 for 2024. T034 covers earlier videos.
 
 ## Acceptance criteria
-Apply T016's Original scope through 2024. Record timestamps and sources for verified answers and document searches with no result. Keep T013 green.
+Record both official masses, timestamp and source, readiness, status and README counts. Keep T013 green.
 
 ## Research
-Check frames around caption mentions of mass properties.
+Split by year because each stream requires independent frame verification. Captions locate the recap but the slide at 49:38 gives exact digits. It shows masses only. No community copy present.
 
 ## Result
