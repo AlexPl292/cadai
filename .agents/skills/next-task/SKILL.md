@@ -16,6 +16,7 @@ The constitution in `AGENTS.md` overrides everything here.
 
 ## 1. Select
 
+0. A task `blocked` only until live benchmark data exists (e.g. T051) becomes `ready` once `bench/results/` holds that data.
 1. Pick the `ready` task in `backlog/` with the lowest priority number whose `depends` are all `done`.
 2. If a task is `in-progress` (crashed iteration), resume it.
 3. If none is ready: run **Plan** (below). If Plan adds nothing, write `STOP: backlog empty` to `.autopilot/STOP` and end.
@@ -98,7 +99,7 @@ Investigate malformed results before treating the list as empty.
 For the recent bench/results/YYYY-MM-DD.json files, if present, run
 `cargo run -q -p cad-evals --bin bench_failures -- <file>` on each.
 Check that together they cover tasks/order.txt under bench (a single partial file is
-normal) and inspect speaker-wall-mount separately against T012. Each row has `error`
+normal) and inspect speaker-wall-mount separately (its triage is T051). Each row has `error`
 and `source`: read them first. Investigate malformed reports.
 Compare listed failures with prompts, references and baseline results. Give
 unresolved cadai defects the same first priority as ModelMania failures.
