@@ -31,6 +31,8 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 5. **Independent review.** Before the implementation commit, the `reviewer` agent reviews the diff against the acceptance criteria. Fix every confirmed finding.
 6. **Honest status.** If a task fails after the attempt budget, mark it `blocked` with the reason. Do not mark it `done`.
 7. **Small steps.** One task per iteration. If a task is too big, split it in the backlog and do the first part.
+8. **No split treadmill.** A goal may be split at most twice. If the core of the goal is still not done after that, mark it `blocked` with the reason and do not create another task with the same goal. Before creating a task, check that no `ready`, `in-progress` or `blocked` task has the same goal.
+9. **No nested agents.** An iteration never launches another agent CLI (`claude`, `codex`) except the reviewer. Live benchmark sessions run in the outer loop: `scripts/bench.sh`, started by `scripts/autopilot.sh` between iterations. Iterations build and test the harness with a fake agent command and read the results from `bench/results/`.
 
 ## Engineering rules
 

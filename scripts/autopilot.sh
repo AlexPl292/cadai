@@ -14,6 +14,8 @@ MAX_STALL="${MAX_STALL:-2}"
 AGENT="${AGENT:-claude}"
 FALLBACK="${FALLBACK:-codex}"
 LIMIT_WAIT="${LIMIT_WAIT:-1800}"
+BENCH_EVERY="${BENCH_EVERY:-6}"     # run scripts/bench.sh every N iterations; 0 = never
+BENCH_AGENT="${BENCH_AGENT:-claude}" # agent used inside benchmark sessions
 MODEL="${MODEL:-opus}" # claude only
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
 LOG_DIR=".autopilot/logs"
@@ -72,6 +74,15 @@ while ((i < MAX_ITER)); do
 
   after=$(git rev-parse HEAD 2>/dev/null || echo none)
   echo "[$(date +%T)] $used exit=$status head=$(git log -1 --format='%h %s')"
+
+  # Live benchmark runs belong to the outer loop (constitution rule 9).
+  if ((BENCH_EVERY > 0 && i % BENCH_EVERY == 0)) && [[ -x scripts/bench.sh ]] \
+    && [[ -z "$(git status --porcelain)" ]]; then
+    blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
+    echo "[$(date +%T)] benchmark ($BENCH_AGENT) -> $blog"
+    BENCH_AGENT="$BENCH_AGENT" scripts/bench.sh --suite all >"$blog" 2>&1
+    echo "[$(date +%T)] benchmark exit=$? $(tail -1 "$blog")"
+  fi
 
   if [[ "$before" == "$after" ]]; then
     stall=$((stall + 1))

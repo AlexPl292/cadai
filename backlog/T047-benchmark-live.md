@@ -1,7 +1,7 @@
 ---
 id: T047
 title: Run isolated paired benchmark sessions
-status: ready
+status: blocked
 priority: 9
 depends: [T044]
 ---
@@ -17,3 +17,6 @@ Measure agent performance on the T009 corpus.
 ## Research
 
 ## Result
+
+## Superseded
+Blocked 2026-12-17 by the owner session: goal split repeatedly without a live run (split treadmill). Replaced by T048 (outer-loop runner, constitution rule 9). The T044 Plan change already committed stays.

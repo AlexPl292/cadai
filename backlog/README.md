@@ -1,6 +1,9 @@
 # Backlog
 
-One file per task: `TXXX-short-name.md`. Format:
+One file per task: `TXXX-short-name.md`.
+A task file must be self-contained: a fresh agent understands the goal and criteria without reading other task files. Do not write criteria as "use T030 and T039 for ...".
+
+Format:
 
 ```markdown
 ---

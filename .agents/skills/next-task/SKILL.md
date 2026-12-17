@@ -98,6 +98,7 @@ speaker-wall-mount separately against T012. Investigate malformed reports.
 Compare listed failures with prompts, references and baseline results. Give
 unresolved cadai defects the same first priority as ModelMania failures.
 
+0. Constitution rules 8 and 9 apply: no new task with the goal of an existing open or blocked task; no task that needs this iteration to launch agent sessions (that is `scripts/bench.sh` in the outer loop).
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
 3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Commit `docs: plan tasks TXXX-TYYY`.

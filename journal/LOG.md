@@ -302,3 +302,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 15 earlier searches into T046 for independent frame verification.
 - Confirmed Min FOS 3.1 at 08:20. Ten-second samples and half-second samples around the phase change showed no mass. Scoring unchanged.
 - New check failed on approximate timestamp first. Gate green, 12/12 evals. Independent local review after prior external review denial found no issues. Reviewer did not replay video. No workflow changes.
+
+## 2026-12-17 — owner session: stop the benchmark split treadmill
+- Found: T026–T047 under Codex fallback built benchmark plumbing in ~2-min iterations, but no live run ever happened; the runner goal was re-split 5 times (T033, T036, T042, T045, T047). Cause: iterations cannot launch agent CLIs (permission check), so the core of the goal was impossible inside an iteration.
+- Workflow changes: constitution rule 8 (max two splits per goal, no duplicate goals) and rule 9 (no nested agents; live benchmark runs in the outer loop via `scripts/bench.sh`, which `scripts/autopilot.sh` runs every BENCH_EVERY iterations). Task files must be self-contained.
+- Backlog: T044, T045, T047 blocked as superseded; new T048 (outer-loop runner) at priority 1.
+- Gate green, 12/12 evals.
