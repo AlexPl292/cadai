@@ -289,3 +289,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Lowest eligible priority 9 ID. Split 16 earlier video searches into T043 for separate verification. No local community package.
 - Read Min FOS 3.3 at 07:23. Ten-second samples showed no mass or volume. Scoring unchanged.
 - New check failed on missing official evidence first. Gate green, 12/12 evals. Used local review after prior external review denial. No findings. Reviewer did not replay the video. No workflow changes.
+
+## 2026-12-17 T041 Paired benchmark publication — done
+- Lowest eligible priority 9 ID. Split isolation, live runs and mount scoring into T044 to verify publication independently. No live benchmark ran.
+- Synthetic check failed on the stub first. Verified 30 ordered reports, rejection of missing, extra and swapped rows, path separators and overwrite protection. Gate green, 12/12 evals. Independent local review after prior external review denial found no issues. No workflow changes.
