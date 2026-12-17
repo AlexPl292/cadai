@@ -1,18 +1,18 @@
 ---
 id: T034
 title: ModelMania official answers through 2023
-status: ready
+status: in-progress
 priority: 9
 depends: [T013]
 ---
 
 ## Goal
-Continue T016 for the remaining 19 videos.
+Continue T016 for 2023. T037 covers the remaining 18 videos.
 
 ## Acceptance criteria
-Apply T016's Original scope through 2023. Record timestamps and sources for verified answers and document searches with no result. Keep T013 green.
+Record official 2023 masses and observed volume with sources and timestamps. Update readiness, status and README counts. Keep T013 green.
 
 ## Research
-Use captions to locate results slides and Mass Properties dialogs.
+Split by year for independent frame verification. Captions locate the recap but omit digits. Use the in-person results slide at 04:47:42.6 and Phase 2 Mass Properties at 04:47:40. No local community copy.
 
 ## Result

@@ -24,6 +24,29 @@ const PHASES: [&str; 2] = ["phase1", "phase2"];
 const AGREE_REL: f64 = 0.001;
 
 #[test]
+fn official_2023_results() {
+    let m = manifest();
+    let y = years(&m).iter().find(|y| year_of(y) == 2023).unwrap();
+    // SOLIDWORKS in-person results slide and Phase 2 Mass Properties dialog.
+    for (phase, quantity, value, unit, time) in [
+        ("phase1", "mass", 337.97, "g", "04:47:42.6"),
+        ("phase2", "mass", 356.27, "g", "04:47:42.6"),
+        ("phase2", "volume", 45675.53, "mm^3", "04:47:40"),
+    ] {
+        assert!(answers(y, phase).iter().any(|a| {
+            a["quantity"] == quantity
+                && a["value"] == value
+                && a["unit"] == unit
+                && a["provenance"] == "official"
+                && a["source"] == "https://www.youtube.com/live/1-0WZAooSt8?t=16862"
+                && a["where"].as_str().unwrap_or_default().contains(time)
+        }));
+        assert_eq!(y["benchmark_ready"][phase], true);
+    }
+    assert_eq!(y["status"], "complete");
+}
+
+#[test]
 fn official_2024_results() {
     let m = manifest();
     let y = years(&m).iter().find(|y| year_of(y) == 2024).unwrap();
