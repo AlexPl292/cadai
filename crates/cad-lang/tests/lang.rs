@@ -442,8 +442,13 @@ fn grammar_invalid_programs_are_parse_errors() {
     names.sort();
     assert_eq!(
         names,
-        ["missing_equals.cad", "stray_at.cad", "unclosed_paren.cad"],
-        "the T015 criteria name these three invalid programs"
+        [
+            "missing_equals.cad",
+            "newline_outside_brackets.cad",
+            "stray_at.cad",
+            "unclosed_paren.cad"
+        ],
+        "the T015 and T053 criteria name these invalid programs"
     );
 }
 

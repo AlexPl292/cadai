@@ -21,6 +21,7 @@ def test_fixture_sets_are_present():
     assert len(EXAMPLES) >= 3
     assert [p.name for p in INVALID] == [
         "missing_equals.cad",
+        "newline_outside_brackets.cad",
         "stray_at.cad",
         "unclosed_paren.cad",
     ]
