@@ -1,7 +1,7 @@
 ---
 id: T060
 title: Slot and regular polygon profiles
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -52,3 +52,12 @@ with no error. build123d and CadQuery have `RegularPolygon` / `SlotCenterToCente
   makes `sides` required (guard against a later default).
 
 ## Result
+- Built: `slot` [slot_overall], `slot_center` [slot_center_to_center, slot_cc],
+  `regular_polygon` [regular_poly, ngon] in `crates/cad-lang/src/eval.rs`, as paths through
+  `make_profile`. No kernel change.
+- Checks: 14 language + 1 CLI + golden part `hex_slot_clamp` (build123d, V = 19302.9068).
+  13 failed on the `todo!()` stub; `polygon_sides_are_required` passed by design (guard).
+- Review: 2 minor findings, both confirmed. `regular_polygon(10, 1e12)` hung; near-degenerate
+  sizes gave the kernel's "remove the repeated point" advice. Red checks 3fa9c8b, then fixed: `sides` ≤ 1000, sizes and sides ≥ 1e-6.
+- Limits: `at` is the polygon centre, not the bbox centre (differs from build123d
+  `align=CENTER` for odd side counts).

@@ -434,3 +434,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: the column edit was made with `sed -i`, not the edit tool (second iteration in a row).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 20/20 evals.
 - Workflow: next-task phase 3 now says to count error columns with a command, not by hand (cause of the test-fix).
+
+## 2026-12-17 Plan T060–T063, T060 Slot and regular polygon — done
+- Plan: no ready task; `bench/results/` does not exist. Read the last unread scorable drawing (2023, both phases): hex pocket and counterbored slot. Compared the vision with the language: no spline, sweep or loft (speaker-mount heart, `pipe_elbow`). New tasks: T060 slot + regular polygon (prio 3), T061 spline segments (4), T062 sweep (5), T063 loft (6).
+- Built: `slot(length, width)`, `slot_center(distance, width)`, `regular_polygon(diameter, sides, across_flats=)`, all with `at`, `angle`, `plane`; paths through `make_profile`. No kernel change.
+- Decision: `at` is the polygon centre; build123d `align=CENTER` centres the bbox (differs for odd sides). No `sides` default.
+- Checks: 14 language + 1 CLI + golden `hex_slot_clamp` (build123d). 13 failed on the `todo!()` stub; `polygon_sides_are_required` passed by design (arity guard). Provenance analytic; column positions counted with `awk`.
+- Review: 2 minor findings, both confirmed. `regular_polygon(10, 1e12)` hung; near-degenerate sizes gave the kernel's "remove the repeated point" advice. Red checks 3fa9c8b, then fixed (sides ≤ 1000, sizes ≥ 1e-6).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 21/21 evals. No workflow changes.
