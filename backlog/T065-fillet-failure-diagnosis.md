@@ -1,7 +1,7 @@
 ---
 id: T065
 title: Fillet and chamfer name the edges that fail
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -42,5 +42,23 @@ cannot find the real culprits without a per-edge loop by hand.
 - The modeling skill and `references/errors.md` describe the new error.
 
 ## Research
+- Probe on the clamp: 13 of 101 edges fail alone. Hole seams (`e23`, `e41`, `e86`, `e89`),
+  tangent joins of the ear and arm outlines (`e2`, `e4`, `e28`, `e31`, ...), plus a spline
+  intersection edge and one ring circle. Inside a batch OCCT skips seams and tangent edges
+  itself (all-edges R0.5 on a holed plate works; `cylinder.edges().fillet(1)` works); alone
+  they fail with "There are no suitable edges", which cadai turned into "radius too large".
+- Classification in the kernel (`Kernel::edge_joins`): map edge → faces
+  (`TopExp::MapShapesAndAncestors`); seam = the edge is closed on one face
+  (`BRep_Tool::IsClosed(edge, face)`) and has no second distinct face; smooth =
+  `BRepLib::ContinuityOfFaces(edge, f1, f2, tol) >= GeomAbs_G1`. Angle tolerance 1e-5 rad:
+  hull and fillet tangencies are exact to ~1e-12, and a crease below 0.0006° has no corner
+  to round anyway.
+- Rejected: `BRepLib::EncodeRegularity` (writes flags into the shared `TShape`, cadai shapes
+  are immutable values); classifying by normals sampled in Rust (needs pcurves over FFI).
+- Probe on failure: in the language layer, with the kernel `fillet`/`chamfer` on one edge
+  each. Bound 200 edges (each probe ~ms; the clamp has 101). Edge order as selected.
+- Two checks pass before the implementation by design (guards): a selection with seams or
+  smooth edges next to sharp ones already works, because OCCT skips them; the checks keep
+  it that way once cadai filters them.
 
 ## Result

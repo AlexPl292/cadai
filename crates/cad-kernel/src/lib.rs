@@ -204,6 +204,17 @@ pub struct EdgeEnd {
     pub tangent: [f64; 3],
 }
 
+/// How the faces on both sides of an edge meet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgeJoin {
+    /// The faces meet at an angle: the edge has a corner to fillet or chamfer.
+    Sharp,
+    /// The edge closes one periodic face (the seam line of a cylinder or a sphere).
+    Seam,
+    /// Two faces meet tangent (G1) along the edge, e.g. a line tangent to an arc.
+    Smooth,
+}
+
 /// Operations a geometry kernel provides. Every constructive operation validates its result.
 ///
 /// Placement: a box has one corner at the origin; a cylinder and a cone stand on the plane
@@ -287,6 +298,9 @@ pub trait Kernel {
     /// Start and end of the edge `edge` (index into [`Kernel::edges`]), in the parameter
     /// direction of its curve.
     fn edge_ends(&self, shape: &Self::Shape, edge: usize) -> Result<[EdgeEnd; 2], KernelError>;
+
+    /// How the faces meet along each edge, in the order of [`Kernel::edges`].
+    fn edge_joins(&self, shape: &Self::Shape) -> Result<Vec<EdgeJoin>, KernelError>;
 
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
@@ -810,6 +824,10 @@ impl Kernel for OcctKernel {
             tangent: [v[o + 3], v[o + 4], v[o + 5]],
         };
         Ok([end(0), end(6)])
+    }
+
+    fn edge_joins(&self, _shape: &OcctShape) -> Result<Vec<EdgeJoin>, KernelError> {
+        todo!("T065: edge joins")
     }
 
     fn fillet(

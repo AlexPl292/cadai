@@ -1,0 +1,122 @@
+//! T065 acceptance checks: fillet and chamfer drop seam and smooth edges, and a failed
+//! fillet names the edges that fail.
+//!
+//! Provenance:
+//! - Plate 40 × 40 × 10 with a through hole Ø6: the hole has two circle edges (sharp, 90° to
+//!   the plate faces) and one seam line that closes its cylinder face. A seam has no corner,
+//!   so filleting the hole edges is the same as filleting only its circles (same model).
+//! - Box 20 × 20 × 10 with its vertical edges filleted r = 5: the fillet faces meet the
+//!   side planes tangent along vertical lines (smooth edges, no corner).
+//! - Step part: box 40 × 20 × 10 plus a block 10 × 20 × 2 on top at x 0..10. The step's
+//!   upper edge at x = 10, z = 12 lies between the step top (10 wide) and the step side
+//!   (2 high): radius 3 does not fit the 2 mm side. The base edges at x = 40 (z = 0 and
+//!   z = 10) lie between faces at least 10 mm wide: radius 3 fits.
+
+use cad_kernel::{Kernel, OcctKernel, OcctShape};
+use cad_lang::{eval, LangError, Model};
+
+fn ok(src: &str) -> Model<OcctShape> {
+    match eval(&OcctKernel, src) {
+        Ok(m) => m,
+        Err(e) => panic!("expected success for {src:?}, got: {e}"),
+    }
+}
+
+fn err(src: &str) -> LangError {
+    match eval(&OcctKernel, src) {
+        Ok(_) => panic!("expected an error for {src:?}"),
+        Err(e) => {
+            assert!(!e.hint.trim().is_empty(), "error without a hint: {e}");
+            e
+        }
+    }
+}
+
+fn volume(src: &str) -> f64 {
+    OcctKernel.volume(ok(src).result()).unwrap()
+}
+
+const HOLE: &str = "p = box(40, 40, 10)\n\
+                    h = p.hole(p.face(\">Z\"), at=[20, 20, 10], diameter=6, through=true)\n";
+
+const ROUNDED: &str = "b = box(20, 20, 10)\nc = b.edges(\"|Z\").fillet(5)\n";
+
+const STEP: &str = "base = box(40, 20, 10)\ns = base + box(10, 20, 2).move(0, 0, 10)\n";
+
+#[test]
+fn seam_edges_are_dropped_from_a_selection() {
+    let all = volume(&format!("{HOLE}r = h.edges(created_by=h).fillet(0.5)\n"));
+    let circles = volume(&format!(
+        "{HOLE}r = h.edges(\"%CIRCLE\", created_by=h).fillet(0.5)\n"
+    ));
+    assert!(
+        (all - circles).abs() <= 1e-9 * circles,
+        "{all} vs {circles}"
+    );
+}
+
+#[test]
+fn a_seam_alone_is_an_error_at_the_selection() {
+    let e = err(&format!(
+        "{HOLE}r = h.edges(\"%LINE\", created_by=h).fillet(0.5)\n"
+    ));
+    assert_eq!((e.line, e.col), (3, 7), "{e}");
+    let text = e.message.to_lowercase();
+    assert!(text.contains("seam"), "{e}");
+    assert!(
+        !text.contains("too large"),
+        "no radius advice for a seam: {e}"
+    );
+    assert!(e.hint.to_lowercase().contains("sharp"), "{e}");
+}
+
+#[test]
+fn smooth_edges_alone_are_an_error_at_the_selection() {
+    for op in ["fillet(1)", "chamfer(0.5)"] {
+        let e = err(&format!(
+            "{ROUNDED}r = c.edges(\"|Z\", created_by=c).{op}\n"
+        ));
+        assert_eq!((e.line, e.col), (3, 7), "{e}");
+        let text = e.message.to_lowercase();
+        assert!(text.contains("smooth"), "{e}");
+        assert!(text.contains("tangent"), "{e}");
+        assert!(!text.contains("too large"), "no radius advice: {e}");
+        assert!(e.hint.to_lowercase().contains("sharp"), "{e}");
+    }
+}
+
+#[test]
+fn smooth_edges_are_dropped_next_to_sharp_ones() {
+    // The top outline of the rounded box: 4 lines and 4 arcs, all sharp (90° to the top).
+    // Adding the 8 smooth vertical lines must not change the result.
+    let top = volume(&format!("{ROUNDED}r = c.edges(\">Z\").fillet(1)\n"));
+    let with_smooth = volume(&format!("{ROUNDED}r = c.edges(min_z=4).fillet(1)\n"));
+    assert!(
+        (top - with_smooth).abs() <= 1e-9 * top,
+        "{top} vs {with_smooth}"
+    );
+}
+
+#[test]
+fn a_failed_fillet_names_the_edge_that_fails_alone() {
+    let e = err(&format!("{STEP}r = s.edges(\"|Y\", min_x=9).fillet(3)\n"));
+    assert_eq!(e.line, 3, "{e}");
+    assert!(
+        e.message.contains("(10, 10, 12)"),
+        "names the bad edge: {e}"
+    );
+    assert!(
+        !e.message.contains("(40, 10, 0)") && !e.message.contains("(40, 10, 10)"),
+        "does not name edges that work alone: {e}"
+    );
+    assert!(e.message.contains("alone"), "{e}");
+}
+
+#[test]
+fn edges_that_fail_only_together_are_reported_as_such() {
+    // Cube 10, radius 6: one edge alone fits (faces 10 wide), all 12 together do not.
+    let e = err("b = box(10, 10, 10)\nround = b.fillet(b.edges(), 6)\n");
+    assert!(e.message.contains("together"), "{e}");
+    assert!(e.message.contains("12 edges"), "{e}");
+    assert!(e.hint.contains("created_by"), "suggests groups: {e}");
+}
