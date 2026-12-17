@@ -192,6 +192,55 @@ fn full_run_publishes_and_commits_results_only() {
 }
 
 #[test]
+fn phase1_only_year_runs_and_scores_phase1() {
+    // T049: year 2098 has only a Phase 1 answer. Density 1000 kg/m³ = 1e-3 g/mm³, so the fake
+    // agent's 10 mm cube (1000 mm³) is 1 g. The complete year 2099 keeps both phases.
+    let root = fixture("phase1");
+    let path = root.join("bench/modelmania/manifest.json");
+    let mut manifest = read(path.clone());
+    let mut year = manifest["years"][0].clone();
+    year["year"] = json!(2098);
+    year["status"] = json!("partial");
+    year["benchmark_ready"] = json!({"phase1": true, "phase2": false});
+    year["answers"]["phase2"] = json!([]);
+    manifest["years"].as_array_mut().unwrap().insert(0, year);
+    fs::write(&path, manifest.to_string()).unwrap();
+    fs::create_dir_all(root.join("bench/modelmania/2098")).unwrap();
+    fs::write(
+        root.join("bench/modelmania/2098/task.md"),
+        "Phase 1: a 10 mm cube. No Phase 2.\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("bench/modelmania/data/2098")).unwrap();
+    fs::write(
+        root.join("bench/modelmania/data/2098/drawing.pdf"),
+        "%PDF\n",
+    )
+    .unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "phase1 year"]);
+
+    let out = bench(&root, &["--suite", "modelmania"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "modelmania phase1 2/2, phase2 1/1");
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    for backend in ["cadai", "build123d"] {
+        let side = &mania[backend];
+        assert_eq!(
+            side["summary"], "phase1 2/2, phase2 1/1",
+            "{backend}: {side}"
+        );
+        assert_eq!(side["years"]["2099"]["passed"], json!([true, true]));
+        let year = &side["years"]["2098"];
+        assert_eq!(year["passed"], json!([true, null]), "{backend}: {year}");
+        let measured = year["report"]["phase1"]["mass_g"].as_f64().unwrap();
+        assert!((measured - 1.0).abs() < 1e-9, "{backend}: {measured}");
+        assert!(year["report"]["error"].is_null(), "{backend}: {year}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn timeout_kills_the_agent_and_records_the_failure() {
     let root = fixture("timeout");
     let start = Instant::now();

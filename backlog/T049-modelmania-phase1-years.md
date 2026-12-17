@@ -1,7 +1,7 @@
 ---
 id: T049
 title: Benchmark ModelMania years with only Phase 1 scorable
-status: ready
+status: in-progress
 priority: 9
 depends: [T048]
 ---
@@ -16,5 +16,12 @@ depends: [T048]
 - Test with the fake agent (`BENCH_AGENT=fake`) on a synthetic manifest with one complete year and one Phase-1-only year; expected masses are analytic (density × volume).
 
 ## Research
+- Selection: a year runs when `status == "complete"` or any `benchmark_ready.phaseN` is true. A phase is scored when the year is complete or `benchmark_ready.phaseN` is true. Complete years keep both phases scored, so old fixtures without `benchmark_ready` keep working.
+- New `mania_inputs::score_year` returns `[Option<bool>; 2]`. `score_session` (both phases required) stays for its existing callers and tests.
+- An unscored phase is not measured: its report entry is `null`. Reason: a one-phase year (2022) has no `phase2` file, and a measurement error there must not mark the session as failed.
+- Summary counts per phase: `phase1 a/n1, phase2 b/n2`, where `nN` counts the years that score phase N. Complete-only runs print the same line as before.
+- Agent prompt: "Then, if the task has a Phase 2, edit ..." so one-phase years do not invent a Phase 2.
+- Rejected: changing `score_session` to return options (breaks unchanged T033 tests); scoring Phase 2 years with a Phase-2-only answer (none exist; the rule above already handles it).
+- Edge cases: `benchmark_ready.phase1` false but `phase2` true (Phase 2 scored alone); a partial year without `benchmark_ready` (not run).
 
 ## Result

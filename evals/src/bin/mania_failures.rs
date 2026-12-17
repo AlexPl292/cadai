@@ -46,6 +46,16 @@ fn failed_phases() {
 }
 
 #[test]
+fn unscored_phases_are_not_failures() {
+    // T049: `null` marks a phase without an official answer.
+    let run = serde_json::json!({"cadai":{"years":{
+        "2009":{"passed":[true,null]}, "2010":{"passed":[false,null]},
+        "2011":{"passed":[null,false]}
+    }}});
+    assert_eq!(failures(&run).unwrap(), "2010 phase1\n2011 phase2\n");
+}
+
+#[test]
 fn malformed_flags() {
     let run = serde_json::json!({"cadai":{"years":{"2026":{"passed":[false,1]}}}});
     assert!(failures(&run).unwrap_err().contains("2026"));
