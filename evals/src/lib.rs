@@ -11,14 +11,29 @@ use serde_json::Value;
 pub mod mania_inputs;
 pub mod usage;
 
+/// Score a trusted benchmark_jobs entry on the host, outside the agent workspace.
 pub fn session_report(
-    _root: &Path,
-    _job: &Job,
-    _events: &str,
-    _valid: bool,
-    _actual: &SolidMeasurement,
+    root: &Path,
+    job: &Job,
+    events: &str,
+    valid: bool,
+    actual: &SolidMeasurement,
 ) -> Result<Value, String> {
-    todo!()
+    let backend = match job.backend {
+        Backend::Cadai => "cadai",
+        Backend::Build123d => "build123d",
+    };
+    let context = |error: String| format!("{} ({backend}): {error}", job.task);
+    let usage = usage::codex_usage(events).map_err(context)?;
+    let path = root.join(&job.task).join("reference.json");
+    let reference = load_reference(&path).map_err(context)?;
+    let score = score_solid(valid, actual, &reference).map_err(context)?;
+    Ok(serde_json::json!({
+        "task": job.task, "backend": backend,
+        "valid": score.valid, "volume": score.volume,
+        "bbox": score.bbox, "face_types": score.face_types,
+        "turns": usage.turns, "input_tokens": usage.input, "output_tokens": usage.output,
+    }))
 }
 
 #[derive(Debug, PartialEq)]
