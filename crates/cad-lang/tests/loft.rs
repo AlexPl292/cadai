@@ -262,3 +262,16 @@ fn not_a_list_is_an_error() {
     let e = err("s = loft(circle(10))\n");
     assert_mentions(&e, &["list"]);
 }
+
+#[test]
+fn tiny_loft_is_not_rejected() {
+    // Review check: a real loft at micro scale must not be taken for an empty one.
+    // Cylinder r 0.0005, h 0.0005: V = π·(5e-4)²·5e-4 ≈ 3.9e-10 (analytic).
+    let m = metrics("s = loft([circle(0.0005), circle(0.0005, plane=XY.offset(0.0005))])\n");
+    let want = PI * 1.25e-10;
+    assert!(
+        ((m.volume - want) / want).abs() < 1e-6,
+        "got {}, expected {want}",
+        m.volume
+    );
+}
