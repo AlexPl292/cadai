@@ -12,7 +12,7 @@ T013 found official mass/volume answers only for Phase 1 of 2009, 2010, 2011, 20
 ## Acceptance criteria
 - 2021–2026: read the official solution / winners videos (listed in `bench/modelmania/manifest.json`), e.g. by captions or frames. Each value found goes to `answers` with the video URL and timestamp.
 - 2000–2008, 2012, 2014–2018, 2020: check the solution videos again for a Mass Properties dialog; record found values the same way.
-- Community package (3DEXPERIENCE login needed): if a logged-in copy of the spreadsheet becomes available locally, cross-check every answer and record disagreements in the manifest.
+- Community package: not available. Checked 2026-12-17 in the owner's browser: the 2018 post was migrated from the old Jive forum to 3DSwym without its attachment (no attachment element on the page, images broken). Do not spend time on it. If a copy ever appears in `bench/modelmania/data/community/`, cross-check every answer and record disagreements in the manifest.
 - `benchmark_ready` and `status` updated; the counts in `bench/modelmania/README.md` updated.
 - The T013 checks (`evals/tests/modelmania.rs`) stay green; no answer comes from cadai.
 
