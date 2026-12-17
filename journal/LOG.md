@@ -119,3 +119,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 major, 3 minor, all fixed. Major: a pocket that removes nothing was silently accepted (now an error); a path visiting a corner twice passed `SelfIntersect` and failed later in extrude with a misleading message (now rejected at the profile). Minor: unrelated hint on circle errors, list-item errors pointed at the list, misplaced C++ comment. Out-of-scope finding (disjoint pad → 2 solids) → T021.
 - Decisions: build123d plane conventions (XZ normal = −Y); FreeCAD names `pad`/`pocket`, pocket cuts against the plane normal; `polyline` must be closed explicitly (an open path is an error, not a silent closing line); `rect` corner at the origin like `box`.
 - Lessons / workflow changes: none; the phases fit. `BRepCheck_Wire::SelfIntersect` misses a path that only touches itself at a shared corner — check repeated corners separately.
+
+## 2026-12-17 T018 Revolve a profile — done
+- Built: kernel `revolve` (BRepPrimAPI_MakeRevol); language `revolve`, `revolution` (add), `groove` (cut); eval parts `stepped_shaft`, `pipe_elbow`; grammar doc + example.
+- Checks: 27 in the test commit + 1 from review (seen red first); provenance analytic (Pappus, cylinder volumes) and oracle build123d with analytic cross-check (evals).
+- Gate: green, evals 9/9.
+- Review: 3 minor. Fixed with a check: an axis off an offset plane gave no distance and a hint that did not name `origin=` (now both). Fixed by the same change: one hint for all revolve failures (now covers axis, origin, offset planes, angle). Not fixed here: `revolution` that misses the part gives 2 solids, same as `pad` → added to T021.
+- Decisions: the axis must lie in the profile plane (no oblique axes); axis and origin are global vectors like `rotate`; FreeCAD names `revolution`/`groove`; crossing = profile on both sides of the axis beyond 1e-7·size, touching is allowed.
+- Lessons / workflow changes: none; the phases fit this task.
