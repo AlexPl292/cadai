@@ -1661,7 +1661,37 @@ impl<K: Kernel> Ev<'_, K> {
                      kept faces stay connected.",
                 )
             }
-            Op::Draft => todo!("T054 draft"),
+            Op::Draft => {
+                let part = a.shape(0)?;
+                let (faces, src, faces_pos) = a.faces(1)?;
+                self.same_part(fname, &part, &src, faces_pos)?;
+                let angle = a.num(2)?;
+                if !(angle.is_finite() && angle != 0.0 && angle.abs() < 90.0) {
+                    return Err(err(
+                        a.slot(2).map_or(a.call, |s| s.1),
+                        format!("`draft` angle = {angle} is not valid; it must be 0 < |angle| < 90 degrees."),
+                        "Give the draft angle in degrees, e.g. `draft(5, XY)`; a negative angle \
+                         tilts the faces the other way.",
+                    ));
+                }
+                let neutral = a.plane(3)?;
+                let drafted = k
+                    .draft(&part, &faces.indices, angle, &neutral, &self.stmt)
+                    .map_err(|e| {
+                        err(
+                            a.call,
+                            format!(
+                                "`draft` in `{}` failed with the {}: {e}",
+                                self.stmt,
+                                describe_selection(&faces)
+                            ),
+                            "Change what the message names: the angle, the selected faces or \
+                             the neutral plane. A working form: \
+                             `part.faces(\"#Z\").draft(5, XY)`. Nothing was changed.",
+                        )
+                    })?;
+                Ok(Value::Shape(Rc::new(drafted)))
+            }
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;

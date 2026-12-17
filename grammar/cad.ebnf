@@ -85,6 +85,15 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        part draw half the cross-section on XZ (local x = radius, y = height), revolve about Z.
      revolution(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_add]  part + revolve
      groove(part, profile, angle=360, axis=Z, origin=[0, 0, 0])  [revolve_cut]  part - revolve
+   Draft (the drafted faces get the statement name as tag):
+     draft(part, faces, angle, neutral_plane)  [taper]   part.faces("#Z").draft(5, XY)
+       tilts planar, cylindrical or conical faces by `angle` degrees (0 < |angle| < 90) about
+       the line where each face meets `neutral_plane` (any plane: XY.offset(10), a face plane).
+       Pull direction = the plane normal: a positive angle removes material on the normal
+       side, so outer walls lean in and pocket walls lean out (the pocket gets wider toward
+       its opening). With XY and side walls the part gets smaller going up; a bottom face as
+       plane has normal -Z, so there a positive angle makes the part larger going up.
+       Faces parallel to the neutral plane (top, bottom) cannot be drafted.
    Shell and holes (new faces get the statement name as tag):
      shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick inward; the selected
        faces are removed (open). Also part.faces(">Z").shell(2).

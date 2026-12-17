@@ -50,6 +50,7 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 - Profiles: `rect`, `circle`, `polygon(points)`, `polyline(points with arc(through, to))`, on a `plane`.
 - From profiles: `extrude`, `pad` (add), `pocket` (cut, `through=true` or a depth), `revolve`, `revolution` (add), `groove` (cut).
 - Finishing: `fillet`, `chamfer`, `shell(faces, thickness)`, `hole(face, at, diameter, ...)` with counterbore or countersink options.
+- Draft: `part.faces("#Z").draft(5, XY)` tilts walls about a neutral plane (`draft(part, faces, angle, neutral_plane)`). A positive angle removes material on the plane-normal side: outer walls lean in, pocket walls lean out. Draft before fillets.
 - Planes: `XY`, `XZ`, `YZ`, `offset(plane, d)`, `plane(origin=, normal=)`, or any planar face: `plane=part.face(">Z")`.
 - Keyword arguments come after positional ones.
 

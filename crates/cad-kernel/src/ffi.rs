@@ -134,6 +134,17 @@ pub(crate) mod bridge {
         /// face list removed; new faces and their edges get `tag` unless it is empty.
         fn shell(s: &Shape, faces: &[usize], thickness: f64, tag: &str)
             -> Result<UniquePtr<Shape>>;
+        /// Draft of the faces at these indices into the `sub_shapes` face list about the
+        /// neutral plane (origin, unit normal = pull direction); drafted faces and their
+        /// edges get `tag` unless it is empty.
+        fn draft(
+            s: &Shape,
+            faces: &[usize],
+            angle_rad: f64,
+            origin: [f64; 3],
+            normal: [f64; 3],
+            tag: &str,
+        ) -> Result<UniquePtr<Shape>>;
 
         fn export_step(s: &Shape, path: &str) -> Result<()>;
         fn import_step(path: &str) -> Result<UniquePtr<Shape>>;

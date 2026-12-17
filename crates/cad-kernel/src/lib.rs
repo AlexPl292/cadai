@@ -920,13 +920,65 @@ impl Kernel for OcctKernel {
 
     fn draft(
         &self,
-        _shape: &OcctShape,
-        _faces: &[usize],
-        _angle_deg: f64,
-        _neutral: &Plane,
-        _tag: &str,
+        shape: &OcctShape,
+        faces: &[usize],
+        angle_deg: f64,
+        neutral: &Plane,
+        tag: &str,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T054 draft")
+        let mut picked = faces.to_vec();
+        picked.sort_unstable();
+        picked.dedup();
+        let plural = if picked.len() == 1 { "" } else { "s" };
+        let op = format!("draft(angle {angle_deg:?}, {} face{plural})", picked.len());
+        let fail = |message: String| KernelError {
+            op: op.clone(),
+            message,
+        };
+        if !(angle_deg.is_finite() && angle_deg != 0.0 && angle_deg.abs() < 90.0) {
+            return Err(fail(format!(
+                "angle = {angle_deg:?} degrees is not valid. Give a draft angle with \
+                 0 < |angle| < 90, e.g. 5 (negative tilts the faces the other way)."
+            )));
+        }
+        if picked.is_empty() {
+            return Err(fail(
+                "no faces given. Select the faces to draft, e.g. the side walls `#Z`.".into(),
+            ));
+        }
+        let count = self.faces(shape)?.len();
+        if let Some(&bad) = picked.iter().find(|&&i| i >= count) {
+            return Err(fail(format!(
+                "face index {bad} is out of range; the shape has {count} faces \
+                 (indices 0 to {}).",
+                count.saturating_sub(1)
+            )));
+        }
+        let built = ffi::bridge::draft(
+            shape.inner(),
+            &picked,
+            angle_deg.to_radians(),
+            neutral.origin,
+            neutral.normal,
+            tag,
+        )
+        .map_err(|e| {
+            user_or_occt_err(
+                op.clone(),
+                e,
+                "Try a smaller angle, or draft before fillets and chamfers.",
+            )
+        })?;
+        let built = self.checked(op.clone(), built)?;
+        let m = self.metrics(&built)?;
+        if m.solids != 1 || m.volume <= 0.0 {
+            return Err(fail(format!(
+                "the result is not one solid ({} solids, volume {}). The tilted faces cross \
+                 other faces of the part: use a smaller angle or move the neutral plane.",
+                m.solids, m.volume
+            )));
+        }
+        Ok(built)
     }
 
     fn export_step(&self, shape: &OcctShape, path: &Path) -> Result<(), KernelError> {

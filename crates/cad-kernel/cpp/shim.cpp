@@ -46,6 +46,7 @@
 #include <gp_Pln.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -881,6 +882,154 @@ std::unique_ptr<Shape> shell(const Shape &s,
       add_tags(out->tags, face, tags);
       TopTools_IndexedMapOfShape face_edges;
       TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+      for (int j = 1; j <= face_edges.Extent(); ++j) {
+        add_tags(out->tags, face_edges(j), tags);
+      }
+    }
+    return out;
+  });
+}
+
+namespace {
+
+const char *surface_name(GeomAbs_SurfaceType t) {
+  switch (t) {
+  case GeomAbs_Plane:
+    return "planar";
+  case GeomAbs_Cylinder:
+    return "cylindrical";
+  case GeomAbs_Cone:
+    return "conical";
+  case GeomAbs_Sphere:
+    return "sphere";
+  case GeomAbs_Torus:
+    return "torus";
+  case GeomAbs_BezierSurface:
+  case GeomAbs_BSplineSurface:
+    return "spline";
+  default:
+    return "free-form";
+  }
+}
+
+// "the <kind> face at (x, y, z)" with the centre of mass of the face, short numbers.
+std::string face_label(const TopoDS_Face &face, const char *kind) {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  const gp_Pnt c = props.CentreOfMass();
+  auto num = [](double v) {
+    double r = std::round(v * 1e4) / 1e4;
+    if (r == 0.0) {
+      r = 0.0;
+    }
+    std::ostringstream s;
+    s << r;
+    return s.str();
+  };
+  std::ostringstream out;
+  out << "the " << kind << " face at (" << num(c.X()) << ", " << num(c.Y())
+      << ", " << num(c.Z()) << ")";
+  return out.str();
+}
+
+} // namespace
+
+std::unique_ptr<Shape> draft(const Shape &s,
+                             rust::Slice<const std::size_t> faces,
+                             double angle_rad, std::array<double, 3> origin,
+                             std::array<double, 3> normal, rust::Str tag) {
+  return guarded([&]() -> std::unique_ptr<Shape> {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+    const gp_Dir pull(normal[0], normal[1], normal[2]);
+    const gp_Pln neutral(gp_Pnt(origin[0], origin[1], origin[2]), pull);
+    std::vector<TopoDS_Face> picked;
+    for (std::size_t index : faces) {
+      if (index >= static_cast<std::size_t>(all.Extent())) {
+        throw std::runtime_error("face index out of range");
+      }
+      const TopoDS_Face &face = TopoDS::Face(all(static_cast<int>(index) + 1));
+      BRepAdaptor_Surface surf(face);
+      const GeomAbs_SurfaceType type = surf.GetType();
+      if (type != GeomAbs_Plane && type != GeomAbs_Cylinder &&
+          type != GeomAbs_Cone) {
+        std::ostringstream msg;
+        msg << face_label(face, surface_name(type))
+            << " cannot be drafted; draft tilts only planar, cylindrical "
+               "and conical faces. Select only such faces, e.g. the side "
+               "walls `part.faces(\"#Z\")`.";
+        throw UserError(msg.str());
+      }
+      if (type == GeomAbs_Plane &&
+          std::abs(surf.Plane().Axis().Direction().Dot(pull)) > 1.0 - 1e-9) {
+        throw UserError(
+            face_label(face, "planar") +
+            " is parallel to the neutral plane, so it has no hinge line to "
+            "tilt about. Remove it from the selection; draft the faces that "
+            "cross the neutral plane (side walls, e.g. `part.faces(\"#Z\")` "
+            "for a pull along Z), not the top or bottom.");
+      }
+      picked.push_back(face);
+    }
+    BRepOffsetAPI_DraftAngle mk(s.shape);
+    for (const TopoDS_Face &face : picked) {
+      mk.Add(face, pull, angle_rad, neutral, Standard_True);
+      if (!mk.AddDone()) {
+        throw UserError(
+            "OCCT could not tilt " + face_label(face, "selected") +
+            " about the neutral plane (the faces next to it cannot be "
+            "extended to meet it). Try a smaller angle, a neutral plane that "
+            "crosses the face, or draft before fillets and chamfers.");
+      }
+    }
+    mk.Build();
+    if (!mk.IsDone()) {
+      throw UserError(
+          "OCCT could not rebuild the part after the draft (the tilted faces "
+          "do not meet their neighbours). Try a smaller angle or draft before "
+          "fillets and chamfers.");
+    }
+    auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+    out->tags = propagate(mk, {&s}, out->shape);
+    // `Modified` misses the drafted faces (their images in the final shape
+    // come from a later wire correction); `ModifiedShape` follows it.
+    TopTools_IndexedMapOfShape present;
+    TopExp::MapShapes(out->shape, TopAbs_FACE, present);
+    TopExp::MapShapes(out->shape, TopAbs_EDGE, present);
+    for (TagMap::Iterator it(s.tags); it.More(); it.Next()) {
+      const TopoDS_Shape image = mk.ModifiedShape(it.Key());
+      if (!present.Contains(image)) {
+        continue;
+      }
+      add_tags(out->tags, image, it.Value());
+      if (image.ShapeType() == TopAbs_FACE) {
+        TopTools_IndexedMapOfShape face_edges;
+        TopExp::MapShapes(image, TopAbs_EDGE, face_edges);
+        for (int j = 1; j <= face_edges.Extent(); ++j) {
+          add_tags(out->tags, face_edges(j), it.Value());
+        }
+      }
+    }
+    if (tag.empty()) {
+      return out;
+    }
+    TopTools_IndexedMapOfShape drafted;
+    for (const TopoDS_Face &face : picked) {
+      drafted.Add(face);
+      for (TopTools_ListOfShape::Iterator c(mk.ConnectedFaces(face)); c.More();
+           c.Next()) {
+        drafted.Add(c.Value());
+      }
+    }
+    const std::vector<std::string> tags{std::string(tag)};
+    for (int i = 1; i <= drafted.Extent(); ++i) {
+      const TopoDS_Shape image = mk.ModifiedShape(drafted(i));
+      if (image.ShapeType() != TopAbs_FACE || !present.Contains(image)) {
+        continue;
+      }
+      add_tags(out->tags, image, tags);
+      TopTools_IndexedMapOfShape face_edges;
+      TopExp::MapShapes(image, TopAbs_EDGE, face_edges);
       for (int j = 1; j <= face_edges.Extent(); ++j) {
         add_tags(out->tags, face_edges(j), tags);
       }
