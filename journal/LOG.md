@@ -253,3 +253,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-17 T032 Paired benchmark inputs — done
 - Lowest eligible priority 9 ID. Split live isolation, scoring and reporting into T035 to verify prompt handling independently. No live sessions ran.
 - Both checks failed on the stub. Verified 15 unchanged prompts paired in corpus order and invalid input diagnostics. Gate green, 12/12 evals. Independent review found no issues. No workflow changes.
+
+## 2026-12-17 T033 ModelMania session scoring — done
+- Lowest eligible priority 9 ID. Split live isolation, baseline and reporting into T036 to verify scoring independently of both CLI adapters. No live sessions ran.
+- Two checks failed on the stub first. Verified default and explicit tolerances, validity and contextual errors. Gate green, 12/12 evals. Independent review found no issues. No workflow changes.
