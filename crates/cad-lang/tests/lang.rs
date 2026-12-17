@@ -234,8 +234,9 @@ fn parts_are_named_shapes_in_order() {
     let m = ok("w = 2\nplate = box(w, 2, 1)\nhole = cylinder(0.5, 1)\nplate = plate - hole");
     let names: Vec<&str> = m.parts.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["plate", "hole"]);
-    // `plate` holds its final value: 4 − π/4.
-    assert_close(OcctKernel.volume(&m.parts[0].1).unwrap(), 4.0 - PI * 0.25);
+    // `plate` holds its final value. The hole axis is the box corner edge (x = y = 0), so
+    // only the quadrant x, y ≥ 0 of the cylinder cuts: 4 − (π·0.5²·1)/4 = 4 − π/16.
+    assert_close(OcctKernel.volume(&m.parts[0].1).unwrap(), 4.0 - PI / 16.0);
 }
 
 // ---- errors ----------------------------------------------------------------------------
