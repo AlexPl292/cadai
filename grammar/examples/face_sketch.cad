@@ -1,0 +1,6 @@
+# Sketch on faces: a boss on the top face, a window in the +X face, a hole in the front face.
+# Face plane origin = global origin projected onto the face; on side faces local y = +Z.
+block = box(60, 40, 20)
+boss = block.pad(circle(8, at=[20, 20], plane=block.face(">Z")), 10)
+window = boss.pocket(polygon([[15, 5], [25, 5], [25, 12], [15, 12]], plane=boss.face(">X")), 8)
+result = window.pocket(circle(3, at=[10, 10], plane=window.face("<Y").plane()), through=true)

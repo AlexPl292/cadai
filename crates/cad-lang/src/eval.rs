@@ -1342,6 +1342,20 @@ impl<K: Kernel> Ev<'_, K> {
                 })
             }
             Op::Plane => {
+                if let Some((Value::Selection(sel, _), pos)) = a.slot(0) {
+                    if let Some((_, npos)) = a.slot(1) {
+                        return Err(err(
+                            *npos,
+                            "`plane` of a face takes no normal (a second positional argument \
+                             is the normal); the normal is the outward normal of the face. \
+                             To set the local x axis, write it as `x_dir=...`.",
+                            "Write `part.face(\">Z\").plane()` or \
+                             `part.face(\">Z\").plane(x_dir=Y)`; to flip the direction use a \
+                             plane on the opposite face.",
+                        ));
+                    }
+                    return face_plane(sel, *pos, "plane", a.opt_vec3(2)?).map(Value::Plane);
+                }
                 let origin = a.vec3(0)?;
                 let normal = a.vec3(1)?;
                 let x_dir = a.opt_vec3(2)?;
@@ -2037,6 +2051,77 @@ fn make_plane(
     })
 }
 
+/// Sketch plane of a selection of one planar face, used by `fname` (CadQuery `workplane()`
+/// defaults): normal = outward face normal; origin = the global origin projected onto the
+/// face plane; x axis = `x_dir` if given, else Z × normal, or X when the face is horizontal.
+fn face_plane(
+    sel: &Selection,
+    pos: Pos,
+    fname: &str,
+    x_dir: Option<[f64; 3]>,
+) -> Result<Plane, LangError> {
+    let pick_one = "Pick one planar face, e.g. `part.face(\">Z\")`, or narrow the selector \
+                    (`part.faces(\">X\")`, `type=\"plane\"`, `created_by=...`).";
+    if sel.entity != Entity::Face {
+        return Err(err(
+            pos,
+            format!(
+                "`{fname}` needs a face as sketch plane, but the selection has {}.",
+                sel.entity.plural()
+            ),
+            pick_one,
+        ));
+    }
+    if sel.items.len() != 1 {
+        return Err(err(
+            pos,
+            format!(
+                "`{fname}` needs exactly one face as sketch plane, but the selection has {}.",
+                describe_selection(sel)
+            ),
+            pick_one,
+        ));
+    }
+    let face = &sel.items[0];
+    let n = match (face.kind, face.normal) {
+        (cad_kernel::GeomKind::Plane, Some(n)) => n,
+        _ => {
+            return Err(err(
+                pos,
+                format!(
+                    "`{fname}` needs a planar face as sketch plane, but the selected face is a \
+                     {} face.",
+                    face.kind.name()
+                ),
+                pick_one,
+            ))
+        }
+    };
+    let d: f64 = (0..3).map(|i| face.center[i] * n[i]).sum();
+    let origin = n.map(|c| c * d);
+    let x = x_dir.unwrap_or({
+        let zx = [-n[1], n[0], 0.0];
+        if zx[0].hypot(zx[1]) < 1e-9 {
+            [1.0, 0.0, 0.0]
+        } else {
+            zx
+        }
+    });
+    make_plane(origin, n, Some(x)).map_err(|m| {
+        err(
+            pos,
+            format!("`{fname}` of the selected face: {m}"),
+            format!(
+                "The face normal is [{}, {}, {}]; give an x_dir perpendicular to it, or omit \
+                 x_dir.",
+                short(n[0]),
+                short(n[1]),
+                short(n[2])
+            ),
+        )
+    })
+}
+
 /// "3 edges [line (length 10) at (0, 0, 5), ...]" or "1 face [plane (area 1200) at
 /// (20, 15, 20)]", at most 6 listed.
 fn describe_selection(s: &Selection) -> String {
@@ -2107,7 +2192,10 @@ impl<S> Args<S> {
             Kind::Faces => "faces of the part like `part.faces(\">Z\")`",
             Kind::Points3 => "a 3D point like `[10, 5, 0]` or a list of them",
             Kind::Vec2 => "a 2D point like `[3, 4]`",
-            Kind::Plane => "a plane like `XY`, `XZ`, `YZ`, `XY.offset(5)` or `plane(...)`",
+            Kind::Plane => {
+                "a plane like `XY`, `XZ`, `YZ`, `XY.offset(5)`, `plane(...)` or a planar face \
+                 like `part.face(\">Z\")`"
+            }
             Kind::Profile => {
                 "a profile like `rect(10, 5)`, `circle(3)`, `polygon([[0, 0], [4, 0], [0, 3]])` \
                  or `polyline(...)`"
@@ -2305,6 +2393,7 @@ impl<S> Args<S> {
     fn plane(&self, i: usize) -> Result<Plane, LangError> {
         match self.slot(i) {
             Some((Value::Plane(p), _)) => Ok(*p),
+            Some((Value::Selection(sel, _), pos)) => face_plane(sel, *pos, self.b.names[0], None),
             Some((v, pos)) => Err(self.type_err(i, "a plane", v, *pos)),
             None => match self.b.params[i].default {
                 Default::Xy => Ok(PLANE_XY),

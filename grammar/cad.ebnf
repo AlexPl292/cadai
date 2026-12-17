@@ -52,6 +52,11 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal
      plane(origin=[0, 0, 0], normal=[0, 0, 1], [x_dir])   x_dir defaults to X (Y if normal = X)
        projected into the plane
+     Face plane: one planar face works wherever a plane is expected (CadQuery workplane()):
+       part.face(">Z").plane([x_dir=...])  or  plane(part.face(">Z"))  or  plane=part.face(">Z")
+       normal = outward face normal (pad grows out, pocket cuts in); origin = global origin
+       projected onto the face; x_dir defaults to Z × normal (X on top/bottom faces), so on a
+       side face local y = +Z. part.face(">X").offset(2) works too.
    Profiles (2D, points [x, y] in plane coordinates; plane=XY by default):
      rect(w, h, plane=XY, center=false)  [rectangle]   corner at the plane origin
      circle(r, at=[0, 0], plane=XY)      [disk]
