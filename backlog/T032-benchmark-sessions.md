@@ -1,7 +1,7 @@
 ---
 id: T032
-title: Run and report benchmark sessions
-status: ready
+title: Prepare paired benchmark sessions
+status: in-progress
 priority: 9
 depends: [T029]
 ---
@@ -10,11 +10,10 @@ depends: [T029]
 Measure agent performance on the T009 corpus.
 
 ## Acceptance criteria
-- Run each prompt in a fresh headless agent (claude -p with cadai MCP or Codex equivalent) and repeat with build123d as baseline. Hide references and eval solutions.
-- Use T029 references. Record T026 verdicts, turns and tokens. Use T012 criteria for the mount.
-- Store results in bench/results/<date>.json and summarize them in the journal.
-- Verify Plan prioritizes failing benchmark cases.
+- Produce cadai then build123d jobs for each task in order.txt order with only unchanged prompt.md as agent input.
+- Reject empty lists, duplicate or unsafe task names and missing or blank prompts with source diagnostics.
 
 ## Research
+T009 specifies order.txt instead of filesystem order. Use the trusted corpus with simple ASCII identifiers and keep T029 scoring files out of agent input. Split live isolation, 30 runs and reporting into T035 so the paired inputs can be checked independently.
 
 ## Result

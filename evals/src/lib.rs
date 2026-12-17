@@ -10,6 +10,23 @@ use serde_json::Value;
 
 pub mod mania_inputs;
 
+#[derive(Debug, PartialEq)]
+pub enum Backend {
+    Cadai,
+    Build123d,
+}
+
+#[derive(Debug)]
+pub struct Job {
+    pub task: String,
+    pub backend: Backend,
+    pub prompt: String,
+}
+
+pub fn benchmark_jobs(_root: &Path) -> Result<Vec<Job>, String> {
+    todo!()
+}
+
 /// Read a trusted benchmark reference, following at most one oracle link.
 pub fn load_reference(path: &Path) -> Result<SolidMeasurement, String> {
     fn read(path: &Path) -> Result<Value, String> {
