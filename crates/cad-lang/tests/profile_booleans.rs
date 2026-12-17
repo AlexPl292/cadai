@@ -253,3 +253,46 @@ fn failed_profile_operations_keep_nothing() {
     let e = err("a = rect(10, 10)\nb = a + circle(1, at=[30, 0])\nresult = extrude(b, 1)\n");
     assert_eq!(e.line, 2, "{e}");
 }
+
+/// Review check: `fillet2d` works on a profile with a hole. Analytic: rect 20 × 20 (400)
+/// minus the hole; a convex outer corner loses (1 − π/4)·r²; a corner of a square hole is
+/// concave for the material, so rounding it gives that area back to the material.
+#[test]
+fn fillet2d_of_a_profile_with_a_hole() {
+    assert_close(
+        area("", "(rect(20, 20) - circle(3, at=[10, 10])).fillet2d(1)"),
+        400.0 - 9.0 * PI - 4.0 * corner(1.0),
+    );
+    let holed = "h = rect(20, 20) - rect(6, 6, plane=plane([7, 7, 0], Z))\n";
+    assert_close(
+        area(holed, "h.fillet2d(1, at=[0, 0])"),
+        400.0 - 36.0 - corner(1.0),
+    );
+    assert_close(
+        area(holed, "h.fillet2d(1, at=[7, 7])"),
+        400.0 - 36.0 + corner(1.0),
+    );
+}
+
+/// Review check: a union of overlapping profiles on one plane drawn with opposite normals
+/// is one region. Analytic: area = 400 + 400 − overlap; the second rect's place on the −Z
+/// plane is read from its own bounding box (a placement fact, not the value under test).
+#[test]
+fn union_of_profiles_with_opposite_normals() {
+    let flipped = metrics("result = extrude(rect(20, 20, plane=plane([0, 10, 0], -Z)), 1)\n");
+    let bb = flipped.bbox;
+    let overlap_x = (20.0f64.min(bb.max[0]) - 0.0f64.max(bb.min[0])).max(0.0);
+    let overlap_y = (20.0f64.min(bb.max[1]) - 0.0f64.max(bb.min[1])).max(0.0);
+    let want = 800.0 - overlap_x * overlap_y;
+    assert!(
+        overlap_x * overlap_y > 0.0,
+        "test setup: the rects must overlap {bb:?}"
+    );
+    assert_close(
+        area(
+            "",
+            "rect(20, 20) + rect(20, 20, plane=plane([0, 10, 0], -Z))",
+        ),
+        want,
+    );
+}
