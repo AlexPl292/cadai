@@ -1,7 +1,7 @@
 ---
 id: T070
 title: Move, rotate and mirror profiles
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
