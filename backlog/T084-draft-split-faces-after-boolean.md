@@ -1,7 +1,7 @@
 ---
 id: T084
 title: Draft of a curved end face that a boolean split in two
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -32,7 +32,21 @@ ModelMania 2019 Phase 2.
 - No regression: the existing draft checks (T054, T079, T081) stay green.
 
 ## Research
-Filled in phase 2.
+- Cause: the split edge (x = ±35, y = 0) is a tangent line of the r30 tool face and the old
+  end plane. `boolean_shapes` runs `UnifySameDomain`, which merges the halves into a valid
+  solid, but rejects the merge: its volume check allowed 1e-9 relative, and the fixed-order
+  `BRepGProp` volume differs by 1.86e-7 between split and merged faces (5e-9 with eps 1e-9).
+  The result fell back to the unmerged General Fuse shape.
+- Raw OCCT confirms: draft of the 4 halves on the GF result fails; draft of the 2 merged
+  faces is valid (V 36190.6667).
+- Chosen: bound 1e-5 relative. The guard exists for T072: a merge that drops a face
+  (28804.8 instead of 29600.3, 2.7 %). 1e-5 is 50× the noise and far below that.
+- Rejected: unify the picked faces inside `draft` (leaves split faces for fillets and
+  selectors); Gauss-Kronrod volume with the tight bound (cost on every boolean).
 
 ## Result
-Filled when closing: what was built, numbers, known limits.
+- Built: boolean face merge accepted within 1e-5 relative volume (`shim.cpp`).
+- Reproducer: valid, 2 cones, V matches the build123d oracle 36190.66673741573 within 1e-6.
+- ModelMania 2019 Phase 2 dry run (`/tmp`, not committed) now works as written: 16270.0 mm³
+  (no official answer; the tool-drafted workaround gave 16269.8).
+- Known limit: a face merge that changes the volume by less than 1e-5 relative is accepted.

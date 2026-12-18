@@ -705,3 +705,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor, both confirmed. (1) A mixed flush and hull selection names only the flush junction: kept, written in Result as a known limit. (2) Hint wording was ambiguous ("2 × higher") and had no selector example: text fixed.
 - Slip: one `sed -i` on a scratch file in `/tmp` (denied, no change).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T084, T084 Draft of boolean-split end faces — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2019 Phase 2 (never modelled; no official answer) in `/tmp` (not committed), from the earlier Phase 1 model. R30 ends in plan by `body & extrude(plan)`: the 5° draft of the ends failed. The ends were split in two along the tangent line x = ±35, y = 0. Drafting the tool before the boolean worked → T084 (prio 3). Rest of Phase 2 (8° inner draft, 2 cbores, R2 fillets) had no engine trouble: 16270.0 mm³.
+- Cause: `UnifySameDomain` merged the halves validly, but the boolean rejected the merge. Its volume check allowed 1e-9 relative; integration noise between split and merged faces was 1.86e-7. Raw OCCT: draft fails on the unmerged result, works on the merged one.
+- Fix: bound 1e-5 relative (the T072 defect it guards was 2.7 %).
+- Checks 7e769c8: 2 language tests, build123d oracle 36190.66673741573 (`measure.py`; `.volume` agrees to 1e-8). Both failed first for the expected reason.
+- Review: no findings. Suggestion (not taken): Gauss-Kronrod volume with the tight bound; costs on every boolean.
+- Minor friction seen: `rect` has no `at=` (circle and slot have it); `.move` works. No task.
+- No spec text change. Gate green, 25/25 evals. No workflow change.
