@@ -4190,7 +4190,8 @@ impl<K: Kernel> Ev<'_, K> {
 const FULL_ROUND_NEEDS: &str = "`full_round` needs a planar face between two side faces that \
      are parallel planes facing away from each other (the top of a rib or wall), each \
      perpendicular to the face, or planes drafted by the same angle (at most 10°) about the \
-     face, with the face at least as long as its width";
+     face, with the face at least as long as its width; or a slot or window end: a face \
+     between two parallel planes facing each other, each perpendicular to the face";
 
 /// The largest side draft (degrees) that `full_round` takes. Moulding drafts are 0.5–10°;
 /// a steeper section is a wedge, not a drafted rib.
@@ -4224,6 +4225,9 @@ struct SidePair {
     span: [f64; 2],
     /// The face's other neighbours (its ends), all planar: the round ends at their planes.
     clips: Vec<FlatFace>,
+    /// The sides face each other (a slot or window end): the round lies in the void in
+    /// front of the face and adds material; the sides are parallel (`sin_draft` = 0).
+    concave: bool,
 }
 
 impl SidePair {
@@ -4234,7 +4238,8 @@ impl SidePair {
         self.width / 2.0 * (1.0 - s * s).sqrt() / (1.0 - s)
     }
 
-    /// Depth below the face where the round touches the side planes: R·(1 − sin α).
+    /// Distance from the face to where the round touches the side planes (below the face
+    /// for a rib, in front of it for a slot end): R·(1 − sin α).
     fn tangent_depth(&self) -> f64 {
         self.radius() * (1.0 - self.sin_draft)
     }
@@ -4274,7 +4279,8 @@ impl<K: Kernel> Ev<'_, K> {
             .collect();
         let degrees = |s: f64| s.clamp(-1.0, 1.0).asin().to_degrees();
         let mut best: Option<SidePair> = None;
-        let mut facing_each_other = false;
+        let mut slot: Option<SidePair> = None;
+        let mut drafted_slot: Option<f64> = None;
         let mut unequal: Option<(f64, f64)> = None;
         let mut steep: Option<f64> = None;
         for (i, &p) in flats.iter().enumerate() {
@@ -4287,6 +4293,18 @@ impl<K: Kernel> Ev<'_, K> {
                 if lp < 1e-9 || lq < 1e-9 || dot3(hp, hq) / (lp * lq) > -1.0 + 1e-9 {
                     continue;
                 }
+                let m = scale3(hp, 1.0 / lp);
+                // Where the side planes cross the face plane, along m from the face centre.
+                let at_p = (p.offset - dot3(p.normal, c)) / lp;
+                let at_q = (dot3(q.normal, c) - q.offset) / lq;
+                // Facing away: the face lies between the side planes. Facing each other
+                // (negative): a slot end, used only with sides perpendicular to the face.
+                let signed = at_p - at_q;
+                let concave = signed < -1e-9;
+                if concave && (sp.abs() > 1e-7 || sq.abs() > 1e-7) {
+                    drafted_slot = Some(degrees(sp).abs().max(degrees(sq).abs()));
+                    continue;
+                }
                 if (sp - sq).abs() > 1e-7 {
                     unequal = Some((degrees(sp), degrees(sq)));
                     continue;
@@ -4295,25 +4313,18 @@ impl<K: Kernel> Ev<'_, K> {
                     steep = Some(degrees(sp));
                     continue;
                 }
-                let m = scale3(hp, 1.0 / lp);
-                // Where the side planes cross the face plane, along m from the face centre.
-                let at_p = (p.offset - dot3(p.normal, c)) / lp;
-                let at_q = (dot3(q.normal, c) - q.offset) / lq;
-                // Facing away: the face lies between the side planes.
-                let width = at_p - at_q;
-                if width < -1e-9 {
-                    facing_each_other = true;
-                }
+                let width = signed.abs();
                 if width <= 1e-9 {
                     continue;
                 }
                 let t = unit3(cross3(n, m));
                 let span = k.extent(&profile, c, t)?;
-                if span[1] - span[0] < width * (1.0 - 1e-9) {
+                if !concave && span[1] - span[0] < width * (1.0 - 1e-9) {
                     continue;
                 }
-                if best.as_ref().is_none_or(|b| width < b.width) {
-                    best = Some(SidePair {
+                let found = if concave { &mut slot } else { &mut best };
+                if found.as_ref().is_none_or(|b| width < b.width) {
+                    *found = Some(SidePair {
                         normal: n,
                         side: p,
                         other: q,
@@ -4324,15 +4335,20 @@ impl<K: Kernel> Ev<'_, K> {
                         t,
                         span,
                         clips: Vec::new(),
+                        concave,
                     });
                 }
             }
         }
-        let Some(mut pair) = best else {
-            return Ok(Err(if facing_each_other {
-                "its parallel side faces face each other (a slot or pocket wall, not a rib); \
-                 `full_round` rounds a rib or wall top by removing material"
-                    .into()
+        let Some(mut pair) = best.or(slot) else {
+            return Ok(Err(if let Some(a) = drafted_slot {
+                format!(
+                    "its side faces face each other (a slot or pocket end) but lean by up to \
+                     {}° from the face normal; the round of a slot end needs parallel sides \
+                     perpendicular to the face, so round the end before any draft, or cut the \
+                     slot with parallel sides",
+                    short(a.abs())
+                )
             } else if let Some((a, b)) = unequal.filter(|(a, b)| (a + b).abs() < 1e-6) {
                 format!(
                     "the rib leans to one side: its side faces are parallel but tilted by {}° \
@@ -4371,7 +4387,8 @@ impl<K: Kernel> Ev<'_, K> {
                 short(width)
             )));
         }
-        // Deepest point of each side plane's faces below the face, along −n.
+        // Farthest point of each side plane's faces from the face: below it (along −n) for a
+        // rib, in front of it (along +n) for a slot end.
         let mut depth = [0.0f64; 2];
         for &g in &neighbours {
             let Some(f) = flat_face(&all[g]) else {
@@ -4393,8 +4410,9 @@ impl<K: Kernel> Ev<'_, K> {
             });
             match on {
                 Some(s) => {
-                    let below = -k.extent(&k.face_profile(part, g)?, c, n)?[0];
-                    depth[s] = depth[s].max(below);
+                    let ext = k.extent(&k.face_profile(part, g)?, c, n)?;
+                    let far = if pair.concave { ext[1] } else { -ext[0] };
+                    depth[s] = depth[s].max(far);
                 }
                 None => pair.clips.push(f),
             }
@@ -4402,6 +4420,17 @@ impl<K: Kernel> Ev<'_, K> {
         let r = pair.radius();
         let reach = pair.tangent_depth();
         let low = depth[0].min(depth[1]);
+        if pair.concave && low < reach * (1.0 - 1e-9) {
+            return Ok(Err(format!(
+                "it is a slot end, but the slot's side faces reach only {} in front of it, \
+                 less than the radius {} of the round (slot width {}); the slot must be at \
+                 least {} long past this end",
+                short(low),
+                short(r),
+                short(width),
+                short(reach)
+            )));
+        }
         if low < reach * (1.0 - 1e-9) {
             return Ok(Err(format!(
                 "its side faces reach only {} below it, less than {}, where the round (radius \
@@ -4781,7 +4810,8 @@ impl<K: Kernel> Ev<'_, K> {
     /// (w/2)·cos α / (1 − sin α) for sides drafted by α. Built as part − (S − C): S is the
     /// slab between the side planes from the face down to the tangent points, clipped by the
     /// planes of the face's other neighbours (its ends); C is the round's cylinder, tagged
-    /// with the statement name.
+    /// with the statement name. A slot end (sides facing each other) is built as
+    /// part + (S − C), with S in front of the face, in the slot.
     fn full_round(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let k = self.k;
         let part = a.shape(0)?;
@@ -4789,7 +4819,9 @@ impl<K: Kernel> Ev<'_, K> {
         self.same_part("full_round", &part, &src, faces_pos)?;
         let example = "Select the one face to replace, e.g. the top of a rib: \
                        `part.face(\">Z\").full_round()` or \
-                       `part.faces(\"#Y\", created_by=rib, min_x=10).full_round()`.";
+                       `part.faces(\"#Y\", created_by=rib, min_x=10).full_round()`; or the \
+                       end face of a slot with parallel sides: \
+                       `slotted.face(\"+X\", max_x=11).full_round()`.";
         if faces.items.len() != 1 {
             return Err(err(
                 faces_pos,
@@ -4836,11 +4868,14 @@ impl<K: Kernel> Ev<'_, K> {
             t,
             span,
             clips,
+            concave,
             ..
         } = pair;
         let c = face.center;
         let cos = (1.0 - sin * sin).sqrt();
-        let axis_point = add3(middle, scale3(n, -r));
+        // The axis is r below the face for a rib, r in front of it (in the slot) for a slot end.
+        let side = if concave { 1.0 } else { -1.0 };
+        let axis_point = add3(middle, scale3(n, side * r));
         let margin = width;
         let (lo, hi) = (span[0] - margin, span[1] + margin);
         let big = {
@@ -4856,7 +4891,8 @@ impl<K: Kernel> Ev<'_, K> {
                 x_dir: n,
                 normal: t,
             };
-            let (top, half, low, reach) = (r, width / 2.0, r * sin, r * cos);
+            // For a slot end the face is at x = −R and the tangent points at (0, ±R).
+            let (top, half, low, reach) = (-side * r, width / 2.0, r * sin, r * cos);
             let section = k.make_profile(
                 &section_plane,
                 [top, -half],
@@ -4911,7 +4947,11 @@ impl<K: Kernel> Ev<'_, K> {
             let disk = k.make_circle_profile(&cyl_plane, [0.0, 0.0], r)?;
             let cylinder = k.tagged(&k.extrude(&disk, scale3(t, hi - lo + 2.0))?, &self.stmt)?;
             let corners = k.difference(&slab, &cylinder)?;
-            k.difference(&part, &corners)
+            if concave {
+                k.union(&part, &corners)
+            } else {
+                k.difference(&part, &corners)
+            }
         })();
         let rounded = built.map_err(|e| {
             err(
@@ -4923,7 +4963,8 @@ impl<K: Kernel> Ev<'_, K> {
                     short(r)
                 ),
                 "Round the face before fillets and other features next to it, or build the \
-                 rib with its round directly (e.g. extrude a profile with an arc).",
+                 rib with its round directly (e.g. extrude a profile with an arc); for a slot \
+                 end, cut the slot with round ends (e.g. a `slot` profile).",
             )
         })?;
         self.not_split(

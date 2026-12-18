@@ -225,6 +225,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        the round is tangent to the face middle and both sides, R = (w/2)·cos a / (1 − sin a).
        The round ends at the face's other neighbour faces (ends, the plate under a sloped
        rib), which must be planar. A fillet of both top edges with radius w/2 fails: use this.
+       Slot or window end ("FULL ROUND" on a slot end): the end face between two parallel
+       faces that face each other (slot floor and roof, or its two walls), perpendicular to
+       it, becomes a half round of radius w/2 in the slot (adds material); the slot must
+       reach at least w/2 past the end: s.face("+X", max_x=11).full_round().
    Shell and holes (new faces get the statement name as tag):
      shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick inward; the selected
        faces are removed (open). Also part.faces(">Z").shell(2).
