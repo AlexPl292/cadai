@@ -1,7 +1,7 @@
 ---
 id: T078
 title: Fillet a pocket corner against a boss wall
-status: in-progress
+status: blocked
 priority: 3
 depends: []
 ---
@@ -76,3 +76,33 @@ Plan-phase notes:
   (the boss face above the pocket may share the surface; the wall is not a uv rectangle).
 
 ## Result
+Blocked: the fix budget is spent; the checks of 67a924a stay red at boss angles 0 and 270.
+
+What the attempt showed (implementation reverted):
+- Two kinds of wall. At angles 90 and 180 cadai's wall face comes from the pocket tool
+  (axis −Z, direct, FORWARD). At 0 and 270 it lies on the boss's own surface (axis +Z,
+  shared with the boss face above the pocket; at 0 merged with it into one face, u ∈ [0, 7.21]).
+- Retry that works for tool-made walls: on a fillet/chamfer failure, run a
+  `BRepTools_Modifier` with a `BRepTools_Modification` (`ReframedFaces`) over the
+  cylinder faces next to the picked edges. Each gets a new `Geom_CylindricalSurface` with
+  the same axis: a FORWARD face gets the mirrored frame (u' = umax − u, `YReverse`, face
+  and wires reversed), a REVERSED face a turned frame (u' = u − umin); origin moved to
+  vmax (v' = v − vmax); pcurves move by the same `gp_Trsf2d`. Tags follow
+  `ModifiedShape`. Result: angles 90 and 180 give 27581.05 (oracle), and the ModelMania
+  2013 Phase 1 model works as written (24825.3 mm³ vs official 24787.49).
+- Boss-surface walls (0, 270) still fail after the same retry, also when the boss face
+  above is reframed too. After reframing, the 270 wall has the same frame, u range,
+  v range and orientation as the working build123d wall (rot 90), and the wall edges are
+  the same lines and circles. The remaining difference is outside the wall (the boss face
+  above it, plane frames, wire order); not found.
+- No help on the failing shapes: `ChFi3d_Polynomial`/`QuasiAngular`, `SetParams`,
+  `BRepBuilderAPI_NurbsConvert`, clearing regularity flags, a whole-shape mirror.
+
+Next to try:
+- Split T078: part 1 = the reframe retry with checks at angles 90, 180 and the 2013
+  pocket shape (it fixes the real model); part 2 = boss-surface walls. The checks of this
+  task assert all four angles, so a split needs a decision on these committed checks.
+- For part 2: read OCCT `ChFi3d_Builder` sources (not installed locally) for the
+  "did not finish" cause; try reframing every face at the corner vertices, including the
+  planes; try rebuilding the wall as a separate face (not on the boss surface) by
+  cutting the pocket a second time with the tool alone.

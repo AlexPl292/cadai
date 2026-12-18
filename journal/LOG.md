@@ -630,3 +630,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 7 language tests, 4 failed first (no junction named, spec lacks it); oracle 23040.586874420685 (build123d), the no-false-alarm and smooth-edge checks pass by design. Columns counted with `awk`.
 - Review: 1 major, confirmed: the fixed "0.1 narrower" hint fails for r = 25 (needs 0.25) and r = 50. Red check 4fa9001, then the hint, spec and skill say 1% of the boss radius, at least 0.1.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T078, T078 Pocket corner fillet at a boss — blocked
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Every scorable Phase 1 year has had a dry run, so I re-ran the unfinished 2013 Phase 1 (`/tmp`, not committed). With T073 the pocket is one statement. The R1.5 red fillets failed at the two pocket corners at the left boss, at every radius (R0.2 too). With that boss built as `cylinder(10, 20).rotate(180)` all fillets worked: 24825.3 mm³ vs official 24787.49 (0.15 %) → T078 (prio 3).
+- Reproducer: a block + boss r10 with a pocket that ends at the boss. cadai fails at boss angles 0/90/180/270. Raw OCCT on build123d's shape works at 0/90 and fails at 180/270. Oracle 27581.0527 (analytic corner area, build123d agrees to 1e-9).
+- Checks 67a924a: 2 language tests (both corners, one corner; 4 angles each). Both failed first for the expected reason.
+- Cause found for one kind of wall: the fillet works only when the wall face is REVERSED on its surface. `ShapeCustom::DirectFaces` turns a working shape into a failing one. A `BRepTools_Modification` retry that reframes the cylinder faces next to the picked edges fixes angles 90 and 180, and the 2013 model works as written.
+- Not fixed: at angles 0 and 270 the wall lies on the boss's own surface. These still fail after the same reframe, although the wall then matches the working build123d wall in frame, uv ranges, orientation and edges. Fix cycles: edge faces, + vertex faces, cylinder reframe, + v shift. Probes: fillet shapes, `SetParams`, NURBS convert, regularity flags, mirror. Budget spent.
+- Result: implementation reverted, T078 blocked; cause and next steps are in the task Result.
+- Gate conflict: the kept test commit 67a924a leaves `scripts/gate.sh` red (the 2 T078 checks). The skill says to keep the test commit, and rule 4 says never commit red. They conflict for a blocked task with committed checks. I did not remove or ignore the checks (rule 3). The human must decide: (a) drop the checks with the blocked task, or (b) split T078 so that part 1 (the reframe retry, angles 90/180) gets its own checks.
+- Slip: one Bash call used `sed -i` on a scratch file in `/tmp`. The deny rule blocked it, and no file changed.
