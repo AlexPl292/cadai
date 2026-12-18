@@ -1558,30 +1558,24 @@ std::optional<gp_Dir> tangent_at(const TopoDS_Edge &edge,
   return gp_Dir(d);
 }
 
-} // namespace
+// A face at an open end of a chain of `edges` that holds none of them (the
+// wall a round of the chain must end against), with the end point.
+struct WallEnd {
+  TopoDS_Face face;
+  gp_Pnt point;
+};
 
-rust::Vec<double> end_walls(const Shape &s,
-                            rust::Slice<const std::size_t> edges) {
-  return guarded([&] {
-    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
-    for (std::size_t i : edges) {
-      if (i >= all.size()) {
-        throw UserError("edge index " + std::to_string(i) +
-                        " is out of range; the shape has " +
-                        std::to_string(all.size()) + " edges.");
-      }
-    }
-    TopTools_IndexedMapOfShape faces;
-    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+std::vector<WallEnd> wall_ends(const TopoDS_Shape &shape,
+                               const std::vector<TopoDS_Edge> &edges) {
     TopTools_IndexedDataMapOfShapeListOfShape edges_of_vertex;
-    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_EDGE,
+    TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_VERTEX, TopAbs_EDGE,
                                         edges_of_vertex);
     TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
-    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_FACE,
+    TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_VERTEX, TopAbs_FACE,
                                         faces_of_vertex);
     TopTools_MapOfShape picked;
-    for (std::size_t i : edges) {
-      picked.Add(all[i]);
+    for (const TopoDS_Edge &edge : edges) {
+      picked.Add(edge);
     }
     // A face holds a picked edge.
     auto holds_picked = [&](const TopoDS_Shape &face) {
@@ -1593,9 +1587,8 @@ rust::Vec<double> end_walls(const Shape &s,
       return false;
     };
     TopTools_MapOfShape seen;
-    rust::Vec<double> out;
-    for (std::size_t i : edges) {
-      const TopoDS_Edge &edge = all[i];
+    std::vector<WallEnd> out;
+    for (const TopoDS_Edge &edge : edges) {
       TopoDS_Vertex ends[2];
       TopExp::Vertices(edge, ends[0], ends[1]);
       for (const TopoDS_Vertex &vertex : ends) {
@@ -1633,12 +1626,36 @@ rust::Vec<double> end_walls(const Shape &s,
           if (holds_picked(face)) {
             continue;
           }
-          out.push_back(static_cast<double>(faces.FindIndex(face) - 1));
-          out.push_back(p.X());
-          out.push_back(p.Y());
-          out.push_back(p.Z());
+          out.push_back(WallEnd{TopoDS::Face(face), p});
         }
       }
+    }
+    return out;
+}
+
+} // namespace
+
+rust::Vec<double> end_walls(const Shape &s,
+                            rust::Slice<const std::size_t> edges) {
+  return guarded([&] {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    std::vector<TopoDS_Edge> picked;
+    for (std::size_t i : edges) {
+      if (i >= all.size()) {
+        throw UserError("edge index " + std::to_string(i) +
+                        " is out of range; the shape has " +
+                        std::to_string(all.size()) + " edges.");
+      }
+      picked.push_back(all[i]);
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+    rust::Vec<double> out;
+    for (const WallEnd &end : wall_ends(s.shape, picked)) {
+      out.push_back(static_cast<double>(faces.FindIndex(end.face) - 1));
+      out.push_back(end.point.X());
+      out.push_back(end.point.Y());
+      out.push_back(end.point.Z());
     }
     return out;
   });
@@ -2154,6 +2171,248 @@ std::unique_ptr<Shape> corner_fillet(const Shape &s,
   return out;
 }
 
+// The material side of the surface of a wall: a solid that holds the part of
+// `bounds` behind the wall, and the depth of a point behind the surface.
+struct MaterialSide {
+  TopoDS_Shape solid;
+  std::function<double(const gp_Pnt &)> depth;
+};
+
+// Material side of a planar or cylindrical `wall` inside `bounds`; none for
+// other surfaces.
+std::optional<MaterialSide> material_side(const TopoDS_Face &wall,
+                                          const Bnd_Box &bounds) {
+  BRepGProp_Face gf(wall);
+  double u1, u2, v1, v2;
+  gf.Bounds(u1, u2, v1, v2);
+  gp_Pnt at;
+  gp_Vec normal;
+  gf.Normal((u1 + u2) / 2, (v1 + v2) / 2, at, normal);
+  if (normal.Magnitude() <= 1e-12) {
+    return std::nullopt;
+  }
+  const gp_Dir out(normal);
+  double x0, y0, z0, x1, y1, z1;
+  bounds.Get(x0, y0, z0, x1, y1, z1);
+  const gp_Pnt lo(x0, y0, z0);
+  const gp_Pnt hi(x1, y1, z1);
+  const double size = 2.0 * lo.Distance(hi) + 1.0;
+  const gp_Pnt middle((lo.XYZ() + hi.XYZ()) / 2.0);
+  const BRepAdaptor_Surface surface(wall);
+  if (surface.GetType() == GeomAbs_Plane) {
+    const gp_Pln plane = surface.Plane();
+    const gp_Pnt origin = plane.Location();
+    // A box behind the plane, its top face on the plane, around `bounds`.
+    const gp_Dir z = out.Reversed();
+    const gp_Dir x = plane.Position().XDirection();
+    const gp_Dir y = z.Crossed(x);
+    const gp_Vec to_middle(origin, middle);
+    const gp_Pnt base = origin.Translated(gp_Vec(x) * (to_middle.Dot(gp_Vec(x)) - size))
+                            .Translated(gp_Vec(y) * (to_middle.Dot(gp_Vec(y)) - size));
+    BRepPrimAPI_MakeBox box(gp_Ax2(base, z, x), 2.0 * size, 2.0 * size, size);
+    return MaterialSide{box.Shape(), [origin, out](const gp_Pnt &p) {
+                          return -gp_Vec(origin, p).Dot(gp_Vec(out));
+                        }};
+  }
+  if (surface.GetType() == GeomAbs_Cylinder) {
+    const gp_Cylinder cylinder = surface.Cylinder();
+    const gp_Ax1 axis = cylinder.Axis();
+    const double r = cylinder.Radius();
+    const gp_Lin line(axis);
+    // The outward normal points away from the axis on a boss, toward it in a hole.
+    const gp_Vec radial(line.Location().Translated(
+                            gp_Vec(axis.Direction()) *
+                            gp_Vec(line.Location(), at).Dot(gp_Vec(axis.Direction()))),
+                        at);
+    const bool boss = radial.Dot(gp_Vec(out)) > 0.0;
+    const double along = gp_Vec(axis.Location(), middle).Dot(gp_Vec(axis.Direction()));
+    const gp_Pnt start =
+        axis.Location().Translated(gp_Vec(axis.Direction()) * (along - size));
+    TopoDS_Shape rod =
+        BRepPrimAPI_MakeCylinder(gp_Ax2(start, axis.Direction()), r, 2.0 * size).Shape();
+    if (!boss) {
+      const gp_Dir x = cylinder.Position().XDirection();
+      const gp_Dir y = cylinder.Position().YDirection();
+      const gp_Pnt corner =
+          start.Translated(gp_Vec(x) * -size).Translated(gp_Vec(y) * -size);
+      BRepPrimAPI_MakeBox box(gp_Ax2(corner, axis.Direction(), x), 2.0 * size,
+                              2.0 * size, 2.0 * size);
+      BRepAlgoAPI_Cut cut(box.Shape(), rod);
+      if (!cut.IsDone()) {
+        return std::nullopt;
+      }
+      rod = cut.Shape();
+    }
+    return MaterialSide{rod, [line, r, boss](const gp_Pnt &p) {
+                          const double d = line.Distance(p);
+                          return boss ? r - d : d - r;
+                        }};
+  }
+  return std::nullopt;
+}
+
+// Fillet of chains that end against a wall at an obtuse angle (a pocket rim
+// that runs into a hub inside the pocket), which BRepFilletAPI_MakeFillet
+// cannot round at any radius. The round is made on the part without the end
+// walls (BRepAlgoAPI_Defeaturing) and then cut off at each wall: behind the
+// wall's surface the part stays as it was. Returns null when the walls are
+// not planes or cylinders, a picked edge lies behind a wall, the walls'
+// removal changes the part outside their material side, or the result is not
+// one valid solid per solid of the part.
+std::unique_ptr<Shape> wall_fillet(const Shape &s,
+                                   const std::vector<TopoDS_Edge> &picked,
+                                   double r, rust::Str tag) {
+  const std::vector<WallEnd> ends = wall_ends(s.shape, picked);
+  if (ends.empty()) {
+    return nullptr;
+  }
+  Bnd_Box bounds;
+  BRepBndLib::Add(s.shape, bounds);
+  TopTools_IndexedMapOfShape walls;
+  std::vector<MaterialSide> sides;
+  for (const WallEnd &end : ends) {
+    if (walls.Contains(end.face)) {
+      continue;
+    }
+    walls.Add(end.face);
+    std::optional<MaterialSide> side = material_side(end.face, bounds);
+    if (!side) {
+      return nullptr;
+    }
+    sides.push_back(*side);
+  }
+  // The part behind a wall is restored from `s`, so a round there would be
+  // lost. A round reaches up to `r` from its edge: away from the wall ends,
+  // every picked edge must stay at least `r` in front of every wall surface.
+  const double near_end = 4.0 * r;
+  for (const TopoDS_Edge &edge : picked) {
+    const BRepAdaptor_Curve curve(edge);
+    const int samples = 64;
+    for (int i = 0; i <= samples; ++i) {
+      const gp_Pnt p = curve.Value(curve.FirstParameter() +
+                                   (curve.LastParameter() - curve.FirstParameter()) * i /
+                                       samples);
+      if (std::any_of(ends.begin(), ends.end(), [&](const WallEnd &end) {
+            return end.point.Distance(p) <= near_end;
+          })) {
+        continue;
+      }
+      for (const MaterialSide &side : sides) {
+        if (side.depth(p) > -r) {
+          return nullptr;
+        }
+      }
+    }
+  }
+  Shape keep{sides.front().solid, TagMap()};
+  for (std::size_t i = 1; i < sides.size(); ++i) {
+    keep = *boolean_shapes(keep, Shape{sides[i].solid, TagMap()}, 0);
+  }
+  const double tolerance = 1e-7 * std::max(1.0, std::abs(shape_volume(s.shape)));
+  // `open` differs from the part only behind the walls.
+  auto same_outside = [&](const Shape &open) {
+    for (const auto &[a, b] : {std::pair{&open, &s}, std::pair{&s, &open}}) {
+      const std::unique_ptr<Shape> added = boolean_shapes(*a, *b, 1);
+      if (std::abs(shape_volume(boolean_shapes(*added, keep, 1)->shape)) > tolerance) {
+        return false;
+      }
+    }
+    return true;
+  };
+  // `shape` without `faces`, or none when BRepAlgoAPI_Defeaturing cannot
+  // remove them all.
+  auto defeatured = [&](const Shape &shape,
+                        const TopTools_IndexedMapOfShape &faces) -> std::optional<Shape> {
+    if (faces.IsEmpty()) {
+      return std::nullopt;
+    }
+    BRepAlgoAPI_Defeaturing defeat;
+    defeat.SetShape(shape.shape);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      defeat.AddFaceToRemove(faces(i));
+    }
+    defeat.SetRunParallel(Standard_False);
+    defeat.SetToFillHistory(Standard_True);
+    defeat.Build();
+    if (!defeat.IsDone() || defeat.HasWarnings() ||
+        !BRepCheck_Analyzer(defeat.Shape()).IsValid()) {
+      return std::nullopt;
+    }
+    Shape open{defeat.Shape(), TagMap()};
+    open.tags = propagate(defeat, {&shape}, open.shape);
+    return open;
+  };
+  // The edges of `open` that hold the middle of a picked edge.
+  auto images = [&](const Shape &open) {
+    std::vector<TopoDS_Edge> found;
+    const std::vector<TopoDS_Edge> all = listed_edges(open.shape);
+    for (const TopoDS_Edge &edge : picked) {
+      const BRepAdaptor_Curve curve(edge);
+      const TopoDS_Vertex middle = BRepBuilderAPI_MakeVertex(
+          curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2.0));
+      for (const TopoDS_Edge &candidate : all) {
+        BRepExtrema_DistShapeShape dist(middle, candidate);
+        if (dist.IsDone() && dist.Value() <= 1e-6 &&
+            std::none_of(found.begin(), found.end(), [&](const TopoDS_Edge &e) {
+              return e.IsSame(candidate);
+            })) {
+          found.push_back(candidate);
+        }
+      }
+    }
+    return found;
+  };
+  // The round on `open`, cut off at the walls, with the part behind them.
+  auto rounded_on = [&](const Shape &open) -> std::unique_ptr<Shape> {
+    const std::vector<TopoDS_Edge> edges = images(open);
+    if (edges.size() < picked.size() || !same_outside(open)) {
+      return nullptr;
+    }
+    BRepFilletAPI_MakeFillet mk(open.shape);
+    for (const TopoDS_Edge &edge : edges) {
+      mk.Add(r, edge);
+    }
+    const std::unique_ptr<Shape> rounded =
+        finish_edge_feature(mk, open, edges, tag, "BRepFilletAPI_MakeFillet");
+    if (!BRepCheck_Analyzer(rounded->shape).IsValid()) {
+      return nullptr;
+    }
+    std::unique_ptr<Shape> out =
+        boolean_shapes(*boolean_shapes(*rounded, keep, 1), *boolean_shapes(s, keep, 2), 0);
+    if (!BRepCheck_Analyzer(out->shape).IsValid() ||
+        count(out->shape, TopAbs_SOLID) != count(s.shape, TopAbs_SOLID) ||
+        max_tolerance(out->shape) > r / 4.0) {
+      return nullptr;
+    }
+    return out;
+  };
+  // A part on which the picked edges run on through the walls: the walls
+  // removed, or the material behind them cut away and the hole that leaves
+  // removed (a simple feature where the walls may not be one, e.g. a tube that
+  // stands above the faces of the edges).
+  auto attempt = [&](const std::function<std::optional<Shape>()> &open)
+      -> std::unique_ptr<Shape> {
+    try {
+      if (std::optional<Shape> part = open()) {
+        return rounded_on(*part);
+      }
+    } catch (...) {
+    }
+    return nullptr;
+  };
+  if (std::unique_ptr<Shape> out = attempt([&] { return defeatured(s, walls); })) {
+    return out;
+  }
+  return attempt([&]() -> std::optional<Shape> {
+    const std::unique_ptr<Shape> drilled = boolean_shapes(s, keep, 1);
+    TopTools_IndexedMapOfShape holes;
+    for (const WallEnd &end : wall_ends(drilled->shape, images(*drilled))) {
+      holes.Add(end.face);
+    }
+    return defeatured(*drilled, holes);
+  });
+}
+
 } // namespace
 
 std::unique_ptr<Shape> edge_feature(const Shape &s,
@@ -2208,6 +2467,14 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     }
     if (corner) {
       return corner;
+    }
+    std::unique_ptr<Shape> walled;
+    try {
+      walled = wall_fillet(s, picked, size, tag);
+    } catch (...) {
+    }
+    if (walled) {
+      return walled;
     }
     if (failure) {
       std::rethrow_exception(failure);
