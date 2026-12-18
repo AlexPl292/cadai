@@ -130,8 +130,9 @@ fn tapered_face_is_an_error_that_names_the_face() {
 fn more_than_one_face_is_an_error_at_the_argument() {
     let e = err(&format!("{BOX}result = full_round(b, b.faces(\"#Z\"))\n"));
     assert_mentions_all(&e, &["one face", "4 faces"]);
-    // A method call sits at its method name: `faces` in column 26.
-    assert_eq!((e.line, e.col), (2, 26), "{e}");
+    // A positional argument sits at its first token (parser `Arg.pos`, as for `hole` and the
+    // `draft` angle): `b` of `b.faces` in column 24.
+    assert_eq!((e.line, e.col), (2, 24), "{e}");
 }
 
 #[test]
