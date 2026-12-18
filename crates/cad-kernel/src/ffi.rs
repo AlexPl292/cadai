@@ -128,6 +128,9 @@ pub(crate) mod bridge {
         fn edge_ends(s: &Shape, index: usize) -> Result<Vec<f64>>;
         /// Per edge of the `sub_shapes` edge list: 0 sharp, 1 seam, 2 smooth (G1).
         fn edge_joins(s: &Shape) -> Result<Vec<u8>>;
+        /// Per edge of the `sub_shapes` edge list: 1 convex, 2 concave, 0 other (seam,
+        /// smooth, free or unknown).
+        fn edge_concavity(s: &Shape) -> Result<Vec<u8>>;
         /// Vertices where two faces touch with the same normal without a smooth edge
         /// between them there: [x, y, z] per vertex.
         fn tangent_contacts(s: &Shape) -> Result<Vec<f64>>;

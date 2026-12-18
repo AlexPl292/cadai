@@ -234,6 +234,15 @@ pub enum EdgeJoin {
     Smooth,
 }
 
+/// How the two faces of a sharp edge meet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Concavity {
+    /// An outer corner: a fillet removes material.
+    Convex,
+    /// An inner corner: a fillet adds material.
+    Concave,
+}
+
 /// Operations a geometry kernel provides. Every constructive operation validates its result.
 ///
 /// Placement: a box has one corner at the origin; a cylinder and a cone stand on the plane
@@ -320,6 +329,11 @@ pub trait Kernel {
 
     /// How the faces meet along each edge, in the order of [`Kernel::edges`].
     fn edge_joins(&self, shape: &Self::Shape) -> Result<Vec<EdgeJoin>, KernelError>;
+
+    /// Whether each edge is convex (the solid's corner sticks out) or concave (an inner
+    /// corner), in the order of [`Kernel::edges`]; `None` for seams, smooth edges and edges
+    /// without an answer.
+    fn edge_concavity(&self, shape: &Self::Shape) -> Result<Vec<Option<Concavity>>, KernelError>;
 
     /// Vertices where two faces touch with the same normal and no smooth edge joins them
     /// there (a cylinder tangent to a plane face at one point). Fillets and offsets cannot
@@ -911,6 +925,19 @@ impl Kernel for OcctKernel {
                 1 => EdgeJoin::Seam,
                 2 => EdgeJoin::Smooth,
                 _ => EdgeJoin::Sharp,
+            })
+            .collect())
+    }
+
+    fn edge_concavity(&self, shape: &OcctShape) -> Result<Vec<Option<Concavity>>, KernelError> {
+        let raw = ffi::bridge::edge_concavity(shape.inner())
+            .map_err(|e| occt_err("edge_concavity".into(), e, ""))?;
+        Ok(raw
+            .into_iter()
+            .map(|c| match c {
+                1 => Some(Concavity::Convex),
+                2 => Some(Concavity::Concave),
+                _ => None,
             })
             .collect())
     }

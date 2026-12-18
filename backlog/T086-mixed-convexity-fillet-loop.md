@@ -1,7 +1,7 @@
 ---
 id: T086
 title: Fillet error splits a loop that mixes concave and convex edges
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---

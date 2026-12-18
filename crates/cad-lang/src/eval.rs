@@ -2230,6 +2230,40 @@ impl<K: Kernel> Ev<'_, K> {
                 if let Some(e) = self.overlapping_fillets(a.call, &head, &part, &sharp, op, size) {
                     return Err(e);
                 }
+                if let Some((concave, convex)) = mixed_convexity(k, &part, &sharp) {
+                    let idx: Vec<usize> = concave.iter().map(|&i| sharp.indices[i]).collect();
+                    if edge_feature(&idx).is_ok() {
+                        let pick = |list: &[usize]| Selection {
+                            entity: sharp.entity,
+                            indices: list.iter().map(|&i| sharp.indices[i]).collect(),
+                            items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
+                        };
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "`{fname}` in `{}` failed on {} edges: the selected edges run \
+                                 from concave edges (inner corners, e.g. a hub wall meeting an \
+                                 arm) into convex edges (outer corners, e.g. the hub wall ending \
+                                 at a cut), and one {fname} cannot change from concave to \
+                                 convex. The concave edges work as one selection: {}. Then the \
+                                 convex edges (not tried yet): {}.",
+                                self.stmt,
+                                sharp.indices.len(),
+                                describe_items(&pick(&concave), MAX_EDGE_PROBES, true),
+                                describe_items(&pick(&convex), MAX_EDGE_PROBES, true)
+                            ),
+                            format!(
+                                "Apply `{fname}` to the concave edges first: your selection \
+                                 minus the convex edges, in one statement, e.g. `a = (sel - \
+                                 part.edges(created_by=cut)).{fname}({s})` when the convex \
+                                 edges are the ones the cut made. Then apply `{fname}` to the \
+                                 convex edges of `a` in a second statement, e.g. \
+                                 `a.edges(created_by=hub) & a.edges(created_by=cut)`.",
+                                s = short(size)
+                            ),
+                        ));
+                    }
+                }
                 if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
                     let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
                         format!(
@@ -4851,6 +4885,46 @@ const MAX_EDGE_PROBES: usize = 200;
 /// At most this many narrow edge pairs (narrowest first) are tried as the cause of a failed
 /// fillet, each with up to three fillets.
 const MAX_GAP_PROBES: usize = 8;
+
+/// Positions in `sharp` of its concave and of its convex edges, when both kinds are selected
+/// and a concave edge shares an end point with a convex one (a loop that changes from inner
+/// to outer corner). `None` otherwise or when the kernel cannot tell.
+fn mixed_convexity<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    sharp: &Selection,
+) -> Option<(Vec<usize>, Vec<usize>)> {
+    let kinds = k.edge_concavity(part).ok()?;
+    let kind = |i: usize| kinds.get(sharp.indices[i]).copied().flatten();
+    let (concave, convex): (Vec<usize>, Vec<usize>) = (0..sharp.indices.len())
+        .filter(|&i| kind(i).is_some())
+        .partition(|&i| kind(i) == Some(cad_kernel::Concavity::Concave));
+    if concave.is_empty() || convex.is_empty() {
+        return None;
+    }
+    let ends = |i: usize| {
+        k.edge_ends(part, sharp.indices[i])
+            .ok()
+            .map(|[a, b]| [a.point, b.point])
+    };
+    let concave_ends: Vec<[[f64; 3]; 2]> =
+        concave.iter().map(|&i| ends(i)).collect::<Option<_>>()?;
+    let convex_ends: Vec<[[f64; 3]; 2]> = convex.iter().map(|&i| ends(i)).collect::<Option<_>>()?;
+    let scale = concave_ends
+        .iter()
+        .chain(&convex_ends)
+        .flatten()
+        .flatten()
+        .fold(1.0_f64, |m, c| m.max(c.abs()));
+    let tol = 1e-6 * scale;
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    let meet = concave_ends.iter().any(|a| {
+        convex_ends
+            .iter()
+            .any(|b| a.iter().any(|p| b.iter().any(|q| near(p, q))))
+    });
+    meet.then_some((concave, convex))
+}
 
 /// Group id of each edge, given its two end points: edges that share an end point
 /// (within 1e-6 of the coordinate scale), directly or through other edges, get one id.

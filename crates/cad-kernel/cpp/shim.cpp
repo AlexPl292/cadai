@@ -1083,6 +1083,35 @@ rust::Vec<std::uint8_t> edge_joins(const Shape &s) {
   });
 }
 
+rust::Vec<std::uint8_t> edge_concavity(const Shape &s) {
+  return guarded([&] {
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    rust::Vec<std::uint8_t> out;
+    for (const TopoDS_Edge &edge : listed_edges(s.shape)) {
+      std::uint8_t kind = 0;
+      const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
+      if (fs != nullptr && fs->Extent() == 2 && !BRep_Tool::Degenerated(edge)) {
+        try {
+          const ChFiDS_TypeOfConcavity type = ChFi3d::DefineConnectType(
+              edge, TopoDS::Face(fs->First()), TopoDS::Face(fs->Last()), 1e-6,
+              Standard_True);
+          if (type == ChFiDS_Convex) {
+            kind = 1;
+          } else if (type == ChFiDS_Concave) {
+            kind = 2;
+          }
+        } catch (const Standard_Failure &) {
+          // No answer for this edge: other.
+        }
+      }
+      out.push_back(kind);
+    }
+    return out;
+  });
+}
+
 rust::Vec<double> tangent_contacts(const Shape &s) {
   return guarded([&] {
     TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
