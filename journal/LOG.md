@@ -927,3 +927,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slips: a `sed -i` status flip (denied; redone with the edit tool); a long background quadrature run, replaced by a 1D formula.
 - No spec change (error text only). Gate green, 25/25 evals.
 - No workflow change: Research found the false premise before the checks, as intended.
+
+## 2026-12-18 Owner decision: speaker skeleton layout
+- The owner delegated the skeleton post layout. `prompt.md` now specifies it (plate 3 mm, posts Ø16 at (0,−35), (0,15), (±17,−10), screw holes through posts, no hearts). New T106 (priority 1): skeleton reference volume from the build123d oracle; the v3 value 67.3 cm³ stays informational.
