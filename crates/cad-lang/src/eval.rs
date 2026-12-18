@@ -2099,42 +2099,109 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ));
                 }
-                let alone: Vec<usize> = (0..sharp.indices.len())
+                let failing: Vec<usize> = (0..sharp.indices.len())
                     .filter(|&i| edge_feature(&sharp.indices[i..=i]).is_err())
                     .collect();
+                // An edge that fails alone may work with the selected edges it meets (a
+                // fillet that cannot end on it, but runs on through it). Such an edge is
+                // not a culprit.
+                let mut alone = Vec::new();
+                let mut with_neighbours = Vec::new();
+                if !failing.is_empty() {
+                    // Without end points every edge is its own group: the culprits are then
+                    // the edges that fail alone.
+                    let group = sharp
+                        .indices
+                        .iter()
+                        .map(|&i| k.edge_ends(&part, i).map(|[a, b]| [a.point, b.point]))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map(|ends| connected_groups(&ends))
+                        .unwrap_or_else(|_| (0..sharp.indices.len()).collect());
+                    let mut group_works = std::collections::HashMap::new();
+                    for &f in &failing {
+                        let members: Vec<usize> = (0..sharp.indices.len())
+                            .filter(|&i| group[i] == group[f])
+                            .collect();
+                        if members.len() == 1 {
+                            alone.push(f);
+                            continue;
+                        }
+                        let whole = *group_works.entry(group[f]).or_insert_with(|| {
+                            let idx: Vec<usize> =
+                                members.iter().map(|&i| sharp.indices[i]).collect();
+                            edge_feature(&idx).is_ok()
+                        });
+                        let works = whole || {
+                            let idx: Vec<usize> = members
+                                .iter()
+                                .filter(|&&i| i == f || !failing.contains(&i))
+                                .map(|&i| sharp.indices[i])
+                                .collect();
+                            // Equal to the whole group (already failed) when f is its only
+                            // failing edge.
+                            idx.len() > 1 && idx.len() < members.len() && edge_feature(&idx).is_ok()
+                        };
+                        if works {
+                            with_neighbours.push(f);
+                        } else {
+                            alone.push(f);
+                        }
+                    }
+                }
+                let pick = |list: &[usize]| Selection {
+                    entity: sharp.entity,
+                    indices: list.iter().map(|&i| sharp.indices[i]).collect(),
+                    items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
+                };
+                let needs = if with_neighbours.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " These fail alone but work together with the selected edges they \
+                         meet; keep them in one selection: {}.",
+                        describe_items(&pick(&with_neighbours), MAX_EDGE_PROBES, true)
+                    )
+                };
                 if alone.is_empty() {
+                    let works = if with_neighbours.is_empty() {
+                        "works alone"
+                    } else {
+                        "works alone or with the selected edges it meets"
+                    };
                     return Err(err(
                         a.call,
                         format!(
-                            "{head}: {e} Every edge works alone with {size_name} {}; the \
-                             edges fail only together (where they meet).",
+                            "{head}: {e} Every edge {works} with {size_name} {}; the edges \
+                             fail only all together.{needs}",
                             short(size)
                         ),
                         format!(
                             "Apply `{fname}` to the edges in groups, one statement each, e.g. first \
-                             `part.edges(created_by=boss)`, then the rest of the result."
+                             `part.edges(created_by=boss)`, then the rest of the result. Keep \
+                             edges that meet in a closed loop (a pocket rim) in one group."
                         ),
                     ));
                 }
-                let bad = Selection {
-                    entity: sharp.entity,
-                    indices: alone.iter().map(|&i| sharp.indices[i]).collect(),
-                    items: alone.iter().map(|&i| sharp.items[i].clone()).collect(),
+                let others = if with_neighbours.is_empty() {
+                    "The other edges work alone."
+                } else {
+                    "The other edges work alone or with the selected edges they meet."
                 };
                 Err(err(
                     a.call,
                     format!(
-                        "`{fname}` in `{}` failed on {} edges. Tried alone, these fail with \
-                         {size_name} {}: {}. The other edges work alone.",
+                        "`{fname}` in `{}` failed on {} edges. Tried alone and with the \
+                         selected edges they meet, these fail with {size_name} {}: {}. \
+                         {others}{needs}",
                         self.stmt,
                         sharp.indices.len(),
                         short(size),
-                        describe_items(&bad, MAX_EDGE_PROBES, true)
+                        describe_items(&pick(&alone), MAX_EDGE_PROBES, true)
                     ),
                     format!(
-                        "Leave these edges out (narrow the selector with `min_x=`... or \
-                         `created_by=`), {fname} the rest first, then these with a smaller \
-                         {size_name}."
+                        "Leave the failing edges out (narrow the selector with `min_x=`... or \
+                         `created_by=`), {fname} the rest first, then the failing ones with a \
+                         smaller {size_name}."
                     ),
                 ))
             }
@@ -4305,6 +4372,36 @@ fn face_plane(
 
 /// Most edges that a failed fillet or chamfer tries one by one to find the edges that fail.
 const MAX_EDGE_PROBES: usize = 200;
+
+/// Group id of each edge, given its two end points: edges that share an end point
+/// (within 1e-6 of the coordinate scale), directly or through other edges, get one id.
+fn connected_groups(ends: &[[[f64; 3]; 2]]) -> Vec<usize> {
+    let scale = ends
+        .iter()
+        .flatten()
+        .flatten()
+        .fold(1.0_f64, |m, c| m.max(c.abs()));
+    let tol = 1e-6 * scale;
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    let mut group: Vec<usize> = (0..ends.len()).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    for i in 0..ends.len() {
+        for j in 0..i {
+            let meet = ends[i].iter().any(|p| ends[j].iter().any(|q| near(p, q)));
+            if meet {
+                let (a, b) = (root(&mut group, i), root(&mut group, j));
+                group[a] = b;
+            }
+        }
+    }
+    (0..ends.len()).map(|i| root(&mut group, i)).collect()
+}
 
 /// The edges of `s` with a corner: seams and smooth (tangent) edges left out.
 fn sharp_edges(s: &Selection, joins: &[EdgeJoin]) -> Selection {
