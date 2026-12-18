@@ -824,3 +824,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - First implementation broke 2 T088 checks (ledge at the edge end measured as a side width; thin-plate text). Fixed in code (inner points; message keeps "fail with radius"); checks unchanged.
 - Review: 3 minor. Fixed: spec paragraph missing; hint said "taller boss" for plates. Kept as limit (in Result): repeated single-edge probes on the error path.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 Plan T095, T095 No silent broken solid from a fillet over a shallow boss junction — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2007 Phase 1 (offset link, never modelled; no material, no answer) in `/tmp` (not committed): Ø80 hub along X, 20 thick web, Ø50 boss along Y, R50 side flares, R4 red fillets.
+  - R50 flares: both edges together fail, each alone works; the "groups" hint worked.
+  - R4 on everything: the exact R200/boss tangency gave the T077 hint (1% narrower). With that change the fillet returned "valid", but the y-halves of the symmetric part differed by 18758 mm³. cadai's volume was 420077, and the same solid after a STEP round-trip measured 421017. A reduced web + boss case was 3% off, and the second statement at radius 24 gave −2.4e9 → T095 (prio 2, broken constitution rule).
+- Research: the broken outputs have edge tolerances of about the radius (ratio 0.97 to 1e8). Fillets in the suite have a ratio of at most 0.045. Rejected: BOPAlgo_ArgumentAnalyzer (cost), STEP round-trip in the engine (I/O; used as the test oracle). Also found: OCCT raises the tolerances of the input's shared sub-shapes.
+- Built: the kernel rejects fillet output with a tolerance above radius / 4, and the existing diagnosis then runs. The mixed-convexity error names the junction points.
+- Checks a45ac5d: 4 tests, oracle `shallow_junction_body.py` (V_body), analytic edge lengths for the estimate. 2 failed first for the expected reason; the way-out and no-alarm checks pass by design.
+- Review: 1 minor, confirmed. Reproducer 2 gets the sliver error with a "cut wall" hint, but the sliver comes from the first fillet → T096 (prio 4).
+- Slip: a Bash call used a Python one-liner to edit a scratch file (denied); redone with the edit tool.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.

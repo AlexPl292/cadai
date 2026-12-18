@@ -1,7 +1,7 @@
 ---
 id: T095
 title: No silent broken solid from a fillet over a shallow boss junction
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -92,4 +92,13 @@ Leads from the dry run:
   check should not depend on file I/O.
 
 ## Result
-Filled when closing.
+- Kernel: a fillet output whose largest edge/vertex tolerance exceeds radius / 4 is
+  rejected (corner fallback, then a clear error), like an output that fails BRepCheck.
+- cad-lang: the mixed-convexity error names the points where concave and convex edges meet.
+- Reproducer 1: error at `fillet` (5:13) naming the junctions (112.2228, ±10, 123.7595) and
+  (115.414, ±10, 75.4242); hint: concave edges first. Following it: 264164, within 0.02% of
+  the estimate 264112.07, equal to the STEP round-trip. Reproducer 2: error, no longer
+  "valid" with volume −2.4e9. Full ModelMania 2007 model: the same concave-first error.
+- Spec: one paragraph in the fillet section.
+- Known limits: chamfers are not checked (no data). Reproducer 2 gets the sliver-face error,
+  whose hint speaks of a cut wall although the sliver comes from the first fillet → T096.
