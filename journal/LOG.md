@@ -930,3 +930,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-18 Owner decision: speaker skeleton layout
 - The owner delegated the skeleton post layout. `prompt.md` now specifies it (plate 3 mm, posts Ø16 at (0,−35), (0,15), (±17,−10), screw holes through posts, no hearts). New T106 (priority 1): skeleton reference volume from the build123d oracle; the v3 value 67.3 cm³ stays informational.
+
+## 2026-12-18 T105 A round that ends against an obtuse wall works — done
+- Selection: T105 `ready`, priority 3 (T104 (5) the only other ready task). Gate green at start. T106 (priority 1) arrived from another session (1aff766) after selection; it is next.
+- Research: Defeaturing the end walls works for Reproducer A, but for B it returns the input with warnings (hub faces in the pockets and the tube faces above the cone lie on one cylinder). Drilling the walls' material side out alone rounds B only up to R0.88. Drilling out and then defeaturing the hole walls works. Limit: a pocket side that lies wholly inside the hub has no face without the hub.
+- test-fix 9d987df: the T103 checks `round_ending_against_the_hub_wall_names_the_wall` and `channel_rims_on_a_conical_top_name_the_tube_wall` asserted an error on Reproducers A and B. T105's criteria require both to give valid solids, so these checks are provably wrong for T105. New inputs keep their intent (the error names the wall, the end points, the way out; no "smaller radius"): a conical hub r 13 → 11 (at z = 12 it is R11, so the end points (1.25, ±10.928746, 12) stay; type "cone" instead of "cylinder"), and a cylinder hub R11 in a rounded rectangle pocket whose side x = −2 lies inside the hub (several edges). Both fail on the base with the T103 diagnosis.
+- Checks d3b1f19: 3 tests; A x = 18 / 16 against build123d (67365.26335327876 / 67760.60142134801; quadrature cross-check 1.5e-11 / 1.2e-12), B valid and below p. All 3 red first.
+- Built: kernel fallback `wall_fillet`: (F − H) ∪ (s ∩ H), H = material sides of plane/cylinder end walls. B: 19366 < p 19420.
+- Review: 1 major, 1 minor, both confirmed. (1) A second picked edge partly behind the hub lost part of its round and returned success → review check 37cf2ae (red first, analytic 67130.68 vs 67132.97); fixed by a sampled guard (edges stay ≥ r in front of the walls away from the ends). (2) test-fix proof in the journal → this entry.
+- Follow-up: T107 (prio 4) cone walls (drafted hubs).
+- No spec change. Gate green, 25/25 evals.
+- No workflow change: the probes in Research found the failing defeaturing before the checks, as intended.

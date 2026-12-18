@@ -1,7 +1,7 @@
 ---
 id: T105
 title: A round that ends against an obtuse wall works
-status: in-progress
+status: done
 priority: 3
 depends: [T103]
 ---
@@ -62,3 +62,18 @@ This iteration (probes in the shim, `/tmp`):
 - Oracle x = 16: build123d 67760.60142134801; scipy quadrature 67760.60142126672 (1.2e-12).
 
 ## Result
+- Built: kernel fallback `wall_fillet` (after `corner_fillet` in `edge_feature`). H = the
+  material sides of the end walls (planes, cylinders). The part without the walls is
+  Defeaturing of the walls, else s − H with the hole walls defeatured. Result
+  (F − H) ∪ (s ∩ H); guards: picked edges stay ≥ r in front of the walls (64 samples, ends
+  ± 4r skipped), D = s outside H, valid, same solid count, tolerance ≤ r/4.
+- Reproducer A: x = 18 → 67365.2634, x = 16 → 67760.6014 (oracle, 1e-6). Reproducer B:
+  valid, 1 solid, 19366 < p 19420.
+- Checks: test-fix 9d987df (T103 inputs), d3b1f19 (3 checks, all red first), review check
+  37cf2ae (red first: 67132.97 vs analytic 67130.68).
+- Review: 1 major (an edge partly behind the wall lost part of its round and returned
+  success), fixed by the sampled guard; 1 minor (test-fix proof in the journal), done.
+- Limits: cone and other wall surfaces are not handled (→ T107). A picked edge that runs
+  behind a wall makes the whole fillet fail with OCCT's generic error. A pocket side that
+  lies wholly inside the hub cannot be rebuilt (T103 diagnosis stays). A failing fillet with
+  end walls now costs extra booleans per try of the T103 bisection.
