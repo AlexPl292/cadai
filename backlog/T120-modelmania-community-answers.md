@@ -41,8 +41,9 @@ Approach:
   digits, `alt_values` = the others. The scorer passes if the measurement is within the
   tolerance of any of them. Rejected: a wider tolerance (it would also widen the official
   scoring rule and hide which values the sources gave).
-- Scorer answer choice per phase: a mass in g if the year has a density, else a volume in mm³.
+- Scorer answer choice per phase: a mass in g if the phase has one, else a volume in mm³.
   It compares the report's `mass_g` or `volume_mm3`. Official years keep the mass choice.
+  (Rejected: "mass only if the year has a density": the old scorer fixtures have no material.)
 - Session report: `volume_mm3` is recorded even if the year has no density (2000–2007);
   a missing density is an error only for a phase whose answer is a mass.
 - Result rows get `tier: [phase1, phase2]` (`null` for an unscored phase); each side of the

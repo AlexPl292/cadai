@@ -1,7 +1,7 @@
 # Model Mania 2015
 
 Official SOLIDWORKS Model Mania 2015 drawings. Fetch them with `scripts/fetch-modelmania.sh 2015`.
-Dimensions are in millimetres. Material: AISI 1020.
+Dimensions are in millimetres. Material: AISI 1020 (SOLIDWORKS library density 7900 kg/m^3).
 Both sheets carry the title block "MODEL MANIA 2014"; they are the 2015 part.
 
 ## Phase 1

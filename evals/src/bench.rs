@@ -650,12 +650,21 @@ impl Config {
             }
             let mut result =
                 json!({"valid": false, "mass_g": null, "volume_mm3": null, "source": null});
+            // A volume answer needs no density (years without material), but mm drawings:
+            // the measured volume is in mm³.
+            let volume_only = row["units"]["length"] == "mm"
+                && mania_inputs::answer(row, phase).is_ok_and(|a| a["quantity"] != "mass");
             if !session.timed_out {
                 match (self.measure(dir, &format!("{phase}.{ext}")), &density) {
                     (Ok((valid, measured, source)), Ok(density)) => {
                         result["source"] = json!(source);
                         result["volume_mm3"] = json!(measured.volume);
                         result["mass_g"] = json!(measured.volume * density);
+                        result["valid"] = json!(valid);
+                    }
+                    (Ok((valid, measured, source)), Err(_)) if volume_only => {
+                        result["source"] = json!(source);
+                        result["volume_mm3"] = json!(measured.volume);
                         result["valid"] = json!(valid);
                     }
                     (Ok((_, _, source)), Err(e)) => {

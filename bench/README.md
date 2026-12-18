@@ -13,6 +13,7 @@ Tasks:
 Live runs: `scripts/bench.sh [--suite tasks|modelmania|all] [--limit N]` (autopilot calls it between iterations).
 - Every session runs in a fresh temp dir with only its input. The host measures the saved model, scores it and publishes `results/<date>.json` (task rows) and `results/modelmania-<date>.json`, then commits only `results/`.
 - ModelMania runs every year with a scored phase: `status: complete` or `benchmark_ready.phaseN`. An unscored phase is `null` in the report and in `passed`, and the summary counts it out (`phase1 a/n1, phase2 b/n2`).
+  A phase scores its mass answer, or its volume answer if it has no mass (years without material). Each year row has `tier` per phase (`official` | `community` | `null`); `summary_by_tier` counts each tier apart.
 - `--limit N` caps the sessions; limited runs rotate through the units (one task or year, both backends) with `results/cursor.json`, so one file holds only that run's units. Read several recent files for full coverage.
 - `BENCH_AGENT=claude|codex|fake`; tests use `fake` (`scripts/bench-fake-agent.sh`).
 

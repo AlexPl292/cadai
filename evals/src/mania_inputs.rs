@@ -35,19 +35,62 @@ pub fn score_session(year: &Value, report: &Value) -> Result<[bool; 2], String> 
     ])
 }
 
-fn score_phase_of(year: &Value, report: &Value, phase: &str) -> Result<bool, String> {
+pub const TIERS: [&str; 2] = ["official", "community"];
+
+fn context(year: &Value, phase: &str) -> Result<String, String> {
     let id = year["year"]
         .as_u64()
         .ok_or("supply a numeric manifest year")?;
-    let context = format!("ModelMania {id} {phase}");
-    let answer = year["answers"][phase]
-        .as_array()
-        .and_then(|entries| {
-            entries
-                .iter()
-                .find(|a| a["quantity"] == "mass" && a["unit"] == "g")
+    Ok(format!("ModelMania {id} {phase}"))
+}
+
+/// The answer a phase is scored against: a mass in grams if the phase has one, else a
+/// volume in mm³ (years without material).
+pub fn answer<'a>(year: &'a Value, phase: &str) -> Result<&'a Value, String> {
+    let entries = year["answers"][phase].as_array();
+    let find = |quantity: &str, unit: &str| {
+        entries.and_then(|e| {
+            e.iter()
+                .find(|a| a["quantity"] == quantity && a["unit"] == unit)
         })
-        .ok_or_else(|| format!("{context}: supply an official mass in grams"))?;
+    };
+    find("mass", "g")
+        .or_else(|| find("volume", "mm^3"))
+        .ok_or_else(|| {
+            let context = context(year, phase).unwrap_or_else(|e| e);
+            format!("{context}: supply a mass answer in g or a volume answer in mm^3")
+        })
+}
+
+/// Tier of the scored answer of a phase: `official` (also when the entry has no `tier`) or
+/// `community`. `None` for an unscored phase.
+pub fn tier(year: &Value, phase: &str) -> Result<Option<&'static str>, String> {
+    if !scored(year, phase) {
+        return Ok(None);
+    }
+    let answer = answer(year, phase)?;
+    let name = answer.get("tier").map_or(Some("official"), Value::as_str);
+    TIERS
+        .into_iter()
+        .find(|t| Some(*t) == name)
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "{}: supply tier \"official\" or \"community\", got {}",
+                context(year, phase).unwrap_or_else(|e| e),
+                answer["tier"]
+            )
+        })
+}
+
+fn score_phase_of(year: &Value, report: &Value, phase: &str) -> Result<bool, String> {
+    let context = context(year, phase)?;
+    let answer = answer(year, phase)?;
+    let field = if answer["quantity"] == "mass" {
+        "mass_g"
+    } else {
+        "volume_mm3"
+    };
     let tolerance = answer
         .get("tolerance")
         .map(|v| {
@@ -64,16 +107,29 @@ fn score_phase_of(year: &Value, report: &Value, phase: &str) -> Result<bool, Str
         .as_bool()
         .ok_or_else(|| format!("{context}: supply boolean valid"))?;
     // A failed session has no measurement: the phase fails.
-    if !valid && report[phase]["mass_g"].is_null() {
+    if !valid && report[phase][field].is_null() {
         return Ok(false);
     }
-    crate::score_phase(
-        valid,
-        number(&report[phase], "mass_g")?,
-        number(answer, "value")?,
-        tolerance,
-    )
-    .map_err(|error| format!("{context}: {error}"))
+    let measured = number(&report[phase], field)?;
+    // Sources that differ slightly each give a value; the phase passes on any of them.
+    let mut values = vec![number(answer, "value")?];
+    if let Some(alts) = answer.get("alt_values") {
+        let alts = alts
+            .as_array()
+            .ok_or_else(|| format!("{context}: supply alt_values as a list of numbers"))?;
+        for alt in alts {
+            values.push(
+                alt.as_f64()
+                    .ok_or_else(|| format!("{context}: supply numeric alt_values, got {alt}"))?,
+            );
+        }
+    }
+    let mut passed = false;
+    for value in values {
+        passed |= crate::score_phase(valid, measured, value, tolerance)
+            .map_err(|error| format!("{context}: {error}"))?;
+    }
+    Ok(passed)
 }
 
 pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
@@ -108,6 +164,8 @@ pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String>
     let mut years = serde_json::Map::new();
     let mut counts = [0usize; 2];
     let mut totals = [0usize; 2];
+    let mut tier_counts = [[0usize; 2]; TIERS.len()];
+    let mut tier_totals = [[0usize; 2]; TIERS.len()];
     for row in rows.iter().filter(|row| runnable(row)) {
         let id = row["year"].as_u64().ok_or("check runnable year number")?;
         if years.contains_key(&id.to_string()) {
@@ -124,16 +182,22 @@ pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String>
             }
         }
         let passed = score_year(row, &report)?;
-        for ((count, total), pass) in counts.iter_mut().zip(&mut totals).zip(passed) {
+        let tiers = [tier(row, PHASES[0])?, tier(row, PHASES[1])?];
+        for (i, pass) in passed.into_iter().enumerate() {
             if let Some(pass) = pass {
-                *count += usize::from(pass);
-                *total += 1;
+                counts[i] += usize::from(pass);
+                totals[i] += 1;
+                let t = TIERS.iter().position(|t| Some(*t) == tiers[i]);
+                let t = t.expect("a scored phase has a tier");
+                tier_counts[t][i] += usize::from(pass);
+                tier_totals[t][i] += 1;
             }
         }
         years.insert(
             id.to_string(),
             serde_json::json!({
-                "report": report, "passed": passed, "wall_ms": elapsed.as_millis() as u64
+                "report": report, "passed": passed, "tier": tiers,
+                "wall_ms": elapsed.as_millis() as u64
             }),
         );
     }
@@ -143,7 +207,15 @@ pub fn summarize(manifest: &Value, sessions: &Sessions) -> Result<Value, String>
         }
     }
     let summary = phase_summary(counts, totals);
-    Ok(serde_json::json!({"years": years, "summary": summary}))
+    let by_tier: serde_json::Map<String, Value> = TIERS
+        .iter()
+        .enumerate()
+        .map(|(t, name)| {
+            let text = phase_summary(tier_counts[t], tier_totals[t]);
+            (name.to_string(), Value::from(text))
+        })
+        .collect();
+    Ok(serde_json::json!({"years": years, "summary": summary, "summary_by_tier": by_tier}))
 }
 
 /// `phase1 a/n1, phase2 b/n2`: passes out of the years that score each phase.

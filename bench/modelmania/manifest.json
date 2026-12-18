@@ -8,8 +8,9 @@
     "missing": "no drawing found"
   },
   "fields": {
-    "benchmark_ready": "per phase: true if an official mass/volume answer exists, so the phase can be scored (T014)",
-    "answers": "official mass/volume answers only; each names its source",
+    "benchmark_ready": "per phase: true if a scorable answer exists (a mass in g with a material density, or a volume in mm^3), so the phase can be scored (T014, T120)",
+    "answers": "mass/volume answers that are scored; each names its source. tier: official (default) or community (two independent community sources within 0.5 %, see community-answers.md); community entries list sources {video, time, channel}. alt_values: values of other sources; the phase passes on any value",
+    "candidate_answers": "community mass/volume values with one source or disagreeing sources; not scored",
     "other_answers": "answers that are not mass/volume (factor of safety, deflection); informational, cadai has no FEA",
     "solution_models": "official SOLIDWORKS solution files; DS SolidWorks material, not downloaded by the fetch script"
   },
@@ -42,6 +43,14 @@
         "solution_videos": ["https://www.youtube.com/watch?v=JUZwYKomkXU"]
       },
       "answers": {"phase1": [], "phase2": []},
+      "candidate_answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 12.49, "unit": "in^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=jf1awBkAR0c", "sources": [{"video": "jf1awBkAR0c", "time": "21:24", "channel": "3DSolidConcepts"}], "note": "IPS units, 2 decimals"}
+        ],
+        "phase2": [
+          {"quantity": "volume", "value": 15.31, "unit": "in^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=jf1awBkAR0c", "sources": [{"video": "jf1awBkAR0c", "time": "~25:36", "channel": "3DSolidConcepts"}], "note": "config 'Phase 2'; FEArytales w_fL99WuPOA 45:22 shows 15.40 in^3, phase unclear"}
+        ]
+      },
       "disagreements": [],
       "notes": [
         "Units not stated; dimensions such as .188 and 3.75 indicate inches.",
@@ -52,8 +61,8 @@
     {
       "year": 2001,
       "status": "partial",
-      "status_reason": "No material on the drawing and no published answer.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "No material on the drawing and no official answer. Phase 1 has a community-confirmed volume.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": null},
       "material": null,
       "sources": {
@@ -64,15 +73,26 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=vbI9UImoXME"]
       },
-      "answers": {"phase1": [], "phase2": []},
-      "disagreements": [],
+      "answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 294095.006736, "alt_values": [293608.45], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=cNJrXWX2QHA", "sources": [{"video": "cNJrXWX2QHA", "time": "17:06", "channel": "3DSolidConcepts"}, {"video": "K_tMK0bBIcA", "time": "21:52", "channel": "ML&CAD"}]}
+        ],
+        "phase2": []
+      },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "volume", "value": 290772.92154, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=cNJrXWX2QHA", "sources": [{"video": "cNJrXWX2QHA", "time": "17:38", "channel": "3DSolidConcepts"}]}
+        ]
+      },
+      "disagreements": ["Phase 1 community volumes differ by 0.17 %: 294095.006736 (3DSolidConcepts, config 'Phase 1') and 293608.45 mm^3 (ML&CAD, Default config). Both are scored (alt_values)."],
       "notes": ["Phase 2 has no instruction text; the changes are only drawn."]
     },
     {
       "year": 2002,
       "status": "partial",
-      "status_reason": "No material on the drawing and no published answer.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "No material on the drawing and no official answer. Phase 1 has a community-confirmed volume.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": null},
       "material": null,
       "sources": {
@@ -83,7 +103,12 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=p4aZb8AkZT8"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 168393.66, "alt_values": [168417.26], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=xJjJHJFVCRw", "sources": [{"video": "xJjJHJFVCRw", "time": "23:16", "channel": "3DSolidConcepts"}, {"video": "yVELEcRO8PI", "time": "7:52", "channel": "Isaias"}], "note": "3DSolidConcepts: Default config (the Phase 1 part); units set to IPS but the values are mm"}
+        ],
+        "phase2": []
+      },
       "disagreements": [],
       "notes": [
         "Template title block says 'DIMENSIONS ARE IN INCHES', but the notes ('3MM FILLETS') and values are millimetres.",
@@ -93,8 +118,8 @@
     {
       "year": 2003,
       "status": "partial",
-      "status_reason": "No material on the drawing and no published answer.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "No material on the drawing and no official answer. Phase 1 has a community-confirmed volume.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": null},
       "material": null,
       "sources": {
@@ -105,15 +130,26 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=ynUMiKGIJ_4"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 138498.974963, "alt_values": [138497.84], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=fUXXF4_NBt4", "sources": [{"video": "fUXXF4_NBt4", "time": "23:38", "channel": "3DSolidConcepts"}, {"video": "7F2A4d4YAiI", "time": "6:14", "channel": "CADelics"}], "note": "Aaron Lohnes hw_RW6y8PHg 5:22 shows 'Mass: 138.5g' (density unknown, not a volume source)"}
+        ],
+        "phase2": []
+      },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "volume", "value": 153497.34677, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=fUXXF4_NBt4", "sources": [{"video": "fUXXF4_NBt4", "time": "~23:56", "channel": "3DSolidConcepts"}], "note": "Aaron Lohnes hw_RW6y8PHg 10:22 shows '152.79' (density unknown; -0.46 %)"}
+        ]
+      },
       "disagreements": [],
       "notes": ["Template title block says 'DIMENSIONS ARE IN INCHES', but the notes ('ALL FILLETS R3 MM', '6MM SHCS') are millimetres."]
     },
     {
       "year": 2004,
       "status": "partial",
-      "status_reason": "No material on the drawing and no published answer.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "No material on the drawing and no official answer. Both phases have community-confirmed volumes.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
       "units": {"length": "mm", "mass": null},
       "material": null,
       "sources": {
@@ -124,7 +160,14 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=gS_SIhvUdnw"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 57967.51, "alt_values": [57965.63], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Ah5p0Bxog1E", "sources": [{"video": "Ah5p0Bxog1E", "time": "28:08", "channel": "3DSolidConcepts"}, {"video": "p6lotzvFxf0", "time": "2:22", "channel": "PhosphOr75 (Plasticity)"}]}
+        ],
+        "phase2": [
+          {"quantity": "volume", "value": 58998.518634, "alt_values": [59035.15], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Ah5p0Bxog1E", "sources": [{"video": "Ah5p0Bxog1E", "time": "28:18", "channel": "3DSolidConcepts"}, {"video": "p6lotzvFxf0", "time": "4:18", "channel": "PhosphOr75 (Plasticity)"}]}
+        ]
+      },
       "disagreements": [],
       "notes": ["Phase 2 has no instruction text; the changes are only drawn."]
     },
@@ -145,6 +188,14 @@
         "solution_videos": ["https://www.youtube.com/watch?v=OKgWcBTxD5I"]
       },
       "answers": {"phase1": [], "phase2": []},
+      "candidate_answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 39595.393, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=68QazqK0Y-o", "sources": [{"video": "68QazqK0Y-o", "time": "8:10", "channel": "workbenchstuff (CATIA)"}]}
+        ],
+        "phase2": [
+          {"quantity": "volume", "value": 32553.944, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=68QazqK0Y-o", "sources": [{"video": "68QazqK0Y-o", "time": "12:44", "channel": "workbenchstuff (CATIA)"}]}
+        ]
+      },
       "disagreements": [],
       "notes": []
     },
@@ -165,15 +216,25 @@
         "solution_videos": ["https://www.youtube.com/watch?v=xJGzpIb4jBM"]
       },
       "answers": {"phase1": [], "phase2": []},
-      "disagreements": [],
+      "candidate_answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 35753.273862, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Jo8WpI1HZxM", "sources": [{"video": "Jo8WpI1HZxM", "time": "31:20", "channel": "3DSolidConcepts"}]},
+          {"quantity": "volume", "value": 36151.49, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=vtnZYQPy3_g", "sources": [{"video": "vtnZYQPy3_g", "time": "7:14", "channel": "Isaias"}]}
+        ],
+        "phase2": [
+          {"quantity": "volume", "value": 35680.415709, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Jo8WpI1HZxM", "sources": [{"video": "Jo8WpI1HZxM", "time": "31:28", "channel": "3DSolidConcepts"}]},
+          {"quantity": "volume", "value": 35910.17, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=vtnZYQPy3_g", "sources": [{"video": "vtnZYQPy3_g", "time": "9:30", "channel": "Isaias"}]}
+        ]
+      },
+      "disagreements": ["Community volumes disagree by ~1 % in both phases (3DSolidConcepts vs Isaias); not scored."],
       "notes": []
     },
     {
       "year": 2007,
       "title": "OFFSET LINK",
       "status": "partial",
-      "status_reason": "No material on the drawing (video: 'Material <not specified>'), so no mass answer exists in any reachable source.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "No material on the drawing (video: 'Material <not specified>'), so no mass answer exists in any reachable source. Phase 1 has a community-confirmed volume.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": null},
       "material": null,
       "sources": {
@@ -184,15 +245,27 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=DGHHejPmjIs"]
       },
-      "answers": {"phase1": [], "phase2": []},
-      "disagreements": [],
+      "answers": {
+        "phase1": [
+          {"quantity": "volume", "value": 420836.731703, "alt_values": [420915.929], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=70Dy67zk1jI", "sources": [{"video": "70Dy67zk1jI", "time": "15:36", "channel": "3DSolidConcepts"}, {"video": "38mB9EvIN1A", "time": "9:28", "channel": "workbenchstuff (CATIA)"}]}
+        ],
+        "phase2": []
+      },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "volume", "value": 449164.067434, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=70Dy67zk1jI", "sources": [{"video": "70Dy67zk1jI", "time": "15:46", "channel": "3DSolidConcepts"}]},
+          {"quantity": "volume", "value": 440630.568, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=38mB9EvIN1A", "sources": [{"video": "38mB9EvIN1A", "time": "15:14", "channel": "workbenchstuff (CATIA)"}]}
+        ]
+      },
+      "disagreements": ["Phase 2 community volumes disagree by 1.9 % (3DSolidConcepts 449164.067434, workbenchstuff 440630.568 mm^3); not scored."],
       "notes": []
     },
     {
       "year": 2008,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown in the solution video; Phase 2 asks for the factor of safety of both configurations, not a mass.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Phase 1 mass not shown in the solution video; Phase 2 asks for the factor of safety of both configurations, not a mass. Both phases have community-confirmed masses.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "AISI 1020", "density": {"value": 7900, "unit": "kg/m^3", "source": "SOLIDWORKS library value shown in the material dialog of the solution video (not read digit by digit)"}},
       "sources": {
@@ -203,7 +276,14 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=bpREvDAYc3w"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 394.28, "alt_values": [394.258188], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=KN_0UPXdYEQ", "sources": [{"video": "KN_0UPXdYEQ", "time": "3:48", "channel": "Aaron Lohnes"}, {"video": "Ljc-PoS5JBY", "time": "16:44", "channel": "3DSolidConcepts"}, {"video": "eZ0fhflzl2E", "time": "0:12", "channel": "CADelics"}]}
+        ],
+        "phase2": [
+          {"quantity": "mass", "value": 394.665339, "alt_values": [394.66], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Ljc-PoS5JBY", "sources": [{"video": "Ljc-PoS5JBY", "time": "16:40", "channel": "3DSolidConcepts"}, {"video": "eZ0fhflzl2E", "time": "3:38", "channel": "CADelics"}]}
+        ]
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [
@@ -314,6 +394,12 @@
         "phase1": [{"quantity": "surface_area", "value": 19175.38, "unit": "mm^2", "provenance": "official", "source": "https://www.youtube.com/watch?v=nq2P4OBXN3s", "where": "~4:57"}],
         "phase2": [{"quantity": "factor_of_safety", "value": 2.76219, "provenance": "official", "source": "https://www.youtube.com/watch?v=nq2P4OBXN3s", "where": "~12:32"}]
       },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 221.4, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=7kxFltSHSdg", "sources": [{"video": "7kxFltSHSdg", "time": "3:18", "channel": "CADelics"}]}
+        ]
+      },
       "disagreements": [],
       "notes": []
     },
@@ -341,6 +427,14 @@
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 2.43883, "provenance": "official", "source": "https://www.youtube.com/watch?v=gcTEHxb4CAQ", "where": "~14:12"}]
+      },
+      "candidate_answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 227.82, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Jjk8P9MBJoQ", "sources": [{"video": "Jjk8P9MBJoQ", "time": "0:14", "channel": "CADelics"}]}
+        ],
+        "phase2": [
+          {"quantity": "mass", "value": 193.28, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Jjk8P9MBJoQ", "sources": [{"video": "Jjk8P9MBJoQ", "time": "3:56", "channel": "CADelics"}]}
+        ]
       },
       "disagreements": [],
       "notes": ["Material is not printed on the drawing; the solution video uses Plain Carbon Steel."]
@@ -375,14 +469,20 @@
         "phase1": [{"quantity": "surface_area", "value": 14956.46, "unit": "mm^2", "provenance": "official", "source": "https://www.youtube.com/watch?v=FWJk5K75888", "where": "~6:22"}],
         "phase2": [{"quantity": "factor_of_safety", "value": 3.09189, "provenance": "official", "source": "https://www.youtube.com/watch?v=FWJk5K75888", "where": "~12:40"}]
       },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 193.57, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=-PMfKu2cDec", "sources": [{"video": "-PMfKu2cDec", "time": "3:06", "channel": "CADelics"}]}
+        ]
+      },
       "disagreements": [],
       "notes": []
     },
     {
       "year": 2014,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety. Phase 1 has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "material dialog in the solution video"}},
       "sources": {
@@ -393,7 +493,12 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=7_foeo0496s"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 547.38, "alt_values": [547.67], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=oBpW2HZyc_U", "sources": [{"video": "oBpW2HZyc_U", "time": "3:28", "channel": "Alex Hall"}, {"video": "rePzMMvh0Cg", "time": "0:12", "channel": "CADelics"}], "note": "Alex Hall also shows vol 70176.65 mm^3"}
+        ],
+        "phase2": []
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 3.51128, "provenance": "official", "source": "https://www.youtube.com/watch?v=7_foeo0496s", "where": "SimulationXpress screen ~11:24"}]
@@ -404,10 +509,10 @@
     {
       "year": 2015,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety. Phase 1 has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": "g"},
-      "material": {"name": "AISI 1020", "density": null},
+      "material": {"name": "AISI 1020", "density": {"value": 7900, "unit": "kg/m^3", "source": "SOLIDWORKS library value for AISI 1020 (official mass/volume ratio in 2010 and 2011); the community Phase 1 pair 130.21 g / 16482.91 mm^3 gives 7.8998 g/cm^3"}},
       "sources": {
         "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
         "drawings": [
@@ -416,10 +521,23 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=aaG6NbsAni8"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 130.21, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=pSXZRdwbicg", "sources": [{"video": "pSXZRdwbicg", "time": "11:20", "channel": "Solidworks Station"}, {"video": "M8ria1H6Uy0", "time": "0:12", "channel": "CADelics"}]},
+          {"quantity": "volume", "value": 16482.91, "alt_values": [16482.859], "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=pSXZRdwbicg", "sources": [{"video": "pSXZRdwbicg", "time": "11:20", "channel": "Solidworks Station"}, {"video": "Mxzp899bIXM", "time": "7:36", "channel": "workbenchstuff (CATIA)"}]}
+        ],
+        "phase2": []
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 4.3, "provenance": "official", "source": "https://www.youtube.com/watch?v=aaG6NbsAni8", "where": "~20:45, plot 'Min FOS = 4.3'; spoken '4.26'"}]
+      },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 150.38, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=M8ria1H6Uy0", "sources": [{"video": "M8ria1H6Uy0", "time": "2:58", "channel": "CADelics"}]},
+          {"quantity": "volume", "value": 19035.463, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=Mxzp899bIXM", "sources": [{"video": "Mxzp899bIXM", "time": "16:40", "channel": "workbenchstuff (CATIA)"}], "note": "at 7.9 g/cm^3 this is ~150.38 g (CADelics); kept a candidate because the report marks it so"}
+        ]
       },
       "disagreements": [],
       "notes": ["Factor of safety: the plot shows 4.3, the narration says 4.26 (same result, rounded).", "Both drawings carry the title block 'MODEL MANIA 2014' (dated 1-7-14); the official 2015 solution video models this part, so the title block is stale."]
@@ -427,8 +545,8 @@
     {
       "year": 2016,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety. Phase 1 has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
@@ -439,10 +557,21 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=bGOE_f-AFfA"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 235.49, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=-9n9LS3754k", "sources": [{"video": "-9n9LS3754k", "time": "6:56", "channel": "EASY CAD SOLUTIONS BY ISAIAS"}, {"video": "U2xymJlF_ww", "time": "0:12", "channel": "CADelics"}], "note": "Isaias also shows vol 30191.12 mm^3"}
+        ],
+        "phase2": []
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 5.08262, "provenance": "official", "source": "https://www.youtube.com/watch?v=bGOE_f-AFfA", "where": "SimulationXpress ~22:57"}]
+      },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 227.83, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=U2xymJlF_ww", "sources": [{"video": "U2xymJlF_ww", "time": "3:42", "channel": "CADelics"}]}
+        ]
       },
       "disagreements": [],
       "notes": []
@@ -450,8 +579,8 @@
     {
       "year": 2017,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety. Phase 2 has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": false, "phase2": true},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
@@ -462,10 +591,21 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=k2l0YXUR6Gs"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 164.27, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=gHl16lDxXI8", "sources": [{"video": "gHl16lDxXI8", "time": "2:36", "channel": "CADelics"}, {"video": "MrTH8iQUA-Y", "time": "4:38", "channel": "Simone Orio"}], "note": "Simone Orio also shows vol 21059.78 mm^3"}
+        ]
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 2.8, "provenance": "official", "source": "https://www.youtube.com/watch?v=k2l0YXUR6Gs", "where": "~5:13, 'Min FOS = 2.8'"}]
+      },
+      "candidate_answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 136.17, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=gHl16lDxXI8", "sources": [{"video": "gHl16lDxXI8", "time": "0:14", "channel": "CADelics"}], "note": "Simone Orio 5EyYKQSakww 6:36 shows 126.57 g / 17457.90 mm^3 with density 7250 kg/m^3 (Italian sheet); that volume at 7.8 g/cm^3 is ~136.17 g"}
+        ],
+        "phase2": []
       },
       "disagreements": [],
       "notes": []
@@ -473,8 +613,8 @@
     {
       "year": 2018,
       "status": "partial",
-      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "Phase 1 mass not shown or said in the solution video; Phase 2 asks for the factor of safety. Both phases have community-confirmed masses.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
@@ -485,7 +625,14 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=igU9xOsRC0w"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 231.11, "alt_values": [231.12], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=GmtaerRC1d0", "sources": [{"video": "GmtaerRC1d0", "time": "12:50", "channel": "SystematicsIsrael"}, {"video": "aJMn1AIy-vM", "time": "0:12", "channel": "CADelics"}, {"video": "mqMxzDrYOtM", "time": "0:02", "channel": "Mahtabalam"}], "note": "SystematicsIsrael also shows vol 29630.04 mm^3"}
+        ],
+        "phase2": [
+          {"quantity": "mass", "value": 189.66, "alt_values": [189.67], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=1zB4aUZ42Gk", "sources": [{"video": "1zB4aUZ42Gk", "time": "6:04", "channel": "Prudent Projects"}, {"video": "aJMn1AIy-vM", "time": "3:28", "channel": "CADelics"}, {"video": "mqMxzDrYOtM", "time": "0:08", "channel": "Mahtabalam"}], "note": "Prudent Projects also shows vol 24315.89 mm^3"}
+        ]
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 2.8, "provenance": "official", "source": "https://www.youtube.com/watch?v=igU9xOsRC0w", "where": "~6:16, 'Min FOS = 2.8'"}]
@@ -496,8 +643,8 @@
     {
       "year": 2019,
       "status": "partial",
-      "status_reason": "Phase 1 mass is official; Phase 2 asks for the factor of safety, no Phase 2 mass is published.",
-      "benchmark_ready": {"phase1": true, "phase2": false},
+      "status_reason": "Phase 1 mass is official; Phase 2 asks for the factor of safety, no official Phase 2 mass is published. Phase 2 has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": true, "phase2": true},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7.8, "unit": "g/cm^3", "source": "ratio of the official mass and volume in the solution video"}},
       "sources": {
@@ -513,20 +660,28 @@
           {"quantity": "mass", "value": 131.14, "unit": "g", "provenance": "official", "source": "https://www.youtube.com/watch?v=3IUw66x3nsA", "where": "Mass Properties dialog ~12:22; also spoken"},
           {"quantity": "volume", "value": 16812.77, "unit": "mm^3", "provenance": "official", "source": "https://www.youtube.com/watch?v=3IUw66x3nsA", "where": "Mass Properties dialog ~12:22"}
         ],
-        "phase2": []
+        "phase2": [
+          {"quantity": "mass", "value": 126.51, "alt_values": [126.5069], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=aPOG4J1uBF0", "sources": [{"video": "aPOG4J1uBF0", "time": "22:18", "channel": "David Wilson"}, {"video": "2_e1anL8acc", "time": "7:46", "channel": "Simone Orio"}], "note": "volumes 16218.77 / 16218.83 mm^3"}
+        ]
       },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 3.9, "provenance": "official", "source": "https://www.youtube.com/watch?v=3IUw66x3nsA", "where": "~20:30, 'Min FOS = 3.9'"}]
       },
-      "disagreements": [],
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 124.47, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=L1Q6jew9blU", "sources": [{"video": "L1Q6jew9blU", "time": "11:02", "channel": "Solidworks Station"}], "note": "dissent, vol 15958.25 mm^3"}
+        ]
+      },
+      "disagreements": ["Phase 2: Solidworks Station shows 124.47 g (-1.6 %) against the confirmed 126.51 g; kept as a candidate, not scored."],
       "notes": []
     },
     {
       "year": 2020,
       "status": "partial",
-      "status_reason": "No Phase 1 mass found in sampled frames. Phase 2 asks for the factor of safety.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
+      "status_reason": "No official Phase 1 mass found in sampled frames. Phase 2 asks for the factor of safety. Phase 1 has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
       "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
@@ -537,10 +692,21 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=a_O9pxy-7PU"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 182.93, "alt_values": [182.89], "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=H8mF-YOhsgw", "sources": [{"video": "H8mF-YOhsgw", "time": "7:10", "channel": "CADSquareLabs"}, {"video": "vubDMxgy9HM", "time": "0:12", "channel": "CADelics"}, {"video": "1qROdnhXfVA", "time": "4:58", "channel": "Isaias"}], "note": "volumes 23452.95 (CADSquareLabs), 23447.25 (Isaias), 23452.679 mm^3 (workbenchstuff CATIA YGjWvSyTeQo 11:08)"}
+        ],
+        "phase2": []
+      },
       "other_answers": {
         "phase1": [],
         "phase2": [{"quantity": "factor_of_safety", "value": 3.1, "provenance": "official", "source": "https://www.youtube.com/watch?v=a_O9pxy-7PU", "where": "08:20, 'Min FOS = 3.1'"}]
+      },
+      "candidate_answers": {
+        "phase1": [],
+        "phase2": [
+          {"quantity": "mass", "value": 113.64, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=vubDMxgy9HM", "sources": [{"video": "vubDMxgy9HM", "time": "3:32", "channel": "CADelics"}]}
+        ]
       },
       "disagreements": [],
       "notes": ["No Mass Properties dialog found sampling the solution every 10 seconds and every 0.5 seconds from 04:45 to 05:06 around the phase change. Brief dialogs could be missed."]
@@ -548,9 +714,9 @@
     {
       "year": 2021,
       "status": "partial",
-      "status_reason": "Single phase asks only for the factor of safety. No mass or volume found in the sampled solution frames.",
-      "benchmark_ready": {"phase1": false, "phase2": false},
-      "units": {"length": "mm", "mass": null},
+      "status_reason": "Single phase asks only for the factor of safety. No official mass or volume found in the sampled solution frames. The phase has a community-confirmed mass.",
+      "benchmark_ready": {"phase1": true, "phase2": false},
+      "units": {"length": "mm", "mass": "g"},
       "material": {"name": "Plain Carbon Steel", "density": {"value": 7800, "unit": "kg/m^3", "source": "SOLIDWORKS library value, shown in the material dialog of the 2014 solution video"}},
       "sources": {
         "pages": ["https://blogs.solidworks.com/products/solidworks/26-years-of-model-mania"],
@@ -559,7 +725,19 @@
         ],
         "solution_videos": ["https://www.youtube.com/watch?v=qWKEk5rGo-4"]
       },
-      "answers": {"phase1": [], "phase2": []},
+      "answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 984.58, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=9aNyv9C9fCw", "sources": [{"video": "9aNyv9C9fCw", "time": "6:10", "channel": "Thane SOLIDWORKS Usergroup"}, {"video": "DHQk_LwwPrY", "time": "14:02", "channel": "Too Tall Toby"}, {"video": "5F2GWxYRT4Q", "time": "17:04", "channel": "Simone Orio"}, {"video": "zKVv6e4bLTY", "time": "14:30", "channel": "3D Zenith"}, {"video": "tLQq4HTRvDY", "time": "0:12", "channel": "CADelics"}], "note": "volumes 126228.51-126228.59 mm^3"}
+        ],
+        "phase2": []
+      },
+      "candidate_answers": {
+        "phase1": [
+          {"quantity": "mass", "value": 981.35, "unit": "g", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=6WnBu3Sfj0Q", "sources": [{"video": "6WnBu3Sfj0Q", "time": "not recorded", "channel": "Isaias"}], "note": "second interpretation (-0.33 %); Isaias also shows vol 125813.86 mm^3"},
+          {"quantity": "volume", "value": 125813.84, "unit": "mm^3", "tier": "community", "provenance": "community", "source": "https://www.youtube.com/watch?v=cGOhr-YAZ7s", "sources": [{"video": "cGOhr-YAZ7s", "time": "not recorded", "channel": "Design Katha"}], "note": "volume only (aluminium); agrees with the Isaias volume"}
+        ],
+        "phase2": []
+      },
       "other_answers": {
         "phase1": [
           {"quantity": "factor_of_safety", "value": 3.3, "provenance": "official", "source": "https://www.youtube.com/watch?v=qWKEk5rGo-4", "where": "Minimum FOS annotation at 07:23"},
@@ -567,7 +745,7 @@
         ],
         "phase2": []
       },
-      "disagreements": [],
+      "disagreements": ["Isaias and Design Katha agree on vol 125813.86 mm^3 (981.35 g, -0.33 %) against the five-source 984.58 g; a second interpretation of the drawing. The default 0.5 % tolerance covers both."],
       "notes": ["No Phase 2 in this year."]
     },
     {

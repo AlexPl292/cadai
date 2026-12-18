@@ -12,4 +12,4 @@ Model the part. The drawing asks for a SimulationXpress factor of safety; it is 
 None: this year has one phase.
 
 ## Report
-Phase 1: the volume in mm^3. The official question is only the factor of safety, so this year has no scored answer.
+Phase 1: the mass in grams and the volume in mm^3. The official question is only the factor of safety; the mass is scored.
