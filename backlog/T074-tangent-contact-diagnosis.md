@@ -1,7 +1,7 @@
 ---
 id: T074
 title: Fillet and shell errors name a tangent contact
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
