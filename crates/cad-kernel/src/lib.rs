@@ -851,8 +851,9 @@ impl Kernel for OcctKernel {
             .collect())
     }
 
-    fn face_neighbours(&self, _shape: &OcctShape, _face: usize) -> Result<Vec<usize>, KernelError> {
-        todo!("T068 face_neighbours")
+    fn face_neighbours(&self, shape: &OcctShape, face: usize) -> Result<Vec<usize>, KernelError> {
+        ffi::bridge::face_neighbours(shape.inner(), face)
+            .map_err(|e| user_or_occt_err(format!("face_neighbours(face {face})"), e, ""))
     }
 
     fn fillet(

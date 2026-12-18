@@ -65,6 +65,10 @@ rust::Vec<double> edge_ends(const Shape &s, std::size_t index);
 // 1 seam (closed on one face, no other face), 2 smooth (G1 within 1e-5 rad).
 rust::Vec<std::uint8_t> edge_joins(const Shape &s);
 
+// Sorted indices (into the sub_shapes face list) of the faces that share an
+// edge with the face at `index`, without that face.
+rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index);
+
 // Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
 // distance) of the edges with the given indices into the sub_shapes edge
 // list. The new faces and their edges get `tag` unless it is empty.

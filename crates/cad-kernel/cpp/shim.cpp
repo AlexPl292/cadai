@@ -860,6 +860,42 @@ rust::Vec<std::uint8_t> edge_joins(const Shape &s) {
   });
 }
 
+rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index) {
+  return guarded([&] {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+    if (index >= static_cast<std::size_t>(all.Extent())) {
+      throw UserError("face index " + std::to_string(index) +
+                      " is out of range; the shape has " +
+                      std::to_string(all.Extent()) + " faces.");
+    }
+    const TopoDS_Shape &face = all(static_cast<int>(index) + 1);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    std::vector<std::size_t> found;
+    for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+      const TopTools_ListOfShape *faces = faces_of_edge.Seek(ex.Current());
+      if (faces == nullptr) {
+        continue;
+      }
+      for (const TopoDS_Shape &other : *faces) {
+        const int i = all.FindIndex(other);
+        if (i > 0 && !other.IsSame(face)) {
+          found.push_back(static_cast<std::size_t>(i - 1));
+        }
+      }
+    }
+    std::sort(found.begin(), found.end());
+    found.erase(std::unique(found.begin(), found.end()), found.end());
+    rust::Vec<std::size_t> out;
+    for (std::size_t i : found) {
+      out.push_back(i);
+    }
+    return out;
+  });
+}
+
 namespace {
 
 // Builds `mk` (a fillet or chamfer maker with its edges added), moves the

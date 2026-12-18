@@ -60,6 +60,7 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 - Finishing: `fillet`, `chamfer`, `shell(faces, thickness)`, `hole(face, at, diameter, ...)` with counterbore or countersink options.
 - "All edges R2": `part.edges().fillet(2)` skips seams and smooth (tangent) edges. If it fails, the error names the edges that fail alone; leave them out, fillet the rest, then those.
 - Draft: `part.faces("#Z").draft(5, XY)` tilts walls about a neutral plane (`draft(part, faces, angle, neutral_plane)`). A positive angle removes material on the plane-normal side: outer walls lean in, pocket walls lean out. Draft before fillets.
+- Full round (rib or wall top rounded across its whole width, R = half the width): `rib_part.faces("#Y", created_by=rib, min_x=10).full_round()` or `full_round(part, part.face(">Z"))`. A fillet of both top edges with R = half the width fails; use `full_round` on the face between them. The side faces must be parallel planes; do it before fillets next to it.
 - Planes: `XY`, `XZ`, `YZ`, `offset(plane, d)`, `plane(origin=, normal=)`, or any planar face: `plane=part.face(">Z")`.
 - Keyword arguments come after positional ones.
 

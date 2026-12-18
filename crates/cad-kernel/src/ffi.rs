@@ -128,6 +128,9 @@ pub(crate) mod bridge {
         fn edge_ends(s: &Shape, index: usize) -> Result<Vec<f64>>;
         /// Per edge of the `sub_shapes` edge list: 0 sharp, 1 seam, 2 smooth (G1).
         fn edge_joins(s: &Shape) -> Result<Vec<u8>>;
+        /// Sorted indices into the `sub_shapes` face list of the faces that share an edge
+        /// with the face at `index`, without that face.
+        fn face_neighbours(s: &Shape, index: usize) -> Result<Vec<usize>>;
 
         /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
         /// distance) of the edges with these indices into the `sub_shapes` edge list.

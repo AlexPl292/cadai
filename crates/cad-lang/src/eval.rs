@@ -2058,6 +2058,29 @@ impl<K: Kernel> Ev<'_, K> {
                     self.stmt,
                     describe_selection(&sharp)
                 );
+                let apart = (op == Op::Fillet)
+                    .then(|| {
+                        edges_two_radii_apart(&sharp, size, |p, q, d| {
+                            self.full_round_face_between(&part, p, q, d)
+                        })
+                    })
+                    .flatten();
+                if let Some(apart) = apart {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "{head}: {e} The {apart} are {} apart, twice the {size_name}: the \
+                             two rounds would use up the whole face between them.",
+                            short(2.0 * size)
+                        ),
+                        format!(
+                            "For a half round across that face (a rib or wall top), use \
+                             `full_round` on the face instead: `part.face(\">Z\").full_round()`. \
+                             Otherwise use a {size_name} below {}.",
+                            short(size)
+                        ),
+                    ));
+                }
                 if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
                     let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
                         format!(
@@ -2690,7 +2713,7 @@ impl<K: Kernel> Ev<'_, K> {
                     })?;
                 Ok(Value::Shape(Rc::new(drafted)))
             }
-            Op::FullRound => todo!("T068 full_round"),
+            Op::FullRound => self.full_round(a),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;
@@ -3766,6 +3789,350 @@ impl<K: Kernel> Ev<'_, K> {
     }
 }
 
+/// What `full_round` needs, for its error messages.
+const FULL_ROUND_NEEDS: &str = "`full_round` needs a planar face between two side faces that \
+     are parallel planes facing away from each other (the top of a rib or wall), each \
+     perpendicular to the face, with the face at least as long as the distance between them";
+
+/// A planar face of a part: its outward unit normal and plane offset `normal · p`.
+#[derive(Clone, Copy)]
+struct FlatFace {
+    normal: [f64; 3],
+    offset: f64,
+}
+
+/// The two side faces of a `full_round` face.
+struct SidePair {
+    /// Outward unit normal of the face.
+    normal: [f64; 3],
+    side: FlatFace,
+    other: FlatFace,
+    /// Distance between the side planes.
+    width: f64,
+    /// Unit direction of the round's axis: face normal × `side` normal.
+    t: [f64; 3],
+    /// Extent of the face along `t`, measured from the face centre.
+    span: [f64; 2],
+    /// The face's other neighbours (its ends), all planar: the round ends at their planes.
+    clips: Vec<FlatFace>,
+}
+
+/// The face `f` as a [`FlatFace`], if it is planar.
+fn flat_face(f: &cad_kernel::SubShape) -> Option<FlatFace> {
+    match (f.kind, f.normal) {
+        (cad_kernel::GeomKind::Plane, Some(n)) => Some(FlatFace {
+            normal: n,
+            offset: dot3(n, f.center),
+        }),
+        _ => None,
+    }
+}
+
+impl<K: Kernel> Ev<'_, K> {
+    /// The side faces of face `index` of `part` for `full_round` (`all` = the part's faces),
+    /// or why the face cannot be rounded (`Ok(Err(why))`).
+    fn round_sides(
+        &self,
+        part: &K::Shape,
+        index: usize,
+        all: &[cad_kernel::SubShape],
+    ) -> Result<Result<SidePair, String>, KernelError> {
+        let k = self.k;
+        let face = &all[index];
+        let Some(top) = flat_face(face) else {
+            return Ok(Err(format!("it is a {} face", face.kind.name())));
+        };
+        let (n, c) = (top.normal, face.center);
+        let neighbours = k.face_neighbours(part, index)?;
+        let profile = k.face_profile(part, index)?;
+        let flats: Vec<FlatFace> = neighbours
+            .iter()
+            .filter_map(|&i| flat_face(&all[i]))
+            .collect();
+        let mut best: Option<SidePair> = None;
+        let mut facing_each_other = false;
+        for (i, &p) in flats.iter().enumerate() {
+            for &q in &flats[i + 1..] {
+                let antiparallel = dot3(p.normal, q.normal) < -1.0 + 1e-9;
+                let perpendicular = dot3(p.normal, n).abs() < 1e-7;
+                if !(antiparallel && perpendicular) {
+                    continue;
+                }
+                // p: m·x = p.offset; q: −m·x = q.offset. Facing away: the face lies between.
+                let width = p.offset + q.offset;
+                if width < -1e-9 {
+                    facing_each_other = true;
+                }
+                if width <= 1e-9 {
+                    continue;
+                }
+                let t = unit3(cross3(n, p.normal));
+                let span = k.extent(&profile, c, t)?;
+                if span[1] - span[0] < width * (1.0 - 1e-9) {
+                    continue;
+                }
+                if best.as_ref().is_none_or(|b| width < b.width) {
+                    best = Some(SidePair {
+                        normal: n,
+                        side: p,
+                        other: q,
+                        width,
+                        t,
+                        span,
+                        clips: Vec::new(),
+                    });
+                }
+            }
+        }
+        let Some(mut pair) = best else {
+            return Ok(Err(if facing_each_other {
+                "its parallel side faces face each other (a slot or pocket wall, not a rib); \
+                 `full_round` rounds a rib or wall top by removing material"
+                    .into()
+            } else {
+                "no two of its neighbour faces are parallel planes on both sides of it".into()
+            }));
+        };
+        let (m, width) = (pair.side.normal, pair.width);
+        let across = k.extent(&profile, c, m)?;
+        if across[1] - across[0] > width * (1.0 + 1e-9) + 1e-9 {
+            return Ok(Err(format!(
+                "it is {} wide across its side faces but they are only {} apart, so it reaches \
+                 past them (it merged with a neighbouring top)",
+                short(across[1] - across[0]),
+                short(width)
+            )));
+        }
+        // Deepest point of each side plane's faces below the face, along −n.
+        let mut depth = [0.0f64; 2];
+        for &g in &neighbours {
+            let Some(f) = flat_face(&all[g]) else {
+                let one = Selection {
+                    entity: Entity::Face,
+                    indices: vec![g],
+                    items: vec![all[g].clone()],
+                };
+                return Ok(Err(format!(
+                    "its neighbour {} is not planar; the round ends only at planar faces",
+                    describe_items(&one, 1, false)
+                )));
+            };
+            let on = [pair.side, pair.other].iter().position(|s| {
+                dot3(f.normal, s.normal) > 1.0 - 1e-9 && (f.offset - s.offset).abs() < 1e-7
+            });
+            match on {
+                Some(s) => {
+                    let below = -k.extent(&k.face_profile(part, g)?, c, n)?[0];
+                    depth[s] = depth[s].max(below);
+                }
+                None => pair.clips.push(f),
+            }
+        }
+        let r = width / 2.0;
+        let low = depth[0].min(depth[1]);
+        if low < r * (1.0 - 1e-9) {
+            return Ok(Err(format!(
+                "its side faces reach only {} below it, less than the round's radius {} (half \
+                 the width {}); the rib or wall must be at least {} high",
+                short(low),
+                short(r),
+                short(width),
+                short(r)
+            )));
+        }
+        Ok(Ok(pair))
+    }
+
+    /// True when a planar face of `part` holds the two parallel line edges `p` and `q`
+    /// (centres, common direction `d`) and `full_round` can round it.
+    fn full_round_face_between(
+        &self,
+        part: &K::Shape,
+        p: [f64; 3],
+        q: [f64; 3],
+        d: [f64; 3],
+    ) -> bool {
+        let Ok(all) = self.k.faces(part) else {
+            return false;
+        };
+        let across = sub3(q, p);
+        (0..all.len()).any(|i| {
+            let Some(f) = flat_face(&all[i]) else {
+                return false;
+            };
+            let on = |x: [f64; 3]| {
+                (dot3(f.normal, x) - f.offset).abs() <= 1e-6 * (1.0 + dot3(x, x).sqrt())
+            };
+            dot3(f.normal, d).abs() < 1e-7
+                && dot3(f.normal, across).abs() <= 1e-6 * (1.0 + dot3(across, across).sqrt())
+                && on(p)
+                && on(q)
+                && matches!(self.round_sides(part, i, &all), Ok(Ok(_)))
+        })
+    }
+
+    /// `full_round(part, face)`: the face is replaced by a half round of radius w/2 tangent to
+    /// its two parallel side faces (w = their distance). Built as part − (S − C): S is the
+    /// slab between the side planes from the face down to the round's axis, clipped by the
+    /// planes of the face's other neighbours (its ends); C is the round's cylinder, tagged
+    /// with the statement name.
+    fn full_round(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let part = a.shape(0)?;
+        let (faces, src, faces_pos) = a.faces(1)?;
+        self.same_part("full_round", &part, &src, faces_pos)?;
+        let example = "Select the one face to replace, e.g. the top of a rib: \
+                       `part.face(\">Z\").full_round()` or \
+                       `part.faces(\"#Y\", created_by=rib, min_x=10).full_round()`.";
+        if faces.items.len() != 1 {
+            return Err(err(
+                faces_pos,
+                format!(
+                    "`full_round` needs exactly one face, but the selection has {}.",
+                    describe_selection(&faces)
+                ),
+                example,
+            ));
+        }
+        let kernel = |e: KernelError| kernel_err(a.call, "`full_round`", e);
+        let index = faces.indices[0];
+        let face = &faces.items[0];
+        let all = k.faces(&part).map_err(kernel)?;
+        let neighbour_indices = k.face_neighbours(&part, index).map_err(kernel)?;
+        let neighbours = Selection {
+            entity: Entity::Face,
+            indices: neighbour_indices.clone(),
+            items: neighbour_indices.iter().map(|&i| all[i].clone()).collect(),
+        };
+        let cannot = |why: String| {
+            err(
+                a.call,
+                format!(
+                    "`full_round` in `{}` cannot round the {}: {why}. {FULL_ROUND_NEEDS}. \
+                     Its neighbour faces: {}.",
+                    self.stmt,
+                    describe_selection(&faces),
+                    describe_selection(&neighbours)
+                ),
+                example,
+            )
+        };
+        let SidePair {
+            normal: n,
+            side,
+            other,
+            width,
+            t,
+            span,
+            clips,
+        } = match self.round_sides(&part, index, &all).map_err(kernel)? {
+            Ok(pair) => pair,
+            Err(why) => return Err(cannot(why)),
+        };
+        let c = face.center;
+        let m = side.normal;
+        let r = width / 2.0;
+        let mid = (side.offset - other.offset) / 2.0;
+        let axis_point = add3(add3(c, scale3(m, mid - dot3(m, c))), scale3(n, -r));
+        let margin = width;
+        let (lo, hi) = (span[0] - margin, span[1] + margin);
+        let big = {
+            let b = k.metrics(&part).map_err(kernel)?.bbox;
+            let d = sub3(b.max, b.min);
+            4.0 * dot3(d, d).sqrt() + 4.0 * (hi - lo)
+        };
+        let built = (|| -> Result<K::Shape, KernelError> {
+            let slab_plane = Plane {
+                origin: axis_point,
+                x_dir: t,
+                normal: n,
+            };
+            let rect = |plane: &Plane, u: [f64; 2], v: [f64; 2]| {
+                k.make_profile(
+                    plane,
+                    [u[0], v[0]],
+                    &[
+                        Segment::Line([u[1], v[0]]),
+                        Segment::Line([u[1], v[1]]),
+                        Segment::Line([u[0], v[1]]),
+                        Segment::Line([u[0], v[0]]),
+                    ],
+                )
+            };
+            let mut slab = k.extrude(&rect(&slab_plane, [lo, hi], [-r, r])?, scale3(n, r))?;
+            for g in &clips {
+                // Half-space of the neighbour's plane that holds the face.
+                let toward = if dot3(g.normal, c) < g.offset {
+                    scale3(g.normal, -1.0)
+                } else {
+                    g.normal
+                };
+                let foot = add3(c, scale3(g.normal, g.offset - dot3(g.normal, c)));
+                let x_dir = unit3(cross3(
+                    toward,
+                    if dot3(toward, t).abs() < 0.9 { t } else { n },
+                ));
+                let plane = Plane {
+                    origin: foot,
+                    x_dir,
+                    normal: toward,
+                };
+                let half = k.extrude(
+                    &rect(&plane, [-big, big], [-big, big])?,
+                    scale3(toward, big),
+                )?;
+                slab = k.intersection(&slab, &half)?;
+            }
+            let cyl_plane = Plane {
+                origin: add3(axis_point, scale3(t, lo - 1.0)),
+                x_dir: n,
+                normal: t,
+            };
+            let disk = k.make_circle_profile(&cyl_plane, [0.0, 0.0], r)?;
+            let cylinder = k.tagged(&k.extrude(&disk, scale3(t, hi - lo + 2.0))?, &self.stmt)?;
+            let corners = k.difference(&slab, &cylinder)?;
+            k.difference(&part, &corners)
+        })();
+        let rounded = built.map_err(|e| {
+            err(
+                a.call,
+                format!(
+                    "`full_round` in `{}` failed on the {} (radius {}): {e}",
+                    self.stmt,
+                    describe_selection(&faces),
+                    short(r)
+                ),
+                "Round the face before fillets and other features next to it, or build the \
+                 rib with its round directly (e.g. extrude a profile with an arc).",
+            )
+        })?;
+        self.not_split(
+            a.call,
+            "`full_round`",
+            &part,
+            rounded,
+            "The round cuts the part apart: check that the selected face is the top of a rib \
+             or wall that is at least half its width tall.",
+        )
+    }
+}
+
+fn add3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+    [p[0] + q[0], p[1] + q[1], p[2] + q[2]]
+}
+
+fn sub3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+    [p[0] - q[0], p[1] - q[1], p[2] - q[2]]
+}
+
+fn scale3(p: [f64; 3], s: f64) -> [f64; 3] {
+    p.map(|c| c * s)
+}
+
+fn unit3(p: [f64; 3]) -> [f64; 3] {
+    scale3(p, 1.0 / dot3(p, p).sqrt())
+}
+
 fn dot3(p: [f64; 3], q: [f64; 3]) -> f64 {
     p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
 }
@@ -3949,6 +4316,44 @@ fn sharp_edges(s: &Selection, joins: &[EdgeJoin]) -> Selection {
         indices: keep.iter().map(|&i| s.indices[i]).collect(),
         items: keep.iter().map(|&i| s.items[i].clone()).collect(),
     }
+}
+
+/// "edges line (length 40) at (20, 0, 10) and line (length 40) at (20, 4, 10)" when two
+/// line edges of `s` are parallel at a distance of 2·`radius` (within 1e-6 relative): the
+/// two fillets would meet and use up the face between them. Only pairs for which
+/// `roundable(centre, centre, direction)` holds count.
+fn edges_two_radii_apart(
+    s: &Selection,
+    radius: f64,
+    roundable: impl Fn([f64; 3], [f64; 3], [f64; 3]) -> bool,
+) -> Option<String> {
+    let lines: Vec<usize> = (0..s.items.len())
+        .filter(|&i| s.items[i].kind == cad_kernel::GeomKind::Line)
+        .collect();
+    for (n, &i) in lines.iter().enumerate() {
+        for &j in &lines[n + 1..] {
+            let (p, q) = (&s.items[i], &s.items[j]);
+            let (Some(d), Some(e)) = (p.direction, q.direction) else {
+                continue;
+            };
+            if dot3(d, e).abs() < 1.0 - 1e-9 {
+                continue;
+            }
+            let v = sub3(q.center, p.center);
+            let across = sub3(v, scale3(d, dot3(v, d)));
+            let gap = dot3(across, across).sqrt();
+            if (gap - 2.0 * radius).abs() <= 1e-6 * (2.0 * radius).max(1.0)
+                && roundable(p.center, q.center, d)
+            {
+                let line = |x: &cad_kernel::SubShape| {
+                    let [cx, cy, cz] = x.center.map(short);
+                    format!("line (length {}) at ({cx}, {cy}, {cz})", short(x.size))
+                };
+                return Some(format!("edges {} and {}", line(p), line(q)));
+            }
+        }
+    }
+    None
 }
 
 /// Error for a fillet or chamfer whose selection has only seams and smooth edges.
