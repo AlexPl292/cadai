@@ -59,6 +59,20 @@ fn radius_just_below_the_limit_gives_a_valid_profile() {
     assert!(metrics.valid, "invalid result for {src:?}");
 }
 
+/// Review check: the top line (-2, 20)..(0, 20) is 2 long and joins two arcs. A fillet of 3
+/// fits at each of its ends alone (T098 Research probe), but two fillets cannot share it.
+#[test]
+fn arc_corners_sharing_a_short_line_name_the_shared_edge() {
+    let e = err(
+        "p = polyline([[0, 0], arc([5, 10], [0, 20]), [-2, 20], arc([-7, 10], [-2, 0]), [0, 0]]).fillet2d(3)\n\
+         part = p.extrude(1)\n",
+    );
+    assert!(
+        e.message.contains("share that edge"),
+        "shared edge not named: {e}"
+    );
+}
+
 #[test]
 fn line_corner_with_a_short_edge_keeps_the_too_short_reason() {
     let e = err("p = rect(10, 2).fillet2d(1.5)\npart = p.extrude(1)\n");
