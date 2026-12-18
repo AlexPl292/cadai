@@ -1,7 +1,7 @@
 ---
 id: T108
 title: A missing comma between list items names the comma, not the index
-status: ready
+status: in-progress
 priority: 6
 depends: [T104]
 ---

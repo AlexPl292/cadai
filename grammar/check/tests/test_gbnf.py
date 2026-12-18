@@ -39,6 +39,15 @@ def test_gbnf_rejects_invalid(path: Path):
     assert not ok, f"{path.name} accepted by cad.gbnf"
 
 
+def test_gbnf_rejects_index_on_a_new_line():
+    # T108: the cadai parser rejects an index `[` that starts a new line (a missing `,`
+    # between list items), so the GBNF must reject it too.
+    ok, _ = validate(GBNF, "p = [\n  [0, 0]\n  [1],\n  [5, 5],\n]\n")
+    assert not ok
+    ok, _ = validate(GBNF, "p = [\n  [0, 0],\n  [10, 0],\n]\nq = [\n  p[1],\n]\n")
+    assert ok
+
+
 def test_header_does_not_exclude_newlines_in_brackets():
     # T053: the grammar models newlines inside ( ) and [ ], so the header must not deny it.
     header = [l for l in GBNF.read_text(encoding="utf-8").splitlines() if l.startswith("#")]
