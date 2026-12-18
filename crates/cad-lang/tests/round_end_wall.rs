@@ -3,10 +3,17 @@
 //! pocket) fails in OCCT at every radius. The error names that wall and the way that
 //! works: round the edges before the wall exists, then add its solid back.
 //!
+//! The kernel rounds such rims itself when it can rebuild the part without the wall (T105,
+//! `round_wall_fallback.rs`). The error checks here use walls it cannot handle:
+//! - a conical hub (draft), r 13 at the floor z = 3 to r 11 at the top z = 12, in a pocket
+//!   circle R20 at (18, 0). At z = 12 the hub is the circle R11, so the rim ends where the
+//!   circles (x − 18)² + y² = 400 and x² + y² = 121 meet: x = (121 − 400 + 324) / 36 = 1.25,
+//!   y = ±sqrt(121 − 1.25²) = ±10.928746, z = 12.
+//! - a cylinder hub R11 in a rounded rectangular pocket whose whole side x = −2 lies inside
+//!   the hub: without the hub the part has no face for that side.
+//!
 //! Reproducer A: plate 80 × 80 × 12, pocket circle R20 at (18, 0), 9 deep, around a hub
-//! island R11 at the origin. The rim (R20 circle on the top face) ends where the circles
-//! (x − 18)² + y² = 400 and x² + y² = 121 meet: x = (121 − 400 + 324) / 36 = 1.25,
-//! y = ±sqrt(121 − 1.25²) = ±10.928746, z = 12.
+//! island R11 at the origin.
 //!
 //! Provenance of the volume of the way that works (round the rim of the pocket without the
 //! island, then add the hub cylinder R11, z 3..12): build123d, the same construction
@@ -59,17 +66,18 @@ fn pocket(d: f64) -> String {
 
 #[test]
 fn round_ending_against_the_hub_wall_names_the_wall() {
-    let e = err(&pocket(18.0));
+    let src = format!(
+        "{PLATE}p0 = plate - extrude(circle(20, at=[18, 0]).move(0, 0, 3), 30)\n\
+         p = p0 + cone(13, 11, 9).move(0, 0, 3)\n\
+         result = p.edges(min_z=11.5, radius=20).fillet(1)\n"
+    );
+    let e = err(&src);
     assert!(
         e.message.contains("`fillet`") && e.message.contains("result"),
         "error not at the fillet statement: {e}"
     );
     let text = format!("{} {}", e.message, e.hint);
-    assert!(e.message.contains("cylinder"), "wall type not named: {e}");
-    assert!(
-        e.message.contains("radius 11") || e.message.contains("r 11"),
-        "wall radius 11 not named: {e}"
-    );
+    assert!(e.message.contains("cone"), "wall type not named: {e}");
     let found = points(&e.message);
     for y in [10.928746, -10.928746] {
         assert!(
@@ -111,20 +119,13 @@ fn rounding_before_the_hub_is_added_works() {
 }
 
 #[test]
-fn channel_rims_on_a_conical_top_name_the_tube_wall() {
-    let src = "h = 4\n\
-        ap = 35 + 6 / sin(h)\n\
-        w = (ap + 5) * tan(h)\n\
-        arm = hull([circle(6, at=[-35, 0]), [5, w], [5, -w]])\n\
-        t = ap * tan(h) / (sin(60) + 0.5 * tan(h))\n\
-        plan = (arm + arm.rotate(120) + arm.rotate(240)).fillet2d(30, at=[[t * cos(120), t * sin(120)], [t, 0], [t * cos(240), t * sin(240)]])\n\
-        sec = polygon([[0, 0], [44, 0], [44, 6 - 3 * tan(22)], [11, 6 + 30 * tan(22)], [11, 22], [0, 22]], plane=XZ)\n\
-        body = extrude(plan, 22) & revolve(sec)\n\
-        win = plan.offset2d(-3) - circle(11) - circle(7, at=[-35, 0]) - circle(7, at=[17.5, 30.3109]) - circle(7, at=[17.5, -30.3109])\n\
-        p = body - extrude(win.move(0, 0, 3), 30)\n\
-        rims = (p.edges(created_by=body, min_z=5) & p.edges(created_by=p)) - p.edges(\"|Z\") - p.edges(radius=11)\n\
-        result = rims.fillet(1)\n";
-    let e = err(src);
+fn rims_of_a_pocket_whose_side_lies_inside_the_hub_name_the_hub_wall() {
+    let src = format!(
+        "{PLATE}p0 = plate - extrude(rect(40, 30, center=true).fillet2d(5).move(18, 0, 3), 30)\n\
+         p = p0 + cylinder(11, 9).move(0, 0, 3)\n\
+         result = p.edges(created_by=p0, min_z=11.5).fillet(1)\n"
+    );
+    let e = err(&src);
     let text = format!("{} {}", e.message, e.hint);
     assert!(e.message.contains("cylinder"), "wall type not named: {e}");
     assert!(
