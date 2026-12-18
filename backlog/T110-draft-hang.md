@@ -1,7 +1,7 @@
 ---
 id: T110
 title: A draft of a crescent-shaped prism does not hang
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
@@ -45,12 +45,25 @@ result = tool.draft(tool.faces(type="cylinder"), 3, XY)
 - Regression: the gate's draft tests (`draft.rs`, `draft_fused.rs`, `draft_split_faces.rs`).
 
 ## Research
-Options to weigh (not yet probed):
-- Interruptible build: OCCT `Message_ProgressRange` / `Message_ProgressIndicator::UserBreak`
-  with a deadline, if `BRepOffsetAPI_DraftAngle::Build` honours it.
-- Build a drafted prism directly: for a prism with all side faces drafted about its bottom
-  plane, the result is the ruled loft between the profile and `offset2d(profile, −h·tan a)`
-  (sharp corners, kind "intersection"); this avoids `DraftAngle` for the common case.
-- Run the draft in a child process with a deadline (heavier; last resort).
+- Where it loops (`sample` on reproducer A): `Draft_Modification::Perform` →
+  `GeomInt_IntSS` → `IntPatch_ImpImpIntersection` (cone–cone) → `IntPatch_TheSOnBounds` /
+  `IntPatch_ArcFunction::Value`. No progress check in that loop, so a
+  `Message_ProgressRange` with a user break cannot stop it.
+- Drafting one face at a time does not help (r10 first hangs; r8 first fails validity).
+- A boolean of the same cones works at once: `cone(10, 10 − k, 40) − cone(8, 8 + k, 40)
+  .move(12, 0, 0)`, k = 40·tan 3°, gives 7894.15 = the analytic value (Simpson, 2·10⁵
+  steps: 7894.152634280722; 3.1°: 7819.332606284253). So the way out is proven.
+- Chosen: a watchdog around `mk.Build()`. A thread waits for the deadline; if the build has
+  not returned, it sends SIGUSR2 to the building thread. The handler (armed only for that
+  thread and only while `Build` runs) calls `Standard_ErrorHandler::Abort`, which jumps to
+  the `OCC_CATCH_SIGNALS` already in place (`OCC_CONVERT_SIGNALS` is defined in build.rs)
+  and arrives as an OCCT exception. The draft then fails with an error that names the faces,
+  says the kernel did not finish within the limit, and gives the cone way out.
+  Risk: the jump skips destructors and leaks the half-built state; it happens only on the
+  path that would hang forever otherwise.
+- Rejected: a ruled loft between the profile and its offset (not exact: a sharp corner of
+  two drafted arcs moves along a cone–cone curve, not a line, so the volume is off);
+  a child process per draft (loses the draft history needed for tags; fork in a threaded
+  test process can deadlock on locks held by other threads, i.e. new flakes).
 
 ## Result
