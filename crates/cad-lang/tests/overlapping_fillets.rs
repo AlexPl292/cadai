@@ -87,6 +87,14 @@ fn eccentric_pocket_floor_names_the_narrowest_gap() {
 }
 
 #[test]
+fn concentric_ring_at_exactly_twice_the_radius_names_the_pair() {
+    // Review check: the annulus is 5 wide, radius 2.5: the rounds meet over the whole face.
+    let e = err(&format!("{RING}f = ring.edges(\">Z\").fillet(2.5)\n"));
+    assert_eq!((e.line, e.col), (2, 22), "{e}");
+    assert_pair(&e, "circle (radius 12)", "circle (radius 7)", "5", "2.5");
+}
+
+#[test]
 fn following_the_hint_works() {
     valid(&format!("{RING}f = ring.edges(\">Z\").fillet(2.4)\n"));
     valid(&format!(
