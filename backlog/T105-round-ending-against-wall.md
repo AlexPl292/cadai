@@ -1,7 +1,7 @@
 ---
 id: T105
 title: A round that ends against an obtuse wall works
-status: ready
+status: in-progress
 priority: 3
 depends: [T103]
 ---
@@ -37,5 +37,28 @@ Leads from T103:
   the rim round then works; fusing `p − D` back gives a valid solid but leaves a groove
   where the rim runs on through the island. Restore `(D − rounded) ∩ H` too, where H is the
   material side of the removed wall's surface (solid cylinder r 11 here).
+
+This iteration (probes in the shim, `/tmp`):
+- Chosen: a fallback after the corner fallback in `edge_feature`. H = union of the material
+  sides of the end walls (`wall_ends`, the core of T103's `end_walls`), bounded by the part's
+  box; planes and cylinders only. Result = (F − H) ∪ (s ∩ H), F = the round on a part D
+  that equals s outside H. Picked edges map to D by their middle point (history is not
+  needed). Guards: no picked edge behind a wall; D differs from s only inside H; result
+  valid, same solid count, tolerance ≤ r/4.
+- D, in order: (1) `BRepAlgoAPI_Defeaturing` of the walls. Works for A (x 10..18, 22).
+  (2) For B it fails silently: the hub faces in the pockets and the tube faces above the
+  cone lie on one cylinder and touch; Defeaturing returns the input with warnings (now a
+  failure: `HasWarnings`). Removing only the hub faces fails the same way. Drilling H out
+  (s − H) alone rounds B only up to R0.88 (the rim then ends at the hole). Drilling H out
+  and then defeaturing the hole walls (a simple through-hole feature) gives D for B: valid,
+  19366 < p 19420.
+- Rejected: remove walls by tag or adjacency (no rule separates hub and tube faces in B);
+  cone walls (not needed here; drafted hubs are a follow-up).
+- Limit found: a pocket whose side lies wholly inside the hub (rounded rectangle, side
+  x = −2 inside R11) has no face for that side without the hub; Defeaturing cannot invent
+  it, so the fillet still fails with the T103 diagnosis.
+- T103 checks used A and B as failing inputs; T105 requires both to work → test-fix 9d987df
+  (cone hub for one edge, the hidden-side pocket for several edges).
+- Oracle x = 16: build123d 67760.60142134801; scipy quadrature 67760.60142126672 (1.2e-12).
 
 ## Result
