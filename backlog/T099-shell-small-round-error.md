@@ -1,7 +1,7 @@
 ---
 id: T099
 title: Shell error names a convex round not larger than the wall
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -37,7 +37,36 @@ result = u.shell(u.faces("<Z"), 4)
   keeps the "too large" message (the walls really meet).
 
 ## Research
-Filled in phase 2.
+Probes (`cad eval`, before any change):
+- Case 1 (open `<Y`, R4 corners) fails at every thickness: t = 1, 2, 3.9, 4, and with R4.5
+  at t = 4. Rounded tops opened at `>Z` fail too (all edges R5 t 2; top edges R5 t 2; a
+  cylinder with a R3 top round t 1). So the cause is not r ≤ t: MakeThickSolid fails when an
+  open face joins a neighbour smoothly (G1 edge). The criterion "says that its radius is not
+  larger than the thickness" would state a false cause for case 1. Case 1 error instead names
+  the smooth edge between the open face and the round (round radius and place) and says the
+  shell cannot open a face that joins its neighbour smoothly; no "too large". A real fix of
+  such shells is a separate goal → T102.
+- Case 2 (R2 pin, t = 4) is the r ≤ t cause: pin R2 t 1 and t 1.9 work, t 2 and t 4 fail;
+  pin R4 t 4 fails, R4.5 and R5 t 4 work. The error names the pin cylinder (radius 2, place)
+  and says the radius is not larger than the thickness 4.
+- Way-outs, both work:
+  - Case 1: cavity cut instead of `shell`:
+    `b - box(52, 40, 12, center=true).move(0, -4, 10)` → valid, 25261.3.
+    Formula: outer 20·(2400 − (4 − π)·4²) − cavity 52·36·12 (x ±26, y −20..16, z 4..16).
+  - Case 2: shell the part without the feature, then add it:
+    `b.shell(b.faces("<Z"), 4) + p` → valid, 21086.2. Formula: outer 20·(2400 − (4 − π)·5²)
+    − cavity 16·(52·32 − (4 − π)·1²) (R5 − 4 = R1 inner corners) + pin π·2²·10.
+- Negative: t = 25 on the R4 box opened at `>Z` must keep "too large". It has R4 rounds
+  ≤ 25 too, so the round cause applies only when 2t is below the smallest bbox extent
+  (otherwise the walls do meet).
+Chosen: kernel `convex_round_radii` (per face, the shim's `convex_round_radius`) and
+`shell_obstacle` (smooth open edge first, then a convex round r ≤ t that is not an open face,
+only when 2t < smallest extent). The kernel shell message uses the obstacle text in place of
+the "too large" text; the eval hint gives the matching way-out.
+Rejected: a real fix for case 2 by defeaturing the pin and fusing it back (the true shell
+bulges the cavity under the pin, so the fused result is not the shell either; a hint is
+honest); detecting case 1 by "round next to an open face" (fails for R4.5 too, which is not
+r ≤ t).
 
 ## Result
 Filled when closing.
