@@ -1,7 +1,7 @@
 ---
 id: T112
 title: Draft about an inclined neutral plane with a separate pull direction
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
