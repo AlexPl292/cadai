@@ -302,6 +302,10 @@ pub trait Kernel {
     /// How the faces meet along each edge, in the order of [`Kernel::edges`].
     fn edge_joins(&self, shape: &Self::Shape) -> Result<Vec<EdgeJoin>, KernelError>;
 
+    /// Faces that share an edge with the face `face` (index into [`Kernel::faces`]), as
+    /// sorted indices into [`Kernel::faces`], without `face` itself.
+    fn face_neighbours(&self, shape: &Self::Shape, face: usize) -> Result<Vec<usize>, KernelError>;
+
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
     /// faces and edges keep their tags.
@@ -845,6 +849,10 @@ impl Kernel for OcctKernel {
                 _ => EdgeJoin::Sharp,
             })
             .collect())
+    }
+
+    fn face_neighbours(&self, _shape: &OcctShape, _face: usize) -> Result<Vec<usize>, KernelError> {
+        todo!("T068 face_neighbours")
     }
 
     fn fillet(

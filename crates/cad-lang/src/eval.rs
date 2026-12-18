@@ -241,6 +241,7 @@ enum Op {
     LoftCut,
     Shell,
     Draft,
+    FullRound,
     Hole,
     Sqrt,
     Abs,
@@ -723,6 +724,11 @@ const BUILTINS: &[Builtin] = &[
             ),
         ],
         op: Op::Draft,
+    },
+    Builtin {
+        names: &["full_round", "full_round_fillet", "fullround"],
+        params: &[SHAPE, p(&["face", "faces", "selection"], Kind::Faces, REQ)],
+        op: Op::FullRound,
     },
     Builtin {
         names: &["hole", "drill"],
@@ -2684,6 +2690,7 @@ impl<K: Kernel> Ev<'_, K> {
                     })?;
                 Ok(Value::Shape(Rc::new(drafted)))
             }
+            Op::FullRound => todo!("T068 full_round"),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;

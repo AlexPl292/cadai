@@ -1,0 +1,158 @@
+//! T068 acceptance checks (language part): `full_round` replaces a face between two parallel
+//! side faces with a half round tangent to both sides.
+//!
+//! Provenance of expected values:
+//! - Box 40 × 4 × 10, full round on the top: the section becomes a 4 × 8 rectangle plus a
+//!   half disk of radius 2, so V = 40·(4·8 + π·2²/2) = 1280 + 80π (analytic); the top of the
+//!   round is still at z = 10.
+//! - Sloped rib on a plate: oracle `evals/parts/full_round_rib/oracle.py` (build123d, rib ∩
+//!   (region below the axis plane ∪ cylinder) fused to the plate), measured with
+//!   `oracle/measure.py`: V = 5139.761118491946. Analytic cross-check in that file:
+//!   4000 + 1200 − 60.23888122 = 5139.76111878.
+
+use std::f64::consts::PI;
+
+use cad_kernel::{GeomKind, Kernel, OcctKernel, OcctShape, SubShape};
+use cad_lang::{eval, LangError, Model};
+
+fn ok(src: &str) -> Model<OcctShape> {
+    match eval(&OcctKernel, src) {
+        Ok(m) => m,
+        Err(e) => panic!("expected success for {src:?}, got: {e}"),
+    }
+}
+
+fn err(src: &str) -> LangError {
+    match eval(&OcctKernel, src) {
+        Ok(_) => panic!("expected an error for {src:?}"),
+        Err(e) => {
+            assert!(!e.hint.trim().is_empty(), "error without a hint: {e}");
+            e
+        }
+    }
+}
+
+fn assert_close(got: f64, want: f64) {
+    assert!(
+        (got - want).abs() <= 1e-6 * want.abs().max(1.0),
+        "got {got}, expected {want}"
+    );
+}
+
+fn assert_mentions_all(e: &LangError, words: &[&str]) {
+    let text = e.to_string().to_lowercase();
+    for w in words {
+        assert!(
+            text.contains(&w.to_lowercase()),
+            "error {text:?} does not mention {w:?}"
+        );
+    }
+}
+
+const BOX: &str = "b = box(40, 4, 10)\n";
+
+const RIB: &str = "plate = translate(box(40, 20, 5), 0, -12, -5)\n\
+                   rib = extrude(polygon([[5, 0], [35, 0], [5, 20]], plane=XZ), 4)\n\
+                   part = plate + rib\n";
+
+/// Oracle volume of the sloped rib with a full round (see the module comment).
+const RIB_VOLUME: f64 = 5139.761118491946;
+
+fn box_top_round_checks(src: &str) {
+    let m = ok(src);
+    let k = OcctKernel;
+    let metrics = k.metrics(m.result()).unwrap();
+    assert!(metrics.valid, "result fails BRepCheck");
+    assert_eq!(metrics.solids, 1);
+    assert_close(metrics.volume, 1280.0 + 80.0 * PI);
+    assert_close(metrics.bbox.max[2], 10.0);
+    let faces = k.faces(m.result()).unwrap();
+    let cylinders: Vec<&SubShape> = faces
+        .iter()
+        .filter(|f| f.kind == GeomKind::Cylinder)
+        .collect();
+    assert_eq!(cylinders.len(), 1, "faces: {faces:?}");
+    assert_close(cylinders[0].radius.unwrap(), 2.0);
+    let tagged: Vec<&SubShape> = faces
+        .iter()
+        .filter(|f| f.tags.iter().any(|t| t == "result"))
+        .collect();
+    assert!(!tagged.is_empty(), "no face carries the tag `result`");
+    assert!(
+        tagged.iter().all(|f| f.kind == GeomKind::Cylinder),
+        "faces tagged `result` that are not the round: {tagged:?}"
+    );
+}
+
+#[test]
+fn box_top_becomes_a_half_round() {
+    box_top_round_checks(&format!("{BOX}result = b.face(\">Z\").full_round()\n"));
+}
+
+#[test]
+fn function_form_and_alias() {
+    box_top_round_checks(&format!("{BOX}result = full_round(b, b.face(\">Z\"))\n"));
+    box_top_round_checks(&format!(
+        "{BOX}result = full_round_fillet(b, face=b.face(\">Z\"))\n"
+    ));
+}
+
+#[test]
+fn sloped_rib_on_a_plate_matches_the_oracle() {
+    let m = ok(&format!(
+        "{RIB}result = part.faces(\"#Y\", created_by=rib, min_x=10).full_round()\n"
+    ));
+    let metrics = OcctKernel.metrics(m.result()).unwrap();
+    assert!(metrics.valid, "result fails BRepCheck");
+    assert_eq!(metrics.solids, 1);
+    assert_close(metrics.volume, RIB_VOLUME);
+}
+
+#[test]
+fn cylinder_top_is_an_error_that_names_the_face() {
+    let e = err("c = cylinder(5, 10)\nresult = c.face(\">Z\").full_round()\n");
+    assert_eq!(e.line, 2, "{e}");
+    assert_mentions_all(&e, &["full_round", "plane", "(0, 0, 10)", "parallel"]);
+}
+
+#[test]
+fn tapered_face_is_an_error_that_names_the_face() {
+    // Trapezoid section: the side faces lean in, so they are not parallel.
+    let e = err(
+        "p = extrude(polygon([[0, 0], [10, 0], [7, 8], [3, 8]], plane=XZ), 40)\n\
+         result = p.face(\">Z\").full_round()\n",
+    );
+    assert_eq!(e.line, 2, "{e}");
+    assert_mentions_all(&e, &["full_round", "(5, -20, 8)", "parallel"]);
+}
+
+#[test]
+fn more_than_one_face_is_an_error_at_the_argument() {
+    let e = err(&format!("{BOX}result = full_round(b, b.faces(\"#Z\"))\n"));
+    assert_mentions_all(&e, &["one face", "4 faces"]);
+    // A method call sits at its method name: `faces` in column 26.
+    assert_eq!((e.line, e.col), (2, 26), "{e}");
+}
+
+#[test]
+fn edges_are_an_error() {
+    let e = err(&format!("{BOX}result = full_round(b, b.edges(\">Z\"))\n"));
+    assert_mentions_all(&e, &["face"]);
+}
+
+#[test]
+fn fillet_of_both_sides_of_a_strip_points_to_full_round() {
+    for src in [
+        format!("{BOX}result = b.edges(\"|X\", min_z=9).fillet(2)\n"),
+        format!(
+            "{RIB}result = part.edges(created_by=rib, min_x=6, min_z=0.5, max_z=19.5).fillet(2)\n"
+        ),
+    ] {
+        let e = err(&src);
+        assert_mentions_all(&e, &["full_round"]);
+        assert!(
+            !e.to_string().contains("in groups"),
+            "the hint still suggests groups: {e}"
+        );
+    }
+}

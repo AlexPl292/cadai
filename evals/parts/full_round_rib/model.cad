@@ -1,0 +1,6 @@
+# Plate 40 x 20 x 5 (top at z = 0) with a triangular rib (XZ triangle (5,0), (35,0), (5,20),
+# 4 thick toward -Y). The rib's sloped top is a full round of radius 2.
+plate = translate(box(40, 20, 5), 0, -12, -5)
+rib = extrude(polygon([[5, 0], [35, 0], [5, 20]], plane=XZ), 4)
+part = plate + rib
+result = part.faces("#Y", created_by=rib, min_x=10).full_round()

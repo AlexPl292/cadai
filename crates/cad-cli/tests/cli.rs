@@ -381,6 +381,22 @@ fn spec_and_skill_describe_loft() {
     }
 }
 
+/// T068: the reference and the modeling skill name `full_round` with an example.
+#[test]
+fn spec_and_skill_describe_full_round() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for word in ["full_round(", ".full_round()"] {
+        assert!(spec.contains(word), "spec lacks {word}");
+        assert!(skill.contains(word), "cadai-modeling skill lacks {word}");
+    }
+}
+
 /// T062: the reference and the modeling skill name `sweep`, its add/cut forms and `path3d`.
 #[test]
 fn spec_and_skill_describe_sweep() {

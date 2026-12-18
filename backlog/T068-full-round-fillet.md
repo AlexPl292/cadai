@@ -1,7 +1,7 @@
 ---
 id: T068
 title: Full round fillet
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -34,5 +34,26 @@ width 4 works but leaves a sliver face and slows later steps (see T067). Found i
 - Spec text (`cad spec`) and the modelling skill mention `full_round` with a short example.
 
 ## Research
+- OCCT has no full-round fillet; `BRepFilletAPI_MakeFillet` with r = w/2 fails because the two
+  blends consume the whole face. Reproduced on `box(40, 4, 10)` (two top edges, r 2) and on the
+  sloped rib: "did not finish", hint "in groups".
+- Chosen: boolean construction in the language layer, over existing kernel ops plus one new
+  query `face_neighbours`. Face F (planar, outward n); side pair = two planar neighbours with
+  antiparallel normals ±m, both ⊥ n, facing away from each other (a rib, not a slot), and F
+  at least as long along t = n × m as the width w; smallest w wins. r = w/2, axis at depth r
+  below F in the mid-plane, along t. Slab S = width w (exactly the side planes), depth r below
+  F, F's t-extent plus a margin, clipped by the half-space of every other neighbour plane that
+  contains F (ends, concave plate face). Result = part − (S − C), C = cylinder tagged with the
+  statement name, so the round face carries the tag through the boolean history.
+  Scratch check: `(box − slab) + (slab & cylinder)` on the box gives a valid solid, 6 faces,
+  V = 1280 + 80π.
+- Rejected: fillet with r slightly below w/2 (sliver face, slow later steps, see T067);
+  a C++ "replace face" op (`BRepAlgoAPI_Defeaturing` removes, does not replace); prism of F
+  as the slab (dips into the plate at a concave sloped end).
+- Limits: the side faces must be planes; F must be ⊥ the sides; every other neighbour of F
+  must be planar (used as a clip plane), otherwise an error names the face.
+- Oracle: `evals/parts/full_round_rib/oracle.py` builds rib ∩ (below-axis region ∪ cylinder)
+  then fuses the plate (a different construction); cross-checked by integrating the removed
+  band (agrees to 6e-11).
 
 ## Result
