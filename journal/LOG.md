@@ -715,3 +715,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings. Suggestion (not taken): Gauss-Kronrod volume with the tight bound; costs on every boolean.
 - Minor friction seen: `rect` has no `at=` (circle and slot have it); `.move` works. No task.
 - No spec text change. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T085, T085 Overlapping fillets on a narrow face — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2021 (never modelled; no scored answer) in `/tmp` (not committed): flange with R12 lobes and R75 sides, tube Ø60/Ø50, clamp ear with sawcut, cbore, pocket from below with 5 walls.
+  - R3 rim fillet with the Ø14 hole rims (5 mm strip) and the R3 pocket-ceiling fillet (2.26 mm strip) failed; the error said "fail only all together" and hinted at groups, which also fail → T085 (prio 3).
+  - Ear/tube junction fillet fails after the cbore (cbore wall 0.2 from the tube); the message names the edge correctly. My reading of the ear; no task.
+- Built: kernel `narrow_gaps` + a fillet diagnosis that names the narrowest pair (works alone, fails together, works below gap/2) and its gap.
+- First version fired where an edge fails alone (4 T065 checks red): added the "each works alone" condition.
+- Checks c533352: 4 tests, 3 failed first for the expected reason (the positive one passes by design).
+- Review: 3 minor, confirmed. (1) Gap exactly 2r on circles kept the group hint → review check 8fe8d91 (red first), limit now ≤ 2r. (2) "below d/2" not verified → the pair must work at 0.9 × d/2 (no reproducer found; no check). (3) No cap for huge selections → skipped above 200 edges (no check: costly to build).
+- Slip: one Bash call contained `sed -i` (denied, no change).
+- No spec text change. Gate green, 25/25 evals. No workflow change.

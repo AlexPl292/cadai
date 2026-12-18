@@ -1,7 +1,7 @@
 ---
 id: T085
 title: Fillet error names two edges closer than twice the radius
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -60,4 +60,14 @@ case; provenance: analytic), and says that two rounds need 2 × radius. The hint
   fillets), noted in Result.
 
 ## Result
-Filled when closing: what was built, numbers, known limits.
+- Kernel `narrow_gaps(shape, edges, max)` (`BRepExtrema_DistShapeShape` per pair on a shared
+  face; midpoint of the closest points must lie on the face).
+- Fillet diagnosis, after the full-round check and before the per-edge probes: the narrowest
+  pair (gap ≤ 2r) whose edges work alone, fail together, and work with 0.9 × gap/2 is named
+  with its gap; the hint gives "below gap/2" and how to leave one edge out. At most 8 pairs
+  tried; skipped for selections above 200 edges.
+- Checks c533352 (4) + review check 8fe8d91 (exact 2r ring). ModelMania 2021: the flange
+  rim + Ø14 hole rims (5 apart) and the pocket ceiling (2.2593 apart, analytic 2.26) are now
+  named.
+- Known limits: chamfers are not covered. When an edge already fails alone (a hole rim
+  closer to the plate edge than r), the old per-edge message stays.
