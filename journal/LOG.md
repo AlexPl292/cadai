@@ -652,3 +652,17 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor. A fallback exception hid the fillet error: fixed. The other two need no change (Rust validates; hint text is a known limit).
 - Gate green, 25/25 evals. No spec text change: the fix needs no new syntax or user rule.
 - Retro: the first attempt spent its budget on the parametrization of OCCT's fillet. An exact construction for a narrow, common case avoided the kernel bug. No workflow change.
+
+## 2026-12-18 Plan T079–T081, T079 Draft of a fused part — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry run of ModelMania 2024 Phase 2 (never modelled before) in `/tmp` (not committed). Phase 1 rebuilt first: 19845.1 mm³ vs official 19946.2 (fillet-set reading; full round done before the boss is added).
+  - `(plate + lug).faces("#Z").draft(5, offset(XY, 5))` failed "invalid"; raw OCCT drafts the same part (build123d-built and cadai STEP export) → T079 (prio 3).
+  - `full_round` rejects a rib with drafted sides (Detail C) → T080 (prio 4).
+  - `boss.faces("#Z")` matches no cylinder wall, and the `full_round` error at a round boss does not name the working order → T081 hints (prio 5).
+  - Phase 2 volume not compared: the boss draft and "remove material as shown" are ambiguous to me.
+- Cause (T079): OCCT's own tangent propagation from the side planes gave an out-of-tolerance edge at a rounded corner (outline 1) and left the r15 end undrafted (outline 2). Adding the tangent wall chain explicitly, curved faces first, fixes both. A first fix (`SameParameter` on the result) fixed outline 1 only; dropped.
+- Checks: 2 language tests, analytic (Steiner offset + closed-form lug integral; build123d agrees to 1e-10). Both failed first for the expected reason.
+- Review: 1 minor, confirmed: Research still named the dropped `SameParameter` fix → rewritten.
+- Slip: the test commit ran in parallel with a failing `cargo fmt --check`; fixed by formatting and amending the unpublished commit.
+- Gate green, 25/25 evals. No spec text change.
+- Retro: the slip came from running the fmt check and the commit in one parallel batch; the skill already says to commit only after both exit 0. No workflow change.

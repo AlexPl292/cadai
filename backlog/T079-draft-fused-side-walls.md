@@ -1,7 +1,7 @@
 ---
 id: T079
 title: Draft the side walls of a fused part
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -65,4 +65,10 @@ The workaround (draft plate and lug apart, then fuse) is not obvious to an agent
   has area A + P·s + π·s², Steiner): A = 1800 − 2(64 − 16π) + 112.5π, P = 118 + 23π.
 
 ## Result
-Filled when closing.
+- Built: `draft` adds the tangent chain of the picked faces (walls along the pull) to
+  `BRepOffsetAPI_DraftAngle` itself, curved faces first.
+- Numbers: reproducer 17008.3708 (analytic 17008.37078), ModelMania 2024 Phase 2 outline
+  18939.0987 (analytic 18939.09874); both valid, one solid. Existing draft checks and
+  25/25 evals unchanged.
+- Known limits: tangent neighbours that are not walls along the pull (a fillet to the top)
+  still go through OCCT's own propagation; draft before fillets stays the advice.
