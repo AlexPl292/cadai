@@ -550,6 +550,20 @@ fn spec_and_skill_describe_outline_and_offset2d() {
     }
 }
 
+/// T104: the reference lists indexing `v[i]` with an example and the negative index rule.
+#[test]
+fn spec_lists_indexing_with_an_example() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let line = spec
+        .lines()
+        .find(|l| l.trim_start().starts_with("Indexing:"))
+        .expect("spec has an `Indexing:` line");
+    assert!(line.contains("[0]"), "no example in {line:?}");
+    assert!(spec.contains("[-1]"), "spec lacks the negative index rule");
+}
+
 #[test]
 fn usage_errors_list_the_commands() {
     for args in [

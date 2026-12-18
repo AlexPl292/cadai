@@ -1,7 +1,7 @@
 ---
 id: T104
 title: Index a list or vector with v[i]
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
@@ -29,5 +29,21 @@ need.
 - `[a, b]` as a list literal still parses everywhere it did (existing parser tests green).
 
 ## Research
+- Approach: new AST node `ExprKind::Index { recv, index }`, pos = the `[` of the index. The
+  parser's `postfix` loop takes `.name(args)` and `[expr]` in any order, so `pts[2][1]`,
+  `[1, 2, 3][1]`, `f(x)[0]` and `a.f()[0].g()` all parse. No existing valid program has a
+  `[` right after a primary (it was a parse error), so list literals keep their meaning.
+- Evaluation: a number vector gives a number; a list (`Value::List`) gives its item value.
+  Negative index counts from the end (Python). The index must be a whole number (within
+  1e-9, so computed indices like `n / 2` work); out of range names the length.
+- Other values (shape, profile, selection, plane, ...) give an error with the type and what
+  to use instead (shape: `.faces(...)`/`.edges(...)`; profile: keep the points in a list).
+- GBNF: `postfix ::= primary ("." name call | index)*` with `index ::= "[" bws bexpr bws "]"`,
+  same in the bracket rules. No whitespace before `[` in line mode, like `.` (GBNF is
+  for constrained decoding; the parser accepts more).
+- Rejected: indexing as a function `item(v, i)` (agents write Python; the dry run tried
+  `pu[0]`); slices `v[1:]` (no need seen yet).
+- Edge cases: `v[-3]` on 2 items is out of range; nested index error at the second `[`;
+  a list item keeps its value type (a point stays a vector).
 
 ## Result

@@ -1,0 +1,10 @@
+# Index a list or vector with v[i]; v[-1] is the last item.
+pts = [[0, 0], [40, 0], [40, 20], [0, 20]]
+w = pts[1][0] - pts[0][0]
+h = pts[-1][1]
+plate = polygon(pts).extrude(5)
+hole = cylinder(h / 4, 5).move([w / 2, h / 2, 0][0], [
+  w / 2,
+  h / 2,
+][1], 0)
+result = plate - hole

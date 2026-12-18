@@ -90,6 +90,11 @@ pub enum ExprKind {
         name: String,
         args: Vec<Arg>,
     },
+    /// `recv[index]`: an item of a list or vector; `pos` is the `[`.
+    Index {
+        recv: Box<Expr>,
+        index: Box<Expr>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

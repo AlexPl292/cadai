@@ -1167,6 +1167,7 @@ impl<K: Kernel> Ev<'_, K> {
                 let r = self.eval(recv)?;
                 self.call(name, Some((r, recv.pos)), args, e.pos)
             }
+            ExprKind::Index { .. } => todo!("T104"),
         }
     }
 
