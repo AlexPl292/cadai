@@ -1,7 +1,7 @@
 ---
 id: T098
 title: fillet2d error at a line-arc corner gives the real limit
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
@@ -19,15 +19,36 @@ Reproducer (arc circle through the three points: centre (6.4, −52.25), R = sqr
 front = polyline([[-60, 0], arc([-30, 24], [0, 32]), [32, 0], [-60, 0]], plane=XZ).fillet2d(20, at=[-60, 0])
 ```
 - The error at `fillet2d` does not say "too short" and names the largest radius that fits
-  at that corner: a circle of radius r tangent to the line z = 0 (above it) and inside the
-  arc circle needs r + 52.25 ≤ R − r, so r_max = (R − 52.25) / 2 = 16.121... (given to at
-  least 2 decimals, value from this formula, not from cadai).
+  at that corner, r_max = 32 / (1 + 84.25 / R) = 16.0230... (derivation in Research; given
+  to at least 2 decimals, rounded down so it fits; value from this formula, not from cadai).
+  Changed in Research: the plan's value (R − 52.25) / 2 = 16.121 ignores the arc's end.
 - A check uses a radius just below r_max (e.g. r_max − 0.05) and gets a valid profile.
 - The existing "too short" message stays for a corner between two lines where an edge is
   too short (e.g. rect(10, 2).fillet2d(1.5)).
 
 ## Research
-Filled in phase 2.
+- Code: `fillet_profile` (`cpp/shim.cpp`) adds each corner to `BRepFilletAPI_MakeFillet2d`
+  and throws one fixed "an edge next to it is too short" text on any failed `AddFillet`.
+- Probe (cadai, before any change): 16.02 and 15.97 work; 16.025, 16.03, 16.07, 16.12, 16.2,
+  20 fail. So the plan's limit 16.121 is wrong.
+- Analytic limit. Fillet circle centre c = (x, r) (tangent to z = 0 from above), internally
+  tangent to the arc circle (centre A = (6.4, −52.25), R = sqrt(6.4² + 84.25²) = 84.49274):
+  |c − A| = R − r. The contact point lies on the ray A → c. Two limits:
+  1. A tangent circle exists: r + 52.25 ≤ R − r → r ≤ 16.1214.
+  2. The contact point lies on the arc (x ≤ 0, the arc ends at (0, 32)). At the arc end the
+     ray direction is (0 − 6.4, 32 + 52.25) / R = (−6.4, 84.25) / R, so
+     c_z = −52.25 + (R − r) · 84.25 / R = r → r = 32 / (1 + 84.25 / R) = 16.02302.
+  The smaller one wins: r_max = 16.0230. The edge (the arc) does run out, but only because
+  the fillet's contact moves along the curve as r grows; the old text gives no fitting
+  radius.
+- Chosen: when `AddFillet` fails at a corner with a curved edge next to it, find the largest
+  radius that fits at that corner alone by bisection (fresh `MakeFillet2d` per probe, 2D, cheap),
+  round it down to 2 decimals, and name it. Line–line corners keep the old text. If the full
+  radius fits at the corner alone, the failure comes from fillets sharing an edge: say that.
+- Rejected: an analytic r_max for each curve type (line/arc/spline mix): much code, and the
+  arc-end limit shows the closed form is easy to get wrong; bisection uses OCCT's own test.
+- Edge cases: a tiny radius that also fails (no value; say so); convex vs concave arc (the
+  bisection does not care).
 
 ## Result
 Filled when closing.
