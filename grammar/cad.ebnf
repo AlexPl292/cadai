@@ -103,7 +103,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      A fillet result whose faces do not close up (an edge off its faces by more than a
      quarter of the radius, e.g. one fillet over convex web edges and the concave junction
      with a boss the web meets at a small angle) is an error, not a solid: fillet the
-     concave junction edges first, in their own statement.
+     concave junction edges first, in their own statement. If that earlier round leaves a
+     sliver face (faces that meet at a shallow angle), the next fillet fails on it; the error
+     names the statement that made it: swap the order, convex edges first.
    Planes (local y = normal × x_dir, as build123d):
      XY (x +X, normal +Z)   XZ (x +X, normal -Y, local y = +Z)   YZ (x +Y, normal +X, local y = +Z)
      offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal

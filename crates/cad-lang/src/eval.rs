@@ -2222,6 +2222,40 @@ impl<K: Kernel> Ev<'_, K> {
                 }
                 let slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
                 if !slivers.is_empty() && small_fails() {
+                    // The latest earlier round that made one of the slivers.
+                    let round = self.rounds.borrow().iter().rev().find_map(|r| {
+                        slivers
+                            .iter()
+                            .any(|s| s.tags.contains(&r.stmt))
+                            .then(|| self.round_names(r))
+                            .map(|names| (r.fname, names))
+                    });
+                    if let Some((round_fname, (maker, input))) = round {
+                        let strips = if slivers.len() == 1 {
+                            "That strip is a face"
+                        } else {
+                            "Such a strip is a face"
+                        };
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "{head}: the selected edges run along a {}. {strips} that \
+                                 {maker} made (a `{round_fname}` before this one): a round \
+                                 becomes this narrow where the two faces it joins meet at a shallow \
+                                 angle, and a {fname} cannot run over it.",
+                                describe_slivers(&slivers)
+                            ),
+                            format!(
+                                "No {size_name} helps here. Swap the order: apply this \
+                                 `{fname}` first, to the same edges on {input} (e.g. `o = \
+                                 (<those edges>).{fname}({s})`, selected with `created_by=` \
+                                 and range keys), then {maker} on `o`, its edges selected \
+                                 there without the edges `o` made (`- \
+                                 o.edges(created_by=o)`).",
+                                s = short(size)
+                            ),
+                        ));
+                    }
                     return Err(err(
                         a.call,
                         format!(
@@ -4502,6 +4536,23 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Ok(pair))
     }
 
+    /// An earlier round as the text names it: its statement, or the round inside the failing
+    /// statement ("the first `fillet` in `x`"); and the part it changes ("`body`, the part
+    /// `a` changes").
+    fn round_names(&self, round: &Round) -> (String, String) {
+        let maker = if round.stmt == self.stmt {
+            format!("the first `{}` in `{}`", round.fname, round.stmt)
+        } else {
+            format!("`{}`", round.stmt)
+        };
+        let input = if round.input.starts_with('`') {
+            format!("{}, the part {maker} changes", round.input)
+        } else {
+            format!("the part {maker} changes")
+        };
+        (maker, input)
+    }
+
     /// The error for tangent `contacts` (on the chains of `sharp`) where a face made by an
     /// earlier fillet or chamfer statement ends. It names that statement and the selected
     /// edges to round before it: those whose chains run into its contacts and that `fails`
@@ -4597,16 +4648,7 @@ impl<K: Kernel> Ev<'_, K> {
         };
         // The earlier round as the text names it: its statement, or the round inside the
         // failing statement.
-        let maker = if round.stmt == self.stmt {
-            format!("the first `{}` in `{}`", round.fname, round.stmt)
-        } else {
-            format!("`{}`", round.stmt)
-        };
-        let input = if round.input.starts_with('`') {
-            format!("{}, the part {maker} changes", round.input)
-        } else {
-            format!("the part {maker} changes")
-        };
+        let (maker, input) = self.round_names(round);
         let others = if group.len() < sharp.indices.len() {
             format!(
                 " Keep the other {} selected edges in a statement after {maker}.",
@@ -5885,6 +5927,8 @@ struct Sliver {
     area: f64,
     /// 2 · area / perimeter: the width of a long thin strip.
     width: f64,
+    /// Tags of the features that made the face.
+    tags: Vec<String>,
 }
 
 /// Faces of `part` narrower than `max_width` (see [`Sliver::width`]) that border one of the
@@ -5923,6 +5967,7 @@ fn slivers_on_chains<K: Kernel>(
                 center: face.center,
                 area: face.size,
                 width,
+                tags: face.tags.clone(),
             });
         }
     }
