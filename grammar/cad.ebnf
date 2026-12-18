@@ -233,6 +233,13 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        its opening). With XY and side walls the part gets smaller going up; a bottom face as
        plane has normal -Z, so there a positive angle makes the part larger going up.
        Faces parallel to the neutral plane (top, bottom) cannot be drafted.
+       pull=<vector> sets the pull direction apart from the plane (default: the plane normal),
+       for a sloped parting line: walls lean toward the pull above the inclined plane, out
+       below it. part.faces("#Z").draft(15, plane(origin=[0, 0, 20],
+       normal=[0, sin(20), cos(20)]), pull=Z). Planar faces only: a cylindrical or conical
+       face needs its axis along the pull and a neutral plane perpendicular to it (its own
+       draft, e.g. plane(origin=[0, 0, 20], normal=Z) with pull=Z). Errors: a zero pull, a
+       pull parallel to the neutral plane.
    Full round (the round face gets the statement name as tag):
      full_round(part, face)  [full_round_fillet]   rib.face(">Z").full_round()
        replaces one planar face (a rib or wall top) by a half round of radius w/2 tangent to

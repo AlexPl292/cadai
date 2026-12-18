@@ -223,13 +223,14 @@ std::unique_ptr<Shape> shell(const Shape &s,
 rust::Vec<double> convex_round_radii(const Shape &s);
 
 // `s` with the faces at the given indices into the sub_shapes face list tilted
-// by `angle_rad` about the neutral plane (origin, unit normal = pull
-// direction). The drafted faces (and the tangent faces OCCT drafts with them)
-// and their edges get `tag` unless it is empty.
+// by `angle_rad` toward the unit `pull` direction about the neutral plane
+// (origin, unit normal). The drafted faces (and the tangent faces OCCT drafts
+// with them) and their edges get `tag` unless it is empty.
 std::unique_ptr<Shape> draft(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double angle_rad, std::array<double, 3> origin,
-                             std::array<double, 3> normal, rust::Str tag);
+                             std::array<double, 3> normal,
+                             std::array<double, 3> pull, rust::Str tag);
 
 struct RawMesh;
 

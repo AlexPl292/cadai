@@ -649,17 +649,20 @@ pub trait Kernel {
     ) -> Result<Option<ShellObstacle>, KernelError>;
 
     /// `shape` with the faces `faces` (indices into [`Kernel::faces`]) tilted by `angle_deg`
-    /// about their intersection lines with the plane `neutral`. The pull direction is
-    /// `neutral.normal`: a positive angle removes matter on that side of the plane (an outer
-    /// wall leans in, a pocket wall leans out). `0 < |angle_deg| < 90`. Only planar,
-    /// cylindrical and conical faces can be drafted. The drafted faces and their edges carry
-    /// `tag` (none if `tag` is empty); the other faces and edges keep their tags.
+    /// about their intersection lines with the plane `neutral`, so that each makes the angle
+    /// `angle_deg` with the direction `pull` (not parallel to the plane; often
+    /// `neutral.normal`). A positive angle removes matter on the `pull` side of the plane (an
+    /// outer wall leans in, a pocket wall leans out). `0 < |angle_deg| < 90`. Only planar,
+    /// cylindrical and conical faces can be drafted; a round face needs its axis along `pull`
+    /// and `neutral` perpendicular to it. The drafted faces and their edges carry `tag`
+    /// (none if `tag` is empty); the other faces and edges keep their tags.
     fn draft(
         &self,
         shape: &Self::Shape,
         faces: &[usize],
         angle_deg: f64,
         neutral: &Plane,
+        pull: [f64; 3],
         tag: &str,
     ) -> Result<Self::Shape, KernelError>;
 
@@ -1756,6 +1759,7 @@ impl Kernel for OcctKernel {
         faces: &[usize],
         angle_deg: f64,
         neutral: &Plane,
+        pull: [f64; 3],
         tag: &str,
     ) -> Result<OcctShape, KernelError> {
         let mut picked = faces.to_vec();
@@ -1786,12 +1790,27 @@ impl Kernel for OcctKernel {
                 count.saturating_sub(1)
             )));
         }
+        let len = (pull[0] * pull[0] + pull[1] * pull[1] + pull[2] * pull[2]).sqrt();
+        if !(len.is_finite() && len > 1e-12) {
+            return Err(fail(format!(
+                "pull = {pull:?} is the zero vector. Give a pull direction, e.g. [0, 0, 1]."
+            )));
+        }
+        let pull = [pull[0] / len, pull[1] / len, pull[2] / len];
+        let n = neutral.normal;
+        if (pull[0] * n[0] + pull[1] * n[1] + pull[2] * n[2]).abs() < 1e-6 {
+            return Err(fail(format!(
+                "pull = {pull:?} is parallel to the neutral plane (normal {n:?}). Give a pull \
+                 that crosses the plane, e.g. its normal."
+            )));
+        }
         let built = ffi::bridge::draft(
             shape.inner(),
             &picked,
             angle_deg.to_radians(),
             neutral.origin,
             neutral.normal,
+            pull,
             tag,
         )
         .map_err(|e| {

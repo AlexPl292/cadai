@@ -4249,12 +4249,26 @@ rust::Vec<double> convex_round_radii(const Shape &s) {
 std::unique_ptr<Shape> draft(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double angle_rad, std::array<double, 3> origin,
-                             std::array<double, 3> normal, rust::Str tag) {
+                             std::array<double, 3> normal,
+                             std::array<double, 3> pull_dir, rust::Str tag) {
   return guarded([&]() -> std::unique_ptr<Shape> {
     TopTools_IndexedMapOfShape all;
     TopExp::MapShapes(s.shape, TopAbs_FACE, all);
-    const gp_Dir pull(normal[0], normal[1], normal[2]);
-    const gp_Pln neutral(gp_Pnt(origin[0], origin[1], origin[2]), pull);
+    const gp_Dir pull(pull_dir[0], pull_dir[1], pull_dir[2]);
+    const gp_Dir up(normal[0], normal[1], normal[2]);
+    const gp_Pln neutral(gp_Pnt(origin[0], origin[1], origin[2]), up);
+    auto num = [](double v) {
+      double r = std::round(v * 1e4) / 1e4;
+      if (r == 0.0) {
+        r = 0.0;
+      }
+      std::ostringstream out;
+      out << r;
+      return out.str();
+    };
+    auto vec = [&](double x, double y, double z) {
+      return "[" + num(x) + ", " + num(y) + ", " + num(z) + "]";
+    };
     std::vector<TopoDS_Face> picked;
     for (std::size_t index : faces) {
       if (index >= static_cast<std::size_t>(all.Extent())) {
@@ -4272,14 +4286,50 @@ std::unique_ptr<Shape> draft(const Shape &s,
                "walls `part.faces(\"#Z\")`.";
         throw UserError(msg.str());
       }
-      if (type == GeomAbs_Plane &&
-          std::abs(surf.Plane().Axis().Direction().Dot(pull)) > 1.0 - 1e-9) {
-        throw UserError(
-            face_label(face, "planar") +
-            " is parallel to the neutral plane, so it has no hinge line to "
-            "tilt about. Remove it from the selection; draft the faces that "
-            "cross the neutral plane (side walls, e.g. `part.faces(\"#Z\")` "
-            "for a pull along Z), not the top or bottom.");
+      if (type == GeomAbs_Plane) {
+        const gp_Dir n = surf.Plane().Axis().Direction();
+        if (std::abs(n.Dot(up)) > 1.0 - 1e-9) {
+          throw UserError(
+              face_label(face, "planar") +
+              " is parallel to the neutral plane, so it has no hinge line to "
+              "tilt about. Remove it from the selection; draft the faces that "
+              "cross the neutral plane (side walls, e.g. `part.faces(\"#Z\")` "
+              "for a pull along Z), not the top or bottom.");
+        }
+        if (std::abs(n.Dot(pull)) > 1.0 - 1e-9) {
+          throw UserError(
+              face_label(face, "planar") +
+              " is perpendicular to the pull direction, so it cannot lean "
+              "toward it. Remove it from the selection; draft the faces "
+              "along the pull (side walls, e.g. `part.faces(\"#Z\")` for "
+              "`pull=Z`).");
+        }
+      } else {
+        const char *kind = type == GeomAbs_Cylinder ? "cylindrical" : "conical";
+        const gp_Dir axis = type == GeomAbs_Cylinder
+                                ? surf.Cylinder().Axis().Direction()
+                                : surf.Cone().Axis().Direction();
+        if (!axis.IsParallel(pull, 1e-9)) {
+          throw UserError(
+              face_label(face, kind) + " has its axis " +
+              vec(axis.X(), axis.Y(), axis.Z()) +
+              " off the pull direction " + vec(pull.X(), pull.Y(), pull.Z()) +
+              "; OCCT tilts a round wall only toward its own axis. Give "
+              "`pull=" + vec(axis.X(), axis.Y(), axis.Z()) +
+              "` (or its negative) and a neutral plane perpendicular to it, "
+              "or draft this face in its own `draft`.");
+        }
+        if (!up.IsParallel(pull, 1e-9)) {
+          throw UserError(
+              face_label(face, kind) +
+              " meets the neutral plane in an ellipse, not a circle: the "
+              "plane is not perpendicular to the pull, and OCCT tilts a round "
+              "wall only about a circle. Draft this face in its own `draft` "
+              "with a neutral plane perpendicular to the pull through the "
+              "height where the wall keeps its size, e.g. `plane(origin=" +
+              vec(origin[0], origin[1], origin[2]) +
+              ", normal=" + vec(pull.X(), pull.Y(), pull.Z()) + ")`.");
+        }
       }
       picked.push_back(face);
     }
@@ -4309,6 +4359,28 @@ std::unique_ptr<Shape> draft(const Shape &s,
                                        1e-5) != GeomAbs_C0) {
           chain.Add(other);
         }
+      }
+    }
+    // A round face in the chain is tilted with its wall; like a selected one,
+    // it needs a hinge circle (`wall_along` has checked its axis).
+    if (!up.IsParallel(pull, 1e-9)) {
+      for (int i = 1; i <= chain.Extent(); ++i) {
+        const TopoDS_Face face = TopoDS::Face(chain(i));
+        const GeomAbs_SurfaceType type = BRepAdaptor_Surface(face).GetType();
+        if (type == GeomAbs_Plane) {
+          continue;
+        }
+        throw UserError(
+            face_label(face, type == GeomAbs_Cylinder ? "cylindrical"
+                                                      : "conical") +
+            " is next to a selected wall and smooth with it, so the draft "
+            "tilts it too; it meets the neutral plane in an ellipse, not a "
+            "circle (the plane is not perpendicular to the pull), and OCCT "
+            "tilts a round wall only about a circle. Draft before the "
+            "fillets and round the corners after the draft, or use a "
+            "neutral plane perpendicular to the pull, e.g. `plane(origin=" +
+            vec(origin[0], origin[1], origin[2]) +
+            ", normal=" + vec(pull.X(), pull.Y(), pull.Z()) + ")`.");
       }
     }
     std::vector<TopoDS_Face> ordered;

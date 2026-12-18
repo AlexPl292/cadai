@@ -3312,11 +3312,40 @@ impl<K: Kernel> Ev<'_, K> {
                     ));
                 }
                 let neutral = a.plane(3)?;
-                if a.opt_vec3(4)?.is_some() {
-                    todo!("T112: draft pull direction");
-                }
+                let pull = match a.opt_vec3(4)? {
+                    None => neutral.normal,
+                    Some(v) => {
+                        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                        if !(len.is_finite() && len > 1e-12) {
+                            return Err(err(
+                                a.arg_pos(4),
+                                format!(
+                                    "`draft` pull = {v:?} is the zero vector; it has no direction."
+                                ),
+                                "Give the direction the part leaves the mould in, e.g. \
+                                 `pull=Z`, or leave `pull` out to pull along the neutral \
+                                 plane normal.",
+                            ));
+                        }
+                        let u = [v[0] / len, v[1] / len, v[2] / len];
+                        let n = neutral.normal;
+                        if (u[0] * n[0] + u[1] * n[1] + u[2] * n[2]).abs() < 1e-6 {
+                            return Err(err(
+                                a.arg_pos(4),
+                                format!(
+                                    "`draft` pull = {v:?} is parallel to the neutral plane, so \
+                                     the faces cannot be tilted toward it about that plane."
+                                ),
+                                "Give a pull that crosses the neutral plane, e.g. `pull=Z` \
+                                 for a neutral plane `XY.offset(10)` or an inclined plane \
+                                 `plane(origin=[0, 0, 20], normal=[0, sin(20), cos(20)])`.",
+                            ));
+                        }
+                        u
+                    }
+                };
                 let drafted = k
-                    .draft(&part, &faces.indices, angle, &neutral, &self.stmt)
+                    .draft(&part, &faces.indices, angle, &neutral, pull, &self.stmt)
                     .map_err(|e| {
                         err(
                             a.call,

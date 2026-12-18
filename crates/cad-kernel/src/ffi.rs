@@ -250,14 +250,15 @@ pub(crate) mod bridge {
         /// (a cylinder, the tube of a torus or a sphere with the material inside), else 0.
         fn convex_round_radii(s: &Shape) -> Result<Vec<f64>>;
         /// Draft of the faces at these indices into the `sub_shapes` face list about the
-        /// neutral plane (origin, unit normal = pull direction); drafted faces and their
-        /// edges get `tag` unless it is empty.
+        /// neutral plane (origin, unit normal) toward the unit pull direction; drafted faces
+        /// and their edges get `tag` unless it is empty.
         fn draft(
             s: &Shape,
             faces: &[usize],
             angle_rad: f64,
             origin: [f64; 3],
             normal: [f64; 3],
+            pull: [f64; 3],
             tag: &str,
         ) -> Result<UniquePtr<Shape>>;
 
