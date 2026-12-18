@@ -3518,6 +3518,18 @@ void silence_messages() {
   (void)done;
 }
 
+// OCCT's STEP translator keeps process-wide state (controller, protocol, work
+// library, Interface_Static parameters) that every STEPControl_Reader and
+// STEPControl_Writer touches, also in their destructors. Two of them alive in
+// two threads at once can crash. Every reader and writer lives entirely
+// under this lock. Callers take it outside guarded(): a hardware signal jumps
+// over the destructors inside guarded(), and a lock held there would never be
+// released.
+std::mutex &step_mutex() {
+  static std::mutex m;
+  return m;
+}
+
 } // namespace
 
 void test_null_handle_deref() {
@@ -3537,6 +3549,7 @@ bool signal_handlers_installed() {
 }
 
 void export_step(const Shape &s, rust::Str path) {
+  const std::lock_guard<std::mutex> lock(step_mutex());
   guarded([&] {
     silence_messages();
     STEPControl_Writer writer;
@@ -3552,6 +3565,7 @@ void export_step(const Shape &s, rust::Str path) {
 }
 
 std::unique_ptr<Shape> import_step(rust::Str path) {
+  const std::lock_guard<std::mutex> lock(step_mutex());
   return guarded([&] {
     silence_messages();
     STEPControl_Reader reader;
