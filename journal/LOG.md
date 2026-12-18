@@ -544,3 +544,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 13 language + 1 CLI, all analytic, all failed first (type error "must be a shape"). Column of `keep=` counted with `awk`.
 - Review: no blocker/major. 1 minor, confirmed: `at=` plane coordinates mirror with the profile, not stated → one spec sentence (no behavior change).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow changes: no slips, no wasted step.
+
+## 2026-12-18 Plan T071, T071 Group of shapes as a cutting tool — done
+- Bench: no new results since `2026-12-18.json` (6 of 15 tasks, all pass; `bench_failures` lists nothing); no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry run of ModelMania 2026 in `/tmp` (not committed). Phase 1 (frame, S-shaped long walls by intersecting the plan extrusion with the side-section extrusion, 82 R2 fillets in 1 s): 300.90 g vs official 300.9. Phase 2 (3-hole triangle via `hull` + `offset2d`): 248.21 g vs official 248.21. Gap: `cyl1 + cyl2 + cyl3` of separate holes is an error, and the hint says to move the operands together → T071 (prio 3).
+- Agent mistake, not a defect: I first drew the R30 bottom arc tangent at the wrong end (+1038 mm³). The volume difference to the answer found it.
+- 2022 dry run (not finished): the elbow's right end is a full Ø24 circle and the bottom a 28 × 24 rectangle; the inner transition surface is not clear to me from the drawing. Intersection model gives 17176 mm³ before fillets vs official 16498. Ambiguous drawing for me, no engine defect shown; no task.
+- Built: `group(shapes)` [compound, tools] = kernel union of the members, disjoint allowed (like a pattern); the existing `+`/`-` rules apply. Disjoint `+` hint names `group([...])` and `part - a - b`.
+- Checks: 10 language + 1 CLI, analytic, all failed first on the `todo!()` stub. Error columns counted with `awk`.
+- Review: no blocker/major. 3 minor: long string lines (fixed); alias name in messages (house style, kept); method form `a.group([b])` error (known limit in the task).
+- Slip: an existing check wanted "copies" in the pattern-touch message; my rewording dropped it; restored the word (gate caught it, check unchanged).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow changes.

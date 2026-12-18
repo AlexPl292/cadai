@@ -1,7 +1,7 @@
 ---
 id: T071
 title: A cutting tool of several separate solids
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -52,3 +52,12 @@ to work.
   shape (returns it); overlapping members merge into one solid.
 
 ## Result
+- `group(shapes)` [compound, tools]: kernel union of a list of shapes, members may be
+  disjoint. Errors: empty list (at the call), non-shape member (at the item), non-list
+  argument (type error with a `group([...])` example).
+- The disjoint `+` hint names `group([a, b, c])` and `part - a - b`; the pattern-touch error
+  now says "pattern or group".
+- Checks: 10 language + 1 CLI, all analytic, all failed first on the `todo!()` stub.
+- ModelMania 2026 Phase 2 rewritten with `group`: 31821.8 mm³ = 248.21 g (official 248.21 g).
+- Known limits (review, minor): an error from an alias call names `group` (house style of every
+  builtin); the method form `a.group([b])` gives a plain "at most 1 argument" error.
