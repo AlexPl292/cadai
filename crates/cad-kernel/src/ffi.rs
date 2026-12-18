@@ -158,6 +158,11 @@ pub(crate) mod bridge {
         /// (distance from the vertex to the face edges that do not touch it):
         /// [edge, face, width] per face and end.
         fn end_ledges(s: &Shape, edges: &[usize], max: f64) -> Result<Vec<f64>>;
+        /// Walls at the open ends of the chains of the edges `edges` (indices into the
+        /// `sub_shapes` edge list): faces at a vertex that only one of the edges touches,
+        /// with no edge continuing it tangentially, that hold none of the edges:
+        /// [face, x, y, z] per face and vertex.
+        fn end_walls(s: &Shape, edges: &[usize]) -> Result<Vec<f64>>;
         /// Faces that hold one of the edges `edges` (indices into the `sub_shapes` edge
         /// list) and are less than `max` wide across it (smallest distance from the points
         /// at 1/4, 1/2 and 3/4 of the edge to the face edges that share no vertex with it):

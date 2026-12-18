@@ -260,6 +260,15 @@ pub struct EndLedge {
     pub width: f64,
 }
 
+/// A face at an open end of a chain of edges (see [`Kernel::end_walls`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EndWall {
+    /// Index into [`Kernel::faces`].
+    pub face: usize,
+    /// The end vertex.
+    pub point: [f64; 3],
+}
+
 /// A face beside an edge that is narrow across it (see [`Kernel::side_widths`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SideWidth {
@@ -437,6 +446,12 @@ pub trait Kernel {
         edges: &[usize],
         max: f64,
     ) -> Result<Vec<EndLedge>, KernelError>;
+
+    /// Walls at the open ends of the chains of the edges `edges` (indices into
+    /// [`Kernel::edges`]): at a vertex that only one of the edges touches and where no other
+    /// edge continues it tangentially, the faces that hold the vertex but none of the edges.
+    /// A fillet of the chain must end against them.
+    fn end_walls(&self, shape: &Self::Shape, edges: &[usize]) -> Result<Vec<EndWall>, KernelError>;
 
     /// Faces that hold one of the edges `edges` (indices into [`Kernel::edges`]) and are
     /// less than `max` wide across it: the round of the edge must touch such a face `radius`
@@ -1131,6 +1146,20 @@ impl Kernel for OcctKernel {
                 edge: edge as usize,
                 face: face as usize,
                 width,
+            })
+            .collect())
+    }
+
+    fn end_walls(&self, shape: &OcctShape, edges: &[usize]) -> Result<Vec<EndWall>, KernelError> {
+        let raw = ffi::bridge::end_walls(shape.inner(), edges)
+            .map_err(|e| user_or_occt_err("end_walls".into(), e, ""))?;
+        Ok(raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[face, x, y, z]| EndWall {
+                face: face as usize,
+                point: [x, y, z],
             })
             .collect())
     }

@@ -101,6 +101,12 @@ rust::Vec<double> narrow_gaps(const Shape &s,
 rust::Vec<double> end_ledges(const Shape &s,
                              rust::Slice<const std::size_t> edges, double max);
 
+// Walls at the open ends of the chains of the given edges (indices into the sub_shapes
+// edge list): at a vertex that only one given edge touches and where no other edge
+// continues it tangentially, the faces that hold the vertex but none of the given
+// edges. [face (index into the sub_shapes face list), x, y, z] per face and vertex.
+rust::Vec<double> end_walls(const Shape &s, rust::Slice<const std::size_t> edges);
+
 // Faces that hold one of the given edges (indices into the sub_shapes edge list) and
 // are less than `max` wide across it: the smallest distance from the points at 1/4,
 // 1/2 and 3/4 of the edge to the face edges that share no vertex with it.

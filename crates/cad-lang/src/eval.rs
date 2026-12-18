@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
-    ContactSurface, EdgeEnd, EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment,
-    ShellObstacle, SubShape, TangentContact,
+    ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError, PathSegment, Plane, ProfileOp,
+    Segment, ShellObstacle, SubShape, TangentContact,
 };
 
 use crate::hull::{self, Disk, Hull, HullError};
@@ -2339,6 +2339,25 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                 }
                 if let Some(e) = self.narrow_side_wall(a.call, &part, &sharp, op, size) {
+                    return Err(e);
+                }
+                let fails_with = |idx: &[usize], s: f64| {
+                    if op == Op::Fillet {
+                        k.fillet(&part, idx, s, &self.stmt).is_err()
+                    } else {
+                        k.chamfer(&part, idx, s, &self.stmt).is_err()
+                    }
+                };
+                if let Some(e) = self.round_end_walls(
+                    a.call,
+                    &head,
+                    &part,
+                    &sharp,
+                    &fails_with,
+                    fname,
+                    size_name,
+                    size,
+                ) {
                     return Err(e);
                 }
                 if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
@@ -4772,6 +4791,148 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// Error for a fillet or chamfer of `sharp` (it fails with `size`) whose chains end
+    /// against walls (see [`Kernel::end_walls`]), e.g. a pocket rim that runs into a hub
+    /// inside the pocket at an obtuse angle: OCCT cannot end the round there, or only up to
+    /// a small size. Walls narrower than `size` at the end are ledges (see
+    /// [`Self::ledge_at_edge_ends`]) and do not count. A selected edge at an end must fail
+    /// alone (`fails_with(edges, size)`). `None` when no such wall is the cause.
+    #[allow(clippy::too_many_arguments)]
+    fn round_end_walls(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        fails_with: &dyn Fn(&[usize], f64) -> bool,
+        fname: &str,
+        size_name: &str,
+        size: f64,
+    ) -> Option<LangError> {
+        let fails = |idx: &[usize]| fails_with(idx, size);
+        let ledges: Vec<usize> = self
+            .k
+            .end_ledges(part, &sharp.indices, size)
+            .unwrap_or_default()
+            .iter()
+            .map(|l| l.face)
+            .collect();
+        let walls: Vec<EndWall> = self
+            .k
+            .end_walls(part, &sharp.indices)
+            .ok()?
+            .into_iter()
+            .filter(|w| !ledges.contains(&w.face))
+            .collect();
+        if walls.is_empty() {
+            return None;
+        }
+        let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|i| (p[i] - q[i]).abs() <= 1e-6);
+        let at_end = sharp.indices.iter().any(|&i| {
+            self.k.edge_ends(part, i).is_ok_and(|ends| {
+                ends.iter()
+                    .any(|e| walls.iter().any(|w| near(&e.point, &w.point)))
+            }) && fails(&[i])
+        });
+        if !at_end {
+            return None;
+        }
+        let faces = self.k.faces(part).ok()?;
+        let mut shown: Vec<usize> = Vec::new();
+        for w in &walls {
+            if !shown.contains(&w.face) {
+                shown.push(w.face);
+            }
+        }
+        let mut names: Vec<String> = shown
+            .iter()
+            .take(4)
+            .filter_map(|&f| {
+                let face = faces.get(f)?;
+                let radius = face
+                    .radius
+                    .map(|r| format!(" radius {}", short(r)))
+                    .unwrap_or_default();
+                let tags = if face.tags.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (tags {})", face.tags.join(", "))
+                };
+                let [x, y, z] = face.center.map(short);
+                Some(format!(
+                    "{} face{radius}{tags} centred at ({x}, {y}, {z})",
+                    face.kind.name()
+                ))
+            })
+            .collect();
+        if shown.len() > 4 {
+            names.push(format!("{} more", shown.len() - 4));
+        }
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        for w in &walls {
+            if !points.iter().any(|p| near(p, &w.point)) {
+                points.push(w.point);
+            }
+        }
+        // The largest size that works, to 2 significant digits (bisection from a tenth).
+        let mut fits = None;
+        if !fails_with(&sharp.indices, size / 10.0) {
+            let (mut lo, mut hi) = (size / 10.0, size);
+            for _ in 0..6 {
+                let mid = (lo + hi) / 2.0;
+                if fails_with(&sharp.indices, mid) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            fits = Some(round_down_2(lo));
+        }
+        let (limit, way) = match fits {
+            Some(f) => (
+                format!(
+                    "a {size_name} up to {} works there, {} does not",
+                    short(f),
+                    short(size)
+                ),
+                format!(
+                    "With {size_name} {} at most these edges work as they are. For the full \
+                     {size_name} {}, apply",
+                    short(f),
+                    short(size)
+                ),
+            ),
+            None => (
+                format!("a tenth of the {size_name} fails too"),
+                format!("No {size_name} helps here. Apply"),
+            ),
+        };
+        let feature = if fname == "fillet" {
+            "round"
+        } else {
+            "chamfer"
+        };
+        Some(err(
+            pos,
+            format!(
+                "{head}: the selected edges are open chains, and each {feature} must end \
+                 against a wall that holds none of them: {}; at the {}. There the wall meets \
+                 the faces of the edges at an angle where OCCT cannot end a {fname} ({limit}), \
+                 e.g. a pocket rim that runs into a hub or tube inside the pocket.",
+                names.join(", "),
+                describe_points("end", &points)
+            ),
+            format!(
+                "{way} `{fname}` before that wall exists: build the part without it (e.g. cut \
+                 the pocket without the island or boss inside it, `win` without its `- \
+                 circle(...)`), apply `{fname}` to these edges there (`o = \
+                 (<edges>).{fname}({s})`), then add the wall's solid back (`o + \
+                 cylinder(...)`); the {feature} then ends inside the added solid.",
+                s = short(size)
+            ),
+        ))
+    }
+
     /// Error for a fillet of `failing` (edges that fail alone) when they end on a face
     /// narrower than `radius` there (a ledge under a tang that overhangs a round shoulder):
     /// the round must end on that face and has no room. The edges must work with 0.9 × the
@@ -6316,6 +6477,12 @@ fn no_corner_error(pos: Pos, fname: &str, s: &Selection, joins: &[EdgeJoin]) -> 
 /// (20, 15, 20)]", at most 6 listed.
 fn describe_selection(s: &Selection) -> String {
     describe_items(s, 6, false)
+}
+
+/// `v` (> 0) rounded down to 2 significant digits: 0.3984 → 0.39, 12.7 → 12.
+fn round_down_2(v: f64) -> f64 {
+    let scale = 10f64.powi(1 - v.log10().floor() as i32);
+    (v * scale).floor() / scale
 }
 
 /// Like [`describe_selection`], with at most `shown` items and, if `tags`, each item's tags

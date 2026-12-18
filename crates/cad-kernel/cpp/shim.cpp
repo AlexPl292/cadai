@@ -1540,6 +1540,110 @@ rust::Vec<double> end_ledges(const Shape &s,
   });
 }
 
+namespace {
+
+// Unit tangent of `edge` at its end `vertex`, or null when it has none there.
+std::optional<gp_Dir> tangent_at(const TopoDS_Edge &edge,
+                                 const TopoDS_Vertex &vertex) {
+  if (BRep_Tool::Degenerated(edge)) {
+    return std::nullopt;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  gp_Pnt p;
+  gp_Vec d;
+  curve.D1(BRep_Tool::Parameter(vertex, edge), p, d);
+  if (d.Magnitude() <= 1e-12) {
+    return std::nullopt;
+  }
+  return gp_Dir(d);
+}
+
+} // namespace
+
+rust::Vec<double> end_walls(const Shape &s,
+                            rust::Slice<const std::size_t> edges) {
+  return guarded([&] {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    for (std::size_t i : edges) {
+      if (i >= all.size()) {
+        throw UserError("edge index " + std::to_string(i) +
+                        " is out of range; the shape has " +
+                        std::to_string(all.size()) + " edges.");
+      }
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+    TopTools_IndexedDataMapOfShapeListOfShape edges_of_vertex;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_EDGE,
+                                        edges_of_vertex);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_FACE,
+                                        faces_of_vertex);
+    TopTools_MapOfShape picked;
+    for (std::size_t i : edges) {
+      picked.Add(all[i]);
+    }
+    // A face holds a picked edge.
+    auto holds_picked = [&](const TopoDS_Shape &face) {
+      for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+        if (picked.Contains(ex.Current())) {
+          return true;
+        }
+      }
+      return false;
+    };
+    TopTools_MapOfShape seen;
+    rust::Vec<double> out;
+    for (std::size_t i : edges) {
+      const TopoDS_Edge &edge = all[i];
+      TopoDS_Vertex ends[2];
+      TopExp::Vertices(edge, ends[0], ends[1]);
+      for (const TopoDS_Vertex &vertex : ends) {
+        if (vertex.IsNull() || !seen.Add(vertex)) {
+          continue;
+        }
+        const TopTools_ListOfShape *at = edges_of_vertex.Seek(vertex);
+        if (at == nullptr) {
+          continue;
+        }
+        const std::optional<gp_Dir> along = tangent_at(edge, vertex);
+        int picked_here = 0;
+        bool continued = false;
+        for (const TopoDS_Shape &other : *at) {
+          if (picked.Contains(other)) {
+            ++picked_here;
+            continue;
+          }
+          // The fillet runs on along an edge that continues this one tangentially.
+          const std::optional<gp_Dir> next =
+              tangent_at(TopoDS::Edge(other), vertex);
+          if (along && next && std::abs(along->Dot(*next)) >= std::cos(M_PI / 36)) {
+            continued = true;
+          }
+        }
+        if (picked_here != 1 || continued) {
+          continue;
+        }
+        const TopTools_ListOfShape *walls = faces_of_vertex.Seek(vertex);
+        if (walls == nullptr) {
+          continue;
+        }
+        const gp_Pnt p = BRep_Tool::Pnt(vertex);
+        for (const TopoDS_Shape &face : *walls) {
+          if (holds_picked(face)) {
+            continue;
+          }
+          out.push_back(static_cast<double>(faces.FindIndex(face) - 1));
+          out.push_back(p.X());
+          out.push_back(p.Y());
+          out.push_back(p.Z());
+        }
+      }
+    }
+    return out;
+  });
+}
+
 rust::Vec<double> side_widths(const Shape &s,
                               rust::Slice<const std::size_t> edges,
                               double max) {
