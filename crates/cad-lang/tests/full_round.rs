@@ -443,3 +443,46 @@ fn conical_end_neighbour_is_an_error_that_names_the_face_and_type() {
         &["full_round", "cone", "(-0.5519, 0, 9.5534)", "cylindrical"],
     );
 }
+
+// ---- T092 review checks -------------------------------------------------------------------
+
+/// Plate and a rib 6 wide, 10 high, x = 5..35 (no boss).
+const PLAIN_RIB: &str = "plate = box(60, 40, 5).move(-20, -20, -5)\n\
+                         rib = box(30, 6, 10).move(5, -3, 0)\n\
+                         part = plate + rib\n";
+
+#[test]
+fn hole_through_the_rib_top_is_still_an_error() {
+    // The hole wall is not an end of the round. The base commit gave an error here; a
+    // result would be the unrounded rib (the round is lost).
+    let e = err(&format!(
+        "{PLAIN_RIB}p2 = part - cylinder(1.5, 40).move(20, 0, -10)\n\
+         result = p2.face(\">Z\", created_by=rib).full_round()\n"
+    ));
+    assert_eq!(e.line, 5, "{e}");
+    assert_mentions_all(&e, &["full_round", "cylinder"]);
+}
+
+#[test]
+fn fillet_at_the_rib_end_is_still_an_error() {
+    // The fillet cylinder's axis runs through the round. The base commit gave an error
+    // here; a result kept square corner stubs at the rib end.
+    let e = err(&format!(
+        "{PLAIN_RIB}p2 = part.edges(\"|Y\", min_x=34, min_z=9).fillet(1)\n\
+         result = p2.face(\">Z\", created_by=rib).full_round()\n"
+    ));
+    assert_eq!(e.line, 5, "{e}");
+    assert_mentions_all(&e, &["full_round", "cylinder"]);
+}
+
+#[test]
+fn spline_end_neighbour_is_an_error_that_names_the_face_and_type() {
+    // The boss outline has a spline side; its extruded face is the rib's end neighbour.
+    let e = err("plate = box(60, 40, 5).move(-20, -20, -5)\n\
+         boss = extrude(polyline([[0, -12], spline([[12, 0], [0, 12]]), [-8, 0], [0, -12]]), 20)\n\
+         rib = box(30, 6, 10).move(5, -3, 0)\n\
+         part = plate + boss + rib\n\
+         result = part.face(\">Z\", created_by=rib).full_round()\n");
+    assert_eq!(e.line, 5, "{e}");
+    assert_mentions_all(&e, &["full_round", "(6.6308, 0, 10.482)", "surface type"]);
+}
