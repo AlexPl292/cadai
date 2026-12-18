@@ -141,6 +141,10 @@ pub(crate) mod bridge {
         /// Sorted indices into the `sub_shapes` edge list of the edges that bound the face
         /// at `index` (degenerated edges left out).
         fn face_edges(s: &Shape, index: usize) -> Result<Vec<usize>>;
+        /// Pairs of the edges `edges` (indices into the `sub_shapes` edge list) that bound
+        /// one face, do not touch, are less than `max` apart and have that face between
+        /// their closest points: [a, b, distance] per pair.
+        fn narrow_gaps(s: &Shape, edges: &[usize], max: f64) -> Result<Vec<f64>>;
 
         /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
         /// distance) of the edges with these indices into the `sub_shapes` edge list.

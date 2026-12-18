@@ -2227,6 +2227,9 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ));
                 }
+                if let Some(e) = self.overlapping_fillets(a.call, &head, &part, &sharp, op, size) {
+                    return Err(e);
+                }
                 if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
                     let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
                         format!(
@@ -4338,6 +4341,71 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Ok(pair))
     }
 
+    /// Error for a failed fillet of `sharp` when two of its edges bound one face less than
+    /// 2 × `radius` apart (or exactly that) and the two rounds overlap there: each edge works
+    /// alone, the two together fail, and the two work with 0.9 × half the gap. The narrowest
+    /// such pair is named (up to [`MAX_GAP_PROBES`] pairs are tried). `None` for a chamfer,
+    /// a selection of more than [`MAX_EDGE_PROBES`] edges, or when no pair is the cause.
+    fn overlapping_fillets(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        op: Op,
+        radius: f64,
+    ) -> Option<LangError> {
+        if op != Op::Fillet || sharp.indices.len() > MAX_EDGE_PROBES {
+            return None;
+        }
+        // Up to and including 2 × radius: at exactly 2r the rounds meet over the whole face.
+        let mut gaps = self
+            .k
+            .narrow_gaps(part, &sharp.indices, 2.0 * radius * (1.0 + 1e-6))
+            .ok()?;
+        gaps.sort_by(|p, q| p.distance.total_cmp(&q.distance));
+        let mut alone = std::collections::HashMap::new();
+        let mut works_alone = |i: usize| {
+            *alone
+                .entry(i)
+                .or_insert_with(|| self.k.fillet(part, &[i], radius, &self.stmt).is_ok())
+        };
+        let gap = gaps.into_iter().take(MAX_GAP_PROBES).find(|g| {
+            works_alone(g.edges[0])
+                && works_alone(g.edges[1])
+                && self.k.fillet(part, &g.edges, radius, &self.stmt).is_err()
+                && self
+                    .k
+                    .fillet(part, &g.edges, 0.9 * g.distance / 2.0, &self.stmt)
+                    .is_ok()
+        })?;
+        let fit = gap.distance / 2.0;
+        let item = |i: usize| {
+            sharp
+                .indices
+                .iter()
+                .position(|&x| x == i)
+                .map(|n| describe_item(&sharp.items[n], "length"))
+        };
+        let (p, q) = (item(gap.edges[0])?, item(gap.edges[1])?);
+        Some(err(
+            pos,
+            format!(
+                "{head}: each edge works alone, but the edges {p} and {q} fail together: \
+                 they are {} apart on the face between them, and two rounds need 2 × radius \
+                 = {} there, so they overlap.",
+                short(gap.distance),
+                short(2.0 * radius)
+            ),
+            format!(
+                "Use a radius below {} for these edges, or leave one of them out of the \
+                 selection (narrow it with `min_x=`... or `created_by=`) and round it alone \
+                 with a smaller radius, or not at all.",
+                short(fit)
+            ),
+        ))
+    }
+
     /// True when a planar face of `part` holds the two parallel line edges `p` and `q`
     /// (centres, common direction `d`) and `full_round` can round it.
     fn full_round_face_between(
@@ -4780,6 +4848,10 @@ fn face_plane(
 /// Most edges that a failed fillet or chamfer tries one by one to find the edges that fail.
 const MAX_EDGE_PROBES: usize = 200;
 
+/// At most this many narrow edge pairs (narrowest first) are tried as the cause of a failed
+/// fillet, each with up to three fillets.
+const MAX_GAP_PROBES: usize = 8;
+
 /// Group id of each edge, given its two end points: edges that share an end point
 /// (within 1e-6 of the coordinate scale), directly or through other edges, get one id.
 fn connected_groups(ends: &[[[f64; 3]; 2]]) -> Vec<usize> {
@@ -5106,12 +5178,7 @@ fn describe_items(s: &Selection, shown: usize, tags: bool) -> String {
         .iter()
         .take(shown)
         .map(|e| {
-            let [x, y, z] = e.center.map(short);
-            let size = match e.radius {
-                Some(r) => format!("radius {}", short(r)),
-                None => format!("{size_name} {}", short(e.size)),
-            };
-            let mut item = format!("{} ({size}) at ({x}, {y}, {z})", e.kind.name());
+            let mut item = describe_item(e, size_name);
             if tags && !e.tags.is_empty() {
                 item.push_str(&format!(" tags {}", e.tags.join(", ")));
             }
@@ -5123,6 +5190,17 @@ fn describe_items(s: &Selection, shown: usize, tags: bool) -> String {
     }
     let plural = if n == 1 { "" } else { "s" };
     format!("{n} {noun}{plural} [{}]", parts.join(", "))
+}
+
+/// "circle (radius 12) at (0, 0, 10)"; `size_name` names the size of an item without a
+/// radius ("length" for edges, "area" for faces).
+fn describe_item(e: &cad_kernel::SubShape, size_name: &str) -> String {
+    let [x, y, z] = e.center.map(short);
+    let size = match e.radius {
+        Some(r) => format!("radius {}", short(r)),
+        None => format!("{size_name} {}", short(e.size)),
+    };
+    format!("{} ({size}) at ({x}, {y}, {z})", e.kind.name())
 }
 
 /// A number with at most 4 decimals, without trailing zeros.

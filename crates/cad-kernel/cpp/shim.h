@@ -84,6 +84,13 @@ rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index);
 // that bound the face at `index`.
 rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index);
 
+// Pairs of the given edges (indices into the sub_shapes edge list) that bound one
+// face, do not touch, are less than `max` apart, and have that face between their
+// closest points: [a, b, distance] per pair.
+rust::Vec<double> narrow_gaps(const Shape &s,
+                              rust::Slice<const std::size_t> edges,
+                              double max);
+
 // Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
 // distance) of the edges with the given indices into the sub_shapes edge
 // list. The new faces and their edges get `tag` unless it is empty.

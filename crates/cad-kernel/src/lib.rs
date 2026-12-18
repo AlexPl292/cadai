@@ -214,6 +214,15 @@ pub struct TangentJunction {
     pub flush: bool,
 }
 
+/// Two edges with one face between them (see [`Kernel::narrow_gaps`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeGap {
+    /// Indices into [`Kernel::edges`], smaller first.
+    pub edges: [usize; 2],
+    /// Distance between the closest points of the two edges.
+    pub distance: f64,
+}
+
 /// How the faces on both sides of an edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeJoin {
@@ -329,6 +338,16 @@ pub trait Kernel {
     /// Edges that bound the face `face` (index into [`Kernel::faces`]), as sorted indices
     /// into [`Kernel::edges`].
     fn face_edges(&self, shape: &Self::Shape, face: usize) -> Result<Vec<usize>, KernelError>;
+
+    /// Pairs of the edges `edges` (indices into [`Kernel::edges`]) that bound one face, do not
+    /// touch, are less than `max` apart, and have that face between their closest points:
+    /// fillets of both with a radius above half the gap overlap on that face.
+    fn narrow_gaps(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        max: f64,
+    ) -> Result<Vec<EdgeGap>, KernelError>;
 
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
@@ -924,6 +943,25 @@ impl Kernel for OcctKernel {
     fn face_edges(&self, shape: &OcctShape, face: usize) -> Result<Vec<usize>, KernelError> {
         ffi::bridge::face_edges(shape.inner(), face)
             .map_err(|e| user_or_occt_err(format!("face_edges(face {face})"), e, ""))
+    }
+
+    fn narrow_gaps(
+        &self,
+        shape: &OcctShape,
+        edges: &[usize],
+        max: f64,
+    ) -> Result<Vec<EdgeGap>, KernelError> {
+        let raw = ffi::bridge::narrow_gaps(shape.inner(), edges, max)
+            .map_err(|e| user_or_occt_err("narrow_gaps".into(), e, ""))?;
+        Ok(raw
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&[a, b, distance]| EdgeGap {
+                edges: [a as usize, b as usize],
+                distance,
+            })
+            .collect())
     }
 
     fn fillet(

@@ -1308,6 +1308,73 @@ rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index) {
   });
 }
 
+rust::Vec<double> narrow_gaps(const Shape &s,
+                              rust::Slice<const std::size_t> edges,
+                              double max) {
+  return guarded([&] {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    for (std::size_t i : edges) {
+      if (i >= all.size()) {
+        throw UserError("edge index " + std::to_string(i) +
+                        " is out of range; the shape has " +
+                        std::to_string(all.size()) + " edges.");
+      }
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+    std::set<std::pair<std::size_t, std::size_t>> seen;
+    rust::Vec<double> out;
+    for (int f = 1; f <= faces.Extent(); ++f) {
+      const TopoDS_Shape &face = faces(f);
+      std::vector<std::size_t> on;
+      for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+        for (std::size_t i : edges) {
+          if (all[i].IsSame(ex.Current()) &&
+              std::find(on.begin(), on.end(), i) == on.end()) {
+            on.push_back(i);
+          }
+        }
+      }
+      for (std::size_t m = 0; m < on.size(); ++m) {
+        for (std::size_t n = m + 1; n < on.size(); ++n) {
+          const std::size_t a = std::min(on[m], on[n]);
+          const std::size_t b = std::max(on[m], on[n]);
+          if (seen.count({a, b}) != 0) {
+            continue;
+          }
+          BRepExtrema_DistShapeShape dist(all[a], all[b]);
+          if (!dist.IsDone() || dist.NbSolution() == 0) {
+            continue;
+          }
+          const double d = dist.Value();
+          // Touching edges (a shared vertex) are not a gap.
+          if (d <= 1e-6 || d >= max) {
+            continue;
+          }
+          // The face lies between the two edges where the midpoint of their closest
+          // points is on it; across a void (the two rims of a slot) it is not.
+          bool between = false;
+          for (int k = 1; k <= dist.NbSolution() && !between; ++k) {
+            const gp_Pnt p = dist.PointOnShape1(k);
+            const gp_Pnt q = dist.PointOnShape2(k);
+            const gp_Pnt mid((p.XYZ() + q.XYZ()) / 2.0);
+            BRepExtrema_DistShapeShape to_face(
+                BRepBuilderAPI_MakeVertex(mid).Vertex(), face);
+            between = to_face.IsDone() && to_face.Value() <= 0.1 * d;
+          }
+          if (between) {
+            seen.insert({a, b});
+            out.push_back(static_cast<double>(a));
+            out.push_back(static_cast<double>(b));
+            out.push_back(d);
+          }
+        }
+      }
+    }
+    return out;
+  });
+}
+
 rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index) {
   return guarded([&] {
     TopTools_IndexedMapOfShape all;
