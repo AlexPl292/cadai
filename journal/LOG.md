@@ -891,3 +891,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major, 1 minor, both confirmed. (1) A kept face on the open face's plane (second tower top) was opened too → review check ec31c55 (red first); image faces must overlap the open face by area. (2) test-fix proof missing in the journal → this entry.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.
 - No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 T098 fillet2d error at a line-arc corner gives the real limit — done
+- Selection: T098 `ready`, priority 5 (only ready task besides T051 (10)). Gate green at start. T051 stays as is: no new `bench/results/` data.
+- Research: probes showed 16.07 fails, although the plan's limit was (R − 52.25) / 2 = 16.121. The fillet's contact point reaches the arc end (0, 32) at r = 32 / (1 + 84.25 / R) = 16.0230; 16.02 works and 16.025 fails. The criterion now uses 16.0230 (it was plan text, not a committed check; derivation in the task).
+- Built: kernel `corner_fillet_failure`. A curved corner gets the largest radius that fits there (bisection with `MakeFillet2d`, rounded down) or the shared-edge reason; line–line corners keep "too short".
+- Checks 48de04f: 3 tests, analytic. The error check failed first for the expected reason; the way-out and line–line checks pass by design.
+- Slip: the test commit ran in parallel with the fmt check and was committed unformatted; formatted and amended (local, unpublished) before any other step.
+- Review: no major, 2 minor. Fixed: the shared-edge branch had no check → review check 75f2a71 (r = 3, two arcs joined by a 2-long line). Kept as limit (no reproducer): a failed re-probe of the rounded value gives the "no radius fits" text.
+- No spec change (error text only). Gate green, 25/25 evals.
+- No workflow change: the parallel commit was my slip; the skill already says to commit only after fmt and clippy exit 0.

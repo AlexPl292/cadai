@@ -1,7 +1,7 @@
 ---
 id: T098
 title: fillet2d error at a line-arc corner gives the real limit
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -51,4 +51,16 @@ front = polyline([[-60, 0], arc([-30, 24], [0, 32]), [32, 0], [-60, 0]], plane=X
   bisection does not care).
 
 ## Result
-Filled when closing.
+- Built: kernel `corner_fillet_failure` (`cpp/shim.cpp`). At a failed corner next to a
+  curved edge, it bisects (50 steps, fresh `MakeFillet2d` per probe) for the largest radius
+  that fits at that corner alone, rounds it down to 2 decimals, re-probes it, and names it.
+  If the full radius fits alone, the text names the edge shared with the next fillet.
+  Line–line corners keep the "too short" text.
+- Reproducer: R20 → "The largest radius that fits at this corner is 16.02" (analytic
+  16.0230). Half disc R5 probe: 2.49 (analytic 2.5).
+- Checks 48de04f (3 tests; the error check failed first for the expected reason, the other two
+  pass by design) and review check 75f2a71 (shared-edge branch, r = 3 on two arcs joined by
+  a 2-long line).
+- Known limits: if feasibility is not monotonic in the radius (not seen), the re-probe of
+  the rounded value can fail, and the text then says no radius of 0.01 or more fits. The
+  value is for the corner alone; fillets at both ends of a shared edge may need less.
