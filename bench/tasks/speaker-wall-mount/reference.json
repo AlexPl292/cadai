@@ -8,8 +8,9 @@
     "face_angle_to_wall_deg": 39.5,
     "bbox_A": { "x": [-67, -13], "y": [-60, 30], "z": [0, 101.9], "note": "with peg; peg center at x=-40" },
     "bbox_B": "bbox_A mirrored in x",
-    "volume_cm3": { "shell": 79.6, "skeleton": 67.3, "full": 332 }
+    "volume_cm3": { "shell": 79.6, "skeleton": 67.5804, "full": 332 }
   },
+  "skeleton_provenance": "checks.volume_cm3.skeleton comes from the build123d oracle oracle/speaker_skeleton.py (the skeleton exactly as prompt.md specifies it; A = B = 67580.43 mm3; `cd oracle && uv run measure.py speaker_skeleton.py`). The owner's v3 value 67.3 cm3 is informational only: its post layout is unknown. Shell and full are the owner's values.",
   "outputs": [
     "Mount_Shell_A_v3.stl", "Mount_Shell_B_v3.stl",
     "Mount_Skel_A_v3.stl", "Mount_Skel_B_v3.stl",
