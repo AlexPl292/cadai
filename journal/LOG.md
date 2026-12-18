@@ -644,3 +644,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-18 Owner decision on T078
 - Keep the red checks of 67a924a. T078 is `ready` again with priority 1 and a new fix budget (ideas in the task Result). If it fails again: blocked + STOP for the owner.
+
+## 2026-12-18 T078 Pocket corner fillet at a boss — done (second attempt)
+- Selection: T078 `ready`, priority 1 (owner decision). Gate was red only on its 2 checks.
+- Approach change: no face reframing. Fallback when `BRepFilletAPI_MakeFillet` fails: straight edges between planes/cylinders parallel to them, with square end planes, get the exact fillet as an extruded 2D corner piece, fused (concave) or cut (convex). The fix uses 3 cycles: (1) the face test missed a face with u range past 2π, so it now uses a uv classifier with u ± period; (2) the boss face above the wall touches the end vertex, so faces on the side surfaces are allowed; (3) two T068 full-round checks turned green-by-success, so touching pieces are rejected and the tangent line must lie strictly inside its face.
+- Result: both checks pass at 0/90/180/270. ModelMania 2013 Phase 1 without the rotate workaround: 24825.3 mm³ (official 24787.49), with the corners filleted before the floor.
+- Review: 3 minor. A fallback exception hid the fillet error: fixed. The other two need no change (Rust validates; hint text is a known limit).
+- Gate green, 25/25 evals. No spec text change: the fix needs no new syntax or user rule.
+- Retro: the first attempt spent its budget on the parametrization of OCCT's fillet. An exact construction for a narrow, common case avoided the kernel bug. No workflow change.

@@ -1,7 +1,7 @@
 ---
 id: T078
 title: Fillet a pocket corner against a boss wall
-status: ready
+status: done
 priority: 1
 depends: []
 ---
@@ -66,6 +66,22 @@ Rejected:
 Edge cases: faces with a seam (full boss faces) — the modifier handles closed edges;
 chamfer uses the same retry.
 
+Second attempt (owner decision), chosen approach: no reframing. When
+`BRepFilletAPI_MakeFillet` fails or gives an invalid shape, and every picked edge is a
+straight line between two faces parallel to it (planes, or cylinders with a parallel axis)
+with planes square to it at both ends, the fillet section is the same along the edge. Then
+the fillet is exact as a 2D corner piece (corner point, along face 1 to the tangent point,
+the fillet arc, along face 2 back) extruded over the edge, fused for a concave edge and cut
+for a convex one (`ChFi3d::DefineConnectType`). The arc centre is the intersection of the
+two face curves offset by r (lines or circles, `Geom2dAPI_InterCurveCurve`), nearest to the
+corner. Guards: tangent lines strictly inside their faces at 3 heights; pieces of two edges
+must not touch (that is a full round, T068); result valid, same solid count, volume change =
+sum of the pieces. At the end vertices, faces on the same surface as a side face (the boss
+face above the wall) are allowed.
+- Face test: `BRepExtrema_DistShapeShape` and the 3D `BRepClass_FaceClassifier` miss points
+  on a face whose u range runs past 2π (angle 0: u ∈ [0, 7.21]); a uv classifier with u,
+  u ± period works.
+
 Plan-phase notes:
 - `ShapeFix_Shape`, `BRepBuilderAPI_Copy`, `ShapeUpgrade_ShapeDivideClosed` (1, 2, 4
   points), `ShapeUpgrade_ShapeDivideAngle(90°)` and `UnifySameDomain` on the build123d
@@ -76,7 +92,25 @@ Plan-phase notes:
   (the boss face above the pocket may share the surface; the wall is not a uv rectangle).
 
 ## Result
-Blocked: the fix budget is spent; the checks of 67a924a stay red at boss angles 0 and 270.
+Done (second attempt, c745ab6). A fillet fallback in `edge_feature` (shim.cpp,
+`corner_fillet`/`corner_piece`): straight edges between planes/cylinders parallel to them,
+with square planes at the ends, get the exact fillet as an extruded 2D corner piece (see
+Research). Both checks pass at angles 0/90/180/270 (27581.05 / 27560.45). Gate green, 25/25
+evals, the T068 full-round errors stay errors (touching pieces are rejected).
+- ModelMania 2013 Phase 1, written without the `rotate(180)` workaround: the corners first
+  (`p3.fillet(vt, 1.5)`), then the floor edges → 24825.3 mm³ (official 24787.49), as with
+  the workaround.
+- Known limits:
+  - The fallback runs only when every picked edge is of this kind. One `fillet` with floor
+    edges and corner edges together still fails; the error says to fillet in groups.
+  - Chamfer has no such fallback.
+  - When the fallback declines, the hint still says "smaller radius".
+- Review: 3 minor. (1) A fallback exception replaced the fillet error → caught, original
+  error kept (no input found that throws there, so no check). (2) Invalid MakeFillet result
+  returned when the fallback declines: Rust validates it (`is_valid`), no change. (3) Hint
+  text: known limit above.
+
+History of the first attempt (blocked): the fix budget was spent; the checks of 67a924a stayed red at boss angles 0 and 270.
 
 Owner decision 2026-12-18: keep the checks of 67a924a and try again with a new fix budget.
 Start from the reframe retry (fixes 90/180) and find a different approach for 0/270, where
