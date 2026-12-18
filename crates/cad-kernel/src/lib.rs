@@ -523,6 +523,16 @@ impl OcctKernel {
         op: String,
         ptr: cxx::UniquePtr<ffi::bridge::Shape>,
     ) -> Result<OcctShape, KernelError> {
+        self.checked_or(op, ptr, INVALID_RESULT)
+    }
+
+    /// As `checked`, with `invalid` as the message for an invalid result.
+    fn checked_or(
+        &self,
+        op: String,
+        ptr: cxx::UniquePtr<ffi::bridge::Shape>,
+        invalid: &str,
+    ) -> Result<OcctShape, KernelError> {
         if ptr.is_null() {
             return Err(KernelError {
                 op,
@@ -537,10 +547,7 @@ impl OcctKernel {
         if !valid {
             return Err(KernelError {
                 op,
-                message: "the result fails BRepCheck_Analyzer (invalid topology or geometry). \
-                          Sizes that are too small (below ~1e-6) or very large often cause this; \
-                          use sizes in a practical range."
-                    .into(),
+                message: invalid.into(),
             });
         }
         Ok(shape)
@@ -569,7 +576,7 @@ impl OcctKernel {
     ) -> Result<OcctShape, KernelError> {
         let op = name.to_string();
         let shape = match ffi::bridge::boolean_op(a.inner(), b.inner(), code) {
-            Ok(ptr) => self.checked(op.clone(), ptr)?,
+            Ok(ptr) => self.checked_or(op.clone(), ptr, INVALID_BOOLEAN)?,
             Err(e) => {
                 return Err(occt_err(
                     op,
@@ -590,6 +597,13 @@ impl OcctKernel {
         Ok(shape)
     }
 }
+
+const INVALID_RESULT: &str = "the result fails BRepCheck_Analyzer (invalid topology or \
+                              geometry). Sizes that are too small (below ~1e-6) or very \
+                              large often cause this; use sizes in a practical range.";
+
+/// Message for a boolean whose result fails `BRepCheck_Analyzer`.
+const INVALID_BOOLEAN: &str = INVALID_RESULT;
 
 const SIZE_HINT: &str = "Every size must be larger than 1e-7 (Precision::Confusion) and in a \
                          practical range (OCCT fails on values like 1e300).";
@@ -1698,4 +1712,18 @@ fn sub_shapes(shape: &OcctShape, faces: bool) -> Result<Vec<SubShape>, KernelErr
             },
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::INVALID_BOOLEAN;
+
+    /// T072: an invalid boolean result names coincident or tangent faces as a cause, not
+    /// only sizes.
+    #[test]
+    fn invalid_boolean_message_names_coincident_faces() {
+        let low = INVALID_BOOLEAN.to_lowercase();
+        assert!(low.contains("coincident"), "{INVALID_BOOLEAN}");
+        assert!(low.contains("tangent"), "{INVALID_BOOLEAN}");
+    }
 }

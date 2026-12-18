@@ -1,7 +1,7 @@
 ---
 id: T072
 title: Booleans on coincident cylindrical faces
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -27,7 +27,7 @@ tab to -X; its arc covers local angle 0 of `cylinder(10, 20)`).
 - Pocket along a boss, for the boss turned by a = 0, 45, ..., 315:
   `part = move(extrude(rect(40, 20), 12), -40, -10, 0) + rotate(cylinder(10, 20), a)`,
   `part.pocket(rect(35, 14, plane=plane([-35, -7, 12], Z)) - circle(10, plane=XY.offset(12)), 9)`:
-  valid, 1 solid, volume 9600 + 1400π − 9·(490 − 7·√51 − 100·asin(0.7)) = 10736.03
+  valid, 1 solid, volume 9600 + 1400π − 9·(490 − 7·√51 − 100·asin(0.7)) = 10735.997
   (analytic). Today a = 135 and 180 fail.
 - Three bosses joined by an outline that follows each boss circle (generic shape, not a
   ModelMania solution), bosses turned by 0, 90, 180, 270: all four give a valid single
