@@ -596,3 +596,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The first journal edit failed on a duplicate anchor, and the close commit went in without this entry. Fixed by amending that local commit.
   - A temporary concurrency test `zz_scratch.rs` was deleted before any commit.
 - No workflow change.
+
+## 2026-12-18 Plan T075–T076, T075 Sliver face diagnosis — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: all 6 pass); no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry run of ModelMania 2010 in `/tmp` (not committed).
+  - Phase 1 (swing arm): the Y side profile on XZ is intersected with the plan hull, then the window, the keyed bore, the Ø12 hole and the R2 fillets. Result: 40332.2 mm³ vs official 40332.28; area 16676.7 vs 16676.89.
+  - Phase 2: the hub moves to the top. The window apex (x = 26) lies 0.113 past the tangent line of the R20 profile fillet (x = 25.887) and cuts a 0.36 mm² sliver. The rim fillet fails at every radius; build123d fails too. The hint said "smaller radius" → T075 (prio 3).
+  - `symmetric=true` takes the total distance, which the spec does not say. Its alias `both` means per side in build123d. I made the hub ±15 instead of ±25, and the first error came two statements later, as a bore split → T076 (prio 5).
+- Built (T075): kernel query `face_edges`. The fillet/chamfer error names faces with 2·area/perimeter < size/2 on the tangent chain of the selected edges, only when a tenth of the size fails too. The probe at a tenth of the size is shared with the contact check.
+- Kernel route tried first (Research): ShapeFix and `SetParams` tolerances give invalid compounds. No fix, so the task delivers the diagnosis.
+- Checks: 4 language tests. 2 failed first for the expected reason. The nudge check (25.8, 27 work) and the no-false-alarm check (0.3 step, R6) pass by design.
+- Review: 1 minor, confirmed. The hint said "cross by more than the strip width", but the reported width (0.075) is below the failing overlap (0.113). The hint now gives fixed steps: 0.2 back, or 0.5 past the line. Text only, no check.
+- Slip: the skill sentence first held "0.2"; the skill integrity check rejects it (it matches a benchmark value), so the sentence now has no number.
+- Spec text changed (no syntax); GBNF pytest green. Gate green, 25/25 evals. No workflow change.

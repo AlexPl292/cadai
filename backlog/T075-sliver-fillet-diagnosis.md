@@ -1,7 +1,7 @@
 ---
 id: T075
 title: Fillet errors name a sliver where a cut grazes a tangent edge
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -95,4 +95,16 @@ Start points (from planning):
   Do not change the acceptance criteria of this task.
 
 ## Result
-Filled when closing.
+- Kernel query `face_edges(shape, face)` (indices into `edges`). Language: `tangent_chain`
+  is now shared by the contact and sliver checks. `slivers_on_chains` finds faces with
+  2·area/perimeter < size/2 that border the tangent chain of the selected edges. They are
+  named only if a tenth of the size fails too. That probe runs once for both checks (`OnceCell`).
+- Reproducer message: "sliver face (cylinder, area 0.3631, width about 0.0751) at
+  (25.9324, 0, 45.9999)". The hint: no radius helps; move the wall back onto the flat face
+  (e.g. by 0.2) or clearly past the line (by 0.5 or more).
+- Checks: 4 tests in `crates/cad-lang/tests/sliver_fillet.rs`. 2 failed first for the expected
+  reason. The nudge check and the no-false-alarm check pass by design.
+- No kernel fix: build123d/OCCT fail the same way. ShapeFix and fillet tolerances give
+  invalid solids (see Research).
+- Known limits: the width is an estimate (0.075 against the true largest width 0.113). A sliver that is
+  not next to the tangent chain of the selected edges is not named.
