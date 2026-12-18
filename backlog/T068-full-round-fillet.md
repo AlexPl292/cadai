@@ -1,7 +1,7 @@
 ---
 id: T068
 title: Full round fillet
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -57,3 +57,16 @@ width 4 works but leaves a sliver face and slows later steps (see T067). Found i
   band (agrees to 6e-11).
 
 ## Result
+- Built: `full_round(part, face)` (aliases `full_round_fillet`, `fullround`) as
+  part − (slab − cylinder), slab clipped by the face's end planes; the cylinder carries the
+  statement tag. Kernel query `face_neighbours`. Fillet of two parallel edges 2r apart that
+  bound a roundable face: the error points to `full_round`.
+- Numbers: box 40 × 4 × 10 → V = 1280 + 80π, one cylinder face R2. Golden `full_round_rib`
+  (sloped rib on a plate) matches build123d in volume, area, bbox and exact topology
+  (10 faces, 23 edges).
+- Errors (naming the face): non-planar face, no parallel side pair, sides facing each other
+  (slot), face wider than the side distance (merged tops), sides shallower than r, non-planar
+  end neighbour, more than one face (at the argument).
+- Known limits: the face must be ⊥ the sides; ends must be planar (a rib ending at a round
+  boss is rejected); no concave full round (slot bottom). When a roundable pair is found, the
+  fillet error skips the per-edge probe of T065.

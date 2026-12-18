@@ -516,3 +516,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slips: (1) the test commit went in with a clippy error: `clippy … | tail && git commit` (the pipe hid the exit code); fixed by amending the unpublished commit before anything else. (2) A temporary print test was appended with a heredoc `>>`, then restored from a copy (no trace in the tree).
 - Oracle pytest 16/16. Gate green, 24/24 evals.
 - Workflow: next-task phase 3 now says to run fmt/clippy without a pipe before the test commit (cause of slip 1).
+
+## 2026-12-18 T068 Full round fillet — done
+- Selection: T068 was the only ready task (priority 4). T051 stays blocked: `bench/results/2026-12-18.json` has no `speaker-wall-mount` row.
+- Built: `full_round(part, face)` = part − (slab − cylinder) in the language layer; slab between the side planes, depth r, clipped by the planes of the face's other neighbours (ends, the plate under a sloped rib). Kernel query `face_neighbours`. Fillet of two edges 2r apart that bound a roundable face → hint names `full_round`.
+- Decision: boolean construction over existing ops, not a C++ op: OCCT has no full-round fillet, and r = w/2 in `BRepFilletAPI_MakeFillet` fails ("did not finish"). A scratch model showed the tangent booleans work (valid, 6 faces, V = 1280 + 80π).
+- Checks: 3 kernel + 8 language + 1 CLI + golden `full_round_rib` (build123d: rib ∩ (below-axis region ∪ cylinder), then fused; cross-checked by integrating the removed band, 6e-11). All failed first on the `todo!()` stubs. Golden matches exact topology.
+- test-fix 1a99ea4, proof: the multi-face error expected column 26 (`faces` in `full_round(b, b.faces("#Z"))`). The parser stores a positional argument's position as its first token (`Arg.pos`, parser.rs), and `hole`/`shell`/`draft` report that slot; the method-name rule applies to a receiver expression (`b.faces(...).plane()`). Column 24 (`b`) is the argument; the assertion "error at the argument" is unchanged.
+- Review: 2 major, 3 minor, all confirmed. Valid but wrong solids for a face that reaches past the sides (rib top merged with a block top) and for a wall lower than r; the fillet hint fired for a slot end (where `full_round` fails); the slot error said "no parallel planes"; test-fix proof missing here. Red checks 4bbaecd, then fixed: width-across and side-depth checks, slot message, hint only when a roundable face holds both edges.
+- Slip: the new golden files (`oracle.py`, `model.cad`) were created with a shell heredoc `>`, not the edit tool.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.
+- Workflow: next-task phase 3 now states where a positional argument's error sits (cause of the test-fix).
