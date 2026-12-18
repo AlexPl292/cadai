@@ -2952,12 +2952,8 @@ impl<K: Kernel> Ev<'_, K> {
                 let t = a.num(2)?;
                 let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
                     // A contact is the likely cause only if a much thinner wall fails too.
-                    let contacts: Vec<[f64; 3]> = k
-                        .tangent_contacts(&part)
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|c| c.point)
-                        .collect();
+                    let found = k.tangent_contacts(&part).unwrap_or_default();
+                    let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
                     let caused = !contacts.is_empty()
                         && k.shell(&part, &faces.indices, t / 10.0, &self.stmt)
                             .is_err();
@@ -2974,12 +2970,15 @@ impl<K: Kernel> Ev<'_, K> {
                                 describe_selection(&faces),
                                 describe_contacts(&contacts)
                             ),
-                            "A thinner wall does not help. If a feature touches a face \
-                             tangentially (a boss), move it off the tangency by a tiny amount, \
-                             e.g. `.move(0, 0, -0.001)`. Or hollow the part with a cavity cut \
-                             instead of `shell`: `part - extrude(outline.offset2d(-t), h - t)` \
-                             (outline = the base profile, t = the wall, h = the height). \
-                             Nothing was changed.",
+                            format!(
+                                "A thinner wall does not help, and neither does a move or size \
+                                 change of 0.001: the inner walls meet the feature again. {}\
+                                 Or hollow the part with a cavity cut instead of `shell`: \
+                                 `part - extrude(outline.offset2d(-t), h - t)` (outline = the \
+                                 base profile, t = the wall, h = the height). Nothing was \
+                                 changed.",
+                                shell_contact_move(&found, t)
+                            ),
                         );
                     }
                     err(
@@ -5297,20 +5296,14 @@ fn contacts_on_chains<K: Kernel>(
 ///   [`radius_change`]);
 /// - otherwise one way out per contact (a radius change, or a move off its plane face).
 fn contact_way_out(contacts: &[TangentContact]) -> String {
-    let same_normal = contacts.windows(2).all(|w| {
-        let (a, b) = (w[0].normal, w[1].normal);
-        a[0] * b[0] + a[1] * b[1] + a[2] * b[2] >= 1.0 - 1e-6
-    });
+    let same_normal = same_normal(contacts);
     let has_plane = |c: &TangentContact| c.surfaces.contains(&ContactSurface::Plane);
-    let first = contacts
-        .first()
-        .filter(|_| same_normal && contacts.iter().all(has_plane));
-    if let Some(first) = first {
+    if let Some(n) = shared_plane_normal(contacts) {
         return format!(
             "Move the feature that touches off the tangency by a tiny amount, e.g. \
              `{}` on the boss (against the shared normal; the volume changes by a \
              negligible amount), or make the faces cross clearly",
-            move_off(first.normal)
+            move_off(n)
         );
     }
     let changes: Vec<Option<String>> = contacts.iter().map(radius_change).collect();
@@ -5366,12 +5359,51 @@ fn contact_way_out(contacts: &[TangentContact]) -> String {
     )
 }
 
+/// The shell hint sentence that moves the feature off the tangent `contacts`, for a wall
+/// `t`: when every contact is with a plane and all share one normal n, `.move(-(t + 0.001) n)`
+/// (a feature closer than `t` to the plane still meets its inner offset face). Empty
+/// otherwise: no move or radius change is known to work there.
+fn shell_contact_move(contacts: &[TangentContact], t: f64) -> String {
+    match shared_plane_normal(contacts) {
+        Some(n) => format!(
+            "Move the feature that touches the plane face (a boss) into the part by more than \
+             the wall, e.g. `{}` on it (against the shared normal, by the wall plus 0.001). ",
+            move_by(n, t + 0.001)
+        ),
+        None => String::new(),
+    }
+}
+
+/// All `contacts` share one outward normal.
+fn same_normal(contacts: &[TangentContact]) -> bool {
+    contacts.windows(2).all(|w| {
+        let (a, b) = (w[0].normal, w[1].normal);
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2] >= 1.0 - 1e-6
+    })
+}
+
+/// The normal of `contacts` when every one is with a plane face and all share that normal.
+fn shared_plane_normal(contacts: &[TangentContact]) -> Option<[f64; 3]> {
+    let all_plane = contacts
+        .iter()
+        .all(|c| c.surfaces.contains(&ContactSurface::Plane));
+    contacts
+        .first()
+        .filter(|_| all_plane && same_normal(contacts))
+        .map(|c| c.normal)
+}
+
 /// `.move(...)` by 0.001 against the outward normal `n` (zero components written as 0).
 fn move_off(n: [f64; 3]) -> String {
+    move_by(n, 0.001)
+}
+
+/// `.move(...)` by `d` against the outward normal `n` (zero components written as 0).
+fn move_by(n: [f64; 3], d: f64) -> String {
     let v: Vec<String> = n
         .iter()
         .map(|&n| {
-            let m = -0.001 * n;
+            let m = -d * n;
             if m.abs() < 1e-9 {
                 "0".to_string()
             } else {
