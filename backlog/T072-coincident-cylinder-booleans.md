@@ -1,7 +1,7 @@
 ---
 id: T072
 title: Booleans on coincident cylindrical faces
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -38,7 +38,31 @@ tab to -X; its arc covers local angle 0 of `cylinder(10, 20)`).
   names coincident or tangent faces as a cause too.
 
 ## Research
-Filled in phase 2.
+- Cause 1 (union, intersection): the General Fuse (GF) result is valid; `SimplifyResult`
+  (UnifySameDomain) merges the shared cylinder piece with its neighbours and leaves a wire
+  that is not closed in UV (BRepCheck `NotClosed` on the wire). On the three-boss arm at
+  180° it loops forever inside `IntUnifyFaces` (OCCT 7.9.3, seen with `sample`).
+- Cause 2 (pocket): the GF result itself is invalid when the seam lies on the shared face.
+  Fuzzy values 1e-7..1e-5 do not help at 135°; splitting the closed faces of the operands
+  (`ShapeUpgrade_ShapeDivideClosed`) gives a valid GF result.
+- UnifySameDomain changes its input in place even in safe input mode, and it can return a
+  BRepCheck-valid solid with the wrong volume (three bosses: 28804.8 instead of 29600.3).
+- Rejected: `ShapeFix_Shape` after the merge (repairs, but changes shared sub-shapes of the
+  operands in place); fuzzy value (does not fix cause 2); rotating the seam (not general).
+- Chosen: (1) GF invalid → retry with closed faces split, tags through the reshape history;
+  (2) merge on a copy, keeping edges between curved faces next to a partial face that lies
+  on both operands; accept a merge only if valid and volume-preserving (1e-9 rel);
+  (3) else merge without curved faces; (4) else the unmerged GF result.
 
 ## Result
-Filled when closing.
+- Built in `boolean_op` (shim.cpp): split-closed retry, guarded merge chain on a copy,
+  volume check. The invalid-boolean message names coincident/tangent faces.
+- Checks: 4 language tests (tab union and intersection at 8 seam angles, pocket along a boss
+  at 8 angles, three-boss hull arm at 4 angles) + 1 message unit test, all red first;
+  review check: stacked coaxial cylinders keep 3 faces.
+- ModelMania 2013 dry-run arm (bosses on an R80 outline): works without the rotate
+  workaround, same volume as with it.
+- Known limits: parts built this way keep split cylinder pieces (2013 arm: 28 faces vs 24
+  with the workaround). Each boolean now costs a shape copy, one or two BRepCheck runs and
+  two volume integrations (gate time unchanged at this size). Stacked coaxial cylinders
+  with opposite seams give 6 faces (as before T072).

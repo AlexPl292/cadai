@@ -555,3 +555,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no blocker/major. 3 minor: long string lines (fixed); alias name in messages (house style, kept); method form `a.group([b])` error (known limit in the task).
 - Slip: an existing check wanted "copies" in the pattern-touch message; my rewording dropped it; restored the word (gate caught it, check unchanged).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow changes.
+
+## 2026-12-18 Plan T072–T073, T072 Booleans on coincident cylindrical faces — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry runs in `/tmp` (not committed). 2019 Phase 1 (bracket with eyes, R15 channel, 5° end drafts, cbore, R2 fillets): 16839.5 mm³ vs official 16812.77 (0.16 %, fillet set reading); no engine trouble. Agent mistake: `faces("#X")` means perpendicular to X; the draft error named the top face clearly. 2013 Phase 1 (three-boss arm, R80 arcs): (1) `arm + boss` fails "invalid ... sizes too small" when the boss seam lies on the shared arc; build123d gives the same invalid solid → T072 (prio 3); (2) the arm pocket splits into 2 regions at the big boss; a profile must be one region → T073 (prio 4). Before fillets 24547.3 mm³; with the R1.5 pocket fillets (one corner fails alone) ≈ 24671 vs official 24787.49 — not finished.
+- R80 arcs tangent to two bosses needed hand-computed centres and tangent points (circle-circle intersection in the language). Not a task yet: watch whether bench agents hit it.
+- Cause (T072): see the task Research. UnifySameDomain breaks the wire, loops forever (three bosses at 180°), changes its input in place even in safe mode, and once returned a valid solid of the wrong volume. GF itself fails for the pocket case; splitting closed faces fixes it.
+- Built: split-closed retry; merge on a copy that keeps edges next to partial shared curved faces, accepted only if valid and volume-preserving; fallbacks without curved merge, then unmerged.
+- Checks: 4 language tests + 1 unit test, all red first (analytic volumes). My hand-rounded sanity constant 10736.03 was wrong (exact 10735.997); fixed before the test commit, task text too.
+- Review: 1 major (stacked coaxial cylinders split into 3 faces: regression), confirmed → red check 1e6ccd8, fixed (a shared face with its own seam merges as before). 2 minor: per-boolean cost (known limit in the task), message checked on the constant only (kept).
+- test-fix c162674, proof: the review check also asserted 3 faces at 180°; the base shim (6f40bd2, rebuilt) gives 6 faces there too, so it is a pre-existing limit, not the regression. Angles now 0/90/270; tolerance and expected values unchanged.
+- Gate green, 25/25 evals. No workflow changes: the extra cost came from my own over-strict check, not a missing rule.
