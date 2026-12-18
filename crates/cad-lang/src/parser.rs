@@ -221,8 +221,27 @@ impl Parser {
         let (mut e, mut depth) = self.primary()?;
         loop {
             if self.peek() == &Tok::Sym('[') {
+                let prev_line = self.toks[self.i - 1].1.line;
+                if self.pos().line != prev_line {
+                    return Err(self.error_here(
+                        "`[` at the start of a line follows a value, so it reads as an index \
+                         into that value."
+                            .into(),
+                        "If `[` starts a new list item, add a `,` after the item before it. \
+                         To index, put `[` on the same line as the value."
+                            .into(),
+                    ));
+                }
                 let (_, pos) = self.bump();
                 let (index, id) = self.expr()?;
+                if self.peek() == &Tok::Sym(',') {
+                    return Err(self.error_here(
+                        "an index `[i]` takes one number, found `,`.".into(),
+                        "If `[` starts a new list item, add a `,` before that `[`. To index a \
+                         list twice, write `p[1][0]`."
+                            .into(),
+                    ));
+                }
                 self.expect_sym(']', "to close the index `[`")?;
                 (e, depth) = Self::node(
                     ExprKind::Index {

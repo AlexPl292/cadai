@@ -17,7 +17,7 @@ bexpr      ::= bsum (bws "&" bws bsum)*
 bsum       ::= bterm (bws [-+] bws bterm)*
 bterm      ::= bunary (bws [*/] bws bunary)*
 bunary     ::= [-+] bws bunary | bpostfix
-bpostfix   ::= bprimary (bws "." name bws call | bws index)*
+bpostfix   ::= bprimary (bws "." name bws call | ws index)*
 bprimary   ::= number | string | name (bws call)? | group | list
 
 call       ::= "(" bws args? bws ")"
