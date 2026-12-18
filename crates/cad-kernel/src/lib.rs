@@ -290,8 +290,9 @@ pub enum EdgeJoin {
 /// [`Kernel::faces`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellObstacle {
-    /// The open face `open` joins the kept face `face` along a smooth (tangent) edge: the
-    /// offset cannot open a face there.
+    /// The open face `open` joins the kept face `face` along a smooth (tangent) edge, and
+    /// the shell failed: the offset cannot open such a face, and the cavity cut works only
+    /// for a planar face whose closed part has an inward offset at this thickness.
     SmoothOpenFace { open: usize, face: usize },
     /// Convex rounds (face, radius) with a radius not larger than the thickness: their
     /// inward offset collapses to a line or a point.
@@ -581,7 +582,9 @@ pub trait Kernel {
     /// Hollow copy of the solid `shape`: walls `thickness` thick, offset inward from the
     /// faces; the faces `faces` (indices into [`Kernel::faces`]) are removed, so the shell is
     /// open there. The new inner faces and their edges carry `tag` (none if `tag` is empty);
-    /// the other faces and edges keep their tags.
+    /// the other faces and edges keep their tags. A planar open face that joins a kept face
+    /// smoothly is opened by a cavity cut: the inward offset of the closed part united
+    /// with the prism of the face's inner image, run out through the face.
     fn shell(
         &self,
         shape: &Self::Shape,
@@ -1618,7 +1621,8 @@ impl Kernel for OcctKernel {
         };
         let m = self.metrics(&built)?;
         let before = self.volume(shape)?;
-        if m.solids != 1 || !(m.volume > 0.0 && m.volume < before) {
+        // An offset that left the part unchanged differs from it only by noise.
+        if m.solids != 1 || !(m.volume > 0.0 && m.volume < before * (1.0 - 1e-6)) {
             let text = format!(
                 "the result is not one hollow solid ({} solids, volume {} of the original {}). \
                  {}",

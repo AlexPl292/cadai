@@ -245,9 +245,12 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        faces are removed (open). Also part.faces(">Z").shell(2).
        Convex rounds with a radius not larger than the thickness (R4 corners, 4 wall) give
        sharp inner corners, as in other CAD systems; the outer rounds stay.
-       Limits: an open face that joins a kept face smoothly (a side of a rounded box) cannot
-       be opened: cut the cavity instead. A pin or boss of radius <= thickness cannot be
-       offset: shell first, then add it.
+       A planar open face that joins a kept face smoothly (a side of a rounded box, the top
+       of a cylinder with a rounded edge) opens: the inner walls follow the rounds and the
+       cavity runs straight out through the open face.
+       Limits: a non-planar open face that joins a kept face smoothly cannot be opened: cut
+       the cavity instead. A pin or boss of radius <= thickness cannot be offset: shell
+       first, then add it.
      hole(part, face, at, diameter, [depth], through=false, [cbore_diameter], [cbore_depth],
           [csk_diameter], [csk_angle])  [drill]
        face: exactly one planar face (part.face(">Z")); the hole goes against its outward

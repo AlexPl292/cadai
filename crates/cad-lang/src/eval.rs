@@ -5816,7 +5816,8 @@ fn shell_obstacle_text(
             Some((
                 format!(
                     "The open face joins the {what} along a smooth (tangent) edge: the shell \
-                     cannot open a face that continues smoothly into a kept face, at any \
+                     opens a face that continues smoothly into a kept face only if the face \
+                     is planar and the inward offset of the closed part works at this \
                      thickness."
                 ),
                 format!(
