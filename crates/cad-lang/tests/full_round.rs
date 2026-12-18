@@ -361,3 +361,17 @@ fn tapered_pocket_end_is_an_error_that_names_the_face() {
     assert_eq!(e.line, 3, "{e}");
     assert_mentions_all(&e, &["full_round", "(30, 10, 7.5)", "parallel"]);
 }
+
+// ---- T091 review checks -------------------------------------------------------------------
+
+#[test]
+fn steep_tapered_pocket_end_error_speaks_of_a_slot_end() {
+    // The walls face each other: the message and the hint must name a slot or pocket end,
+    // not a rib or wedge.
+    let e = err("b = box(40, 20, 10)\n\
+         p = b.pocket(polygon([[10, 2], [30, 8], [30, 12], [10, 18]]).move(0, 0, 10), 5)\n\
+         result = p.face(\"-X\", min_x=29, max_x=31).full_round()\n");
+    assert!(e.message.contains("slot"), "message: {}", e.message);
+    assert!(!e.message.contains("wedge"), "message: {}", e.message);
+    assert!(e.hint.contains("slot"), "hint: {}", e.hint);
+}
