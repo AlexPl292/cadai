@@ -836,3 +836,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor, confirmed. Reproducer 2 gets the sliver error with a "cut wall" hint, but the sliver comes from the first fillet → T096 (prio 4).
 - Slip: a Bash call used a Python one-liner to edit a scratch file (denied); redone with the edit tool.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 T096 Sliver-face fillet error fits a sliver made by an earlier fillet — done
+- Selection: T096 `ready`, priority 4 (only ready task). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Research: the slivers are `a`'s R4 faces on the two junction lines (0.93, 1.34 wide). Swapping the order (convex edges first, then the concave junction) works: 262962, 0.05% off the T095 estimate. Changing a radius by 0.1 also works but by chance; rejected.
+- Built: the sliver branch checks sliver tags against earlier round statements; a match names the statement and hints the swap. `round_names` shared with the earlier-round contact error.
+- Checks 00a61f3: 2 tests; the error check failed first for the expected reason; the follow-the-hint check passes by design.
+- Review: 3 minor. Fixed: wording. Kept as known limits (no reproducer): mixed round/cut-wall slivers get only the round text; swap unproven for chamfers.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change: no waste from the workflow.

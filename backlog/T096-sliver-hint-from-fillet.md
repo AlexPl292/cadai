@@ -1,7 +1,7 @@
 ---
 id: T096
 title: Sliver-face fillet error fits a sliver made by an earlier fillet
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -57,4 +57,13 @@ and `a`, no "cut wall"; follow-the-hint model valid, equal to its STEP round-tri
 and within 1% of the T095 estimate 263081.24.
 
 ## Result
-Filled when closing.
+- cad-lang: when a sliver face next to a failed fillet/chamfer carries the tag of an earlier
+  round statement, the error names that statement ("a face that `a` made") and the hint
+  says to swap the order (this round first on the part that statement changes, then that
+  round). Other slivers keep the cut-wall text.
+- Reproducer: error at 6:12 naming slivers 0.9275 and 1.3432 wide and `a`. Following the
+  hint: valid, 262962, equal to its STEP round-trip, 0.05% off the estimate 263081.24.
+- Spec: one sentence in the fillet section.
+- Known limits (review, no reproducer): mixed slivers (one from a round, one from a cut
+  wall) get only the round text; the swap is proven for fillet after fillet only, not for
+  chamfers.
