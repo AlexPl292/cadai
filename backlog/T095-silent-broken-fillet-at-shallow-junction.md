@@ -61,8 +61,9 @@ radius. The broken outputs carry tolerances as large as the round itself:
 - every fillet in the test suite and evals that BRepCheck accepts: ratio at most 0.045
   (one case 0.089 for R2; next 0.0074); the good two-statement way: 0.0004–0.04.
 - threshold: tolerance > radius / 4 rejects the output (margin ×5.6 above the largest good
-  ratio, ×3.9 below the smallest broken one). The input tolerance must be measured before
-  the build: OCCT raises the tolerance of shared vertices and edges of the input too.
+  ratio, ×3.9 below the smallest broken one). The check uses the absolute output
+  tolerance; a probe of the input tolerance must run before the build, because OCCT raises
+  the tolerance of shared vertices and edges of the input too.
 - A rejected output takes the same path as one that fails BRepCheck (corner-fillet fallback,
   then the edge diagnosis in cad-lang), so the existing hints apply.
 Rejected:

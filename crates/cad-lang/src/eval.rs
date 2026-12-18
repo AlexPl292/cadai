@@ -2264,7 +2264,12 @@ impl<K: Kernel> Ev<'_, K> {
                 if let Some(e) = self.overlapping_fillets(a.call, &head, &part, &sharp, op, size) {
                     return Err(e);
                 }
-                if let Some((concave, convex)) = mixed_convexity(k, &part, &sharp) {
+                if let Some(MixedConvexity {
+                    concave,
+                    convex,
+                    meets,
+                }) = mixed_convexity(k, &part, &sharp)
+                {
                     let idx: Vec<usize> = concave.iter().map(|&i| sharp.indices[i]).collect();
                     if edge_feature(&idx).is_ok() {
                         let pick = |list: &[usize]| Selection {
@@ -2279,10 +2284,11 @@ impl<K: Kernel> Ev<'_, K> {
                                  from concave edges (inner corners, e.g. a hub wall meeting an \
                                  arm) into convex edges (outer corners, e.g. the hub wall ending \
                                  at a cut), and one {fname} cannot change from concave to \
-                                 convex. The concave edges work as one selection: {}. Then the \
-                                 convex edges (not tried yet): {}.",
+                                 convex. They meet: {}. The concave edges work as one \
+                                 selection: {}. Then the convex edges (not tried yet): {}.",
                                 self.stmt,
                                 sharp.indices.len(),
+                                describe_points("junction", &meets),
                                 describe_items(&pick(&concave), MAX_EDGE_PROBES, true),
                                 describe_items(&pick(&convex), MAX_EDGE_PROBES, true)
                             ),
@@ -5470,14 +5476,20 @@ const MAX_EDGE_PROBES: usize = 200;
 /// fillet, each with up to three fillets.
 const MAX_GAP_PROBES: usize = 8;
 
-/// Positions in `sharp` of its concave and of its convex edges, when both kinds are selected
-/// and a concave edge shares an end point with a convex one (a loop that changes from inner
-/// to outer corner). `None` otherwise or when the kernel cannot tell.
-fn mixed_convexity<K: Kernel>(
-    k: &K,
-    part: &K::Shape,
-    sharp: &Selection,
-) -> Option<(Vec<usize>, Vec<usize>)> {
+/// Concave and convex edges of a selection that meet, as found by [`mixed_convexity`].
+struct MixedConvexity {
+    /// Positions in the selection of the concave edges.
+    concave: Vec<usize>,
+    /// Positions in the selection of the convex edges.
+    convex: Vec<usize>,
+    /// End points shared by a concave and a convex edge.
+    meets: Vec<[f64; 3]>,
+}
+
+/// The concave and convex edges of `sharp`, when both kinds are selected and a concave edge
+/// shares an end point with a convex one (a loop that changes from inner to outer corner).
+/// `None` otherwise or when the kernel cannot tell.
+fn mixed_convexity<K: Kernel>(k: &K, part: &K::Shape, sharp: &Selection) -> Option<MixedConvexity> {
     let kinds = k.edge_concavity(part).ok()?;
     let kind = |i: usize| kinds.get(sharp.indices[i]).copied().flatten();
     let (concave, convex): (Vec<usize>, Vec<usize>) = (0..sharp.indices.len())
@@ -5502,12 +5514,18 @@ fn mixed_convexity<K: Kernel>(
         .fold(1.0_f64, |m, c| m.max(c.abs()));
     let tol = 1e-6 * scale;
     let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
-    let meet = concave_ends.iter().any(|a| {
-        convex_ends
-            .iter()
-            .any(|b| a.iter().any(|p| b.iter().any(|q| near(p, q))))
-    });
-    meet.then_some((concave, convex))
+    let mut meets: Vec<[f64; 3]> = Vec::new();
+    for p in concave_ends.iter().flatten() {
+        let on_convex = convex_ends.iter().flatten().any(|q| near(p, q));
+        if on_convex && !meets.iter().any(|m| near(m, p)) {
+            meets.push(*p);
+        }
+    }
+    (!meets.is_empty()).then_some(MixedConvexity {
+        concave,
+        convex,
+        meets,
+    })
 }
 
 /// Group id of each edge, given its two end points: edges that share an end point

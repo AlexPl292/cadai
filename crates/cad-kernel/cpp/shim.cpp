@@ -1697,6 +1697,18 @@ std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
   return out;
 }
 
+// Largest tolerance of an edge or vertex of `s`.
+double max_tolerance(const TopoDS_Shape &s) {
+  double worst = 0.0;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+    worst = std::max(worst, BRep_Tool::Tolerance(TopoDS::Edge(e.Current())));
+  }
+  for (TopExp_Explorer v(s, TopAbs_VERTEX); v.More(); v.Next()) {
+    worst = std::max(worst, BRep_Tool::Tolerance(TopoDS::Vertex(v.Current())));
+  }
+  return worst;
+}
+
 double shape_volume(const TopoDS_Shape &s) {
   GProp_GProps props;
   BRepGProp::VolumeProperties(s, props);
@@ -2071,7 +2083,13 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     } catch (...) {
       failure = std::current_exception();
     }
-    if (out && BRepCheck_Analyzer(out->shape).IsValid()) {
+    // A fillet that blends faces meeting at a small angle can come back with
+    // edges whose tolerance is as large as the round: BRepCheck_Analyzer accepts
+    // it, but its faces do not close up (wrong volume, broken booleans later).
+    // Good fillets stay below 5% of the radius.
+    const double out_tolerance = out ? max_tolerance(out->shape) : 0.0;
+    const bool loose = out_tolerance > size / 4.0;
+    if (out && !loose && BRepCheck_Analyzer(out->shape).IsValid()) {
       return out;
     }
     // A failure of the fallback keeps the fillet's own error.
@@ -2085,6 +2103,14 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     }
     if (failure) {
       std::rethrow_exception(failure);
+    }
+    if (loose) {
+      std::ostringstream message;
+      message << "BRepFilletAPI_MakeFillet returned a broken solid: an edge of the "
+                 "result is off its faces by up to "
+              << out_tolerance << ", more than a quarter of the radius " << size
+              << ", so its faces do not close up";
+      throw std::runtime_error(message.str());
     }
     return out;
   });

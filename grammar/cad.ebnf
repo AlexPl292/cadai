@@ -100,6 +100,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      3 above a web cannot take an R4 junction round. For the full radius (a round that runs
      over the hub top), build the hub taller by more than the radius, fillet, then cut the
      part back: hub = cylinder(17.5, 34) ... f - cylinder(30, 10).move(0, 0, 30).
+     A fillet result whose faces do not close up (an edge off its faces by more than a
+     quarter of the radius, e.g. one fillet over convex web edges and the concave junction
+     with a boss the web meets at a small angle) is an error, not a solid: fillet the
+     concave junction edges first, in their own statement.
    Planes (local y = normal × x_dir, as build123d):
      XY (x +X, normal +Z)   XZ (x +X, normal -Y, local y = +Z)   YZ (x +Y, normal +X, local y = +Z)
      offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal
