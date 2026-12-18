@@ -1,7 +1,7 @@
 ---
 id: T081
 title: Hints for cylinder walls and full rounds at a boss
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
