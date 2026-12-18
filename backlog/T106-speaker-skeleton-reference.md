@@ -1,7 +1,7 @@
 ---
 id: T106
 title: Speaker wall mount - oracle reference volume for the specified skeleton
-status: ready
+status: in-progress
 priority: 1
 depends: [T051]
 ---
@@ -19,7 +19,16 @@ The skeleton reference volume must now come from the independent oracle (rule 2)
 - No cadai code is used to produce the value.
 
 ## Research
-(empty)
+- Script location: `oracle/speaker_skeleton.py`, not the task dir, so the solution does not sit next to the prompt. Run: `cd oracle && uv run measure.py speaker_skeleton.py`.
+- Readings of `prompt.md` (written in the script header):
+  - P = (0, 0, 75.3) (prompt), not the reference `pz` 75.29.
+  - Plate = solid wedge ∩ slab between the top plane and the plane 3 below along n. Posts = vertical cylinders r 8 from z 0, cut by the top plane.
+  - Peg shank goes 4 below the face, the plate is 3 thick: 1 mm of the shank sticks out under the plate (no post there). Kept, because the prompt says "колышек как у цельного клина".
+  - Screw holes vertical (into the wall). "Зенковка Ø11 глубиной 12" = flat counterbore, floor 12 below the top face at the hole axis (a 45° countersink cannot be 12 deep at Ø11).
+  - Recess centres P + 25u ± 32s: xy (29.55, 24.12) and (−21.65, 24.12). Both run off the footprint (x 27, y 30), so they are partial.
+- Oracle: A = B = 67580.43052 mm³, valid, 1 solid, bbox z max 101.884 (owner's bbox 101.9). The owner's v3 67.3 cm³ is 0.4 % lower.
+- Analytic cross-check (`evals/tests/speaker_skeleton_reference.rs`): plate A·3/nz + posts πr²(z_top − 3/nz) + peg + holes + recesses (grid over the clipped disk) = 67.5724 cm³, 0.012 % from the oracle.
+- Checks: the reference test pins skeleton, shell 79.6, full 332 and a provenance note; the analytic test passes by design (it guards the constant).
 
 ## Result
 (empty)
