@@ -1,7 +1,7 @@
 ---
 id: T051
 title: Speaker wall mount - triage of the first live run
-status: blocked
+status: ready
 priority: 10
 depends: [T012]
 ---

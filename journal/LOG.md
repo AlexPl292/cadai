@@ -863,3 +863,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Built: process-wide `step_mutex()` around each STEP reader/writer lifetime, taken outside `guarded()` so a signal longjmp cannot leave it locked. After the fix: 208 + 200 (reviewer) stress processes, 0 failures.
 - Review: no major. 1 minor (post-fix 200/200 evidence missing in the task) → added to Result.
 - No spec change. Gate green, 25/25 evals. No workflow change: plain repetition could not reproduce the flake, and a targeted thread stress did. That is task-specific, not a workflow gap.
+
+## 2026-12-18 Plan T101, T101 ModelMania scorer accepts g/cm^3 densities — done
+- Bench: new results `2026-12-18-1554.json` and `modelmania-2026-12-18-1554.json`. Gate green at start.
+  - `bench_failures`: nothing listed. Together the two files cover all 15 tasks of `order.txt` (1554: 9 tasks).
+  - `mania_failures`: 2009, 2010, 2011 phase 1, both backends 0/3. Every row has the same error `phase1: expected density in kg/m^3, got "g/cm^3"`: a malformed result, not an agent or engine result. The scorer accepted only kg/m^3; 5 manifest years use g/cm^3 → T101 (prio 1).
+  - speaker-wall-mount now has a cadai row: valid, bbox, orientation true; volume false (both skeleton files 74.45 cm³; build123d skeleton 61.95, also false). T051 set `ready` (Select step 0); its triage is the next iteration, not this one (one task per iteration).
+- Built: `mass_per_mm3` converts kg/m^3 and g/cm^3; other units name the accepted ones. Manifest unchanged.
+- Checks 8754db7: 4 tests, analytic unit factors; 3 failed first for the expected reason; the kg/m^3 regression check passes by design.
+- Review: no findings.
+- No spec change. Gate green, 25/25 evals. No workflow change: the Plan step "investigate malformed results" found the defect directly.

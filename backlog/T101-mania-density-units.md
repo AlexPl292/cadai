@@ -1,7 +1,7 @@
 ---
 id: T101
 title: ModelMania scorer accepts every density unit in the manifest
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -23,5 +23,15 @@ run discards the measured volume. This is a harness defect, not an agent or engi
 - The manifest stays unchanged (its values carry their source).
 
 ## Research
+- Manifest densities: 13 years in `kg/m^3`, 5 in `g/cm^3` (2009, 2010, 2011, 2013, 2019),
+  2000-2007 and 2015 none. The 1554 run hit only the g/cm^3 years, so all 6 rows failed in
+  scoring; `measure` succeeded, but the volume was dropped with the density error.
+- Chosen: convert both units in `mass_per_mm3`. Rejected: rewrite the manifest to kg/m^3
+  (its values carry the unit of their source; criterion "manifest unchanged").
 
 ## Result
+- `mass_per_mm3` (now `pub`) converts `kg/m^3` (×1e-6) and `g/cm^3` (×1e-3) to g/mm³; other
+  units give `expected density in kg/m^3 or g/cm^3, got "<unit>"`.
+- Checks `evals/tests/mania_density.rs`: 4 tests, all 18 manifest densities convert.
+- Known limit: the 1554 ModelMania scores (2009-2011, both backends 0/3) are a harness
+  artefact; the next outer-loop run of those years gives the real result.
