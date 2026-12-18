@@ -1,7 +1,7 @@
 ---
 id: T097
 title: Shell a part whose convex rounds are not larger than the wall
-status: ready
+status: in-progress
 priority: 2
 depends: []
 ---
@@ -35,11 +35,27 @@ Probed: corner radius 3, 3.999, 4 fail; 4.001 and 5 work.
 - Shells that work now keep their volumes (existing shell checks and evals unchanged).
 
 ## Research
-Filled in phase 2. Ideas to try: BRepOffsetAPI_MakeThickSolid with GeomAbs_Intersection join
-or other options; defeature the small rounds (BRepAlgoAPI_Defeaturing), shell, then round
-the outer edges again; inner solid = offset of the closed solid, then part − inner.
-Fillet after shell already works in cadai: the sharp box shelled, then R4 on the outer
-vertical edges, gives 21101.3.
+Chosen: a fallback in the kernel shell. When BRepOffsetAPI_MakeThickSolid throws, or returns
+something that is not one valid solid smaller than the part, and the part has convex rounds
+(cylinder, torus tube, sphere with the material inside) of radius ≤ t that are not open
+faces: remove those rounds with BRepAlgoAPI_Defeaturing (neighbours extended to sharp edges),
+shell the sharp part, find the sharp edges on the hollow part (edges that are no image of a
+part edge; matched after the shell by middle point and length, outer faces keep their
+place), and fillet them again with the radius of the nearest removed round. The round faces
+keep the tags of the removed round. If any step fails, the shell's own result or error is
+kept, so other failures keep their messages.
+Prototype results (cad eval): r = 3 → 21221.5, r = 4 → 21101.3 (both = formula), r = 4.001
+and 5 unchanged (normal path), thickness 25 keeps "too large", the knob (R4 plan corners,
+4 wall) shells. A box with every edge R3 and t = 4 returned an unchanged solid from
+MakeThickSolid ("not one hollow solid"); with the fallback 20485.08 = formula (12 quarter
+rounds + 8 sphere octants − 52 × 32 × 16), so it is a check too.
+Rejected:
+- GeomAbs_Intersection join (+ remove internal edges): still fails for r = 3 and 4.
+- Error with a hint only: the fallback works, and an agent would have to rebuild its history.
+- Inner solid = offset of the closed solid, then part − inner: the same collapsing offset.
+Edge cases: a round on an open face edge (the sharp edge must still exist after the shell,
+else the fallback fails and the error stays); mixed radii (each sharp edge gets the radius of
+its nearest removed round).
 
 ## Result
 Filled when closing.
