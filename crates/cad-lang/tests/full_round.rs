@@ -141,6 +141,51 @@ fn edges_are_an_error() {
     assert_mentions_all(&e, &["face"]);
 }
 
+// ---- review checks ------------------------------------------------------------------------
+
+#[test]
+fn face_wider_than_the_side_distance_is_an_error() {
+    // The rib top and the block top merge into one T-shaped face that reaches past the rib
+    // sides (y −8..12, sides 4 apart). A round across it is no rib round.
+    let e = err("r = box(40, 4, 10)\n\
+         blk = translate(box(20, 20, 10), 30, -8, 0)\n\
+         p = r + blk\n\
+         result = p.face(\">Z\").full_round()\n");
+    assert_eq!(e.line, 4, "{e}");
+    assert_mentions_all(&e, &["full_round", "plane"]);
+}
+
+#[test]
+fn wall_lower_than_the_radius_is_an_error() {
+    // Width 4 → radius 2, but the sides are only 1 high.
+    let e = err("b = box(40, 4, 1)\nresult = b.face(\">Z\").full_round()\n");
+    assert_eq!(e.line, 2, "{e}");
+    assert_mentions_all(&e, &["full_round", "(20, 2, 1)"]);
+}
+
+#[test]
+fn slot_end_error_says_the_sides_face_each_other() {
+    let e = err(
+        "b = box(40, 20, 10) - translate(box(10, 4, 20), 15, 8, -5)\n\
+         result = b.faces(\"+X\", max_x=20).full_round()\n",
+    );
+    assert_mentions_all(&e, &["slot"]);
+}
+
+#[test]
+fn fillet_of_slot_end_edges_does_not_point_to_full_round() {
+    // The two edges are 2r apart, but the face between them is a slot end: `full_round`
+    // cannot round it, so the hint must not send the reader there.
+    let e = err(
+        "b = box(40, 20, 10) - translate(box(10, 4, 20), 15, 8, -5)\n\
+         result = b.edges(\"|Z\", min_x=14, max_x=16, min_y=7, max_y=13).fillet(2)\n",
+    );
+    assert!(
+        !e.to_string().contains("full_round"),
+        "hint points to full_round: {e}"
+    );
+}
+
 #[test]
 fn fillet_of_both_sides_of_a_strip_points_to_full_round() {
     for src in [
