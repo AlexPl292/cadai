@@ -344,14 +344,18 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
             ));
         }
     }
-    let ordered = steps
+    let ordered: Vec<&Step> = steps
         .iter()
         .filter(|s| !matches!(s.filter, Filter::Extreme(_)))
         .chain(
             steps
                 .iter()
                 .filter(|s| matches!(s.filter, Filter::Extreme(_))),
-        );
+        )
+        .collect();
+    // Round walls (cylinder/cone faces around the step axis) that a "#" step removed, by
+    // the index of that step in `ordered`.
+    let mut round_drops: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut current: Vec<usize> = (0..all.len()).collect();
     if current.is_empty() {
         return Err(error(
@@ -360,12 +364,29 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
         ));
     }
     let mut trace = vec![format!("the shape has {} {noun}", all.len())];
-    for step in ordered {
+    for (k, step) in ordered.iter().enumerate() {
         let before = current.clone();
         current = match step.filter {
             Filter::Extreme(d) => extreme(current, all, d),
             ref f => current.into_iter().filter(|&i| keep(f, &all[i])).collect(),
         };
+        if let (Entity::Face, Filter::Perpendicular(d)) = (entity, &step.filter) {
+            let walls: Vec<usize> = before
+                .iter()
+                .copied()
+                .filter(|i| !current.contains(i))
+                .filter(|&i| {
+                    let item = &all[i];
+                    matches!(item.kind, GeomKind::Cylinder | GeomKind::Cone)
+                        && item
+                            .axis
+                            .is_some_and(|a| dot(a, *d).abs() >= 1.0 - ANGLE_TOL)
+                })
+                .collect();
+            if !walls.is_empty() {
+                round_drops.push((k, walls));
+            }
+        }
         trace.push(format!("after {}: {}", step.label, current.len()));
         if current.is_empty() {
             let mut message = format!(
@@ -396,23 +417,21 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
                 "Remove or relax `{}`, or select from another part.",
                 step.label
             );
-            if let Filter::Perpendicular(d) = step.filter {
-                let round_wall = |&i: &usize| {
-                    let item = &all[i];
-                    matches!(item.kind, GeomKind::Cylinder | GeomKind::Cone)
-                        && item
-                            .axis
-                            .is_some_and(|a| dot(a, d).abs() >= 1.0 - ANGLE_TOL)
-                };
-                if entity == Entity::Face && before.iter().any(round_wall) {
-                    hint.push_str(&format!(
-                        " `{}` keeps planar faces only; round walls around that axis are \
-                         cylinder or cone faces: select them with `type=\"cylinder\"` (or \
-                         \"%CYLINDER\", `type=\"cone\"`), e.g. `part.faces(type=\"cylinder\")\
-                         .draft(5, XY)`.",
-                        step.label
-                    ));
-                }
+            // A round wall removed by a "#" step that every later step up to here keeps.
+            let dropping_step = round_drops.iter().find_map(|(k0, walls)| {
+                walls
+                    .iter()
+                    .any(|&i| ordered[k0 + 1..=k].iter().all(|s| keep(&s.filter, &all[i])))
+                    .then_some(ordered[*k0])
+            });
+            if let Some(hash_step) = dropping_step {
+                hint.push_str(&format!(
+                    " `{}` keeps planar faces only; round walls around that axis are \
+                     cylinder or cone faces: select them with `type=\"cylinder\"` (or \
+                     \"%CYLINDER\", `type=\"cone\"`), e.g. `part.faces(type=\"cylinder\")\
+                     .draft(5, XY)`.",
+                    hash_step.label
+                ));
             }
             return Err(error(message, format!("{hint} {SELECTOR_SYNTAX}")));
         }
