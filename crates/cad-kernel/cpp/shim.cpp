@@ -526,7 +526,10 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
       return Merged{std::move(unify), copy_history};
     };
     // A try counts only if it is valid and keeps the volume: on such faces
-    // UnifySameDomain can also return a valid solid with a face missing.
+    // UnifySameDomain can also return a valid solid with a face missing (a
+    // change of percents). The fixed-order integration differs by up to
+    // ~1e-7 relative between split and merged faces of one surface, so the
+    // bound is 1e-5.
     auto volume = [](const TopoDS_Shape &s) {
       GProp_GProps props;
       BRepGProp::VolumeProperties(s, props);
@@ -536,7 +539,7 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
     auto valid = [&](const Merged &m) {
       return BRepCheck_Analyzer(m.unify->Shape()).IsValid() &&
              std::abs(volume(m.unify->Shape()) - gf_volume) <=
-                 1e-9 * std::max(1.0, std::abs(gf_volume));
+                 1e-5 * std::max(1.0, std::abs(gf_volume));
     };
     Merged chosen = merged(true);
     if (!valid(chosen)) {
