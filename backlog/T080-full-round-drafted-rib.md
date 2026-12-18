@@ -1,7 +1,7 @@
 ---
 id: T080
 title: Full round of a rib with drafted sides
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -28,7 +28,19 @@ is the cylinder tangent to the top face (at its middle) and to both side planes.
   names the face and the angles, not an invalid or wrong solid.
 
 ## Research
-Filled in phase 2.
+- Approach: generalise the side pair of `full_round`. A pair is two planar neighbours whose
+  normals lie in one plane with the face normal n, whose parts across the face are opposite,
+  and whose components along n are equal (sin α each). α = 0 is the old parallel case.
+  The top width w is measured in the face plane between the two side lines; the axis lies
+  R = (w/2)·cos α / (1 − sin α) below the middle of the top. Corners removed = trapezoid
+  (top corners, tangent points at (±R cos α, R sin α) from the axis) extruded along the rib
+  − the cylinder. α = 0 gives the old rectangle.
+- Depth check: the sides must reach down to the tangent points, R·(1 − sin α).
+- Draft limit |α| ≤ 10°: moulding drafts are 0.5–10°. A strongly tapered section (the
+  existing check with a 20.6° trapezoid) is a wedge, not a drafted rib, and stays an error.
+- Different angles: an error that names both angles in degrees.
+- Rejected: OCCT `BRepFilletAPI_MakeFillet` of both top edges (fails for R = w/2, the
+  reason `full_round` exists); a variable-radius approach (no gain, the round is exact).
 
 ## Result
 Filled when closing.

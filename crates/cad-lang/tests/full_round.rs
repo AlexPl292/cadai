@@ -202,3 +202,65 @@ fn fillet_of_both_sides_of_a_strip_points_to_full_round() {
         );
     }
 }
+
+// ---- T080: drafted rib ----------------------------------------------------------------------
+
+/// Rib section on YZ (local x = +Y, local y = +Z), extruded 30 along +X: top y 8..12 at
+/// z = 15, bottom at z = 5. `left`/`right` are the bottom y of the sides; a side drafted by α
+/// about the top plane is 10·tan α wider at the bottom (10·tan 5° = 0.8748866352592399,
+/// 10·tan 3° = 0.5240777928304120).
+fn drafted_rib(left: &str, right: &str) -> String {
+    format!(
+        "plate = box(40, 20, 5)\n\
+         rib = translate(extrude(polygon([[{left}, 5], [{right}, 5], [12, 15], [8, 15]], \
+         plane=YZ), 30), 5, 0, 0)\n\
+         part = plate + rib\n\
+         result = part.face(\">Z\").full_round()\n"
+    )
+}
+
+/// Analytic (T080 task file): R = (w/2)·cos α / (1 − sin α) for the circle tangent to the top
+/// line at its middle and to both side lines, w = 4, α = 5°.
+const DRAFTED_RADIUS: f64 = 2.182617002138543;
+
+/// Analytic (T080 task file): plate 4000 + rib trapezoid 30·(4 + 4 + 20·tan 5°)/2·10 minus
+/// 2·30 corner areas; corner = kite (centre, top middle, top corner, tangent point) − sector
+/// (90° − α)·R²/2 = 0.8316016270 (a strip integration gives the same to 1e-11).
+const DRAFTED_VOLUME: f64 = 5412.569892954916;
+
+#[test]
+fn drafted_rib_gets_a_round_tangent_to_both_drafted_sides() {
+    let m = ok(&drafted_rib("7.12511336474076", "12.87488663525924"));
+    let k = OcctKernel;
+    let metrics = k.metrics(m.result()).unwrap();
+    assert!(metrics.valid, "result fails BRepCheck");
+    assert_eq!(metrics.solids, 1);
+    assert!(
+        (metrics.volume - DRAFTED_VOLUME).abs() <= 0.01,
+        "volume {} expected {DRAFTED_VOLUME}",
+        metrics.volume
+    );
+    let faces = k.faces(m.result()).unwrap();
+    let rounds: Vec<&SubShape> = faces
+        .iter()
+        .filter(|f| f.kind == GeomKind::Cylinder && f.tags.iter().any(|t| t == "result"))
+        .collect();
+    assert_eq!(rounds.len(), 1, "faces: {faces:?}");
+    let r = rounds[0].radius.unwrap();
+    assert!(
+        (r - DRAFTED_RADIUS).abs() <= 1e-5,
+        "radius {r} expected {DRAFTED_RADIUS}"
+    );
+}
+
+#[test]
+fn sides_drafted_by_different_angles_are_an_error_that_names_the_angles() {
+    // One side vertical (0°), the other drafted 5°.
+    let e = err(&drafted_rib("8", "12.87488663525924"));
+    assert_eq!(e.line, 4, "{e}");
+    assert_mentions_all(&e, &["full_round", "(20, 10, 15)", "0°", "5°"]);
+    // 3° and 5°.
+    let e = err(&drafted_rib("7.475922207169588", "12.87488663525924"));
+    assert_eq!(e.line, 4, "{e}");
+    assert_mentions_all(&e, &["full_round", "(20, 10, 15)", "3°", "5°"]);
+}
