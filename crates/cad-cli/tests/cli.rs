@@ -500,6 +500,18 @@ fn spec_and_skill_describe_profile_booleans_and_fillet2d() {
     }
 }
 
+/// T073: the reference states that profile `-` and `&` may give several regions.
+#[test]
+fn spec_states_that_profile_cut_may_give_several_regions() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    assert!(
+        spec.contains("`-` and `&` may give several separate regions"),
+        "spec lacks the several-region rule"
+    );
+}
+
 /// T057: the reference and the modeling skill name `outline` and `offset2d`.
 #[test]
 fn spec_and_skill_describe_outline_and_offset2d() {

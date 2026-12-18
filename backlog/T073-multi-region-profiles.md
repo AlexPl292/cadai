@@ -1,7 +1,7 @@
 ---
 id: T073
 title: Profiles of several regions for pocket and extrude
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -31,7 +31,30 @@ centre. A CAD sketch with several closed contours is normal input for a cut-extr
 - `cad spec` states that `-` and `&` may give several regions.
 
 ## Research
-Filled in phase 2.
+- Representation: a several-region profile is a compound of coplanar planar faces, still
+  `Value::Profile(shape, plane)`. No new value type: `move`/`rotate`/`mirror` work on any
+  shape already.
+- Kernel: `profile_boolean` takes a face or a compound of faces on each side; `-` and `&`
+  return one face or a compound of the result faces (each turned to the normal of `a`).
+  `+` with more than one result region stays an error. `extrude` takes a face or a compound
+  of planar faces; `BRepPrimAPI_MakePrism` on a compound gives a compound of solids.
+- Pocket/pad: the prism tool is a compound of solids; the cut and `fuse_connected` already
+  handle tools of several solids (patterns, `group`). Extrude returns that compound, like a
+  pattern.
+- One-region operations (`fillet2d`, `offset2d`, `revolve`/`revolution`/`groove`,
+  `sweep*`, `loft*` sections, `hull` items): an error that names the region count, at the
+  call (at the item for `loft`/`hull`). Chosen over working per region: per-region
+  `fillet2d`/`offset2d` would need a merge step when grown regions touch, and loft/sweep of
+  two regions has no clear meaning. Checked in the language layer with `Kernel::faces`
+  (a compound profile has one face per region), so the message names the operation.
+- `outline` reads one face of a part, which is always one region: nothing to do.
+- Rejected: a list of profiles as the pocket argument (an agent writes `a - b` first; the
+  error is what blocked the dry run); splitting by half-planes in the engine (not general).
+- Edge cases: a region with a hole (cut circles out of each region); `+` of a several-region
+  profile and a bridge that joins them is one region again; `box + extrude(2 regions)`
+  where one region misses the box → the existing "separate solids" error.
+- The T058 check `difference_that_splits_is_an_error` asserts the old rule; this task
+  changes the rule, so it is replaced in a `test-fix` commit.
 
 ## Result
 Filled when closing.
