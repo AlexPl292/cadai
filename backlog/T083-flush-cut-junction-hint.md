@@ -1,7 +1,7 @@
 ---
 id: T083
 title: Fillet error names a cut that ends flush with an outer face
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -42,5 +42,20 @@ face. Found in a dry run of ModelMania 2023 (both phases).
 - `cad spec` and the modeling skill state the rule in one sentence each.
 
 ## Research
+- Measured in cadai (R1, all cut-face edges): cut top at z = 10 fails with the junction;
+  10.001 to 10.2 fail on the short arcs where the cut walls meet the cylinder (ordinary
+  "fails alone" message); 11 fails on the same arcs; 12 and 13 work. So the hint asks for
+  at least twice the size past the plane. Rim edges on the plate top only (z = 10, flush
+  cut): works; the fillet stops at the junction.
+- build123d gives the same volumes as cadai for both fixes (oracles in
+  `crates/cad-lang/tests/oracle/flush_cut_{raised,rim}.py`).
+- Detector: extend the kernel junction query with a kind. Flush = among the faces of the
+  convex and the concave edge at the junction there are two different planar faces on one
+  plane with opposite normals (plate top +Z and the cut ceiling -Z). The hull case (T077)
+  has one plate-top face shared by both edges, so it keeps its hint.
+- Rejected: an automatic offset of the cut (a silent geometry change); a generic hint for
+  every junction (the hull fix is specific and verified, keep it).
+- ModelMania 2023 Phase 1: the window is the same construction (arm top z = -10, ring wall
+  under it). The drawing does not settle how far up the official cut goes.
 
 ## Result
