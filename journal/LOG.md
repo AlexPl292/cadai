@@ -666,3 +666,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: the test commit ran in parallel with a failing `cargo fmt --check`; fixed by formatting and amending the unpublished commit.
 - Gate green, 25/25 evals. No spec text change.
 - Retro: the slip came from running the fmt check and the commit in one parallel batch; the skill already says to commit only after both exit 0. No workflow change.
+
+## 2026-12-18 T080 Full round of a drafted rib — done
+- Selection: T080 `ready`, priority 4 (lowest ready). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Built: `full_round` accepts side planes drafted by the same angle (|α| ≤ 10°). R = (w/2)·cos α / (1 − sin α); corners = section trapezoid (face corners, tangent points) − cylinder. Parallel sides are the α = 0 case of the same code.
+- 10° cap: keeps the existing 20.6° tapered-section check an error (a wedge, not a moulding draft).
+- Checks 824589f: drafted reproducer (analytic V 5412.569893, R 2.182617; strip integration agrees to 1e-11) and the different-angles error. Both failed first for the expected reason. Draft-built rib in `/tmp` gives the same volume.
+- Review: 2 minor, both confirmed. (1) No check for a leaning rib or steep sides. (2) A leaning rib (±5°) got the hint "draft both sides together", which does not fix it. Review checks efda400 (lean red, steep locks behaviour), then a "the rib leans" message.
+- Slip: the review test commit first failed `cargo fmt --check`; formatted, then committed.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.

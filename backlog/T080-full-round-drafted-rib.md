@@ -1,7 +1,7 @@
 ---
 id: T080
 title: Full round of a rib with drafted sides
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -43,4 +43,14 @@ is the cylinder tangent to the top face (at its middle) and to both side planes.
   reason `full_round` exists); a variable-radius approach (no gain, the round is exact).
 
 ## Result
-Filled when closing.
+- `full_round` takes side planes drafted by the same angle |α| ≤ 10° (undercut too). The
+  round is tangent to the face middle and both sides; the removed corners are the section
+  trapezoid (face corners, tangent points) minus the cylinder. α = 0 is the old path.
+- Reproducer: V 5412.57 (analytic 5412.569893), R 2.182617. A rib drafted with
+  `faces("#Z").draft(5, XY.offset(15))` gives the same volume.
+- Errors: different angles (names both), leaning rib (parallel sides tilted ±α: "leans",
+  stand it upright), steeper than 10° (names the angle). Depth check now uses the tangent
+  depth R·(1 − sin α).
+- Checks: 2 task checks + 2 review checks in `crates/cad-lang/tests/full_round.rs`; all 12
+  older `full_round` checks unchanged and green.
+- Limit: the 10° cap is a design choice; a 20° tapered section stays an error.
