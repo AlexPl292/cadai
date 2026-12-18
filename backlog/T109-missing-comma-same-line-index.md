@@ -1,7 +1,7 @@
 ---
 id: T109
 title: A missing comma on one line before a one-item list names the comma
-status: in-progress
+status: done
 priority: 7
 depends: [T108]
 ---
@@ -32,3 +32,11 @@ Found by the T108 reviewer.
 - No eval model, example or skill text uses a space before an index (grep).
 
 ## Result
+- Built: lexer returns a per-token "whitespace before" flag; the parser postfix loop
+  rejects an index `[` after a space (in and out of brackets) with a hint naming the
+  missing `,` and `v[i]`. GBNF bracket rule `ws index` → `index`; EBNF note.
+- Checks d970da3: 3 tests in `crates/cad-lang/tests/spaced_index.rs`, 1 GBNF pytest.
+  The two error checks and the GBNF check were red first; the valid-forms check passes
+  by design (regression guard).
+- Review: no findings. Gate green, 25/25 evals; GBNF pytest 23/23.
+- Known limit: none found.

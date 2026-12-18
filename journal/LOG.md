@@ -979,3 +979,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Reviewer saw a `getcwd` flake in `cad-cli` skills test while my gate ran in parallel; my gate run was green.
 - No new expected values (error checks only). Gate green, 25/25 evals; GBNF pytest 22/22.
 - No workflow change: the skill's "a check that passes on the stub tests nothing" rule caught the weak GBNF check.
+
+## 2026-12-18 T109 A missing comma before a one-item list on one line names the comma — done
+- Selection: T109 `ready`, priority 7, the only ready task. Gate green at start.
+- Research: an index `[` must touch its value, in and out of brackets. The GBNF line rule already had no whitespace before an index; the bracket rule now agrees. Rejected: a bracket-only rule (top-level `v [i]` would differ from the GBNF).
+- Checks d970da3: 3 Rust tests (`tests/spaced_index.rs`), 1 GBNF pytest. Error and GBNF checks red first for the expected reason; the valid-forms check passes by design.
+- Built: lexer per-token whitespace flag; parser error at the spaced `[` with the hint "add a `,` … remove the space: `v[i]`".
+- Review: no findings.
+- No new expected values (error checks only). Gate green, 25/25 evals; GBNF pytest 23/23.
+- No workflow change: no waste from the workflow this iteration.
