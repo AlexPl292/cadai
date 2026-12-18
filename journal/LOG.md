@@ -988,3 +988,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings.
 - No new expected values (error checks only). Gate green, 25/25 evals; GBNF pytest 23/23.
 - No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 Plan T110
+- No task ready (4 blocked: T044-T047). Gate green at start.
+- Bench: `modelmania-2026-12-18-2023.json` 7/7 + 4/4, no failures; the 2009-2011 rows of `-1554` were the density-unit defect (T101, done). Task files `2026-12-18*.json` cover `tasks/order.txt`; no failures.
+- Dry run of ModelMania 2005 (handle, never modelled; no material, no answer) in `/tmp` (not committed).
+  - Phase 1 (R90/R10 plan, loft from Ø27, 12 band, R250 × R75 top by two cylinder intersections): 39552 mm³, valid; fillets R1 on all edges work. No engine trouble.
+  - Phase 2 (cavity around the core, 5 wall, 3° drafts, R1 fillets): `draft` of the crescent cavity walls hangs, in the part and on the cavity tool alone. Minimal: `extrude(circle(10) - circle(8, at=[12, 0]), 40)` drafted 3° (also 3.1°; 2.9°, 3.01°, 4° work). build123d hangs too (oracle OCCT) → T110 (prio 1).
+  - Draft on the cut part (walls ending on the loft) fails fast with "do not meet their neighbours". Fillets on my undrafted cavity fail too, but my cavity ceiling is a guess (sliver faces), so no task yet; revisit after T110.
+- Slip: a `sed -i` edit of a scratch file (denied); rewritten with the edit tool.
