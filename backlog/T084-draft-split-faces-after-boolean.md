@@ -1,7 +1,7 @@
 ---
 id: T084
 title: Draft of a curved end face that a boolean split in two
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
