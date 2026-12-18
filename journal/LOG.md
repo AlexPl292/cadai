@@ -617,3 +617,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: my first spec wrap split "half on each side" over two lines; the CLI check caught it.
 - Review: 1 minor: the CLI check's `both=` match is loose (any `both=` in the spec). Not wrong, kept; written in the task Result.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T077, T077 Tangent junction diagnosis — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry run of ModelMania 2009 Phase 1 (drafted arm: bosses Ø60/Ø25, S-shaped 6 mm web, tapered rib, R2 fillets) in `/tmp` (not committed).
+  - The web is the hull of the boss circles, so its drafted side is tangent to the drafted Ø25 boss. Every R2 web top edge failed, R0.2 too; the hint said "smaller radius". build123d fails the same way → T077 (prio 3).
+  - Hull circle 12.4: all fillets work (one failure was an underside edge in my selection).
+  - Before fillets 82000 mm³ vs official 84650; the rib taper (SW rib draft along an S path) is only approximated with a sweep. Ambiguous for me, not finished; no task.
+- Research: a 0.001 nudge does not help here (0.001–0.05 inset fail at every radius: the side meets the boss at under 6°); 0.1 works at r 12.5. With the arc also selected, build123d gives a bulging valid solid below 0.1 inset.
+- Built: kernel query `tangent_junctions` (`ChFi3d::DefineConnectType`): a convex and a concave edge along one line at a vertex. Fillet/chamfer errors name them when a tenth of the size fails too.
+- Slip: my first detector asked for edges that continue each other; at the junction both leave the vertex the same way. A scratch probe test showed it; deleted before commit.
+- Checks: 7 language tests, 4 failed first (no junction named, spec lacks it); oracle 23040.586874420685 (build123d), the no-false-alarm and smooth-edge checks pass by design. Columns counted with `awk`.
+- Review: 1 major, confirmed: the fixed "0.1 narrower" hint fails for r = 25 (needs 0.25) and r = 50. Red check 4fa9001, then the hint, spec and skill say 1% of the boss radius, at least 0.1.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.

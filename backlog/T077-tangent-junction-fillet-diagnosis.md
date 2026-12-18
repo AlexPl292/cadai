@@ -1,7 +1,7 @@
 ---
 id: T077
 title: Fillet errors name a tangent face junction
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -68,3 +68,18 @@ instead of 12.5.
   contact case (fails here, see above).
 
 ## Result
+- `Kernel::tangent_junctions` (shim.cpp, `ChFi3d::DefineConnectType`): vertices where a
+  convex and a concave edge lie along one line (within 10°). The edges usually leave the
+  vertex the same way (the plate top line and the plate/boss arc beside it), so the test is
+  on |cos|, not on continuation.
+- Fillet/chamfer errors name junctions at the ends of the selection's tangent chain when a
+  tenth of the size fails too (after the contact check, before the sliver check).
+- Hint (after review): narrow the arm by 1% of the boss radius, at least 0.1. The needed
+  inset grows with r (side must meet the wall at about 7°): r = 25 needs 0.25, r = 50 0.5.
+- Checks: 8 language tests (1 review check); oracle `crates/cad-lang/tests/oracle/
+  tangent_junction_nudged.py` 23040.586874420685.
+- ModelMania 2009 Phase 1 dry run: the drafted web now gets this error at the Ø25 boss;
+  with the hull circle 12.4 every R2 edge but one underside edge (my selection) fillets.
+  Before fillets 82000 mm³ vs official 84650 (rib taper approximated; not finished).
+- Limits: the 10° window and the 1% rule are measured on plate/cylinder cases only; a
+  junction at a drafted cone is detected (2009 model) but the inset rule is not measured there.
