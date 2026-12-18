@@ -567,3 +567,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - test-fix c162674, proof: the review check also asserted 3 faces at 180°; the base shim (6f40bd2, rebuilt) gives 6 faces there too, so it is a pre-existing limit, not the regression. Angles now 0/90/270; tolerance and expected values unchanged.
 - Gate green, 25/25 evals.
 - Workflow: next-task phase 6 now says to measure a regression check's inputs on the base commit first and assert only what the base did (cause of the test-fix).
+
+## 2026-12-18 T073 Profiles of several regions — done
+- Selection: T073 was the only ready task (priority 4). T051 stays blocked: no new `bench/results/` data.
+- Built: profile `-`/`&` may return a compound of one planar face per region; `extrude`/`pad`/`pocket` use every region (extrude = one solid per region). `fillet2d`, `offset2d`, `revolve`/`revolution`/`groove`, `sweep*`, `loft*` sections, `hull` items reject several regions with the count and a "split" hint (chosen over per-region behaviour: grown regions may touch, and loft/sweep of two regions has no clear meaning).
+- Checks: 17 language + 1 CLI, analytic; 16 failed first (split error at `-`), the `+` "do not touch" guard passes by design. Columns counted with `awk`.
+- test-fix 338bc47, proof: the T058 check `difference_that_splits_is_an_error` asserted the one-region rule for `-`. T073's acceptance criteria replace that rule ("Profile `-` and `&` may return a profile of several separate regions"), so the old expectation is wrong by the new spec. The check now asserts the new rule on the same input (2 solids, area 200, analytic); no tolerance changed.
+- Review: 3 minor, all confirmed. (1) A union of a split profile with a profile that touches one region said "do not touch" → red check 7623cce, then the message names the split input. (2) A doc comment of `prism` sat on the new helper → moved. (3) The test-fix proof was missing from the journal → this entry.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow changes: no slips, no wasted step.

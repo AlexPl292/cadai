@@ -1,7 +1,7 @@
 ---
 id: T073
 title: Profiles of several regions for pocket and extrude
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -57,4 +57,16 @@ centre. A CAD sketch with several closed contours is normal input for a cut-extr
   changes the rule, so it is replaced in a `test-fix` commit.
 
 ## Result
-Filled when closing.
+- Built: profile `-`/`&` return a compound of one planar face per region (each turned to
+  the normal of the left profile). Kernel `profile_boolean` and `extrude` take a face or a
+  compound of planar faces. `pocket`/`pad` use the existing several-solid tool paths;
+  `extrude` returns one solid per region.
+- One-region operations (`fillet2d`, `offset2d`, `revolve`/`revolution`/`groove`, `sweep*`,
+  `loft*` sections, `hull` items) give an error with the region count and a "split" hint,
+  at the call or at the item.
+- A union of a split profile that does not join all regions names the split input instead
+  of "do not touch".
+- Checks: 18 language + 1 CLI, all analytic; 17 failed first, the `+` guard passes by
+  design. The T058 split check was replaced (test-fix 338bc47).
+- Limits: no per-region `fillet2d`/`offset2d`; `+` and `mirror(keep=true)` of a split
+  profile must join all regions.
