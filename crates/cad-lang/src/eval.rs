@@ -4082,7 +4082,12 @@ impl<K: Kernel> Ev<'_, K> {
 /// What `full_round` needs, for its error messages.
 const FULL_ROUND_NEEDS: &str = "`full_round` needs a planar face between two side faces that \
      are parallel planes facing away from each other (the top of a rib or wall), each \
-     perpendicular to the face, with the face at least as long as the distance between them";
+     perpendicular to the face, or planes drafted by the same angle (at most 10°) about the \
+     face, with the face at least as long as its width";
+
+/// The largest side draft (degrees) that `full_round` takes. Moulding drafts are 0.5–10°;
+/// a steeper section is a wedge, not a drafted rib.
+const FULL_ROUND_MAX_DRAFT: f64 = 10.0;
 
 /// A planar face of a part: its outward unit normal and plane offset `normal · p`.
 #[derive(Clone, Copy)]
@@ -4097,14 +4102,35 @@ struct SidePair {
     normal: [f64; 3],
     side: FlatFace,
     other: FlatFace,
-    /// Distance between the side planes.
+    /// Width of the face between the side planes, measured in the face plane.
     width: f64,
-    /// Unit direction of the round's axis: face normal × `side` normal.
+    /// Unit direction across the face, in its plane, from `other` toward `side`.
+    across: [f64; 3],
+    /// Point in the face plane halfway between the side planes.
+    middle: [f64; 3],
+    /// Sine of the side draft: `side` normal · face normal (0 for parallel sides, > 0 when
+    /// the rib gets wider away from the face).
+    sin_draft: f64,
+    /// Unit direction of the round's axis: face normal × `across`.
     t: [f64; 3],
     /// Extent of the face along `t`, measured from the face centre.
     span: [f64; 2],
     /// The face's other neighbours (its ends), all planar: the round ends at their planes.
     clips: Vec<FlatFace>,
+}
+
+impl SidePair {
+    /// Radius of the circle tangent to the face at its middle and to both side planes:
+    /// (w/2)·cos α / (1 − sin α).
+    fn radius(&self) -> f64 {
+        let s = self.sin_draft;
+        self.width / 2.0 * (1.0 - s * s).sqrt() / (1.0 - s)
+    }
+
+    /// Depth below the face where the round touches the side planes: R·(1 − sin α).
+    fn tangent_depth(&self) -> f64 {
+        self.radius() * (1.0 - self.sin_draft)
+    }
 }
 
 /// The face `f` as a [`FlatFace`], if it is planar.
@@ -4139,24 +4165,42 @@ impl<K: Kernel> Ev<'_, K> {
             .iter()
             .filter_map(|&i| flat_face(&all[i]))
             .collect();
+        let degrees = |s: f64| s.clamp(-1.0, 1.0).asin().to_degrees();
         let mut best: Option<SidePair> = None;
         let mut facing_each_other = false;
+        let mut unequal: Option<(f64, f64)> = None;
+        let mut steep: Option<f64> = None;
         for (i, &p) in flats.iter().enumerate() {
             for &q in &flats[i + 1..] {
-                let antiparallel = dot3(p.normal, q.normal) < -1.0 + 1e-9;
-                let perpendicular = dot3(p.normal, n).abs() < 1e-7;
-                if !(antiparallel && perpendicular) {
+                // Parts of the side normals across the face; opposite for a rib or wall.
+                let (sp, sq) = (dot3(p.normal, n), dot3(q.normal, n));
+                let hp = sub3(p.normal, scale3(n, sp));
+                let hq = sub3(q.normal, scale3(n, sq));
+                let (lp, lq) = (dot3(hp, hp).sqrt(), dot3(hq, hq).sqrt());
+                if lp < 1e-9 || lq < 1e-9 || dot3(hp, hq) / (lp * lq) > -1.0 + 1e-9 {
                     continue;
                 }
-                // p: m·x = p.offset; q: −m·x = q.offset. Facing away: the face lies between.
-                let width = p.offset + q.offset;
+                if (sp - sq).abs() > 1e-7 {
+                    unequal = Some((degrees(sp), degrees(sq)));
+                    continue;
+                }
+                if degrees(sp).abs() > FULL_ROUND_MAX_DRAFT + 1e-9 {
+                    steep = Some(degrees(sp));
+                    continue;
+                }
+                let m = scale3(hp, 1.0 / lp);
+                // Where the side planes cross the face plane, along m from the face centre.
+                let at_p = (p.offset - dot3(p.normal, c)) / lp;
+                let at_q = (dot3(q.normal, c) - q.offset) / lq;
+                // Facing away: the face lies between the side planes.
+                let width = at_p - at_q;
                 if width < -1e-9 {
                     facing_each_other = true;
                 }
                 if width <= 1e-9 {
                     continue;
                 }
-                let t = unit3(cross3(n, p.normal));
+                let t = unit3(cross3(n, m));
                 let span = k.extent(&profile, c, t)?;
                 if span[1] - span[0] < width * (1.0 - 1e-9) {
                     continue;
@@ -4167,6 +4211,9 @@ impl<K: Kernel> Ev<'_, K> {
                         side: p,
                         other: q,
                         width,
+                        across: m,
+                        middle: add3(c, scale3(m, (at_p + at_q) / 2.0)),
+                        sin_draft: sp,
                         t,
                         span,
                         clips: Vec::new(),
@@ -4179,11 +4226,35 @@ impl<K: Kernel> Ev<'_, K> {
                 "its parallel side faces face each other (a slot or pocket wall, not a rib); \
                  `full_round` rounds a rib or wall top by removing material"
                     .into()
+            } else if let Some((a, b)) = unequal.filter(|(a, b)| (a + b).abs() < 1e-6) {
+                format!(
+                    "the rib leans to one side: its side faces are parallel but tilted by {}° \
+                     from the face normal, so they are not symmetric about the face; stand the \
+                     rib upright (sides perpendicular to the face) or draft both sides by the \
+                     same angle",
+                    short(a.abs().max(b.abs()))
+                )
+            } else if let Some((a, b)) = unequal {
+                format!(
+                    "its side faces are drafted by different angles ({}° and {}° about the \
+                     face); the round needs both sides drafted by the same angle, so draft \
+                     both sides together (one `draft` of both faces) or make them parallel",
+                    short(a),
+                    short(b)
+                )
+            } else if let Some(a) = steep {
+                format!(
+                    "its side faces lean by {}°, more than the {FULL_ROUND_MAX_DRAFT}° draft \
+                     that the round takes (a tapered wedge, not a drafted rib)",
+                    short(a.abs())
+                )
             } else {
-                "no two of its neighbour faces are parallel planes on both sides of it".into()
+                "no two of its neighbour faces are parallel or equally drafted planes on both \
+                 sides of it"
+                    .into()
             }));
         };
-        let (m, width) = (pair.side.normal, pair.width);
+        let (m, width) = (pair.across, pair.width);
         let across = k.extent(&profile, c, m)?;
         if across[1] - across[0] > width * (1.0 + 1e-9) + 1e-9 {
             return Ok(Err(format!(
@@ -4218,16 +4289,18 @@ impl<K: Kernel> Ev<'_, K> {
                 None => pair.clips.push(f),
             }
         }
-        let r = width / 2.0;
+        let r = pair.radius();
+        let reach = pair.tangent_depth();
         let low = depth[0].min(depth[1]);
-        if low < r * (1.0 - 1e-9) {
+        if low < reach * (1.0 - 1e-9) {
             return Ok(Err(format!(
-                "its side faces reach only {} below it, less than the round's radius {} (half \
-                 the width {}); the rib or wall must be at least {} high",
+                "its side faces reach only {} below it, less than {}, where the round (radius \
+                 {}, width {}) meets them; the rib or wall must be at least {} high",
                 short(low),
+                short(reach),
                 short(r),
                 short(width),
-                short(r)
+                short(reach)
             )));
         }
         Ok(Ok(pair))
@@ -4261,9 +4334,10 @@ impl<K: Kernel> Ev<'_, K> {
         })
     }
 
-    /// `full_round(part, face)`: the face is replaced by a half round of radius w/2 tangent to
-    /// its two parallel side faces (w = their distance). Built as part − (S − C): S is the
-    /// slab between the side planes from the face down to the round's axis, clipped by the
+    /// `full_round(part, face)`: the face is replaced by a round tangent to the face at its
+    /// middle and to its two side faces: radius w/2 for parallel sides (w = the face width),
+    /// (w/2)·cos α / (1 − sin α) for sides drafted by α. Built as part − (S − C): S is the
+    /// slab between the side planes from the face down to the tangent points, clipped by the
     /// planes of the face's other neighbours (its ends); C is the round's cylinder, tagged
     /// with the statement name.
     fn full_round(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
@@ -4307,23 +4381,24 @@ impl<K: Kernel> Ev<'_, K> {
                 example,
             )
         };
-        let SidePair {
-            normal: n,
-            side,
-            other,
-            width,
-            t,
-            span,
-            clips,
-        } = match self.round_sides(&part, index, &all).map_err(kernel)? {
+        let pair = match self.round_sides(&part, index, &all).map_err(kernel)? {
             Ok(pair) => pair,
             Err(why) => return Err(cannot(why)),
         };
+        let r = pair.radius();
+        let SidePair {
+            normal: n,
+            width,
+            middle,
+            sin_draft: sin,
+            t,
+            span,
+            clips,
+            ..
+        } = pair;
         let c = face.center;
-        let m = side.normal;
-        let r = width / 2.0;
-        let mid = (side.offset - other.offset) / 2.0;
-        let axis_point = add3(add3(c, scale3(m, mid - dot3(m, c))), scale3(n, -r));
+        let cos = (1.0 - sin * sin).sqrt();
+        let axis_point = add3(middle, scale3(n, -r));
         let margin = width;
         let (lo, hi) = (span[0] - margin, span[1] + margin);
         let big = {
@@ -4332,11 +4407,25 @@ impl<K: Kernel> Ev<'_, K> {
             4.0 * dot3(d, d).sqrt() + 4.0 * (hi - lo)
         };
         let built = (|| -> Result<K::Shape, KernelError> {
-            let slab_plane = Plane {
-                origin: axis_point,
-                x_dir: t,
-                normal: n,
+            // Section across the round, local x = n, local y = across (normal t): the face
+            // edges at x = R, the tangent points on the side planes at (R sin α, ±R cos α).
+            let section_plane = Plane {
+                origin: add3(axis_point, scale3(t, lo)),
+                x_dir: n,
+                normal: t,
             };
+            let (top, half, low, reach) = (r, width / 2.0, r * sin, r * cos);
+            let section = k.make_profile(
+                &section_plane,
+                [top, -half],
+                &[
+                    Segment::Line([top, half]),
+                    Segment::Line([low, reach]),
+                    Segment::Line([low, -reach]),
+                    Segment::Line([top, -half]),
+                ],
+            )?;
+            let mut slab = k.extrude(&section, scale3(t, hi - lo))?;
             let rect = |plane: &Plane, u: [f64; 2], v: [f64; 2]| {
                 k.make_profile(
                     plane,
@@ -4349,7 +4438,6 @@ impl<K: Kernel> Ev<'_, K> {
                     ],
                 )
             };
-            let mut slab = k.extrude(&rect(&slab_plane, [lo, hi], [-r, r])?, scale3(n, r))?;
             for g in &clips {
                 // Half-space of the neighbour's plane that holds the face.
                 let toward = if dot3(g.normal, c) < g.offset {

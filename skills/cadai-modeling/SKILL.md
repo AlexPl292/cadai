@@ -65,7 +65,7 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 - A pocket wall that passes a hair past the tangent line of a profile fillet leaves a sliver face where the rim fillet fails at every size; move the wall onto the flat face or clearly past the line.
 - An arm drawn as the hull of a boss circle has sides tangent to the boss wall: a tangent junction where the arm's top edge fillet fails at every size (a 0.001 nudge too); draw the hull circle smaller than the boss by 1% of its radius, at least 0.1: `circle(r - max(0.1, 0.01 * r), at=...)`.
 - Draft: `part.faces("#Z").draft(5, XY)` tilts walls about a neutral plane (`draft(part, faces, angle, neutral_plane)`). A positive angle removes material on the plane-normal side: outer walls lean in, pocket walls lean out. Draft before fillets.
-- Full round (rib or wall top rounded across its whole width, R = half the width): `rib_part.faces("#Y", created_by=rib, min_x=10).full_round()` or `full_round(part, part.face(">Z"))`. A fillet of both top edges with R = half the width fails; use `full_round` on the face between them. The side faces must be parallel planes; do it before fillets next to it.
+- Full round (rib or wall top rounded across its whole width, R = half the width): `rib_part.faces("#Y", created_by=rib, min_x=10).full_round()` or `full_round(part, part.face(">Z"))`. A fillet of both top edges with R = half the width fails; use `full_round` on the face between them. The side faces must be parallel planes, or drafted by the same angle (≤ 10°; draft first, then round); do it before fillets next to it.
 - Planes: `XY`, `XZ`, `YZ`, `offset(plane, d)`, `plane(origin=, normal=)`, or any planar face: `plane=part.face(">Z")`.
 - Keyword arguments come after positional ones.
 

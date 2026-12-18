@@ -218,6 +218,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        replaces one planar face (a rib or wall top) by a half round of radius w/2 tangent to
        its two side faces, w = their distance. The side faces must be parallel planes facing
        away from each other, perpendicular to the face; the face must be at least w long.
+       Drafted rib (both sides drafted by the same angle a, at most 10°; w = the face width):
+       the round is tangent to the face middle and both sides, R = (w/2)·cos a / (1 − sin a).
        The round ends at the face's other neighbour faces (ends, the plate under a sloped
        rib), which must be planar. A fillet of both top edges with radius w/2 fails: use this.
    Shell and holes (new faces get the statement name as tag):
