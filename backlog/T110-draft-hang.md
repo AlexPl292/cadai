@@ -1,7 +1,7 @@
 ---
 id: T110
 title: A draft of a crescent-shaped prism does not hang
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -59,11 +59,24 @@ result = tool.draft(tool.faces(type="cylinder"), 3, XY)
   the `OCC_CATCH_SIGNALS` already in place (`OCC_CONVERT_SIGNALS` is defined in build.rs)
   and arrives as an OCCT exception. The draft then fails with an error that names the faces,
   says the kernel did not finish within the limit, and gives the cone way out.
-  Risk: the jump skips destructors and leaks the half-built state; it happens only on the
-  path that would hang forever otherwise.
+  Risk: the jump skips destructors and leaks the half-built state; if it lands while the
+  build holds a lock (e.g. inside `malloc`), a later call can deadlock. Both happen only on
+  the path that would otherwise run for minutes.
+- Measured: reproducer A at 3° does finish without the deadline, after 9.5 min (correct
+  volume). So it is not an endless loop, but far beyond any agent's patience.
 - Rejected: a ruled loft between the profile and its offset (not exact: a sharp corner of
   two drafted arcs moves along a cone–cone curve, not a line, so the volume is off);
   a child process per draft (loses the draft history needed for tags; fork in a threaded
   test process can deadlock on locks held by other threads, i.e. new flakes).
 
 ## Result
+- Built: `with_deadline` in the shim. `draft` builds under an 8 s deadline; past it, a
+  watchdog thread sends SIGUSR2 every 50 ms and the handler jumps to the
+  `OCC_CATCH_SIGNALS` around `Build`. The error names the faces, says OCCT did not finish in
+  8 s, and gives the cone way out with the draft's own angle.
+- Reproducers A (3°, 3.1°), B and the two-crescent profile now return in ≈ 8 s with that
+  error. The cone way out gives the analytic volume (7894.152634280722, 1e-6).
+- Checks: `draft_hang.rs` (5 tests, 00d7c15), review check `draft_hang_angle.rs` (2afd584).
+- Limits: the drafted crescent is still not built by `draft` (the agent builds it from
+  cones). Only `draft` has a deadline; other OCCT calls can still run for minutes. A jump
+  that lands while the build holds a lock can deadlock a later call (see Research).

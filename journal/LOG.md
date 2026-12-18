@@ -997,3 +997,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Phase 2 (cavity around the core, 5 wall, 3° drafts, R1 fillets): `draft` of the crescent cavity walls hangs, in the part and on the cavity tool alone. Minimal: `extrude(circle(10) - circle(8, at=[12, 0]), 40)` drafted 3° (also 3.1°; 2.9°, 3.01°, 4° work). build123d hangs too (oracle OCCT) → T110 (prio 1).
   - Draft on the cut part (walls ending on the loft) fails fast with "do not meet their neighbours". Fillets on my undrafted cavity fail too, but my cavity ceiling is a guess (sliver faces), so no task yet; revisit after T110.
 - Slip: a `sed -i` edit of a scratch file (denied); rewritten with the edit tool.
+
+## 2026-12-18 T110 A draft of a crescent prism does not hang — done
+- Selection: T110 `ready`, priority 1, planned in this session (d298d07).
+- Research: the time goes to `IntPatch_ImpImpIntersection` (cone–cone) inside `Draft_Modification::Perform`; no progress check there. Without a limit, reproducer A at 3° finishes after 9.5 min. One face at a time does not help. A boolean of the same cones works at once and matches the analytic volume.
+- Checks 00d7c15: 5 tests (`draft_hang.rs`); analytic volumes by Simpson outside cadai (3°: 7894.152634280722, 3.1°: 7819.332606284253). 4 red first (no return in 20 s); the cone way-out check passes by design.
+- Built: `with_deadline` in the shim (watchdog thread, SIGUSR2, jump to `OCC_CATCH_SIGNALS`); `draft` builds under 8 s. Error names the faces and gives the cone way out.
+- Review: no major, 2 minor, both confirmed. (1) The way-out example used fixed numbers → review check 2afd584 (red first), message now uses the draft's angle. (2) A signal just after `Build` returns could jump to an outer handler → SIGUSR2 blocked inside the catch scope, a pending one dropped before unblocking. Reviewer's lock-deadlock note added to Research.
+- No spec change (error text only). Gate green, 25/25 evals.
+- Not done: `draft` still does not build the drafted crescent; the 2005 Phase 2 cavity needs the cone way out. Revisit in a later dry run before making a task.
+- Slip: the first gate rerun hit my 10-min background limit; the gate takes ≈ 13 min now.
+- No workflow change: no waste from the workflow itself.
