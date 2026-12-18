@@ -540,14 +540,23 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
       return props.Mass();
     };
     const double gf_volume = volume(algo->Shape());
+    // UnifySameDomain can also throw (e.g. "Courbes non jointives" when it
+    // merges faces of a cone that two operands share): then the try fails.
+    auto merged_or_none = [&](bool only_shared) -> Merged {
+      try {
+        return merged(only_shared);
+      } catch (...) {
+        return Merged{};
+      }
+    };
     auto valid = [&](const Merged &m) {
-      return BRepCheck_Analyzer(m.unify->Shape()).IsValid() &&
+      return m.unify && BRepCheck_Analyzer(m.unify->Shape()).IsValid() &&
              std::abs(volume(m.unify->Shape()) - gf_volume) <=
                  1e-5 * std::max(1.0, std::abs(gf_volume));
     };
-    Merged chosen = merged(true);
+    Merged chosen = merged_or_none(true);
     if (!valid(chosen)) {
-      chosen = merged(false);
+      chosen = merged_or_none(false);
       if (!valid(chosen)) {
         chosen.unify.reset();
       }
@@ -2178,8 +2187,8 @@ struct MaterialSide {
   std::function<double(const gp_Pnt &)> depth;
 };
 
-// Material side of a planar or cylindrical `wall` inside `bounds`; none for
-// other surfaces.
+// Material side of a planar, cylindrical or conical `wall` inside `bounds`;
+// none for other surfaces.
 std::optional<MaterialSide> material_side(const TopoDS_Face &wall,
                                           const Bnd_Box &bounds) {
   BRepGProp_Face gf(wall);
@@ -2214,41 +2223,72 @@ std::optional<MaterialSide> material_side(const TopoDS_Face &wall,
                           return -gp_Vec(origin, p).Dot(gp_Vec(out));
                         }};
   }
-  if (surface.GetType() == GeomAbs_Cylinder) {
-    const gp_Cylinder cylinder = surface.Cylinder();
-    const gp_Ax1 axis = cylinder.Axis();
-    const double r = cylinder.Radius();
-    const gp_Lin line(axis);
-    // The outward normal points away from the axis on a boss, toward it in a hole.
-    const gp_Vec radial(line.Location().Translated(
-                            gp_Vec(axis.Direction()) *
-                            gp_Vec(line.Location(), at).Dot(gp_Vec(axis.Direction()))),
-                        at);
-    const bool boss = radial.Dot(gp_Vec(out)) > 0.0;
-    const double along = gp_Vec(axis.Location(), middle).Dot(gp_Vec(axis.Direction()));
-    const gp_Pnt start =
-        axis.Location().Translated(gp_Vec(axis.Direction()) * (along - size));
-    TopoDS_Shape rod =
-        BRepPrimAPI_MakeCylinder(gp_Ax2(start, axis.Direction()), r, 2.0 * size).Shape();
-    if (!boss) {
-      const gp_Dir x = cylinder.Position().XDirection();
-      const gp_Dir y = cylinder.Position().YDirection();
-      const gp_Pnt corner =
-          start.Translated(gp_Vec(x) * -size).Translated(gp_Vec(y) * -size);
-      BRepPrimAPI_MakeBox box(gp_Ax2(corner, axis.Direction(), x), 2.0 * size,
-                              2.0 * size, 2.0 * size);
-      BRepAlgoAPI_Cut cut(box.Shape(), rod);
-      if (!cut.IsDone()) {
-        return std::nullopt;
-      }
-      rod = cut.Shape();
-    }
-    return MaterialSide{rod, [line, r, boss](const gp_Pnt &p) {
-                          const double d = line.Distance(p);
-                          return boss ? r - d : d - r;
-                        }};
+  if (surface.GetType() != GeomAbs_Cylinder && surface.GetType() != GeomAbs_Cone) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  // A cylinder or cone: radius r0 + v · slope at the axial coordinate v from
+  // the axis location (slope 0 for a cylinder).
+  const bool cone = surface.GetType() == GeomAbs_Cone;
+  const gp_Ax3 position = cone ? surface.Cone().Position() : surface.Cylinder().Position();
+  const double r0 = cone ? surface.Cone().RefRadius() : surface.Cylinder().Radius();
+  const double angle = cone ? surface.Cone().SemiAngle() : 0.0;
+  const double slope = std::tan(angle);
+  const gp_Ax1 axis = position.Axis();
+  const gp_Vec dir(axis.Direction());
+  const gp_Lin line(axis);
+  auto axial = [axis, dir](const gp_Pnt &p) {
+    return gp_Vec(axis.Location(), p).Dot(dir);
+  };
+  // The outward normal points away from the axis on a boss, toward it in a hole.
+  const gp_Vec radial(axis.Location().Translated(dir * axial(at)), at);
+  const bool boss = radial.Dot(gp_Vec(out)) > 0.0;
+  const double along = axial(middle);
+  double v_lo = along - size;
+  double v_hi = along + size;
+  // A cone stops at its apex: the other nappe is no part of the wall.
+  if (cone) {
+    const double apex = -r0 / slope;
+    if (slope > 0.0) {
+      v_lo = std::max(v_lo, apex);
+    } else {
+      v_hi = std::min(v_hi, apex);
+    }
+  }
+  if (v_hi - v_lo <= Precision::Confusion()) {
+    return std::nullopt;
+  }
+  // BRepPrimAPI_MakeCone takes a radius of exactly 0 (the apex), but not one
+  // near it.
+  auto radius_at = [&](double v) {
+    const double radius = r0 + v * slope;
+    return radius <= Precision::Confusion() ? 0.0 : radius;
+  };
+  const gp_Pnt start = axis.Location().Translated(dir * v_lo);
+  const gp_Ax2 base(start, axis.Direction(), position.XDirection());
+  TopoDS_Shape rod =
+      cone ? BRepPrimAPI_MakeCone(base, radius_at(v_lo), radius_at(v_hi), v_hi - v_lo).Shape()
+           : BRepPrimAPI_MakeCylinder(base, r0, v_hi - v_lo).Shape();
+  if (!boss) {
+    const gp_Dir x = position.XDirection();
+    const gp_Dir y = position.YDirection();
+    const gp_Pnt corner = axis.Location()
+                              .Translated(dir * (along - size))
+                              .Translated(gp_Vec(x) * -size)
+                              .Translated(gp_Vec(y) * -size);
+    BRepPrimAPI_MakeBox box(gp_Ax2(corner, axis.Direction(), x), 2.0 * size, 2.0 * size,
+                            2.0 * size);
+    BRepAlgoAPI_Cut cut(box.Shape(), rod);
+    if (!cut.IsDone()) {
+      return std::nullopt;
+    }
+    rod = cut.Shape();
+  }
+  // Distance to the surface along its normal, positive behind it.
+  const double normal_scale = std::cos(angle);
+  return MaterialSide{rod, [line, axial, r0, slope, normal_scale, boss](const gp_Pnt &p) {
+                        const double gap = r0 + axial(p) * slope - line.Distance(p);
+                        return (boss ? gap : -gap) * normal_scale;
+                      }};
 }
 
 // Fillet of chains that end against a wall at an obtuse angle (a pocket rim
@@ -2256,7 +2296,7 @@ std::optional<MaterialSide> material_side(const TopoDS_Face &wall,
 // cannot round at any radius. The round is made on the part without the end
 // walls (BRepAlgoAPI_Defeaturing) and then cut off at each wall: behind the
 // wall's surface the part stays as it was. Returns null when the walls are
-// not planes or cylinders, a picked edge lies behind a wall, the walls'
+// not planes, cylinders or cones, a picked edge lies behind a wall, the walls'
 // removal changes the part outside their material side, or the result is not
 // one valid solid per solid of the part.
 std::unique_ptr<Shape> wall_fillet(const Shape &s,
