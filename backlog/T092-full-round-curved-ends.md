@@ -1,7 +1,7 @@
 ---
 id: T092
 title: Full round with cylindrical end faces
-status: ready
+status: in-progress
 priority: 3
 depends: [T091]
 ---
@@ -30,3 +30,25 @@ ends at a round boss (convex case). Found in the Plan of 2026-12-18.
   to the oracle within 1e-6 relative.
 - A full round whose end neighbour is a cone or a spline face: error naming the face and the
   surface type; not a panic.
+
+## Research
+- Today `round_sides` refuses any non-planar neighbour; the slab S is clipped by the
+  half-space of each end plane that holds the face.
+- Chosen: a cylindrical end neighbour clips S by its solid cylinder: S ∩ cylinder when the
+  face centre is inside it (outer tube wall), S − cylinder when outside (hole or tube bore,
+  boss wall). The clip cylinder is long along its axis (as the plane half-spaces).
+- Needs a point on the cylinder axis: `SubShape` has radius and axis direction only. Add
+  `origin` (point on the axis of a cylinder, cone or circle; centre of a sphere) from the
+  OCCT surface/curve location. Rejected: deriving it from edge ends and tangents (full
+  circles are ambiguous).
+- Cone, sphere, torus, spline end neighbours: error naming the face and its type, saying
+  that ends must be planar or cylindrical.
+- Ring window reproducer: the end face at −45° is `w.face(created_by=win, max_y=-10)`
+  (centre (19.4454, −19.4454, 10)). V(w) = 5500π − 687.5π = 4812.5π (analytic); the
+  integral (scipy `quad`, error 1.2e-13) = 53.7270428426264; V = 15172.641688243506. Oracle
+  `crates/cad-lang/tests/oracle/full_round_window.py` with `measure.py`: 15172.641686457506
+  (1.2e-10 relative).
+- Rib at a boss: plate 60 × 40 × 5, boss `cylinder(10, 20)`, rib `box(30, 6, 10).move(5, -3,
+  0)`. Oracle `full_round_boss.py`: 19694.61123842152. Analytic cross-check: 12000 + 2000π +
+  ∫₋₃³ (7 + √(9 − y²))(35 − √(100 − y²)) dy = 19694.611238258592 (8e-12 relative).
+- Negative: conical boss `cone(12, 8, 20)` in place of the boss.

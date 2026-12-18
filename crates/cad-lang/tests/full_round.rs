@@ -375,3 +375,71 @@ fn steep_tapered_pocket_end_error_speaks_of_a_slot_end() {
     assert!(!e.message.contains("wedge"), "message: {}", e.message);
     assert!(e.hint.contains("slot"), "hint: {}", e.hint);
 }
+
+// ---- T092: cylindrical end faces --------------------------------------------------------------
+
+/// Ring R30/R25, z = 0..20, with a window z = 5..15 over −45°..45° through the wall.
+const RING_WINDOW: &str = "ring = cylinder(30, 20) - cylinder(25, 20)\n\
+                           win = revolve(rect(7, 10, plane=XZ).move(24, 0, 5), 90).rotate(-45)\n\
+                           w = ring - win\n";
+
+/// V(w) = 5500π − 687.5π = 4812.5π (ring minus a 90° sector of the annulus, 10 high), plus
+/// the fill ∫₀⁵ (10 − 2·√(25 − (5 − u)²)) · (√(900 − u²) − √(625 − u²)) du
+/// = 53.7270428426264 (scipy `quad`, estimated error 1.2e-13; u = distance from the end
+/// plane). Oracle `tests/oracle/full_round_window.py` with `oracle/measure.py`:
+/// 15172.641686457506 (1.2e-10 relative).
+const RING_WINDOW_ROUNDED: f64 = 4812.5 * PI + 53.7270428426264;
+
+#[test]
+fn window_end_through_a_tube_wall_becomes_a_half_round() {
+    let m = ok(&format!(
+        "{RING_WINDOW}result = w.face(created_by=win, max_y=-10).full_round()\n"
+    ));
+    let k = OcctKernel;
+    let metrics = k.metrics(m.result()).unwrap();
+    assert!(metrics.valid, "result fails BRepCheck");
+    assert_eq!(metrics.solids, 1);
+    assert_close(metrics.volume, RING_WINDOW_ROUNDED);
+    let faces = k.faces(m.result()).unwrap();
+    let rounds: Vec<&SubShape> = faces
+        .iter()
+        .filter(|f| f.tags.iter().any(|t| t == "result"))
+        .collect();
+    assert_eq!(rounds.len(), 1, "faces: {faces:?}");
+    assert_eq!(rounds[0].kind, GeomKind::Cylinder);
+    assert_close(rounds[0].radius.unwrap(), 5.0);
+}
+
+/// Plate, round boss R10 at the origin, rib 6 wide from inside the boss to x = 35.
+const BOSS_RIB: &str = "plate = box(60, 40, 5).move(-20, -20, -5)\n\
+                        boss = cylinder(10, 20)\n\
+                        rib = box(30, 6, 10).move(5, -3, 0)\n\
+                        part = plate + boss + rib\n";
+
+/// Oracle `tests/oracle/full_round_boss.py` (build123d, `oracle/measure.py`). Analytic
+/// cross-check: 12000 + 2000π + ∫₋₃³ (7 + √(9 − y²))(35 − √(100 − y²)) dy
+/// = 19694.611238258592 (8e-12 relative).
+const BOSS_RIB_ROUNDED: f64 = 19694.61123842152;
+
+#[test]
+fn rib_ending_at_a_round_boss_gets_a_full_round() {
+    let m = ok(&format!(
+        "{BOSS_RIB}result = part.face(\">Z\", created_by=rib).full_round()\n"
+    ));
+    assert_close(volume(&m), BOSS_RIB_ROUNDED);
+}
+
+#[test]
+fn conical_end_neighbour_is_an_error_that_names_the_face_and_type() {
+    let e = err("plate = box(60, 40, 5).move(-20, -20, -5)\n\
+         boss = cone(12, 8, 20)\n\
+         rib = box(30, 6, 10).move(5, -3, 0)\n\
+         part = plate + boss + rib\n\
+         result = part.face(\">Z\", created_by=rib).full_round()\n");
+    assert_eq!(e.line, 5, "{e}");
+    // The face is the cone of the boss; the text says which end faces work.
+    assert_mentions_all(
+        &e,
+        &["full_round", "cone", "(-0.5519, 0, 9.5534)", "cylindrical"],
+    );
+}
