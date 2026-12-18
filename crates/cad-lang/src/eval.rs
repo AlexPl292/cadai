@@ -131,6 +131,8 @@ enum Kind {
     Path3,
     /// A list of profiles (`loft` sections).
     Profiles,
+    /// A list of shapes (`group` members).
+    Shapes,
 }
 
 #[derive(Clone, Copy)]
@@ -205,6 +207,7 @@ enum Op {
     Mirror,
     PatternLinear,
     PatternCircular,
+    Group,
     Union,
     Difference,
     Intersection,
@@ -441,6 +444,15 @@ const BUILTINS: &[Builtin] = &[
             REV_ORIGIN,
         ],
         op: Op::PatternCircular,
+    },
+    Builtin {
+        names: &["group", "compound", "tools"],
+        params: &[p(
+            &["shapes", "items", "solids", "parts"],
+            Kind::Shapes,
+            REQ,
+        )],
+        op: Op::Group,
     },
     Builtin {
         names: &["union", "fuse", "add", "join"],
@@ -2019,6 +2031,7 @@ impl<K: Kernel> Ev<'_, K> {
                     k.rotate(s, origin, axis, step * i as f64)
                 })
             }
+            Op::Group => todo!("T071: group"),
             Op::Union => self.fuse_connected(
                 a.call,
                 &format!("`{fname}`"),
@@ -4675,6 +4688,7 @@ impl<S> Args<S> {
                 "a list of profiles on different planes like `[rect(20, 20), circle(8, \
                  plane=XY.offset(25))]`"
             }
+            Kind::Shapes => "a list of shapes like `group([hole1, hole2, hole3])`",
         };
         err(
             pos,

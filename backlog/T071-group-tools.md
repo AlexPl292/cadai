@@ -1,7 +1,7 @@
 ---
 id: T071
 title: A cutting tool of several separate solids
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -37,5 +37,18 @@ to work.
 - `cad spec` and the modeling skill mention it.
 
 ## Research
+- Patterns already return one shape of several solids (`Evaluator::pattern`: plain kernel
+  union of the copies, no one-solid check). `-` checks only that the part is not split, and
+  `+` (`fuse_connected`) already rejects a multi-solid operand whose members do not all touch
+  a single-solid part. Chosen: `group` = kernel union of the members, like `pattern`, so the
+  existing rules cover its use.
+- Tags: the kernel union keeps `created_by` tags (pattern copies keep theirs), so members
+  keep their tags without extra work.
+- Rejected: let `+` make multi-solid tools when both operands are tools: `+` cannot know
+  whether the result will be a part or a tool, and the one-solid rule for parts stays.
+- Rejected: `difference(part, [a, b, c])`: one more list form on an operator that agents
+  call with two shapes; `group` also works with `&` and as a named tool.
+- Edge cases: empty list; a member that is not a shape (error at the item); a list of one
+  shape (returns it); overlapping members merge into one solid.
 
 ## Result

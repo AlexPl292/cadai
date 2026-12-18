@@ -413,6 +413,26 @@ fn spec_and_skill_describe_profile_transforms() {
     }
 }
 
+/// T071: the reference and the modeling skill show `group([...])` as a tool of separate solids.
+#[test]
+fn spec_and_skill_describe_group() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    assert!(spec.contains("group(shapes)"), "spec lacks group(shapes)");
+    for word in ["compound", "tools"] {
+        assert!(spec.contains(word), "spec lacks alias {word}");
+    }
+    assert!(
+        skill.contains("group(["),
+        "cadai-modeling skill lacks group(["
+    );
+}
+
 /// T062: the reference and the modeling skill name `sweep`, its add/cut forms and `path3d`.
 #[test]
 fn spec_and_skill_describe_sweep() {
