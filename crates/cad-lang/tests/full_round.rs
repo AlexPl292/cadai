@@ -293,3 +293,71 @@ fn steep_sides_are_an_error_that_names_the_angle() {
     assert_eq!(e.line, 4, "{e}");
     assert_mentions_all(&e, &["full_round", "(20, 10, 15)", "20°", "10°"]);
 }
+
+// ---- T091: slot or window end (concave) -----------------------------------------------------
+
+/// Block 40 × 20 × 10 with a through slot along Y: x 10..30, z 3..7 (w = 4, r = 2).
+const SLOT: &str = "b = box(40, 20, 10) - box(20, 20, 4).move(10, 0, 3)\n";
+
+/// Analytic: the round adds the 4 × 2 rectangle minus the half disk of radius 2 per unit of
+/// the 20 long end: 20·(4·2 − π·2²/2) = 160 − 40π.
+const SLOT_END_FILL: f64 = 160.0 - 40.0 * PI;
+
+fn assert_tight(got: f64, want: f64) {
+    assert!(
+        (got - want).abs() <= 1e-9 * want.abs(),
+        "got {got}, expected {want}"
+    );
+}
+
+#[test]
+fn slot_end_becomes_a_half_round() {
+    let m = ok(&format!(
+        "{SLOT}result = b.face(\"+X\", max_x=11).full_round()\n"
+    ));
+    let k = OcctKernel;
+    let metrics = k.metrics(m.result()).unwrap();
+    assert!(metrics.valid, "result fails BRepCheck");
+    assert_eq!(metrics.solids, 1);
+    assert_tight(metrics.volume, 6400.0 + SLOT_END_FILL);
+    for (got, want) in metrics
+        .bbox
+        .min
+        .iter()
+        .chain(metrics.bbox.max.iter())
+        .zip([0.0, 0.0, 0.0, 40.0, 20.0, 10.0])
+    {
+        assert!((got - want).abs() <= 1e-6, "bbox {:?}", metrics.bbox);
+    }
+    let faces = k.faces(m.result()).unwrap();
+    let rounds: Vec<&SubShape> = faces
+        .iter()
+        .filter(|f| f.kind == GeomKind::Cylinder)
+        .collect();
+    assert_eq!(rounds.len(), 1, "faces: {faces:?}");
+    assert_close(rounds[0].radius.unwrap(), 2.0);
+    assert!(
+        rounds[0].tags.iter().any(|t| t == "result"),
+        "the round does not carry the tag `result`: {:?}",
+        rounds[0]
+    );
+}
+
+#[test]
+fn both_slot_ends_become_half_rounds() {
+    let m = ok(&format!(
+        "{SLOT}r1 = b.face(\"+X\", max_x=11).full_round()\n\
+         result = r1.face(\"-X\", min_x=29, max_x=31).full_round()\n"
+    ));
+    assert_tight(volume(&m), 6400.0 + 2.0 * SLOT_END_FILL);
+}
+
+#[test]
+fn tapered_pocket_end_is_an_error_that_names_the_face() {
+    // Pocket walls at ±16.7° to X (atan(6/20)): not parallel, past any draft limit.
+    let e = err("b = box(40, 20, 10)\n\
+         p = b.pocket(polygon([[10, 2], [30, 8], [30, 12], [10, 18]]).move(0, 0, 10), 5)\n\
+         result = p.face(\"-X\", min_x=29, max_x=31).full_round()\n");
+    assert_eq!(e.line, 3, "{e}");
+    assert_mentions_all(&e, &["full_round", "(30, 10, 7.5)", "parallel"]);
+}
