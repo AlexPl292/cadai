@@ -1,7 +1,7 @@
 ---
 id: T082
 title: Round-wall hint when "#Z" drops a boss wall earlier in a filter chain
-status: ready
+status: in-progress
 priority: 6
 depends: []
 ---
@@ -21,7 +21,17 @@ already has this hint.
 - Existing selector checks stay green.
 
 ## Research
-Filled in phase 2.
+- Current code (`select.rs`, T081): the hint checks only the `before` set of the failing step,
+  and only when that step is the `"#"` filter.
+- Approach: each `"#"` step on faces records the round walls (cylinder/cone, axis along the
+  step direction) it removed. When a later step empties the selection, those walls are run
+  through the steps after the `"#"` step (extreme steps skipped). If one survives, the hint
+  names `type="cylinder"` and the `"#"` step. The single-filter case is the same rule with no
+  later steps.
+- Rejected: hint whenever any `"#"` step removed a round wall. It misleads when the later
+  filter removes that wall too (e.g. `created_by=plate`, or a position filter past the boss).
+- Edge cases: extreme steps run last and compare items with each other, so they are skipped in
+  the survivor test; edges never get the hint (as in T081).
 
 ## Result
 Filled when closing.
