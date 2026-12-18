@@ -1,7 +1,7 @@
 ---
 id: T096
 title: Sliver-face fillet error fits a sliver made by an earlier fillet
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -33,7 +33,28 @@ result = a.fillet(a.edges() - a.edges(created_by=a), 4)
   their message.
 
 ## Research
-Filled in phase 2.
+The slivers are the R4 faces of `a` along the two 20 long junction lines (R200 face ∩ boss,
+along Y): the faces meet at a shallow angle there, so the round is only 0.93 and 1.34 wide.
+Their tags carry `a`, so the error can tell them from a cut-wall sliver (no round tag).
+
+Ways tried in `cad eval` (R4 everywhere unless noted):
+- Swap the order (convex edges on `body` first, then the concave junction edges):
+  valid, 262962 (estimate 263081.24 from T095, 0.05% off). Chosen as the hint: it keeps the
+  drawing's radii and works for any earlier round that leaves a sliver.
+  Same result when the web is rounded before the union.
+- First round R3.9 or R4.1, or the second R3.9: valid, but changes a drawing radius and
+  works by chance (T095: at this profile even equal radii fail while 24.75 and 23 work).
+  Rejected.
+- A smaller radius alone (R0.4, the probe `small_fails` runs) fails too.
+
+Approach: in the sliver branch of the fillet/chamfer diagnosis, if a sliver face carries the
+tag of an earlier round statement (`self.rounds`), say that the sliver is a face that
+statement made and give the swap; otherwise keep the cut-wall text (T075 checks).
+
+## Checks
+`crates/cad-lang/tests/sliver_from_fillet.rs`: error position (6, 12), names a sliver face
+and `a`, no "cut wall"; follow-the-hint model valid, equal to its STEP round-trip within 1e-6
+and within 1% of the T095 estimate 263081.24.
 
 ## Result
 Filled when closing.
