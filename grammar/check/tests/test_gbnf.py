@@ -48,6 +48,15 @@ def test_gbnf_rejects_index_on_a_new_line():
     assert ok
 
 
+def test_gbnf_rejects_index_after_a_space():
+    # T109: the cadai parser rejects an index `[` with a space before it (a missing `,`
+    # before a one-item list), so the GBNF must reject it too.
+    ok, _ = validate(GBNF, "pts = [[0, 0] [1], [5, 5]]\n")
+    assert not ok
+    ok, _ = validate(GBNF, "pts = [[0, 0], [3, 5][1], [0, p[1][0]]]\n")
+    assert ok
+
+
 def test_header_does_not_exclude_newlines_in_brackets():
     # T053: the grammar models newlines inside ( ) and [ ], so the header must not deny it.
     header = [l for l in GBNF.read_text(encoding="utf-8").splitlines() if l.startswith("#")]

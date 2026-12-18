@@ -1,7 +1,7 @@
 ---
 id: T109
 title: A missing comma on one line before a one-item list names the comma
-status: ready
+status: in-progress
 priority: 7
 depends: [T108]
 ---
@@ -21,5 +21,14 @@ Found by the T108 reviewer.
 - GBNF agrees with the parser on both forms.
 
 ## Research
+- Chosen: an index `[` touches its value (no space or tab before it), in and out of
+  brackets. `v [i]` is a parse error at that `[`, with the hint "add a `,` before it if it
+  starts a new list item; to index, remove the space". The line GBNF already has no
+  whitespace before `index`; the bracket GBNF changes `ws index` → `index`, so both agree.
+- The lexer records for each token whether whitespace precedes it; the parser reads that
+  flag in the postfix loop. The T108 new-line error stays first (more specific).
+- Rejected: only inside brackets (top-level `v [i]` then differs from the GBNF line rule);
+  checking the item type at evaluation (the wrong value is already a number).
+- No eval model, example or skill text uses a space before an index (grep).
 
 ## Result
