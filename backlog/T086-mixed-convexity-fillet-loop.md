@@ -39,5 +39,21 @@ cut = hub - extrude(rect(22, 41, center=true, plane=XZ).move(0, 0, 19.5) + circl
   (existing fillet-diagnosis checks stay green).
 
 ## Research
+- Reproducer facts (cadai and build123d agree): the 9-edge loop fails at R2 and R0.5; the 3
+  hub/R24 splines fail alone at every radius; the 7 concave edges (3 splines, 4 lines on the
+  arm side planes) work together at R2 and R0.5; on that result the 2 convex hub/arch splines
+  work at R2. The concave stage alone: cadai 41197.9, build123d 41197.95.
+- Approach: a kernel query `edge_concavity` (OCCT `ChFi3d::DefineConnectType`, the same call
+  as `tangent_junctions`) gives convex / concave / other per edge. In the fillet error path,
+  after the existing cause checks and before the per-edge probes: if the sharp selection has
+  convex and concave edges that share an end point, and the concave edges of the selection
+  work as one fillet, the error names both lists and the order.
+- Rejected: probing the convex stage on the concave result (edge indices change; mapping by
+  geometry costs a second query and the claim "then the convex ones" holds in both known
+  cases); splitting into connected groups by convexity in the generic probe (changes many
+  existing messages).
+- Edge cases: a mixed selection where the concave subset fails too keeps the old message; a
+  selection with no shared convex/concave end point keeps the old message (the edges then
+  fail for their own reasons).
 
 ## Result
