@@ -1,7 +1,7 @@
 ---
 id: T107
 title: A round that ends against a conical (drafted) wall works
-status: ready
+status: in-progress
 priority: 4
 depends: [T105]
 ---

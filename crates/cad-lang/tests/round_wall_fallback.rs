@@ -119,3 +119,29 @@ fn channel_rims_running_into_the_tube_round() {
         before.volume
     );
 }
+
+/// T107: the hub is drafted, a cone r 13 at the floor z = 3 to r 11 at the top z = 12.
+/// Provenance: build123d, `rim_before_hub.py` with HUB=cone (round the rim of the pocket at
+/// x 18 without the hub, then add the cone), `oracle/measure.py` Gauss-Kronrod:
+/// 67664.87645813804. Cross-check by formula (scipy quadrature, no OCCT): plate 76800 −
+/// (pocket 9·π·20² + full round 27.268848) + cone ∩ pocket 2196.887237 (lens areas over z) +
+/// cone ∩ round region 4.991622 = 67664.87645856 (6e-12 relative).
+const VOLUME_CONE: f64 = 67664.87645813804;
+
+#[test]
+fn rim_running_into_a_drafted_hub_rounds() {
+    let m = metrics(
+        "plate = extrude(rect(80, 80, center=true), 12)\n\
+         p0 = plate - extrude(circle(20, at=[18, 0]).move(0, 0, 3), 30)\n\
+         p = p0 + cone(13, 11, 9).move(0, 0, 3)\n\
+         result = p.edges(min_z=11.5, radius=20).fillet(1)\n",
+    );
+    assert!(m.valid, "not valid: {m:?}");
+    assert_eq!(m.solids, 1, "not one solid: {m:?}");
+    let rel = (m.volume - VOLUME_CONE).abs() / VOLUME_CONE;
+    assert!(
+        rel <= 1e-6,
+        "volume {} vs oracle {VOLUME_CONE} (rel {rel:e})",
+        m.volume
+    );
+}
