@@ -527,3 +527,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: the new golden files (`oracle.py`, `model.cad`) were created with a shell heredoc `>`, not the edit tool.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.
 - Workflow: next-task phase 3 now states where a positional argument's error sits (cause of the test-fix).
+
+## 2026-12-18 Plan T069–T070, T069 Fillet diagnosis with neighbours — done
+- Bench: no new results since `2026-12-18.json` (6 of 15 tasks, all pass); no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry run of ModelMania 2025 in `/tmp` (not committed). Phase 1 (stadium block, Ø40 holes, Ø35 cross hole, R30-ended windows top and bottom, R2 red fillets): 345109 mm³ vs official 345108.85, no engine trouble. Phase 2: the 5° window draft and its fillets work; the hook geometry is ambiguous on the drawing, so I did not finish it. Gaps: (1) after a failed batch fillet, the diagnosis blamed the drafted rim arcs, which fail alone but fillet fine as a closed rim → T069 (prio 3); (2) a profile cannot be moved, so the window was written twice with `plane=` → T070 (prio 5).
+- Agent mistake, not a defect: on `plane(normal=+Y)` local y = normal × x = -Z; my hook sketch went down instead of up. The spec states the rule.
+- Built (T069): connected groups of sharp edges by shared end points; an edge failing alone is probed with its group, then with the group's edges that work alone. Edges that work so are named apart; the hint no longer tells to drop them.
+- Checks: 1 language test on a reproducer (oracle: the rim-only statement evaluates). Failed first: the arcs were in the culprit list.
+- Review: 2 minor, both confirmed and fixed. A duplicate probe when the group has one failing edge (time only). An `edge_ends` error dropped the whole diagnosis → fallback to one group per edge; no input reaches that error (degenerate edges are not in `edges()`), so no check. Design limit (two co-dependent arcs plus a culprit in one group) written in the task Result.
+- Spec text changed (no syntax); GBNF pytest green. Gate green, 25/25 evals. No workflow changes.

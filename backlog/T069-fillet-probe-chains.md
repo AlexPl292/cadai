@@ -1,7 +1,7 @@
 ---
 id: T069
 title: Fillet diagnosis tries failing edges with their neighbours
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -63,3 +63,16 @@ of ModelMania 2025 Phase 2 (drafted window pockets, "R2 all red fillets").
   another selected edge meets it); groups of one edge need no extra probe.
 
 ## Result
+- `connected_groups` (shared end points, tol 1e-6 · scale). An edge that fails alone is
+  probed with its whole group, then with the group's edges that work alone; if one works,
+  it is named apart ("work together with the selected edges they meet; keep them in one
+  selection"), not as failing. Hint text says "the failing edges".
+- Reproducer: the 2 rib lines are culprits; the 2 rim arcs are named apart. On the
+  ModelMania 2025 Phase 2 scratch model 5 of 11 blamed edges move to the "together" list
+  (0.85 s).
+- Extra probes ≤ 2·|F|; the second probe is skipped when it equals the group.
+- If `edge_ends` fails, every edge is its own group (T065 behaviour).
+- Known limit: two edges that each fail alone and need each other, in a group with a real
+  culprit (rim arcs plus a failing edge that touches the rim), are still blamed: the
+  whole-group probe fails and each arc is probed without the other.
+- Checks: 1 language test (failed first). Spec and modeling skill updated.
