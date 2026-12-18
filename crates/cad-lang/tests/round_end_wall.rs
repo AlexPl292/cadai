@@ -5,10 +5,11 @@
 //!
 //! The kernel rounds such rims itself when it can rebuild the part without the wall (T105,
 //! `round_wall_fallback.rs`). The error checks here use walls it cannot handle:
-//! - a conical hub (draft), r 13 at the floor z = 3 to r 11 at the top z = 12, in a pocket
-//!   circle R20 at (18, 0). At z = 12 the hub is the circle R11, so the rim ends where the
-//!   circles (x − 18)² + y² = 400 and x² + y² = 121 meet: x = (121 − 400 + 324) / 36 = 1.25,
-//!   y = ±sqrt(121 − 1.25²) = ±10.928746, z = 12.
+//! - a spherical hub: the sphere centred at (0, 0, 3) with radius sqrt(11² + 9²) =
+//!   sqrt(202) = 14.212670, cut to z 3..12, in a pocket circle R20 at (18, 0). At z = 12 the
+//!   hub is the circle R11, so the rim ends where the circles (x − 18)² + y² = 400 and
+//!   x² + y² = 121 meet: x = (121 − 400 + 324) / 36 = 1.25, y = ±sqrt(121 − 1.25²) =
+//!   ±10.928746, z = 12.
 //! - a cylinder hub R11 in a rounded rectangular pocket whose whole side x = −2 lies inside
 //!   the hub: without the hub the part has no face for that side.
 //!
@@ -68,7 +69,8 @@ fn pocket(d: f64) -> String {
 fn round_ending_against_the_hub_wall_names_the_wall() {
     let src = format!(
         "{PLATE}p0 = plate - extrude(circle(20, at=[18, 0]).move(0, 0, 3), 30)\n\
-         p = p0 + cone(13, 11, 9).move(0, 0, 3)\n\
+         hub = sphere(14.212670403551895).move(0, 0, 3) & box(40, 40, 9, center=true).move(0, 0, 7.5)\n\
+         p = p0 + hub\n\
          result = p.edges(min_z=11.5, radius=20).fillet(1)\n"
     );
     let e = err(&src);
@@ -77,7 +79,7 @@ fn round_ending_against_the_hub_wall_names_the_wall() {
         "error not at the fillet statement: {e}"
     );
     let text = format!("{} {}", e.message, e.hint);
-    assert!(e.message.contains("cone"), "wall type not named: {e}");
+    assert!(e.message.contains("sphere"), "wall type not named: {e}");
     let found = points(&e.message);
     for y in [10.928746, -10.928746] {
         assert!(
