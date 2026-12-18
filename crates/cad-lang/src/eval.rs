@@ -4274,7 +4274,10 @@ impl<K: Kernel> Ev<'_, K> {
                     items: vec![all[g].clone()],
                 };
                 return Ok(Err(format!(
-                    "its neighbour {} is not planar; the round ends only at planar faces",
+                    "its neighbour {} is not planar; the round ends only at planar faces, so \
+                     round the rib before the boss or other round part is added (the rib \
+                     then ends at a plane) and add that part after the round; if the round \
+                     end is the rib's own (a slot), build the rib with flat ends",
                     describe_items(&one, 1, false)
                 )));
             };

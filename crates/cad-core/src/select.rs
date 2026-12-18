@@ -392,13 +392,29 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
                     }
                 }
             }
-            return Err(error(
-                message,
-                format!(
-                    "Remove or relax `{}`, or select from another part. {SELECTOR_SYNTAX}",
-                    step.label
-                ),
-            ));
+            let mut hint = format!(
+                "Remove or relax `{}`, or select from another part.",
+                step.label
+            );
+            if let Filter::Perpendicular(d) = step.filter {
+                let round_wall = |&i: &usize| {
+                    let item = &all[i];
+                    matches!(item.kind, GeomKind::Cylinder | GeomKind::Cone)
+                        && item
+                            .axis
+                            .is_some_and(|a| dot(a, d).abs() >= 1.0 - ANGLE_TOL)
+                };
+                if entity == Entity::Face && before.iter().any(round_wall) {
+                    hint.push_str(&format!(
+                        " `{}` keeps planar faces only; round walls around that axis are \
+                         cylinder or cone faces: select them with `type=\"cylinder\"` (or \
+                         \"%CYLINDER\", `type=\"cone\"`), e.g. `part.faces(type=\"cylinder\")\
+                         .draft(5, XY)`.",
+                        step.label
+                    ));
+                }
+            }
+            return Err(error(message, format!("{hint} {SELECTOR_SYNTAX}")));
         }
     }
     Ok(Selection {
