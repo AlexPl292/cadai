@@ -844,3 +844,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 00a61f3: 2 tests; the error check failed first for the expected reason; the follow-the-hint check passes by design.
 - Review: 3 minor. Fixed: wording. Kept as known limits (no reproducer): mixed round/cut-wall slivers get only the round text; swap unproven for chamfers.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change: no waste from the workflow.
+
+## 2026-12-18 Plan T097-T098, T097 Shell with convex rounds not larger than the wall — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2006 (knob, never modelled; no material, no answer) in `/tmp` (not committed): plan R32 circle + 32 wide arm to x = −60 with R30 blends and R4 end corners, R32 dome, R20 nose, 4 wall, Ø12 hub, 3 ribs, R1 inside fillets.
+  - Shell 4 failed with "thickness likely too large": the R4 corners. Probed on a rounded box: any convex round r ≤ t fails, r = 4.001 works → T097 (prio 2).
+  - `fillet2d(20)` at a line/convex-arc corner said "an edge next to it is too short"; both edges are long, no R20 circle fits (r_max 16.12 analytic) → T098 (prio 5).
+  - Not pursued: R1 inside fillets fail at a shallow crease of my own arm-top construction (drawing reading, not an engine defect).
+- Research: GeomAbs_Intersection join still fails. Chosen: on a failed or not-hollow shell, defeature the rounds r ≤ t, shell the sharp part, refillet the outer sharp edges with the same radii and tags.
+- Checks 17788ef: 5 tests, all analytic. 3 failed first for the expected reason; the "too large" negative and the r = 5 regression pass by design.
+- Review: 2 minor, confirmed, no fix in this task (not regressions): open face next to R t rounds, and pins r ≤ t, keep the misleading message → T099 (prio 4). Reviewer also saw one SIGSEGV in `step_round_trip_cylinder` (passed on rerun) → T100 (prio 3).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.

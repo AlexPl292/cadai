@@ -1,7 +1,7 @@
 ---
 id: T097
 title: Shell a part whose convex rounds are not larger than the wall
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -58,4 +58,13 @@ else the fallback fails and the error stays); mixed radii (each sharp edge gets 
 its nearest removed round).
 
 ## Result
-Filled when closing.
+- Built: `shell_without_small_rounds` in the shim, the fallback described in Research. The
+  normal shell result is used only if it is one valid solid with less volume than the part;
+  else the fallback runs; if that fails too, the first result or error is kept.
+- Numbers: r = 4 → 21101.3096, r = 3 → 21221.4867, every edge R3 → 20485.0794 (all = formula
+  within 1e-6); r = 5 unchanged; thickness 25 keeps "too large". ModelMania 2006 knob
+  (R4 plan corners, 4 wall) shells.
+- Remade rounds keep the tags of the removed round; inner faces get the statement tag.
+- Known limits (→ T099): the fallback fails when the open face is next to an R t round
+  (rim t wide), and for convex cylinders that are not fillets (pins r ≤ t); then the old
+  "too large" message stays.
