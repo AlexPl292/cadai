@@ -4,7 +4,10 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
-use cad_kernel::{EdgeEnd, EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment};
+use cad_kernel::{
+    ContactSurface, EdgeEnd, EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment,
+    TangentContact,
+};
 
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::path3::{self, PathError};
@@ -2144,7 +2147,8 @@ impl<K: Kernel> Ev<'_, K> {
                         }
                     })
                 };
-                let contacts = contacts_on_chains(k, &part, &sharp.indices);
+                let found = contacts_on_chains(k, &part, &sharp.indices);
+                let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
                 if !contacts.is_empty() && small_fails() {
                     let fails = |idx: &[usize]| edge_feature(idx).is_err();
                     if let Some(e) = self.contact_at_earlier_round(
@@ -2161,10 +2165,8 @@ impl<K: Kernel> Ev<'_, K> {
                             describe_contacts(&contacts)
                         ),
                         format!(
-                            "No {size_name} helps here. Move the feature that touches off the \
-                             tangency by a tiny amount, e.g. `.move(0, 0, -0.001)` on the boss \
-                             (the volume changes by a negligible amount), or make the faces \
-                             cross clearly; then `{fname}` again."
+                            "No {size_name} helps here. {}; then `{fname}` again.",
+                            contact_way_out(&found)
                         ),
                     ));
                 }
@@ -2950,7 +2952,12 @@ impl<K: Kernel> Ev<'_, K> {
                 let t = a.num(2)?;
                 let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
                     // A contact is the likely cause only if a much thinner wall fails too.
-                    let contacts = k.tangent_contacts(&part).unwrap_or_default();
+                    let contacts: Vec<[f64; 3]> = k
+                        .tangent_contacts(&part)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|c| c.point)
+                        .collect();
                     let caused = !contacts.is_empty()
                         && k.shell(&part, &faces.indices, t / 10.0, &self.stmt)
                             .is_err();
@@ -5261,7 +5268,11 @@ fn connected_groups(ends: &[[[f64; 3]; 2]]) -> Vec<usize> {
 /// The tangent contacts of `part` (see [`Kernel::tangent_contacts`]) at an end of the edges
 /// `selected` or of an edge that continues one of them tangentially (a fillet runs on along
 /// such a chain). Empty when the kernel cannot tell.
-fn contacts_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> Vec<[f64; 3]> {
+fn contacts_on_chains<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+) -> Vec<TangentContact> {
     let contacts = k.tangent_contacts(part).unwrap_or_default();
     if contacts.is_empty() {
         return contacts;
@@ -5274,9 +5285,141 @@ fn contacts_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> 
             chain
                 .iter()
                 .filter_map(|&i| ends[i])
-                .any(|e| e.iter().any(|end| near(&end.point, c)))
+                .any(|e| e.iter().any(|end| near(&end.point, &c.point)))
         })
         .collect()
+}
+
+/// How to take the parts off the tangent `contacts`, for a hint:
+/// - every contact is with a plane and all share one normal n: `.move(-0.001 n)` on the
+///   feature that touches (it moves away from the plane, into the part);
+/// - every contact is between two cylinders: a radius change of 0.001 per radius pair (see
+///   [`radius_change`]);
+/// - otherwise one way out per contact (a radius change, or a move off its plane face).
+fn contact_way_out(contacts: &[TangentContact]) -> String {
+    let same_normal = contacts.windows(2).all(|w| {
+        let (a, b) = (w[0].normal, w[1].normal);
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2] >= 1.0 - 1e-6
+    });
+    let has_plane = |c: &TangentContact| c.surfaces.contains(&ContactSurface::Plane);
+    let first = contacts
+        .first()
+        .filter(|_| same_normal && contacts.iter().all(has_plane));
+    if let Some(first) = first {
+        return format!(
+            "Move the feature that touches off the tangency by a tiny amount, e.g. \
+             `{}` on the boss (against the shared normal; the volume changes by a \
+             negligible amount), or make the faces cross clearly",
+            move_off(first.normal)
+        );
+    }
+    let changes: Vec<Option<String>> = contacts.iter().map(radius_change).collect();
+    if !contacts.is_empty() && changes.iter().all(Option::is_some) {
+        let mut unique: Vec<String> = Vec::new();
+        for c in changes.into_iter().flatten() {
+            if !unique.contains(&c) {
+                unique.push(c);
+            }
+        }
+        return format!(
+            "There a round face touches a round face{}. Change a radius by 0.001: {} (the \
+             circles of a hull, or a cylinder; the volume changes by a negligible amount), \
+             or make the faces cross clearly",
+            if same_normal {
+                ""
+            } else {
+                " at points with different normals, so no single move takes them all off"
+            },
+            unique.join("; ")
+        );
+    }
+    // Contacts of different kinds or normals: one way out per contact.
+    let each: Vec<String> = contacts
+        .iter()
+        .take(4)
+        .map(|c| {
+            let at = format!(
+                "at ({}, {}, {})",
+                short(c.point[0]),
+                short(c.point[1]),
+                short(c.point[2])
+            );
+            if let Some(r) = radius_change(c) {
+                format!("{at}: {r}")
+            } else if has_plane(c) {
+                format!(
+                    "{at}: `{}` on the feature that touches the plane face",
+                    move_off(c.normal)
+                )
+            } else {
+                format!(
+                    "{at}: change a size or place of the feature that touches by 0.001 so \
+                     that the faces part"
+                )
+            }
+        })
+        .collect();
+    format!(
+        "Take each contact off the tangency by a tiny amount (the volume changes by a \
+         negligible amount): {}; or make the faces cross clearly",
+        each.join("; ")
+    )
+}
+
+/// `.move(...)` by 0.001 against the outward normal `n` (zero components written as 0).
+fn move_off(n: [f64; 3]) -> String {
+    let v: Vec<String> = n
+        .iter()
+        .map(|&n| {
+            let m = -0.001 * n;
+            if m.abs() < 1e-9 {
+                "0".to_string()
+            } else {
+                short(m)
+            }
+        })
+        .collect();
+    format!(".move({}, {}, {})", v[0], v[1], v[2])
+}
+
+/// The radius changes of 0.001 that take two touching cylinder faces apart, or `None` when
+/// the contact is not between two cylinders or both are hole walls. Two convex faces with
+/// one outward normal touch inside each other: the smaller one shrinks or the larger one
+/// grows. A convex face touches a hole wall (concave) from outside: either one shrinks.
+fn radius_change(c: &TangentContact) -> Option<String> {
+    let [ContactSurface::Cylinder {
+        radius: a,
+        concave: ca,
+    }, ContactSurface::Cylinder {
+        radius: b,
+        concave: cb,
+    }] = c.surfaces
+    else {
+        return None;
+    };
+    match (ca, cb) {
+        (false, false) => {
+            let (s, l) = (a.min(b), a.max(b));
+            Some(format!(
+                "the smaller radius {} → {}, or the larger radius {} → {}",
+                short(s),
+                short(s - 0.001),
+                short(l),
+                short(l + 0.001)
+            ))
+        }
+        (false, true) | (true, false) => {
+            let (boss, hole) = if ca { (b, a) } else { (a, b) };
+            Some(format!(
+                "the round boss radius {} → {}, or the hole radius {} → {}",
+                short(boss),
+                short(boss - 0.001),
+                short(hole),
+                short(hole - 0.001)
+            ))
+        }
+        (true, true) => None,
+    }
 }
 
 /// The tangent junctions of `part` (see [`Kernel::tangent_junctions`]) at an end of the

@@ -1184,17 +1184,66 @@ rust::Vec<double> tangent_contacts(const Shape &s) {
           }
         }
       }
-      bool found = false;
-      for (std::size_t a = 0; a < faces.size() && !found; ++a) {
-        for (std::size_t b = a + 1; b < faces.size() && !found; ++b) {
-          found = !faces[a].IsSame(faces[b]) && root(a) != root(b) &&
-                  normals[a].Angle(normals[b]) <= 1e-3;
+      // The touching pair, best first: a plane and a cylinder (a boss on a plane face),
+      // two cylinders (a round face in a round face), any other pair with a curved face,
+      // two planes last. A contact also splits a plane face into pieces that meet at the
+      // point (the plate bottom around a hub corner that touches the rim); those pieces
+      // are not what touches.
+      auto rank = [&](std::size_t a, std::size_t b) {
+        const GeomAbs_SurfaceType ta = BRepAdaptor_Surface(faces[a]).GetType();
+        const GeomAbs_SurfaceType tb = BRepAdaptor_Surface(faces[b]).GetType();
+        const int planes = (ta == GeomAbs_Plane) + (tb == GeomAbs_Plane);
+        const int cylinders = (ta == GeomAbs_Cylinder) + (tb == GeomAbs_Cylinder);
+        if (planes == 1 && cylinders == 1) {
+          return 3;
+        }
+        if (cylinders == 2) {
+          return 2;
+        }
+        return planes == 2 ? 0 : 1;
+      };
+      std::size_t fa = faces.size();
+      std::size_t fb = faces.size();
+      int best = -1;
+      for (std::size_t a = 0; a < faces.size(); ++a) {
+        for (std::size_t b = a + 1; b < faces.size(); ++b) {
+          if (faces[a].IsSame(faces[b]) || root(a) == root(b) ||
+              normals[a].Angle(normals[b]) > 1e-3) {
+            continue;
+          }
+          const int r = rank(a, b);
+          if (r > best) {
+            best = r;
+            fa = a;
+            fb = b;
+          }
         }
       }
-      if (found) {
+      if (fa < faces.size()) {
         const gp_Pnt p = BRep_Tool::Pnt(vertex);
-        for (const double v : {p.X(), p.Y(), p.Z()}) {
+        const gp_Dir &n = normals[fa];
+        for (const double v : {p.X(), p.Y(), p.Z(), n.X(), n.Y(), n.Z()}) {
           out.push_back(v);
+        }
+        // Surface kind (0 other, 1 plane, 2 convex cylinder, 3 concave cylinder: the
+        // outward normal points to the axis, a hole wall) and cylinder radius of each face.
+        for (const std::size_t f : {fa, fb}) {
+          BRepAdaptor_Surface surface(faces[f]);
+          double kind = 0.0;
+          double radius = 0.0;
+          if (surface.GetType() == GeomAbs_Plane) {
+            kind = 1.0;
+          } else if (surface.GetType() == GeomAbs_Cylinder) {
+            const gp_Cylinder cyl = surface.Cylinder();
+            radius = cyl.Radius();
+            const gp_Ax1 axis = cyl.Axis();
+            const gp_Vec to_p(axis.Location(), p);
+            const gp_Vec along(axis.Direction());
+            const gp_Vec radial = to_p - along * to_p.Dot(along);
+            kind = radial.Dot(gp_Vec(normals[f])) >= 0.0 ? 2.0 : 3.0;
+          }
+          out.push_back(kind);
+          out.push_back(radius);
         }
       }
     }
