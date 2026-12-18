@@ -1,7 +1,7 @@
 ---
 id: T069
 title: Fillet diagnosis tries failing edges with their neighbours
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -42,5 +42,24 @@ of ModelMania 2025 Phase 2 (drafted window pockets, "R2 all red fillets").
 - `cad spec` text for edge features states the rule in one sentence.
 
 ## Research
+- Base: `eval.rs` edge-feature branch. On a failed batch of N > 1 sharp edges, each edge is
+  tried alone (`alone`), and every edge in `alone` is listed as a culprit.
+- Approach: group the sharp edges into connected groups by shared end points
+  (`Kernel::edge_ends`, points within 1e-6 · part size). For each group with an edge in
+  `alone` (F): probe the whole group once; if it works, no edge of F in it is a culprit.
+  Else probe each e in F with the group's edges that work alone: (C \ F) ∪ {e}; e is a
+  culprit only if that fails too. Extra probes ≤ |F| + groups ≤ 2·|F|, so the bound of
+  T065 (≤ 200 single probes) at most doubles.
+- Messages: culprits keep the T065 sentence ("Tried alone, these fail …: [...]") and hint.
+  Edges that fail alone but work in their group follow in a separate sentence with "work
+  together with the edges they meet". No culprit left → the T065 "fail only together"
+  message (all edges work alone or in their group).
+- Rejected: probing tangent chains only (OCCT's own propagation): the rim arcs meet the
+  rim lines at a sharp corner, not tangent, yet need them. Rejected: probing every pair:
+  quadratic, and a pair still leaves an open chain end.
+- The T065 clamp model is a ModelMania solution and is not in the repo, so the timing
+  criterion is met by construction (bound above), not by a timed test.
+- Edge cases: a closed circle edge has both ends at one point (group of its own unless
+  another selected edge meets it); groups of one edge need no extra probe.
 
 ## Result

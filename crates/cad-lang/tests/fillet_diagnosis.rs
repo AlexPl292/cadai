@@ -131,6 +131,51 @@ fn every_edge_that_fails_alone_is_listed_with_its_tags() {
     assert!(e.message.contains("rib"), "shows the tags: {e}");
 }
 
+/// T069 reproducer. Block 100 × 40 × 40 with a window pocket 15 deep: straight sides at
+/// y = ±10, ends on radius-30 arcs around (±50, 0); walls drafted 5° about the top plane.
+/// A rib 1 × 6 × 10 stands on the top wall at x -0.5..0.5, y 12..18.
+/// Oracle: statement `rim` evaluates, so the 4 rim edges (2 lines, 2 arcs at
+/// (±20.5741, 0, 40)) fillet with radius 2 as one group. The rib's two top lines
+/// (x = ±0.5, z = 50) are 1 mm apart under a 1 mm top: radius 2 cannot fit them.
+const DRAFTED_RIM: &str = "T = XY.offset(40)\n\
+     blk = box(100, 40, 40).move(-50, -20, 0)\n\
+     w = rect(60, 20, center=true, plane=T) - circle(30, at=[-50, 0], plane=T) - circle(30, at=[50, 0], plane=T)\n\
+     p = blk.pocket(w, 15)\n\
+     d = p.draft(p.faces(created_by=p) - p.faces(\"+Z\", created_by=p), 5, T)\n\
+     rib = d + box(1, 6, 10).move(-0.5, 12, 40)\n\
+     rim = rib.fillet(rib.edges(created_by=p, min_z=39.9), 2)\n";
+
+#[test]
+fn edges_that_work_with_their_neighbours_are_not_blamed() {
+    let e = err(&format!(
+        "{DRAFTED_RIM}f = rib.fillet(rib.edges(created_by=p, min_z=39.9) + \
+         rib.edges(\">Z\", \"|Y\", created_by=rib), 2)\n"
+    ));
+    assert_eq!(e.line, 8, "{e}");
+    let m = &e.message;
+    // Culprits come before any "together" sentence; the rim arcs may only appear after it.
+    let together = m.find("together").unwrap_or(m.len());
+    for rib_edge in ["(-0.5, 15, 50)", "(0.5, 15, 50)"] {
+        let at = m.find(rib_edge);
+        assert!(
+            at.is_some_and(|i| i < together),
+            "names the rib edge {rib_edge} as failing: {e}"
+        );
+    }
+    for arc in ["(20.5741, 0, 40)", "(-20.5741, 0, 40)"] {
+        if let Some(i) = m.find(arc) {
+            assert!(
+                i > together,
+                "the rim arc {arc} works with its rim and must not be blamed: {e}"
+            );
+        }
+    }
+    assert!(
+        !e.hint.contains("20.5741"),
+        "the hint does not tell to leave the arcs out: {e}"
+    );
+}
+
 #[test]
 fn edges_that_fail_only_together_are_reported_as_such() {
     // Cube 10, radius 6: one edge alone fits (faces 10 wide), all 12 together do not.
