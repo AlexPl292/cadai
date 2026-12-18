@@ -1,7 +1,7 @@
 ---
 id: T070
 title: Move, rotate and mirror profiles
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -33,5 +33,27 @@ located or moved (`Location * sketch`, `Plane * sketch`), so agents expect it.
 - `cad spec` and the modeling skill mention it.
 
 ## Research
+- A profile value is `(face, Plane)`. The kernel transforms (`translate`, `rotate`, `mirror`)
+  already work on any shape, a face included. Chosen: in `Op::Move/Rotate/Mirror` check
+  whether slot 0 holds a profile; transform the face with the kernel and the plane
+  analytically (Rodrigues for rotate, reflection for mirror).
+- Rejected: separate builtins (`move2d`, ...): agents write `.move(...)` and expect it to work.
+- Rejected: rebuild the profile from its plane after the transform: holes and fillets would be
+  lost.
+- Edge case: a mirror gives a left-handed `Geom_Plane`. `face_normal` in `shim.cpp` read
+  `Axis().Direction()`, which is opposite to the true surface normal there. Because of this,
+  profile booleans did not merge a profile with its image ("2 separate regions"). Fixed with
+  `gp_Ax3::Direct()`.
+- Edge case: `mirror(keep=true)` makes a 2D union only when the image lies on the same plane
+  (mirror plane perpendicular to the profile plane). In any other case it is an error at `keep=`.
 
 ## Result
+- Built: `move`, `rotate` and `mirror` take a profile and return a profile on the transformed
+  plane. `mirror(profile, keep=true)` makes a 2D union. A non-perpendicular mirror plane is an
+  error. An image that does not touch the profile is an error.
+- Kernel: `face_normal` handles mirrored (left-handed) planes. This also fixes `fillet2d` and
+  `offset2d` on mirrored profiles.
+- Checks: 13 language and 1 CLI. All failed first with the expected type error. All are
+  analytic.
+- Known limit: plane coordinates (`at=` of `fillet2d`) move with the profile. After a mirror,
+  the local x axis is mirrored too. The spec states this.

@@ -536,3 +536,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 1 language test on a reproducer (oracle: the rim-only statement evaluates). Failed first: the arcs were in the culprit list.
 - Review: 2 minor, both confirmed and fixed. A duplicate probe when the group has one failing edge (time only). An `edge_ends` error dropped the whole diagnosis → fallback to one group per edge; no input reaches that error (degenerate edges are not in `edges()`), so no check. Design limit (two co-dependent arcs plus a culprit in one group) written in the task Result.
 - Spec text changed (no syntax); GBNF pytest green. Gate green, 25/25 evals. No workflow changes.
+
+## 2026-12-18 T070 Move, rotate and mirror profiles — done
+- Selection: T070 was the only ready task (priority 5). T051 stays blocked: `bench/results/` has no new data.
+- Built: `move`/`rotate`/`mirror` accept a profile and return it on the transformed plane. The kernel moves the face; the plane moves analytically. `mirror(profile, keep=true)` = 2D union, only with a mirror plane perpendicular to the profile plane (else an error at `keep=`).
+- Finding: a mirrored face has a left-handed plane. `face_normal` (shim.cpp) read the axis direction, so `profile_boolean` reversed the wrong face and did not merge a profile with its image. Fixed with `gp_Ax3::Direct()`; this also covers `fillet2d`/`offset2d` on mirrored profiles.
+- Checks: 13 language + 1 CLI, all analytic, all failed first (type error "must be a shape"). Column of `keep=` counted with `awk`.
+- Review: no blocker/major. 1 minor, confirmed: `at=` plane coordinates mirror with the profile, not stated → one spec sentence (no behavior change).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow changes: no slips, no wasted step.
