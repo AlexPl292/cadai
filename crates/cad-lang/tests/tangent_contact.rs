@@ -141,6 +141,30 @@ fn a_fillet_failure_without_a_contact_does_not_mention_one() {
     }
 }
 
+/// Review checks. A square-to-circle loft has sharp edges whose angle fades to zero at the
+/// circle (tangent contacts), but they are not why a too-large fillet or shell fails:
+/// `l.edges(">Z").fillet(1)` and `fillet(2)` work on this loft (measured on the base
+/// commit 9d415b1, `cad eval`).
+const LOFT: &str = "l = loft([rect(20, 20, center=true), circle(8, plane=XY.offset(25))])\n";
+
+#[test]
+fn a_too_large_fillet_next_to_a_contact_is_not_blamed_on_it() {
+    let e = err(&format!("{LOFT}r = l.edges(\">Z\").fillet(20)\n"));
+    assert!(
+        !e.hint.to_lowercase().contains("no radius helps"),
+        "a smaller radius works here: {e}"
+    );
+}
+
+#[test]
+fn a_shell_error_at_a_contact_keeps_the_kernel_message() {
+    let e = err(&format!("{LOFT}r = l.shell(l.faces(\"<Z\"), 15)\n"));
+    assert!(
+        e.message.contains("likely too large"),
+        "keeps the kernel text: {e}"
+    );
+}
+
 #[test]
 fn no_other_edges_line_when_every_edge_fails() {
     // Four ribs 2 × 20 × 2: each of the 8 selected upper edges fails alone with radius 3.
