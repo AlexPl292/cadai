@@ -138,3 +138,18 @@ fn a_shoulder_that_covers_the_tang_needs_no_hint() {
     assert!(m.valid, "valid solid");
     assert_eq!(m.solids, 1);
 }
+
+/// Review finding: a thin plate whose end faces are narrower than the radius has no
+/// overhang. The base commit gave the plain "these fail with radius 2" message there; the
+/// ledge message and its "round it before the union" hint must not appear.
+#[test]
+fn a_thin_plate_gets_no_overhang_hint() {
+    let e = err("p = box(40, 20, 1.5)\nf = p.fillet(p.edges(\"|X\", min_z=1), 2)\n");
+    // `fillet` starts at column 7 of line 2 (counted with awk).
+    assert_eq!((e.line, e.col), (2, 7), "{e}");
+    assert!(e.message.contains("fail with radius 2"), "{e}");
+    assert!(
+        !e.message.contains("overhang") && !e.hint.contains("before it joins"),
+        "no overhang ledge hint for a plain plate: {e}"
+    );
+}
