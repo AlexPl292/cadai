@@ -641,3 +641,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Result: implementation reverted, T078 blocked; cause and next steps are in the task Result.
 - Gate conflict: the kept test commit 67a924a leaves `scripts/gate.sh` red (the 2 T078 checks). The skill says to keep the test commit, and rule 4 says never commit red. They conflict for a blocked task with committed checks. I did not remove or ignore the checks (rule 3). The human must decide: (a) drop the checks with the blocked task, or (b) split T078 so that part 1 (the reframe retry, angles 90/180) gets its own checks.
 - Slip: one Bash call used `sed -i` on a scratch file in `/tmp`. The deny rule blocked it, and no file changed.
+
+## 2026-12-18 Owner decision on T078
+- Keep the red checks of 67a924a. T078 is `ready` again with priority 1 and a new fix budget (ideas in the task Result). If it fails again: blocked + STOP for the owner.

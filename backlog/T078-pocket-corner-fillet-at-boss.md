@@ -1,8 +1,8 @@
 ---
 id: T078
 title: Fillet a pocket corner against a boss wall
-status: blocked
-priority: 3
+status: ready
+priority: 1
 depends: []
 ---
 
@@ -77,6 +77,12 @@ Plan-phase notes:
 
 ## Result
 Blocked: the fix budget is spent; the checks of 67a924a stay red at boss angles 0 and 270.
+
+Owner decision 2026-12-18: keep the checks of 67a924a and try again with a new fix budget.
+Start from the reframe retry (fixes 90/180) and find a different approach for 0/270, where
+the wall lies on the boss's own surface (e.g. split that face at the pocket floor/top before
+the fillet, or rebuild the corner with a fillet made on a reframed local copy and glued back).
+If this attempt also fails, mark the task blocked again and write `STOP` for the owner.
 
 What the attempt showed (implementation reverted):
 - Two kinds of wall. At angles 90 and 180 cadai's wall face comes from the pocket tool
