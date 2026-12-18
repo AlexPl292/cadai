@@ -1017,3 +1017,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Phase 2 (plateau top → 20° plane, walls switch draft at that plane): `draft` has pull = neutral plane normal, so a vertical pull about the inclined plane cannot be written; a cylinder about the tilted plane fails. OCCT `DraftAngle::Add` takes direction and plane separately (oracle box works) → T112 (prio 2).
 - Agent slips (mine): `#Z` selects planar faces only, so a cylinder wall was left out of a draft (error was clear); stale release binary printed `DBG` lines (rebuilt, source is clean).
 - Slip: one Bash `sed` rewrite of a scratch file (denied); done with the edit tool.
+
+## 2026-12-19 T111 A shell failing where rounds end at sharp corners names the corners — done
+- Resumed a crashed iteration: test commits d497483, a7f3629, ddfb52c (review check) were in; the implementation and T113 (follow-up, slow shell) were uncommitted. Built and ran the T111 checks: 6/6 green.
+- Research (in task): fillet seams on drafted/sphere faces fail `ContinuityOfFaces` even at 1e-2 rad but agree within 2.5e-4 rad by sampled normals → shell-only sampled smooth test. Proof of cause: a shell of the part before the rounds; it needed a 1e-4 offset-tolerance retry (oracle within 1e-8).
+- Review (rerun on the final diff): 1 major (a rib added after a fillet was blamed on the rounds), 1 minor (hint radius `r` clashed with a program name). Review checks fc6c3f5, red first; fix: fillet-only chain walk, radius = 1.6 × largest round.
+- W volume 33124.92984 vs oracle 33124.64797 (8.5e-6, tolerance 1e-4).
+- Gate green, 25/25 evals.
+- Follow-up: T113 (W shell 11–15 s, R5 corners 103 s).
+- No workflow change: the stale gate run was stopped when review fixes started; no waste from the workflow itself.
