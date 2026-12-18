@@ -1016,6 +1016,17 @@ struct Ev<'k, K: Kernel> {
     /// Name of the statement being evaluated. Primitives it creates carry it as their tag,
     /// so `created_by=<name>` selects their faces and edges later.
     stmt: String,
+    /// The fillet and chamfer statements evaluated so far, in order.
+    rounds: std::cell::RefCell<Vec<Round>>,
+}
+
+/// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
+struct Round {
+    stmt: String,
+    /// `fillet` or `chamfer`.
+    fname: &'static str,
+    /// How the statement names the part it changed (`` `cut` ``, or "an unnamed shape").
+    input: String,
 }
 
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
@@ -1023,6 +1034,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         k,
         env: Vec::new(),
         stmt: String::new(),
+        rounds: std::cell::RefCell::new(Vec::new()),
     };
     for stmt in &program.statements {
         ev.stmt.clone_from(&stmt.name);
@@ -2097,7 +2109,21 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                 };
                 let e = match edge_feature(&sharp.indices) {
-                    Ok(s) => return Ok(Value::Shape(Rc::new(s))),
+                    Ok(s) => {
+                        // The tag marks only the round's faces when the part had none yet
+                        // (a primitive of the same statement carries it too).
+                        let own_tag = k
+                            .edges(&part)
+                            .is_ok_and(|edges| !edges.iter().any(|e| e.tags.contains(&self.stmt)));
+                        if own_tag {
+                            self.rounds.borrow_mut().push(Round {
+                                stmt: self.stmt.clone(),
+                                fname,
+                                input: self.name_of(&part),
+                            });
+                        }
+                        return Ok(Value::Shape(Rc::new(s)));
+                    }
                     Err(e) => e,
                 };
                 let size_name = a.b.params[2].names[0];
@@ -2120,6 +2146,12 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 let contacts = contacts_on_chains(k, &part, &sharp.indices);
                 if !contacts.is_empty() && small_fails() {
+                    let fails = |idx: &[usize]| edge_feature(idx).is_err();
+                    if let Some(e) = self.contact_at_earlier_round(
+                        a.call, &head, &part, &sharp, &contacts, &fails, fname, size_name, size,
+                    ) {
+                        return Err(e);
+                    }
                     return Err(err(
                         a.call,
                         format!(
@@ -4375,6 +4407,154 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Ok(pair))
     }
 
+    /// The error for tangent `contacts` (on the chains of `sharp`) where a face made by an
+    /// earlier fillet or chamfer statement ends. It names that statement and the selected
+    /// edges to round before it: those whose chains run into its contacts and that `fails`
+    /// alone, with the selected edges they meet at a corner. `None` when no contact is at
+    /// an edge of an earlier round.
+    #[allow(clippy::too_many_arguments)]
+    fn contact_at_earlier_round(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        contacts: &[[f64; 3]],
+        fails: &dyn Fn(&[usize]) -> bool,
+        fname: &str,
+        size_name: &str,
+        size: f64,
+    ) -> Option<LangError> {
+        let rounds = self.rounds.borrow();
+        if rounds.is_empty() {
+            return None;
+        }
+        let k = self.k;
+        let edges = k.edges(part).ok()?;
+        let (_, ends, tol) = tangent_chain(k, part, &[]);
+        let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+        let at =
+            |c: &[f64; 3], i: usize| ends[i].is_some_and(|e| e.iter().any(|x| near(&x.point, c)));
+        // The latest round whose edges end at a contact, and the contacts at its edges.
+        let (round, points) = rounds.iter().rev().find_map(|r| {
+            let points: Vec<[f64; 3]> = contacts
+                .iter()
+                .filter(|c| {
+                    edges
+                        .iter()
+                        .enumerate()
+                        .any(|(i, e)| e.tags.contains(&r.stmt) && at(c, i))
+                })
+                .copied()
+                .collect();
+            (!points.is_empty()).then_some((r, points))
+        })?;
+        let into: Vec<usize> = (0..sharp.indices.len())
+            .filter(|&i| {
+                chain_from(&ends, tol, &sharp.indices[i..=i])
+                    .iter()
+                    .any(|&j| points.iter().any(|c| at(c, j)))
+            })
+            .collect();
+        if into.is_empty() {
+            return None;
+        }
+        // The edges that run into a contact and fail alone; all of them when none fails
+        // alone (they fail only together).
+        let mut group: Vec<usize> = if into.len() <= MAX_EDGE_PROBES {
+            into.iter()
+                .copied()
+                .filter(|&i| fails(&sharp.indices[i..=i]))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if group.is_empty() {
+            group = into;
+        }
+        // Grow by the selected edges that meet one of them at a corner: rounded later,
+        // such an edge would end on the new round.
+        let corner = |i: usize, j: usize| match (ends[sharp.indices[i]], ends[sharp.indices[j]]) {
+            (Some(a), Some(b)) => a.iter().any(|p| b.iter().any(|q| near(&p.point, &q.point))),
+            _ => false,
+        };
+        let mut next = 0;
+        while next < group.len() {
+            let g = group[next];
+            for i in 0..sharp.indices.len() {
+                if !group.contains(&i) && corner(g, i) {
+                    group.push(i);
+                }
+            }
+            next += 1;
+        }
+        group.sort_unstable();
+        let indices: Vec<usize> = group.iter().map(|&i| sharp.indices[i]).collect();
+        let reached = chain_from(&ends, tol, &indices);
+        let points: Vec<[f64; 3]> = points
+            .into_iter()
+            .filter(|c| reached.iter().any(|&j| at(c, j)))
+            .collect();
+        let pick = Selection {
+            entity: sharp.entity,
+            indices,
+            items: group.iter().map(|&i| sharp.items[i].clone()).collect(),
+        };
+        // The earlier round as the text names it: its statement, or the round inside the
+        // failing statement.
+        let maker = if round.stmt == self.stmt {
+            format!("the first `{}` in `{}`", round.fname, round.stmt)
+        } else {
+            format!("`{}`", round.stmt)
+        };
+        let input = if round.input.starts_with('`') {
+            format!("{}, the part {maker} changes", round.input)
+        } else {
+            format!("the part {maker} changes")
+        };
+        let others = if group.len() < sharp.indices.len() {
+            format!(
+                " Keep the other {} selected edges in a statement after {maker}.",
+                sharp.indices.len() - group.len()
+            )
+        } else {
+            String::new()
+        };
+        let order = if round.stmt == self.stmt {
+            format!(
+                "Split `{}`: apply `{fname}` to those edges on {input}, in a statement of \
+                 their own (e.g. `o = (<those edges>).{fname}({s})`, selected with \
+                 `created_by=` and range keys); then the first `{}` on `o`.",
+                round.stmt,
+                round.fname,
+                s = short(size)
+            )
+        } else {
+            format!(
+                "Round those edges before {maker}: apply `{fname}` to them on {input} (e.g. \
+                 `o = (<those edges>).{fname}({s})`, selected with `created_by=` and range \
+                 keys), then {maker} on `o` instead.",
+                s = short(size)
+            )
+        };
+        Some(err(
+            pos,
+            format!(
+                "{head}: the selected edges run into a {}. There a face that {maker} made (a \
+                 `{}` before this one) ends tangent to the face next to it, and a {fname} \
+                 cannot end or pass there. The edges that cannot be rounded after it (they \
+                 run into it, or meet those at a corner): {}.",
+                describe_contacts(&points),
+                round.fname,
+                describe_items(&pick, MAX_EDGE_PROBES, true)
+            ),
+            format!(
+                "No {size_name} helps here, and there is nothing to move by 0.001: the \
+                 contact is the end of a face that {maker} made. {order}{others}"
+            ),
+        ))
+    }
+
     /// Error for a failed fillet of `sharp` when two of its edges bound one face less than
     /// 2 × `radius` apart (or exactly that) and the two rounds overlap there: each edge works
     /// alone, the two together fail, and the two work with 0.9 × half the gap. The narrowest
@@ -5093,6 +5273,14 @@ fn tangent_chain<K: Kernel>(
         .flat_map(|e| e.point)
         .fold(1.0_f64, |m, c| m.max(c.abs()));
     let tol = (1e-6 * scale).max(1e-4);
+    let chain = chain_from(&ends, tol, selected);
+    (chain, ends, tol)
+}
+
+/// The edges `selected` and every edge that continues one of them tangentially, given the
+/// `ends` of all edges and the point tolerance `tol` (see [`tangent_chain`]).
+fn chain_from(ends: &[Option<[EdgeEnd; 2]>], tol: f64, selected: &[usize]) -> Vec<usize> {
+    let count = ends.len();
     let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
     let parallel = |a: &[f64; 3], b: &[f64; 3]| {
         let c = [
@@ -5120,7 +5308,7 @@ fn tangent_chain<K: Kernel>(
         }
         next += 1;
     }
-    (chain, ends, tol)
+    chain
 }
 
 /// "tangent contact at (0, 11.9615, 30)", one per point, at most 4.
