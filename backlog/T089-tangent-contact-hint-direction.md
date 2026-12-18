@@ -1,7 +1,7 @@
 ---
 id: T089
 title: Tangent contact hint that fits the contact (radius nudge for round-in-round contacts)
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -52,5 +52,19 @@ model; plate 42.001 → valid. Hub corners 18.001 / 18.01 → fillet still fails
 sticks out past the rim). Boss at x = 49.999 → no contact named (generic failure, the 0.001
 gap is too small for R2); x = 49 and 47.9 → valid. Start: `Kernel::tangent_contacts` gives
 only points; the hint needs the two faces (type, radius, normal) at each contact.
+Chosen: extend `tangent_contacts` (one OCCT pass) instead of a second query. Rejected: one
+generic "change a size by 0.001" hint (no direction; the agent can still pick the wrong way).
 
 ## Result
+- `Kernel::tangent_contacts` returns `TangentContact { point, normal, surfaces }`; surfaces
+  are plane, convex/concave cylinder (radius), or other. At a vertex the touching pair is
+  ranked: plane + cylinder, two cylinders, other curved, two planes (a contact splits a plane
+  face into pieces that meet at the point; those are not what touches).
+- Fillet/chamfer hint (`contact_way_out`): one plane normal → `.move(-0.001 n)`; all
+  contacts between two cylinders → radius change of 0.001 (two convex: smaller shrinks or
+  larger grows; boss on a hole wall: either shrinks); else one way per contact.
+- Checks: 5 + 2 review checks in `tests/tangent_contact_hint.rs`; oracle
+  `tests/oracle/hub_corner_nudged.py`: 97201.03782812261 (hub R17.999), 97206.5936276828
+  (plate R42.001); cadai within 1e-6.
+- Limits: shell at a contact still hints `.move(0, 0, -0.001)` → T090. Two hole walls that
+  touch get the generic per-contact text. Contacts with cones/tori are "other".

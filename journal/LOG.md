@@ -759,3 +759,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major, 1 minor, both confirmed. (1) A thin plate (end faces narrower than R) got the overhang hint → review check f26f4bd (red first); the hint is now given only when the edges round with the full radius on the maker statement. (2) Hint fell back to a made-up name `tool` → gone with the same fix.
 - Slip: the review check was appended with `>>` (the skill says to use the edit tool); content correct.
 - No spec text change. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T089, T089 Tangent contact hint that fits the contact — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry runs in `/tmp` (not committed), both years never modelled, FoS only (no answer):
+  - 2017 (Ø65 cup, 3 thick everywhere, U tongues pressed to the open end, R2 fillets): Phase 1 17364 mm³, Phase 2 (3 tongues, 6 holes) 17785.8. No engine trouble; the narrow-gap error at the Ø16 hole led straight to the right selection.
+  - 2014 (Ø100 flanged cup, rounded-triangle hub R18 on Ø48, three tubes, R3 fillets): Phase 1 works. Phase 2 (Ø84): the hub corners touch the rim from inside (24 + 18 = 42). The hub foot fillet error named the 3 contacts but hinted `.move(0, 0, -0.001)`, which splits the part. R17.999 or plate R42.001 works → T089 (prio 3).
+- Built: `tangent_contacts` returns the shared normal and both touching surfaces (plane, convex/concave cylinder); the hint moves against a single plane normal, changes a radius by 0.001 for round-in-round, or gives one way per contact.
+- Checks c396916: 5 tests, oracle `hub_corner_nudged.py` (build123d). 2 failed first for the expected reason; 3 (ways out) pass by design.
+- Review: 1 major, 2 minor, all confirmed. (1) A boss on a hole wall got "hole 10 → 10.001" (fails; 9.999 works) → concave flag. (2) Mixed normals got no direction → a move per contact. Review checks 3d064b2, both red first. (3) Shell hint has the same defect → T090 (prio 5).
+- During the fix a T074 check went red: at a vertex the first same-normal pair was tube + rim fillet, not tube + top plane. Pairs are now ranked (plane + cylinder first). The T074 check was not changed.
+- Slip: one Bash call contained `sed -i` (denied, no change).
+- No spec text change. Gate green, 25/25 evals. No workflow change.
