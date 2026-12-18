@@ -39,6 +39,8 @@ pub(crate) mod bridge {
         has_direction: bool,
         axis: [f64; 3],
         has_axis: bool,
+        origin: [f64; 3],
+        has_origin: bool,
         bbox_min: [f64; 3],
         bbox_max: [f64; 3],
     }

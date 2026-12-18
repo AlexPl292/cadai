@@ -4223,8 +4223,8 @@ struct SidePair {
     t: [f64; 3],
     /// Extent of the face along `t`, measured from the face centre.
     span: [f64; 2],
-    /// The face's other neighbours (its ends), all planar: the round ends at their planes.
-    clips: Vec<FlatFace>,
+    /// The face's other neighbours (its ends): the round ends on their surfaces.
+    clips: Vec<EndFace>,
     /// The sides face each other (a slot or window end): the round lies in the void in
     /// front of the face and adds material; the sides are parallel (`sin_draft` = 0).
     concave: bool,
@@ -4243,6 +4243,17 @@ impl SidePair {
     fn tangent_depth(&self) -> f64 {
         self.radius() * (1.0 - self.sin_draft)
     }
+}
+
+/// An end neighbour of a `full_round` face: the round ends on its surface.
+enum EndFace {
+    Plane(FlatFace),
+    /// A cylinder (a boss, tube or hole wall): unit `axis`, `origin` on the axis.
+    Cylinder {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+    },
 }
 
 /// The face `f` as a [`FlatFace`], if it is planar.
@@ -4392,17 +4403,54 @@ impl<K: Kernel> Ev<'_, K> {
         let mut depth = [0.0f64; 2];
         for &g in &neighbours {
             let Some(f) = flat_face(&all[g]) else {
+                let s = &all[g];
+                // A cylinder end across the round's axis (a boss, tube or hole wall). Its
+                // axis must stay out of the region the round replaces: a hole in the face or
+                // a fillet at its end has the axis inside, and is no end of the round.
+                if let (cad_kernel::GeomKind::Cylinder, Some(radius), Some(axis), Some(origin)) =
+                    (s.kind, s.radius, s.axis, s.origin)
+                {
+                    let r = pair.radius();
+                    let depth = if pair.concave { [0.0, r] } else { [-r, 0.0] };
+                    let w = pair.width / 2.0;
+                    let region = [
+                        (pair.t, pair.span),
+                        (pair.across, [-w, w]),
+                        (pair.normal, depth),
+                    ];
+                    let crosses = line_crosses_box(sub3(origin, pair.middle), axis, &region);
+                    if dot3(axis, pair.t).abs() < 1.0 - 1e-6 && !crosses {
+                        pair.clips.push(EndFace::Cylinder {
+                            origin,
+                            axis: unit3(axis),
+                            radius,
+                        });
+                        continue;
+                    }
+                }
                 let one = Selection {
                     entity: Entity::Face,
                     indices: vec![g],
-                    items: vec![all[g].clone()],
+                    items: vec![s.clone()],
                 };
+                if s.kind == cad_kernel::GeomKind::Cylinder {
+                    return Ok(Err(format!(
+                        "its neighbour {} is a cylinder whose axis runs through the region \
+                         the round replaces (a hole in the face, or a fillet or round at its \
+                         end), so the round cannot end on it; make the full round first, \
+                         then cut the hole or round that edge",
+                        describe_items(&one, 1, false)
+                    )));
+                }
                 return Ok(Err(format!(
-                    "its neighbour {} is not planar; the round ends only at planar faces, so \
-                     round the rib before the boss or other round part is added (the rib \
-                     then ends at a plane) and add that part after the round; if the round \
-                     end is the rib's own (a slot), build the rib with flat ends",
-                    describe_items(&one, 1, false)
+                    "its neighbour {} has the surface type {}: not planar and not a cylinder \
+                     across the round; the round ends only at planar faces and at cylindrical \
+                     faces across it (a boss, tube or hole wall), so round the rib before the \
+                     boss or other part is added (the rib then ends at a plane) and add that \
+                     part after the round; if the round end is the rib's own (a slot), build \
+                     the rib with flat ends",
+                    describe_items(&one, 1, false),
+                    s.kind.name()
                 )));
             };
             let on = [pair.side, pair.other].iter().position(|s| {
@@ -4414,7 +4462,7 @@ impl<K: Kernel> Ev<'_, K> {
                     let far = if pair.concave { ext[1] } else { -ext[0] };
                     depth[s] = depth[s].max(far);
                 }
-                None => pair.clips.push(f),
+                None => pair.clips.push(EndFace::Plane(f)),
             }
         }
         let r = pair.radius();
@@ -4809,8 +4857,8 @@ impl<K: Kernel> Ev<'_, K> {
     /// middle and to its two side faces: radius w/2 for parallel sides (w = the face width),
     /// (w/2)·cos α / (1 − sin α) for sides drafted by α. Built as part − (S − C): S is the
     /// slab between the side planes from the face down to the tangent points, clipped by the
-    /// planes of the face's other neighbours (its ends); C is the round's cylinder, tagged
-    /// with the statement name. A slot end (sides facing each other) is built as
+    /// face's other neighbours (its ends: half-spaces of planes, solid cylinders); C is the
+    /// round's cylinder, tagged with the statement name. A slot end (sides facing each other) is built as
     /// part + (S − C), with S in front of the face, in the slot.
     fn full_round(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let k = self.k;
@@ -4916,7 +4964,38 @@ impl<K: Kernel> Ev<'_, K> {
                     ],
                 )
             };
-            for g in &clips {
+            for end in &clips {
+                let g = match *end {
+                    EndFace::Plane(g) => g,
+                    EndFace::Cylinder {
+                        origin,
+                        axis,
+                        radius,
+                    } => {
+                        // The solid cylinder, long along its axis; the slab keeps the side
+                        // that holds the face (inside a tube's outer wall, outside a bore).
+                        let along = dot3(sub3(c, origin), axis);
+                        let foot = add3(origin, scale3(axis, along - big));
+                        let x_dir =
+                            unit3(cross3(axis, if dot3(axis, n).abs() < 0.9 { n } else { t }));
+                        let plane = Plane {
+                            origin: foot,
+                            x_dir,
+                            normal: axis,
+                        };
+                        let solid = k.extrude(
+                            &k.make_circle_profile(&plane, [0.0, 0.0], radius)?,
+                            scale3(axis, 2.0 * big),
+                        )?;
+                        let off = sub3(sub3(c, origin), scale3(axis, along));
+                        slab = if dot3(off, off).sqrt() < radius {
+                            k.intersection(&slab, &solid)?
+                        } else {
+                            k.difference(&slab, &solid)?
+                        };
+                        continue;
+                    }
+                };
                 // Half-space of the neighbour's plane that holds the face.
                 let toward = if dot3(g.normal, c) < g.offset {
                     scale3(g.normal, -1.0)
@@ -5026,6 +5105,27 @@ impl<K: Kernel> Ev<'_, K> {
                 )
             })
     }
+}
+
+/// True when the line through `point` along `dir` meets the closed box given as ranges
+/// along orthonormal directions (`point` relative to the box frame origin). Slab test.
+fn line_crosses_box(point: [f64; 3], dir: [f64; 3], region: &[([f64; 3], [f64; 2])]) -> bool {
+    let tol = 1e-7;
+    let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
+    for &(d, [lo, hi]) in region {
+        let (q, s) = (dot3(point, d), dot3(dir, d));
+        let (lo, hi) = (lo - tol, hi + tol);
+        if s.abs() < 1e-12 {
+            if q < lo || q > hi {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((lo - q) / s, (hi - q) / s);
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+    }
+    enter <= leave
 }
 
 fn add3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {

@@ -224,7 +224,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        Drafted rib (both sides drafted by the same angle a, at most 10°; w = the face width):
        the round is tangent to the face middle and both sides, R = (w/2)·cos a / (1 − sin a).
        The round ends at the face's other neighbour faces (ends, the plate under a sloped
-       rib), which must be planar. A fillet of both top edges with radius w/2 fails: use this.
+       rib, a boss, the walls of a tube), which must be planar or cylindrical (a window
+       through a tube wall rounds between the two tube walls). A fillet of both top edges with radius w/2 fails: use this.
        Slot or window end ("FULL ROUND" on a slot end): the end face between two parallel
        faces that face each other (slot floor and roof, or its two walls), perpendicular to
        it, becomes a half round of radius w/2 in the slot (adds material); the slot must

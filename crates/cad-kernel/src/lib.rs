@@ -130,6 +130,8 @@ pub struct SubShape {
     pub direction: Option<[f64; 3]>,
     /// Unit axis of a cylinder, cone or circle (its sign is arbitrary).
     pub axis: Option<[f64; 3]>,
+    /// A point on the axis of a cylinder, cone or circle; the centre of a sphere.
+    pub origin: Option<[f64; 3]>,
     pub bbox: BBox,
 }
 
@@ -1911,6 +1913,7 @@ fn sub_shapes(shape: &OcctShape, faces: bool) -> Result<Vec<SubShape>, KernelErr
             normal: r.has_normal.then_some(r.normal),
             direction: r.has_direction.then_some(r.direction),
             axis: r.has_axis.then_some(r.axis),
+            origin: r.has_origin.then_some(r.origin),
             bbox: BBox {
                 min: r.bbox_min,
                 max: r.bbox_max,

@@ -924,15 +924,21 @@ RawSub describe_face(const TopoDS_Face &face) {
     r.radius = surf.Cylinder().Radius();
     set3(r.axis, surf.Cylinder().Axis().Direction().XYZ());
     r.has_axis = true;
+    set3(r.origin, surf.Cylinder().Location().XYZ());
+    r.has_origin = true;
     break;
   case GeomAbs_Cone:
     r.kind = 2;
     set3(r.axis, surf.Cone().Axis().Direction().XYZ());
     r.has_axis = true;
+    set3(r.origin, surf.Cone().Location().XYZ());
+    r.has_origin = true;
     break;
   case GeomAbs_Sphere:
     r.kind = 3;
     r.radius = surf.Sphere().Radius();
+    set3(r.origin, surf.Sphere().Location().XYZ());
+    r.has_origin = true;
     break;
   case GeomAbs_Torus:
     r.kind = 4;
@@ -968,6 +974,8 @@ RawSub describe_edge(const TopoDS_Edge &edge) {
     r.radius = curve.Circle().Radius();
     set3(r.axis, curve.Circle().Axis().Direction().XYZ());
     r.has_axis = true;
+    set3(r.origin, curve.Circle().Location().XYZ());
+    r.has_origin = true;
     break;
   case GeomAbs_Ellipse:
     r.kind = 7;
