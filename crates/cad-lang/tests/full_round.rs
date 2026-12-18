@@ -264,3 +264,26 @@ fn sides_drafted_by_different_angles_are_an_error_that_names_the_angles() {
     assert_eq!(e.line, 4, "{e}");
     assert_mentions_all(&e, &["full_round", "(20, 10, 15)", "3°", "5°"]);
 }
+
+// ---- T080 review checks -------------------------------------------------------------------
+
+#[test]
+fn leaning_rib_is_an_error_that_says_it_leans() {
+    // Parallel sides tilted 5° to +Y: bottom y 8..12 at z = 5, top y 8.8749..12.8749 at
+    // z = 15 (10·tan 5° = 0.8748866352592399). The sides are not symmetric about the top.
+    let e = err("plate = box(40, 20, 5)\n\
+         rib = translate(extrude(polygon([[8, 5], [12, 5], [12.87488663525924, 15], \
+         [8.87488663525924, 15]], plane=YZ), 30), 5, 0, 0)\n\
+         part = plate + rib\n\
+         result = part.face(\">Z\").full_round()\n");
+    assert_eq!(e.line, 4, "{e}");
+    assert_mentions_all(&e, &["full_round", "leans", "5°"]);
+}
+
+#[test]
+fn steep_sides_are_an_error_that_names_the_angle() {
+    // Both sides drafted 20° (10·tan 20° = 3.639702342662023), past the 10° limit.
+    let e = err(&drafted_rib("4.360297657337977", "15.639702342662023"));
+    assert_eq!(e.line, 4, "{e}");
+    assert_mentions_all(&e, &["full_round", "(20, 10, 15)", "20°", "10°"]);
+}
