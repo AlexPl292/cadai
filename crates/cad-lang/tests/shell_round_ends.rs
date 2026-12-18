@@ -7,7 +7,8 @@
 //!   hypot(x, y + 20) = 60 − s. Plateau corner: |x| = 28 − s meets hypot(x, y + 20) = 40 − s.
 //! - Way out volume: oracle `tests/oracle/shell_round_ends.py` (build123d `offset`, OCP
 //!   8.0.1, on cadai's STEP of the part before the shell: build123d cannot make its R8
-//!   corner fillet), measure.py 33124.64796989072. Tolerance 1e-4 relative: two integrators
+//!   corner fillet), measure.py 33124.64796989072 (Gauss-Kronrod, the oracle's measure
+//!   tool; BRepGProp eps 1e-9 gives 33124.02994). Tolerance 1e-4 relative: two integrators
 //!   on the oracle's own shape differ by 1.9e-5 (BRepGProp 33124.02994), and the offset
 //!   faces of OCCT 7.9.3 and 8.0.1 differ by up to 0.2 mm² per face (T111 Research).
 
@@ -104,6 +105,17 @@ fn rounds_ending_at_sharp_corners_hint_rounds_the_corners_first() {
         "round the corners first, larger than the rounds: {e}"
     );
     assert!(!e.hint.contains("offset2d"), "no cavity cut: {e}");
+}
+
+/// Review check: the hint writes the first statement of the way out with the real part name
+/// and a selector of the named edges (W: `base.edges(type="other")`, all 4 are "other").
+#[test]
+fn rounds_ending_at_sharp_corners_hint_names_the_part_and_the_edges() {
+    let e = err(&reproducer());
+    assert!(
+        e.hint.contains("base.fillet(base.edges(type=\"other\"), "),
+        "writes the corner round on `base`: {e}"
+    );
 }
 
 /// The part before the rounds shells: the diagnosis needs it as proof that the rounds
