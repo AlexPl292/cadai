@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <utility>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -2618,6 +2619,76 @@ rust::Vec<double> profile_corners(const Shape &profile) {
   });
 }
 
+// Why a 2D fillet of `radius` does not fit at the corner `v` of the planar face
+// `region`. Next to a curved edge, the text names the largest radius that fits
+// at this corner alone, found by bisection with OCCT's own fillet test.
+static std::string corner_fillet_failure(const TopoDS_Face &region,
+                                         const TopoDS_Vertex &v, double radius) {
+  std::ostringstream r;
+  r << radius;
+  const std::string where = point_text(BRep_Tool::Pnt(v));
+  TopTools_IndexedDataMapOfShapeListOfShape edges_at;
+  TopExp::MapShapesAndAncestors(region, TopAbs_VERTEX, TopAbs_EDGE, edges_at);
+  bool curved = false;
+  if (edges_at.Contains(v)) {
+    for (const TopoDS_Shape &e : edges_at.FindFromKey(v)) {
+      if (BRepAdaptor_Curve(TopoDS::Edge(e)).GetType() != GeomAbs_Line) {
+        curved = true;
+      }
+    }
+  }
+  if (!curved) {
+    return "the fillet radius " + r.str() + " does not fit at the corner " +
+           where +
+           ": an edge next to it is too short for the radius (or for the "
+           "fillets at both of its ends). Use a smaller radius.";
+  }
+  auto fits = [&](double rr) {
+    try {
+      BRepFilletAPI_MakeFillet2d probe(region);
+      probe.AddFillet(v, rr);
+      return probe.Status() == ChFi2d_IsDone;
+    } catch (const Standard_Failure &) {
+      return false;
+    }
+  };
+  if (fits(radius)) {
+    return "the fillet radius " + r.str() + " fits at the corner " + where +
+           " alone, but not together with the fillet at the other end of an "
+           "edge next to it: the two fillets share that edge. Use a smaller "
+           "radius.";
+  }
+  double lo = 0.0;
+  double hi = radius;
+  for (int k = 0; k < 50; ++k) {
+    const double mid = 0.5 * (lo + hi);
+    if (fits(mid)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const double shown = std::floor(lo * 100.0) / 100.0;
+  if (!(shown > 0.0) || !fits(shown)) {
+    return "the fillet radius " + r.str() + " does not fit at the corner " +
+           where +
+           " next to a curved edge, and no radius of 0.01 or more fits "
+           "there. Leave this corner sharp (`at=` picks the corners to "
+           "round) or change the profile.";
+  }
+  std::ostringstream best;
+  best << std::fixed << std::setprecision(2) << shown;
+  return "the fillet radius " + r.str() + " does not fit at the corner " +
+         where +
+         " next to a curved edge: no circle of this radius touches both "
+         "edges within their ends (the fillet's contact point moves along "
+         "the curve as the radius grows). The largest radius that fits at "
+         "this corner is " +
+         best.str() + ". Use radius " + best.str() +
+         " or less here (`at=` rounds only the corners you pick), or change "
+         "the profile.";
+}
+
 std::unique_ptr<Shape> fillet_profile(const Shape &profile, double radius,
                                       rust::Slice<const std::size_t> corners) {
   return guarded([&]() -> std::unique_ptr<Shape> {
@@ -2652,11 +2723,7 @@ std::unique_ptr<Shape> fillet_profile(const Shape &profile, double radius,
         any = true;
         mk.AddFillet(all[i], radius);
         if (mk.Status() != ChFi2d_IsDone) {
-          throw UserError(
-              "the fillet radius " + r.str() + " does not fit at the corner " +
-              point_text(BRep_Tool::Pnt(all[i])) +
-              ": an edge next to it is too short for the radius (or for the "
-              "fillets at both of its ends). Use a smaller radius.");
+          throw UserError(corner_fillet_failure(region, all[i], radius));
         }
       }
       if (!any) {
