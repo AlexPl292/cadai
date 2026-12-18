@@ -70,8 +70,17 @@ rust::Vec<std::uint8_t> edge_concavity(const Shape &s);
 // Vertices where two different faces touch with the same outward normal (within
 // 1e-3 rad) and no edge at the vertex joins them smoothly (G1): a cylinder whose
 // side touches a plane face only at that vertex, or a sharp edge whose angle
-// fades to zero there. [x, y, z] per vertex.
-rust::Vec<double> tangent_contacts(const Shape &s);
+// fades to zero there. [x, y, z] per vertex. With `by_normals`, an edge whose
+// faces' normals agree within 1e-3 rad along it also counts as smooth (an
+// approximated fillet seam).
+rust::Vec<double> tangent_contacts(const Shape &s, bool by_normals);
+
+// Sharp edges (indices into the `sub_shapes` edge list) where a round ends: an edge of
+// two faces that are neither `rounds` nor `open` faces (indices into the `sub_shapes`
+// face list), with a vertex on a round face.
+rust::Vec<std::size_t> round_end_edges(const Shape &s,
+                                       rust::Slice<const std::size_t> rounds,
+                                       rust::Slice<const std::size_t> open);
 
 // Vertices where a convex and a concave edge end along one line (directions within
 // 10 degrees): a plate side tangent or nearly tangent to a boss wall, so the plate

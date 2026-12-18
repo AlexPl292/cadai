@@ -138,7 +138,13 @@ pub(crate) mod bridge {
         /// face_a, face_b] per vertex. n = the shared outward normal; kind 0 other, 1 plane,
         /// 2 convex cylinder, 3 concave cylinder (radius set only for a cylinder); face = index
         /// into the `sub_shapes` face list.
-        fn tangent_contacts(s: &Shape) -> Result<Vec<f64>>;
+        /// With `by_normals`, an edge whose faces' normals agree within 1e-3 rad along it
+        /// also joins them smoothly (an approximated fillet seam).
+        fn tangent_contacts(s: &Shape, by_normals: bool) -> Result<Vec<f64>>;
+        /// Sharp edges (indices into the `sub_shapes` edge list) with a vertex on one of
+        /// the `rounds` faces, not on a round or an `open` face (face indices into the
+        /// `sub_shapes` face list).
+        fn round_end_edges(s: &Shape, rounds: &[usize], open: &[usize]) -> Result<Vec<usize>>;
         /// Vertices where a convex edge continues a concave edge (directions within 10°):
         /// [x, y, z, flush] per vertex; flush is 1 when two faces at the junction are
         /// planes on one plane with opposite normals (a cut flush with an outer face), else 0.

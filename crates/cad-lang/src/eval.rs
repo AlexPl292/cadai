@@ -1096,16 +1096,22 @@ struct Ev<'k, K: Kernel> {
     /// so `created_by=<name>` selects their faces and edges later.
     stmt: String,
     /// The fillet and chamfer statements evaluated so far, in order.
-    rounds: std::cell::RefCell<Vec<Round>>,
+    rounds: std::cell::RefCell<Vec<Round<K::Shape>>>,
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
-struct Round {
+struct Round<S> {
     stmt: String,
     /// `fillet` or `chamfer`.
     fname: &'static str,
     /// How the statement names the part it changed (`` `cut` ``, or "an unnamed shape").
     input: String,
+    /// The part before the statement.
+    part: Rc<S>,
+    /// The part the statement made.
+    out: Rc<S>,
+    /// The fillet radius or chamfer size.
+    size: f64,
 }
 
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
@@ -1198,6 +1204,114 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             names.join(" / ")
         }
+    }
+
+    /// Why a shell of `part` with the `open` faces failed, if `part` comes from a chain of
+    /// fillet statements only, their rounds end at sharp edges, and the part before the
+    /// chain shells at thickness `t` (open faces found again by their planes): the cause and
+    /// the hint.
+    fn round_end_cause(
+        &self,
+        part: &Rc<K::Shape>,
+        open: &[usize],
+        t: f64,
+    ) -> Option<(String, String)> {
+        let k = self.k;
+        let faces = k.faces(part).ok()?;
+        let log = self.rounds.borrow();
+        // The fillet statements that made `part`, latest first. Any other operation between
+        // the chain's input and `part` leaves the chain, so it is not proven by the input.
+        let mut fillets: Vec<&Round<K::Shape>> = Vec::new();
+        let mut at = part;
+        while let Some(r) = log.iter().rev().find(|r| Rc::ptr_eq(&r.out, at)) {
+            if r.fname != "fillet" {
+                break;
+            }
+            fillets.push(r);
+            at = &r.part;
+        }
+        let first = *fillets.last()?;
+        let made_by = |r: &Round<K::Shape>, i: usize| faces[i].tags.contains(&r.stmt);
+        let rounds: Vec<usize> = (0..faces.len())
+            .filter(|&i| !open.contains(&i) && fillets.iter().any(|r| made_by(r, i)))
+            .collect();
+        if rounds.is_empty() {
+            return None;
+        }
+        let ends = k.round_end_edges(part, &rounds, open).ok()?;
+        if ends.is_empty() {
+            return None;
+        }
+        let before = k.faces(&first.part).ok()?;
+        let mut again = Vec::new();
+        for &o in open {
+            let n = faces.get(o)?.normal?;
+            let c = faces[o].center;
+            let found: Vec<usize> = (0..before.len())
+                .filter(|&i| {
+                    before[i].normal.is_some_and(|m| {
+                        dot3(m, n) > 1.0 - 1e-9 && dot3(sub3(before[i].center, c), n).abs() < 1e-6
+                    })
+                })
+                .collect();
+            if found.is_empty() {
+                return None;
+            }
+            again.extend(found);
+        }
+        again.sort_unstable();
+        again.dedup();
+        k.shell(&first.part, &again, t, "").ok()?;
+        let edges = k.edges(part).ok()?;
+        let named: Vec<String> = ends
+            .iter()
+            .take(4)
+            .filter_map(|&i| edges.get(i).map(|e| describe_item(e, "length")))
+            .collect();
+        let more = if ends.len() > 4 {
+            format!(", and {} more", ends.len() - 4)
+        } else {
+            String::new()
+        };
+        let (n, s) = (ends.len(), if ends.len() == 1 { "" } else { "s" });
+        let stmt = &first.stmt;
+        let input = &first.input;
+        // The first statement of the way out, on the part by its name, with a type selector
+        // when all named edges have one kind.
+        let name = self
+            .env
+            .iter()
+            .find(|(_, v)| matches!(v, Value::Shape(p) if Rc::ptr_eq(p, &first.part)))
+            .map_or("part", |(n, _)| n.as_str());
+        let kinds: Vec<_> = ends
+            .iter()
+            .filter_map(|&i| edges.get(i).map(|e| e.kind))
+            .collect();
+        let pick = if kinds.len() == ends.len() && kinds.iter().all(|&k| k == kinds[0]) {
+            format!("{name}.edges(type=\"{}\")", kinds[0].name())
+        } else {
+            "<those edges>".to_string()
+        };
+        // 1.6 times the largest round, to 0.1: T111's way out W rounds the corners R8 before
+        // R5 rounds (a corner round equal to the rounds is slow, a smaller one fails).
+        let largest = fillets.iter().map(|r| r.size).fold(0.0, f64::max);
+        let radius = (largest * 16.0).ceil() / 10.0;
+        Some((
+            format!(
+                "The shell works on {input} (the part before `{stmt}`), so the rounds cause it: \
+                 they end at {n} sharp edge{s} that {} not rounded: {}{more}. The inward \
+                 offset of a round that runs into a sharp edge does not close there.",
+                if n == 1 { "is" } else { "are" },
+                named.join(", ")
+            ),
+            format!(
+                "Round those edges first, in their own statement, with a radius larger than \
+                 the rounds of `{stmt}`: `c = {name}.fillet({pick}, {radius})` (check that the \
+                 selection holds just those edges). Then make `{stmt}` round `c` instead of \
+                 {input}, and add `- c.edges(created_by=c)` to its edge selection. Or leave \
+                 out the rounds that end there. Nothing was changed."
+            ),
+        ))
     }
 
     fn eval(&self, e: &Expr) -> Result<Value<K::Shape>, LangError> {
@@ -2199,14 +2313,18 @@ impl<K: Kernel> Ev<'_, K> {
                         let own_tag = k
                             .edges(&part)
                             .is_ok_and(|edges| !edges.iter().any(|e| e.tags.contains(&self.stmt)));
+                        let out = Rc::new(s);
                         if own_tag {
                             self.rounds.borrow_mut().push(Round {
                                 stmt: self.stmt.clone(),
                                 fname,
                                 input: self.name_of(&part),
+                                part: Rc::clone(&part),
+                                out: Rc::clone(&out),
+                                size,
                             });
                         }
-                        return Ok(Value::Shape(Rc::new(s)));
+                        return Ok(Value::Shape(out));
                     }
                     Err(e) => e,
                 };
@@ -3095,7 +3213,9 @@ impl<K: Kernel> Ev<'_, K> {
                 let t = a.num(2)?;
                 let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
                     // A contact is the likely cause only if a much thinner wall fails too.
-                    let found = k.tangent_contacts(&part).unwrap_or_default();
+                    // Approximated fillet seams are smooth here: a contact at a round's end
+                    // would send the agent to a cavity cut.
+                    let found = k.tangent_contacts(&part, true).unwrap_or_default();
                     let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
                     let caused = !contacts.is_empty()
                         && k.shell(&part, &faces.indices, t / 10.0, &self.stmt)
@@ -3135,6 +3255,19 @@ impl<K: Kernel> Ev<'_, K> {
                                 "`shell` in `{}` failed with the open {}: {e} {cause}",
                                 self.stmt,
                                 describe_selection(&faces)
+                            ),
+                            hint,
+                        );
+                    }
+                    if let Some((cause, hint)) = self.round_end_cause(&part, &faces.indices, t) {
+                        let text = e.to_string().replace(&cad_kernel::shell_guess(t), "");
+                        return err(
+                            a.call,
+                            format!(
+                                "`shell` in `{}` failed with the open {}: {} {cause}",
+                                self.stmt,
+                                describe_selection(&faces),
+                                text.trim_end()
                             ),
                             hint,
                         );
@@ -4654,7 +4787,7 @@ impl<K: Kernel> Ev<'_, K> {
     /// An earlier round as the text names it: its statement, or the round inside the failing
     /// statement ("the first `fillet` in `x`"); and the part it changes ("`body`, the part
     /// `a` changes").
-    fn round_names(&self, round: &Round) -> (String, String) {
+    fn round_names(&self, round: &Round<K::Shape>) -> (String, String) {
         let maker = if round.stmt == self.stmt {
             format!("the first `{}` in `{}`", round.fname, round.stmt)
         } else {
@@ -5865,7 +5998,7 @@ fn contacts_on_chains<K: Kernel>(
     part: &K::Shape,
     selected: &[usize],
 ) -> Vec<TangentContact> {
-    let contacts = k.tangent_contacts(part).unwrap_or_default();
+    let contacts = k.tangent_contacts(part, false).unwrap_or_default();
     if contacts.is_empty() {
         return contacts;
     }

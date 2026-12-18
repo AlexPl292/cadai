@@ -1155,6 +1155,52 @@ std::vector<TopoDS_Edge> listed_edges(const TopoDS_Shape &s) {
   return out;
 }
 
+// Outward normal of `face` at parameter `t` of `edge` (through the edge's curve on the
+// face); false if it has none there.
+bool normal_on_edge(const TopoDS_Edge &edge, const TopoDS_Face &face, double t,
+                    gp_Dir &n) {
+  BRepAdaptor_Curve2d pcurve(edge, face);
+  const gp_Pnt2d uv = pcurve.Value(t);
+  BRepAdaptor_Surface surface(face);
+  BRepLProp_SLProps props(surface, uv.X(), uv.Y(), 1, 1e-9);
+  if (!props.IsNormalDefined()) {
+    return false;
+  }
+  n = props.Normal();
+  if (face.Orientation() == TopAbs_REVERSED) {
+    n.Reverse();
+  }
+  return true;
+}
+
+// True if `f1` and `f2` join smoothly along `edge`. A fillet seam on a drafted or sphere
+// face is an approximation whose tangency error (up to ~3e-4 rad) fails
+// `ContinuityOfFaces`, so the outward normals are also compared at 5 points along the edge:
+// within 1e-3 rad everywhere is smooth.
+bool smooth_join(const TopoDS_Edge &edge, const TopoDS_Face &f1,
+                 const TopoDS_Face &f2) {
+  if (BRepLib::ContinuityOfFaces(edge, f1, f2, 1e-5) != GeomAbs_C0) {
+    return true;
+  }
+  try {
+    double first = 0.0;
+    double last = 0.0;
+    BRep_Tool::Range(edge, first, last);
+    for (int i = 1; i <= 5; ++i) {
+      const double t = first + (last - first) * i / 6.0;
+      gp_Dir n1;
+      gp_Dir n2;
+      if (!normal_on_edge(edge, f1, t, n1) || !normal_on_edge(edge, f2, t, n2) ||
+          n1.Angle(n2) > 1e-3) {
+        return false;
+      }
+    }
+    return true;
+  } catch (const Standard_Failure &) {
+    return false;
+  }
+}
+
 } // namespace
 
 rust::Vec<double> edge_ends(const Shape &s, std::size_t index) {
@@ -1237,7 +1283,7 @@ rust::Vec<std::uint8_t> edge_concavity(const Shape &s) {
   });
 }
 
-rust::Vec<double> tangent_contacts(const Shape &s) {
+rust::Vec<double> tangent_contacts(const Shape &s, bool by_normals) {
   return guarded([&] {
     TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
     TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_FACE,
@@ -1305,8 +1351,9 @@ rust::Vec<double> tangent_contacts(const Shape &s) {
           const std::size_t a = index_of(f1);
           const std::size_t b = index_of(f2);
           if (a < faces.size() && b < faces.size() &&
-              BRepLib::ContinuityOfFaces(TopoDS::Edge(e), f1, f2, 1e-5) !=
-                  GeomAbs_C0) {
+              (by_normals ? smooth_join(TopoDS::Edge(e), f1, f2)
+                          : BRepLib::ContinuityOfFaces(TopoDS::Edge(e), f1, f2,
+                                                       1e-5) != GeomAbs_C0)) {
             group[root(a)] = root(b);
           }
         }
@@ -1376,6 +1423,55 @@ rust::Vec<double> tangent_contacts(const Shape &s) {
         for (const std::size_t f : {fa, fb}) {
           out.push_back(static_cast<double>(all_faces.FindIndex(faces[f]) - 1));
         }
+      }
+    }
+    return out;
+  });
+}
+
+rust::Vec<std::size_t> round_end_edges(const Shape &s,
+                                       rust::Slice<const std::size_t> rounds,
+                                       rust::Slice<const std::size_t> open) {
+  return guarded([&] {
+    TopTools_IndexedMapOfShape all_faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all_faces);
+    auto listed = [&](rust::Slice<const std::size_t> indices) {
+      TopTools_IndexedMapOfShape out;
+      for (const std::size_t i : indices) {
+        if (i >= static_cast<std::size_t>(all_faces.Extent())) {
+          throw std::runtime_error("face index out of range");
+        }
+        out.Add(all_faces(static_cast<int>(i) + 1));
+      }
+      return out;
+    };
+    const TopTools_IndexedMapOfShape round_faces = listed(rounds);
+    const TopTools_IndexedMapOfShape open_faces = listed(open);
+    TopTools_IndexedMapOfShape round_vertices;
+    for (int i = 1; i <= round_faces.Extent(); ++i) {
+      TopExp::MapShapes(round_faces(i), TopAbs_VERTEX, round_vertices);
+    }
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    rust::Vec<std::size_t> out;
+    const std::vector<TopoDS_Edge> edges = listed_edges(s.shape);
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+      const TopoDS_Edge &edge = edges[i];
+      const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
+      if (fs == nullptr || fs->Extent() != 2) {
+        continue;
+      }
+      const TopoDS_Face f1 = TopoDS::Face(fs->First());
+      const TopoDS_Face f2 = TopoDS::Face(fs->Last());
+      if (round_faces.Contains(f1) || round_faces.Contains(f2) ||
+          open_faces.Contains(f1) || open_faces.Contains(f2) ||
+          smooth_join(edge, f1, f2)) {
+        continue;
+      }
+      if (round_vertices.Contains(TopExp::FirstVertex(edge)) ||
+          round_vertices.Contains(TopExp::LastVertex(edge))) {
+        out.push_back(i);
       }
     }
     return out;
@@ -3580,12 +3676,14 @@ void tag_new_faces(Algo &algo, const Shape &s, Shape &out, rust::Str tag) {
 }
 
 // `s` made hollow by BRepOffsetAPI_MakeThickSolid with the faces `open`
-// removed; the new inner faces and their edges carry `tag`.
+// removed, at the offset tolerance `tol`; the new inner faces and their edges
+// carry `tag`.
 std::unique_ptr<Shape> thick_solid(const Shape &s,
                                    const TopTools_ListOfShape &open,
-                                   double thickness, rust::Str tag) {
+                                   double thickness, rust::Str tag,
+                                   double tol = 1e-6) {
   BRepOffsetAPI_MakeThickSolid mk;
-  mk.MakeThickSolidByJoin(s.shape, open, -thickness, 1e-6, BRepOffset_Skin,
+  mk.MakeThickSolidByJoin(s.shape, open, -thickness, tol, BRepOffset_Skin,
                           Standard_False, Standard_False, GeomAbs_Arc);
   mk.Build();
   if (!mk.IsDone()) {
@@ -4039,6 +4137,16 @@ std::unique_ptr<Shape> shell(const Shape &s,
     }
     if (first && is_hollow_of(first->shape, s.shape)) {
       return first;
+    }
+    // A looser offset tolerance joins faces that meet at a drafted corner (a drafted
+    // plane and a drafted cone) where 1e-6 gives invalid walls.
+    std::unique_ptr<Shape> loose;
+    try {
+      loose = thick_solid(s, open, thickness, tag, 1e-4);
+    } catch (...) {
+    }
+    if (loose && is_hollow_of(loose->shape, s.shape)) {
+      return loose;
     }
     // A failure of the fallback keeps the shell's own result or error.
     std::unique_ptr<Shape> other;

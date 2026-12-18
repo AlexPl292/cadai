@@ -308,6 +308,16 @@ pub enum ShellObstacle {
     SmallRounds(Vec<(usize, f64)>),
 }
 
+/// The text a failed [`Kernel::shell`] adds when it finds no cause: a guess. A caller that
+/// finds the cause removes it from the message.
+pub fn shell_guess(thickness: f64) -> String {
+    format!(
+        "The thickness {thickness} is likely too large for the part (the inner walls meet or \
+         cross), or a removed face meets the rest at a shape the offset cannot follow. Try a \
+         smaller thickness or other open faces."
+    )
+}
+
 /// How the two faces of a sharp edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Concavity {
@@ -411,8 +421,25 @@ pub trait Kernel {
 
     /// Vertices where two faces touch with the same normal and no smooth edge joins them
     /// there (a cylinder tangent to a plane face at one point). Fillets and offsets cannot
-    /// run through such a point.
-    fn tangent_contacts(&self, shape: &Self::Shape) -> Result<Vec<TangentContact>, KernelError>;
+    /// run through such a point. With `by_normals`, an edge whose faces' normals agree within
+    /// 1e-3 rad along it also counts as smooth: an approximated fillet seam on a drafted or
+    /// sphere face that the exact G1 test rejects (used by the shell diagnosis).
+    fn tangent_contacts(
+        &self,
+        shape: &Self::Shape,
+        by_normals: bool,
+    ) -> Result<Vec<TangentContact>, KernelError>;
+
+    /// Sharp edges (indices into [`Kernel::edges`]) where a round ends: a vertex of the edge
+    /// lies on one of the `rounds` faces, and neither face of the edge is a round or an
+    /// `open` face (face indices into [`Kernel::faces`]). A shell cannot always offset a
+    /// round that runs into a sharp edge.
+    fn round_end_edges(
+        &self,
+        shape: &Self::Shape,
+        rounds: &[usize],
+        open: &[usize],
+    ) -> Result<Vec<usize>, KernelError>;
 
     /// Vertices where a convex edge continues a concave edge (their directions at the vertex
     /// are within 10°): a plate side tangent or nearly tangent to a boss wall. A fillet
@@ -1057,8 +1084,12 @@ impl Kernel for OcctKernel {
             .collect())
     }
 
-    fn tangent_contacts(&self, shape: &OcctShape) -> Result<Vec<TangentContact>, KernelError> {
-        let raw = ffi::bridge::tangent_contacts(shape.inner())
+    fn tangent_contacts(
+        &self,
+        shape: &OcctShape,
+        by_normals: bool,
+    ) -> Result<Vec<TangentContact>, KernelError> {
+        let raw = ffi::bridge::tangent_contacts(shape.inner(), by_normals)
             .map_err(|e| occt_err("tangent_contacts".into(), e, ""))?;
         let surface = |kind: f64, radius: f64| match kind as u8 {
             1 => ContactSurface::Plane,
@@ -1085,6 +1116,16 @@ impl Kernel for OcctKernel {
                 },
             )
             .collect())
+    }
+
+    fn round_end_edges(
+        &self,
+        shape: &OcctShape,
+        rounds: &[usize],
+        open: &[usize],
+    ) -> Result<Vec<usize>, KernelError> {
+        ffi::bridge::round_end_edges(shape.inner(), rounds, open)
+            .map_err(|e| occt_err("round_end_edges".into(), e, ""))
     }
 
     fn tangent_junctions(&self, shape: &OcctShape) -> Result<Vec<TangentJunction>, KernelError> {
@@ -1631,11 +1672,7 @@ impl Kernel for OcctKernel {
             if self.shell_obstacle(shape, &picked, thickness)?.is_some() {
                 return Ok(String::new());
             }
-            Ok(format!(
-                "The thickness {thickness} is likely too large for the part (the inner walls \
-                 meet or cross), or a removed face meets the rest at a shape the offset cannot \
-                 follow. Try a smaller thickness or other open faces."
-            ))
+            Ok(shell_guess(thickness))
         };
         let built = match ffi::bridge::shell(shape.inner(), &picked, thickness, tag) {
             Ok(ptr) => self.checked(op.clone(), ptr),
