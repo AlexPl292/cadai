@@ -192,10 +192,12 @@ fn union_of_separate_profiles_is_an_error() {
 }
 
 #[test]
-fn difference_that_splits_is_an_error() {
-    let e = err("result = rect(30, 10) - rect(10, 30, plane=plane([10, -10, 0], Z))\n");
-    assert_eq!((e.line, e.col), (1, 23), "{e}");
-    assert_mentions_all(&e, &["2", "regions"]);
+fn difference_that_splits_gives_two_regions() {
+    // T073: a cut may leave several regions. Analytic: two 10 × 10 regions, area 200.
+    let m =
+        metrics("result = extrude(rect(30, 10) - rect(10, 30, plane=plane([10, -10, 0], Z)), 1)\n");
+    assert_eq!(m.solids, 2);
+    assert_close(m.volume, 200.0);
 }
 
 #[test]
