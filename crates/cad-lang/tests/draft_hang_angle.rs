@@ -1,0 +1,29 @@
+//! T110 review check: the way out in a draft deadline error uses the draft's own angle, not
+//! a fixed example.
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use cad_kernel::OcctKernel;
+use cad_lang::eval;
+
+#[test]
+fn deadline_way_out_uses_the_draft_angle() {
+    let src = "tool = extrude(circle(10) - circle(8, at=[12, 0]), 40)\n\
+               result = tool.draft(tool.faces(type=\"cylinder\"), 3.1, XY)\n";
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(eval(&OcctKernel, src).err().map(|e| e.message));
+    });
+    match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok(Some(m)) if m.contains("did not finish") => {
+            assert!(
+                m.contains("tan(3.1)"),
+                "the way out uses the angle 3.1: {m}"
+            );
+            assert!(!m.contains("tan(3)"), "no fixed example angle: {m}");
+        }
+        Ok(_) => {}
+        Err(_) => panic!("the draft did not return in 20 s"),
+    }
+}
