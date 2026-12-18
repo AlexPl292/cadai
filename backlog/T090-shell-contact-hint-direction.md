@@ -1,7 +1,7 @@
 ---
 id: T090
 title: Shell error at a tangent contact gives a way out that fits the contact
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -57,3 +57,13 @@ not make a shell work; its reproducer (boss on top of the plate) has no contact.
   Keep the sentence that 0.001 is too small (the T074 check reads `0.001`).
 
 ## Result
+- Shell error at a tangent contact: for plane contacts with one shared normal n the hint
+  names `.move(-(t + 0.001) n)` on the touching feature; otherwise no move. The hint says that
+  a 0.001 move or size change does not help a shell, and keeps the cavity cut.
+- Shared helpers `same_normal`, `shared_plane_normal`, `move_by` (fillet hint unchanged).
+- Checks 19e979b: 5 tests; 3 failed first for the expected reason, the 2 follow-the-hint
+  checks pass by design (XY volume matches the analytic 12797.415611436501 within 1e-6).
+- Review: no findings.
+- Known limits: the move is verified only on two shapes (threshold exactly t on both). A
+  move of t + 0.001 can push a feature through another face of a thin part. No way out is
+  given for round-in-round contacts (none found).
