@@ -1,7 +1,7 @@
 ---
 id: T104
 title: Index a list or vector with v[i]
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -47,3 +47,11 @@ need.
   a list item keeps its value type (a point stays a vector).
 
 ## Result
+- Built: `ExprKind::Index` (pos = the `[`), parsed in the postfix loop with methods in any
+  order; `index_value` in `eval.rs`. Vector → number, list → item; negative from the end;
+  whole index within 1e-9. Errors: out of range (names the length; empty list hint),
+  non-whole, non-number, and shape/profile/selection/other types with a way out.
+- Grammar: EBNF postfix rule, GBNF `index` rule (line and bracket forms), example
+  `grammar/examples/indexing.cad`; spec `Indexing:` line; modeling skill line.
+- Checks: 15 tests in `crates/cad-lang/tests/indexing.rs`, 1 spec test, GBNF example.
+- Known limit: a missing `,` between list items reads as an index → T108.

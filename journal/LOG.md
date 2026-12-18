@@ -961,3 +961,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no major; 1 minor (this test-fix proof in the journal) → done.
 - No spec change. Gate green, 25/25 evals.
 - No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 T104 Index a list or vector with v[i] — done
+- Selection: T104 `ready`, priority 5, the only ready task. Gate green at start.
+- Research: postfix `[expr]` in the parser's method loop; no valid program had `[` after a primary, so list literals keep their meaning. Rejected: an `item()` function, slices.
+- Checks 21c17cd: 15 tests (values read off literals, triangle area 25 analytic), spec test, GBNF example. All red first (parse error at `[`).
+- Built: `ExprKind::Index`, `index_value`; EBNF, GBNF, spec, skill. GBNF pytest 21/21.
+- Review: no major; 1 minor confirmed (a missing `,` between list items on two lines reads as an index; the hint says add `]`). Auto mode blocked the review check (append to `tests/indexing.rs` after the test commit), so the fix moved to T108 (prio 6) instead of being done without a red check.
+- Gate green, 25/25 evals.
+- No workflow change: the block came from the session's permission rules, not the workflow.
