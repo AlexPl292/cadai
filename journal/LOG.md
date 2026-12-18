@@ -1026,3 +1026,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green, 25/25 evals.
 - Follow-up: T113 (W shell 11–15 s, R5 corners 103 s).
 - No workflow change: the stale gate run was stopped when review fixes started; no waste from the workflow itself.
+
+## 2026-12-19 T112 Draft about an inclined neutral plane with a separate pull direction — done
+- Selection: T112 and T120 `ready`, both priority 2; T112 has the lower id. Gate green at start (stopped near the end when edits began; no failure up to then).
+- Research: `pull=<vector>` named argument, default plane normal; OCCT turns each planar face about its hinge line until its angle with the pull is the draft angle.
+- Oracle: inclined box 154253.7462446984 (section clipping, prismatoid exact) vs OCP 8.0.1 154253.74624469888.
+- Checks 8965c0d: 7 tests (`draft_pull.rs`), all red first (stub `todo!`, missing "axis" text, spec).
+- Built: pull through trait, bridge and shim; separate round-face errors (axis off pull; ellipse hinge with a `plane(origin=…, normal=<pull>)` way out, run by a check); planar face perpendicular to the pull is its own error.
+- Review: 1 major confirmed (a corner fillet added as tangent neighbour got the old "selected face cannot be extended" text). Review check 212afc7, red first; fix: the ellipse check runs on the whole tangent chain. "Draft first, round after" verified by hand.
+- Gate green, 25/25 evals.
+- No workflow change: no waste from the workflow itself.

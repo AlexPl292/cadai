@@ -38,7 +38,33 @@ neutral_plane)` takes the direction and the neutral plane separately: in the ora
 - Regression: `draft.rs`, `draft_fused.rs`, `draft_split_faces.rs`, `draft_hang.rs` stay green.
 
 ## Research
-Filled in phase 2.
+- Approach: optional named `pull=<vector>` (aliases `pull_direction`, `direction`, `dir`),
+  default = neutral plane normal. The shim passes the pull to `DraftAngle::Add` and builds
+  the neutral `gp_Pln` from the plane normal; the tangent-chain walk uses the pull.
+- Geometry (checked against the oracle): OCCT turns each planar face about its hinge line
+  (face ∩ neutral plane) until its angle with the pull is the draft angle. For the box x
+  faces the hinge has direction (0, 1, −tan 20°), so sin φ = sin 15° / cos 20°; the volume by
+  section clipping (prismatoid, exact) is 154253.7462446984, OCP 8.0.1 gives
+  154253.74624469888 (3e-16).
+- Round faces: OCCT drafts a cylinder or cone only toward its axis and about a circle. Both
+  are checked before `Add`, each with its own message (axis off the pull; plane not
+  perpendicular to the pull → ellipse hinge, way out `plane(origin=<given origin>,
+  normal=<pull>)`, run by a check).
+- Planar faces: parallel to the neutral plane (no hinge, as before) and perpendicular to
+  the pull (cannot lean toward it) are separate errors now.
+- Errors at `pull=`: zero vector, pull parallel to the neutral plane (|cos| < 1e-6).
+- Rejected: a separate `draft_pull` builtin (one more name for the same operation); taking
+  the pull from the selector axis (`#Z`) (implicit, fails for a selection by name).
+- No GBNF change: named arguments are generic there.
 
 ## Result
-Filled when closing.
+- `draft(..., pull=<vector>)`: pull apart from the neutral plane; default unchanged.
+- Inclined box (pull Z, plane tilted 20°, 15°): 154253.7462446984 analytic, OCP oracle
+  equal to 3e-16; cadai within 1e-6 (checked).
+- Round faces, selected or added as tangent neighbours (corner fillets), with an inclined
+  plane or a pull off their axis: an error that names the face and gives a way out. The way
+  out for a selected cylinder is run by a check (frustum volume); for corner fillets,
+  "draft first, round after" builds a valid solid (manual run, no check).
+- Checks: `draft_pull.rs` (7), `draft_pull_chain.rs` (1, review).
+- Limit: a part with rounded vertical corners cannot be drafted about an inclined plane in
+  one step; OCCT has no non-circular hinge for round walls.
