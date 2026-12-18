@@ -1,7 +1,7 @@
 ---
 id: T088
 title: Fillet error names a narrow overhang ledge at the end of the edges
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -45,7 +45,30 @@ f = body.fillet(body.edges("#Y", min_z=27), 2)
   convexity, earlier-round contact) still pass (the gate covers them).
 
 ## Research
-Filled in phase 2.
+- Cause: at z = 26 the tang corner (16.61, ±6) lies 1.05 outside the shoulder rim
+  (r 16.61). The tang foot leaves 4 small faces that face down (area 2.21, at most 1.12 wide
+  along y = ±6). The R2 round of each side line must end on such a face and has no room.
+  R1 works, R2 fails; a shoulder r 18 (covers the corners) works, r 17 (0.7 ledge) fails.
+  build123d fails the same way.
+- Way out verified: round the tang alone, then `lower + tang` (cadai and build123d valid).
+- Oracle: build123d `make_hull` puts the tangent points about 0.03 off (volume 7e-6 low).
+  The oracle draws the outline from the exact tangent points. Then its turned body and tang
+  equal the analytic sphere cap + frustum (44472.177968) and 12 × hull area (10336.743772)
+  to 1e-11, and the rounded union is 54673.39368429736 (`measure.py`).
+- Approach: kernel query `end_ledges(shape, edges, max)`. At each end vertex of a selected
+  edge, take each face that holds the vertex but not the edge. Its width there = the
+  distance from the vertex to the face edges that do not touch the vertex
+  (`BRepExtrema_DistShapeShape`). Report it when it is below `max`.
+  Language: after the edges that fail alone are known (fillet only), find a ledge narrower
+  than the radius at their ends, and confirm that the failing edges work with 0.9 × the
+  width. Then name the ledge, its width, and the statements that made the failing edges;
+  hint: round them on that operand before the union, or widen the support.
+- Rejected: reuse the sliver check (2·area/perimeter = 0.33 here; that check also needs a
+  tenth of the size to fail, but R0.2 works here). Rejected: `narrow_gaps` (the ledge edges
+  all touch each other).
+- Edge cases: a ledge face that is the end face of a box edge (a plain box corner) is as wide
+  as the box face: no alarm. A selection whose failing edges have no narrow end face: the
+  old message.
 
 ## Result
 Filled when closing.
