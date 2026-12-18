@@ -951,3 +951,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings.
 - No spec change. Gate green, 25/25 evals; oracle pytest 16/16.
 - No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 T107 A round that ends against a conical wall works — done
+- Selection: T107 `ready`, priority 4 (T104 (5) the only other ready task). Gate green at start.
+- Oracle: `rim_before_hub.py` HUB=cone, build123d 67664.87645813804; scipy formula cross-check 6e-12.
+- test-fix f7bc225: the T103 check `round_ending_against_the_hub_wall_names_the_wall` asserted an error on the cone-hub input. T107 requires that input to give a valid solid, so the check is provably wrong for T107. New input: a sphere hub, centre (0, 0, 3), R sqrt(202) = 14.212670, cut to z 3..12. At z = 12 its radius is sqrt(202 − 81) = 11, so the end points (1.25, ±10.928746, 12) stay; the base gives the T103 diagnosis naming a sphere face. Same intent.
+- Checks 736f107: 1 test, red first for the expected reason (T103 diagnosis).
+- Built: cone branch in `material_side`. Two defects found by probes: an apex radius of ~1e-15 rejected by `BRepPrimAPI_MakeCone` (snapped to 0); UnifySameDomain throwing "Courbes non jointives" on shared cone faces in `boolean_shapes` (a throwing merge try now falls back like an invalid one). Result 67664.87634 (1.7e-9).
+- Review: no major; 1 minor (this test-fix proof in the journal) → done.
+- No spec change. Gate green, 25/25 evals.
+- No workflow change: no waste from the workflow this iteration.
