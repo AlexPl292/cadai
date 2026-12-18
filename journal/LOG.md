@@ -901,3 +901,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no major, 2 minor. Fixed: the shared-edge branch had no check → review check 75f2a71 (r = 3, two arcs joined by a 2-long line). Kept as limit (no reproducer): a failed re-probe of the rounded value gives the "no radius fits" text.
 - No spec change (error text only). Gate green, 25/25 evals.
 - No workflow change: the parallel commit was my slip; the skill already says to commit only after fmt and clippy exit 0.
+
+## 2026-12-18 T051 Speaker wall mount — triage of the first live run — done
+- Selection: T051 `ready`, priority 10, the only ready task. Gate green at start.
+- Result file: `bench/results/2026-12-18-1554.json` (2026-12-18); `2026-12-18.json` has no speaker row.
+- cadai row: turns 1, input 158201, output 1474 tokens, wall 48.6 s; valid true, volume false, bbox true, orientation true; per-file `error` null (6 files). Shell 81.08 / Full 333.89 cm³ pass; Skel 74.45 cm³ fails (ref 67.3).
+- build123d row: turns 1, input 249124, output 1865, wall 83.1 s; same flags; per-file `error` null; Skel 61.95 cm³ fails.
+- Classification: Skel volume = ambiguous prompt ("plate 3 mm and 4 posts Ø16", no post positions), both backends miss it in opposite directions. Engine evidence: the cadai agent's `frame` (from the row `source`) evaluates to 77364.6 mm³; the analytic slab + posts + bosses volume is 77364.55 mm³. Not an engine defect, not a missing feature.
+- New tasks: none. `prompt.md` and `reference.json` unchanged. The skeleton check stays red until the owner specifies the post layout.
+- No code change, so no checks, gate run or reviewer: the acceptance criteria are journal and backlog content only.
+- No workflow change: no waste from the workflow this iteration.
