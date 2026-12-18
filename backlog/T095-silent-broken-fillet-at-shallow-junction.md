@@ -1,7 +1,7 @@
 ---
 id: T095
 title: No silent broken solid from a fillet over a shallow boss junction
-status: ready
+status: in-progress
 priority: 2
 depends: []
 ---
@@ -54,7 +54,29 @@ full = body.fillet(body.edges(), 4)
   The existing fillet evals and tests stay green.
 
 ## Research
-Filled in phase 2. Leads from the dry run:
+Chosen check: the largest edge or vertex tolerance of the fillet output, relative to the
+radius. The broken outputs carry tolerances as large as the round itself:
+- reproducer 1: 3.87 for R4 (ratio 0.97); the full ModelMania model: 11.66 (ratio 2.9);
+  reproducer 2 (second statement): 5.6e8.
+- every fillet in the test suite and evals that BRepCheck accepts: ratio at most 0.045
+  (one case 0.089 for R2; next 0.0074); the good two-statement way: 0.0004–0.04.
+- threshold: tolerance > radius / 4 rejects the output (margin ×5.6 above the largest good
+  ratio, ×3.9 below the smallest broken one). The input tolerance must be measured before
+  the build: OCCT raises the tolerance of shared vertices and edges of the input too.
+- A rejected output takes the same path as one that fails BRepCheck (corner-fillet fallback,
+  then the edge diagnosis in cad-lang), so the existing hints apply.
+Rejected:
+- `BOPAlgo_ArgumentAnalyzer` (finds the self-intersections too) — a full self-interference
+  run on every fillet costs much more than a tolerance scan.
+- Volume vs STEP round-trip in the engine — file I/O on every fillet; used only as the test
+  oracle.
+- Mesh volume vs GK volume — mesh error (0.2%) is too close to the defect size in mild cases.
+Edge-length estimate for the criteria: lengths from the outline geometry, V_body from
+build123d (`crates/cad-lang/tests/oracle/shallow_junction_body.py`): 267245.6387396683 →
+estimate 264112.07 (radius 24.75); 266217.1856329403 → 263081.24 (radius 24). The
+two-statement way gives 264164 (0.02% off).
+
+Leads from the dry run:
 - Same-solid volume difference: in-memory `VolumePropertiesGK` 256000 vs STEP round-trip
   266173; face areas of analytic faces differ too (boss cylinder, R200 face), so pcurves and
   3D curves of the fillet output likely disagree. Candidate checks: a STEP-free rebuild
