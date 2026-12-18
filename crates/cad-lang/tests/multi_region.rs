@@ -154,6 +154,20 @@ fn union_of_profiles_that_do_not_touch_stays_an_error() {
     assert_mentions_all(&e, &["do not touch"]);
 }
 
+#[test]
+fn union_that_leaves_an_input_split_does_not_claim_no_touch() {
+    // The rect shares the edge x = 0 with the left region; the right region stays apart.
+    let e = err(&format!(
+        "{TWO}q = p + rect(5, 5, plane=plane([-5, 0, 0], Z))\n"
+    ));
+    assert_eq!(e.line, 2, "{e}");
+    assert_mentions_all(&e, &["2 separate regions"]);
+    assert!(
+        !e.to_string().to_lowercase().contains("do not touch"),
+        "the profiles touch, but the error says they do not: {e}"
+    );
+}
+
 /// `src` (line 2 after `TWO`) fails at column `col` with a message that names the
 /// operation, the region count and the way out.
 fn one_region_error(src: &str, col: usize, op: &str) {
