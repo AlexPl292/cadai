@@ -1,7 +1,7 @@
 ---
 id: T087
 title: Tangent contact made by an earlier fillet gets a fitting hint
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -66,7 +66,24 @@ result = rest.fillet(2)
   whose chains run into it, and the hint says: round those edges on the changed part
   (`cut`) before `cc`, then `cc`, then the other edges. No probe of the order (it needs
   a rebuild of the earlier statements).
+- Found while implementing: the slot rims also run into `cc` contacts (on the arch) but
+  work. Moving only the 4 failing R24 rims before `cc` fails too: the outline edges that
+  meet them at a corner then end on the new round. So the named set is: edges whose
+  chains reach a `cc` contact and fail alone, grown by selected edges sharing a corner.
 - Edge cases: a contact with no earlier round keeps the T074 message; a round input that
   has no name gets "the part that `cc` changes".
 
 ## Result
+- Built: `Ev` records each fillet/chamfer statement (with the name of its input) whose
+  tag is new on the part. A T074 tangent contact at an edge of such a round names it; the
+  message lists the edges to move (fail alone + corner neighbours, with tags) and the
+  hint orders them before the round on its input. A round inside the failing statement
+  gets a "split the statement" hint.
+- Reproducer: names `cc` and 14 arm-outline edges (exactly the set that works first);
+  slot rims stay after `cc`. Following it: valid, 58 faces, volume = build123d GK
+  35177.256746522144 within 1e-6.
+- Checks: 4a741c5 (2; 1 red first, the follow-the-hint one passes by design), review
+  checks 9a296f1 (2, both red first).
+- Limits: the order is not probed (it needs a rebuild of earlier statements); a round
+  whose statement also made a primitive is not recorded (its tag is ambiguous), so such
+  contacts keep the T074 hint; one probe fillet per edge that reaches a contact (≤ 200).

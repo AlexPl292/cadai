@@ -739,3 +739,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 2904ee5: 3 tests on a straight-arm reproducer; 2 failed first for the expected reason, the two-stage oracle check passes by design (build123d GK 40991.25609).
 - Review: 1 major, 5 minor. Fixed: hint example dropped the user's selection and hard-coded R2 (now "your selection minus the convex edges", real size); message embedded the kernel's "try a smaller radius" (removed); a doc comment was split. test-fix e97223e: the check used 1e-5 relative, the criterion says 1e-6 (both oracle values agree to 2e-7); committed before the feat, so that commit's tree had the T086 checks red, as the test commit. Not fixed, in Result as limits: convex stage not probed; no checks for the no-alarm edge cases; smooth edges in neither list.
 - No spec text change. Gate green, 25/25 evals.
+
+## 2026-12-18 T087 Contact made by an earlier fillet — done
+- Selection: T087 `ready`, priority 4 (only ready task). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Research: the failing edges of the yoke `rest` are the 14 arm outlines (the R24 rims fail alone at the ends of the `cc` faces; the others meet them at corners). The slot rims also reach `cc` contacts but work. Working order: outlines on `cut`, then `cc`, then rims (cadai and build123d agree; GK 35177.256746522144). Moving only the 4 failing rims first fails.
+- Built: `Ev` records fillet/chamfer statements; a contact at an edge of one names it, lists fail-alone edges + corner neighbours, and hints to round them on the round's input before it.
+- Checks 4a741c5: 2 tests; the error check failed first for the expected reason, the follow-the-hint check passes by design.
+- Review: 1 major, 1 minor, both confirmed. (1) A statement that makes a primitive and a round tags both: a real T074 tangency was blamed on the round → round recorded only when its tag is new on the part. (2) A round in the failing statement gave a hint ordering the statement against itself → "split the statement" hint. Review checks 9a296f1, both red first.
+- No spec text change. Gate green, 25/25 evals. No workflow change: no waste from the workflow this iteration.
