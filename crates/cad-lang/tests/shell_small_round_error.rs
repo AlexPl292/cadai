@@ -12,8 +12,11 @@ use cad_lang::{eval, LangError};
 
 const PI: f64 = std::f64::consts::PI;
 
-const SMOOTH_OPEN: &str = "b = extrude(rect(60, 40, center=true).fillet2d(4), 20)\n\
-                           result = b.shell(b.faces(\"<Y\"), 4)\n";
+/// A non-planar open face (the torus of a rounded cylinder top) that joins the side
+/// smoothly. T102 shells planar faces joined smoothly, so the failing input is a round one.
+const SMOOTH_OPEN: &str = "c = cylinder(10, 20)\n\
+                           d = c.fillet(c.edges(\">Z\"), 3)\n\
+                           result = d.shell(d.faces(type=\"torus\"), 1)\n";
 
 const PIN: &str = "b = extrude(rect(60, 40, center=true).fillet2d(5), 20)\n\
                    p = cylinder(2, 10).move(0, 0, 20)\n\
@@ -39,12 +42,9 @@ fn open_face_joined_smoothly_to_a_round_is_named() {
     let text = e.to_string();
     assert!(!text.contains("too large"), "no false cause: {text}");
     assert!(text.contains("smooth"), "names the smooth join: {text}");
-    assert!(text.contains("radius 4"), "names the round radius: {text}");
-    // One of the two rounds next to the open face (x = ±26..30, y = −20..−16).
-    assert!(
-        text.contains("-16") || text.contains("-17") || text.contains("-18"),
-        "names the round place: {text}"
-    );
+    // The kept face it joins: the side cylinder R10, z 0..17, centre of mass at z 8.5.
+    assert!(text.contains("radius 10"), "names the face radius: {text}");
+    assert!(text.contains("8.5"), "names the face place: {text}");
     assert!(
         e.hint.contains("cavity"),
         "hint gives the cavity cut: {}",
