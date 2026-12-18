@@ -504,3 +504,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor, confirmed. The empty `&` shared the `-` hint "make the right side smaller", which cannot help an intersection → own hint (message text only).
 - Slip: one Bash call started with a no-op `sed -i` on `/dev/null`; the deny rule blocked it. No file touched.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 24/24 evals. No workflow changes.
+
+## 2026-12-18 Plan T067–T068, T067 Surface area never hangs — done
+- Bench: `bench/results/2026-12-18.json` (first live publication) covers 6 of 15 tasks (stock … filleted_plate), cadai and build123d all pass, 1 turn each; `bench_failures` lists nothing. No `speaker-wall-mount` row → T051 stays blocked. No ModelMania publication yet.
+- Plan: no ready task. Dry run of ModelMania 2024 Phase 1 in `/tmp` (not committed). Plate, bosses, rib, holes, R2 fillets: 19959.9 mm³ without the rib round (official 155.58 g ≈ 19946.2 mm³). Two gaps: (1) the full round rib top (R = half width) fails, and the "fillet in groups" hint cannot help → T068 (prio 4); (2) after a 1.999 round, `cad eval` ran 10 min: `sample` showed all time in `face_area_precise` → T067 (prio 3).
+- Cause (T067): the outer Green integral halved its target per level, below the 1e-12 noise of the inner integral, so it split to depth 30. Fix: local relative target per piece, outer 1e-10 on non-analytic faces, per-face budget of 200000 rules (every rule charged). Same in `measure.py`.
+- Checks: kernel test on STEP fixture `blend_rib.step` (oracle `SurfaceProperties` eps-converged), language test (reproducer in 10 s), oracle pytest. All 3 failed first by timeout.
+- test-fix 3928a83, proof: the oracle pytest expected 6543.438949581821, measured on the STEP fixture; `measure.py` measures the part in memory. The STEP round trip moves the edges of a 0.002 wide sliver face (0.1016 → 0.0913 mm²) and its neighbours. On each shape the precise area and `SurfaceProperties` eps 1e-10 agree to 1e-11. In-memory eps 1e-9/1e-10/1e-11: 6543.449177025256 / 6543.449177011235 / 6543.4491769721. Tolerance unchanged.
+- Review: 2 major, 3 minor, all confirmed. No check reached the exhausted budget → test hook `area_with_budget` + red check a6b8594. The first rule of each piece and the inner rules were not charged, so the documented bound was wrong → every rule charged, bound comment corrected. Reproducer area now checked against the oracle (1e-6). Noise-floor risk on near-zero outer integrands → known limit in the task. Test-fix proof in the journal (this entry).
+- Numbers: reproducer > 10 min → 0.8 s; fixture area 6e-12 from the oracle; golden evals identical, 0.71 s before and after.
+- Slips: (1) the test commit went in with a clippy error: `clippy … | tail && git commit` (the pipe hid the exit code); fixed by amending the unpublished commit before anything else. (2) A temporary print test was appended with a heredoc `>>`, then restored from a copy (no trace in the tree).
+- Oracle pytest 16/16. Gate green, 24/24 evals.
+- Workflow: next-task phase 3 now says to run fmt/clippy without a pipe before the test commit (cause of slip 1).

@@ -1,7 +1,7 @@
 ---
 id: T067
 title: Surface area never hangs on fillet blend faces
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -39,5 +39,29 @@ result = rt.fillet(rt.edges(created_by=rib) - rt.edges(created_by=rt), 2)
 - `oracle/measure.py` gets the same budget, and `cd oracle && uv run pytest` stays green.
 
 ## Research
+- Diagnosis (oracle `measure.py` on the build123d copy, per face): one B-spline blend face
+  hit 200000 rules; its mirror twin converged in 2801. Deep pieces had
+  |K − G| ≈ 1.5e-12·|K| against a target 1e-12/2^depth: the outer integrand F(u, v) carries
+  the inner integral's 1e-12 noise, and the halving target falls below it, so the outer
+  integral splits to depth 30 (2^30 pieces, each with inner integrals).
+- Chosen: local relative stop per piece (|K − G| ≤ rel·∫|f| on the piece); inner 1e-12,
+  outer 1e-10 on non-analytic faces (1e-12 on u-free surfaces, where F has no noise); a
+  per-face budget of 200000 Gauss-Kronrod rules, every rule charged; when it runs out,
+  pieces keep their estimate. Same in `shim.cpp` and `measure.py`.
+- Rejected: only a depth cap (2^depth still explodes with nesting); a global priority
+  queue (QUADPACK QAG): more code, the same noise floor problem needs the same outer target.
+- Oracle: `BRepGProp.SurfaceProperties_s` with eps 1e-9/1e-10/1e-11 converges (8e-12) on
+  this part; it is independent of the Green's theorem code.
+- Edge case: the STEP round trip moves the edges of a 0.002 wide sliver face; the STEP
+  fixture and the in-memory part differ by 1.56e-6 in area, so each check uses the oracle
+  value of its own shape.
 
 ## Result
+- Built: bounded area integration (see Research) in `crates/cad-kernel/cpp/shim.cpp` and
+  `oracle/measure.py`; test hook `OcctShape::area_with_budget` (FFI `area_with_budget`).
+- Numbers: reproducer `cad eval` from > 10 min to 0.8 s (debug). STEP fixture area
+  6543.438949542 vs oracle 6543.438949582 (6e-12). Budget 0 and 1000 stay within 1e-3.
+  Golden evals: identical printed values, 0.71 s before and after.
+- Known limit: the local relative target can still split to the budget where the outer
+  integrand is near zero but its noise comes from a larger inner integral (review finding,
+  not reproduced). The budget bounds the cost; precision there is the budget's estimate.
