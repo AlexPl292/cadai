@@ -55,6 +55,7 @@
 #include <gp_Pln.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <ChFi3d.hxx>
 #include <BRepFilletAPI_MakeFillet2d.hxx>
 #include <BRepTools_History.hxx>
 #include <ShapeBuild_ReShape.hxx>
@@ -1137,6 +1138,66 @@ rust::Vec<double> tangent_contacts(const Shape &s) {
         for (std::size_t b = a + 1; b < faces.size() && !found; ++b) {
           found = !faces[a].IsSame(faces[b]) && root(a) != root(b) &&
                   normals[a].Angle(normals[b]) <= 1e-3;
+        }
+      }
+      if (found) {
+        const gp_Pnt p = BRep_Tool::Pnt(vertex);
+        for (const double v : {p.X(), p.Y(), p.Z()}) {
+          out.push_back(v);
+        }
+      }
+    }
+    return out;
+  });
+}
+
+rust::Vec<double> tangent_junctions(const Shape &s) {
+  return guarded([&] {
+    TopTools_IndexedDataMapOfShapeListOfShape edges_of_vertex;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_EDGE,
+                                        edges_of_vertex);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    // Edges at the vertex within 10 degrees of one line: one continues the other, or
+    // both leave the same way (the plate top edge and the plate/boss arc beside it).
+    const double min_cos = std::cos(10.0 * M_PI / 180.0);
+    rust::Vec<double> out;
+    for (int i = 1; i <= edges_of_vertex.Extent(); ++i) {
+      const TopoDS_Vertex vertex = TopoDS::Vertex(edges_of_vertex.FindKey(i));
+      // Direction of each convex or concave edge at the vertex.
+      std::vector<gp_Dir> convex;
+      std::vector<gp_Dir> concave;
+      for (const TopoDS_Shape &e : edges_of_vertex(i)) {
+        const TopoDS_Edge edge = TopoDS::Edge(e);
+        const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
+        if (fs == nullptr || fs->Extent() != 2 || BRep_Tool::Degenerated(edge)) {
+          continue;
+        }
+        try {
+          const ChFiDS_TypeOfConcavity type = ChFi3d::DefineConnectType(
+              edge, TopoDS::Face(fs->First()), TopoDS::Face(fs->Last()), 1e-6,
+              Standard_True);
+          if (type != ChFiDS_Convex && type != ChFiDS_Concave) {
+            continue;
+          }
+          BRepAdaptor_Curve curve(edge);
+          const double t = BRep_Tool::Parameter(vertex, edge);
+          gp_Pnt p;
+          gp_Vec d;
+          curve.D1(t, p, d);
+          if (d.Magnitude() <= 1e-12) {
+            continue;
+          }
+          (type == ChFiDS_Convex ? convex : concave).push_back(gp_Dir(d));
+        } catch (const Standard_Failure &) {
+          // No type or no direction for this edge: not a candidate.
+        }
+      }
+      bool found = false;
+      for (const gp_Dir &a : convex) {
+        for (const gp_Dir &b : concave) {
+          found = found || std::abs(a.Dot(b)) >= min_cos;
         }
       }
       if (found) {

@@ -307,6 +307,11 @@ pub trait Kernel {
     /// run through such a point.
     fn tangent_contacts(&self, shape: &Self::Shape) -> Result<Vec<[f64; 3]>, KernelError>;
 
+    /// Vertices where a convex edge continues a concave edge (their directions at the vertex
+    /// are within 10°): a plate side tangent or nearly tangent to a boss wall. A fillet
+    /// cannot run from convex to concave.
+    fn tangent_junctions(&self, shape: &Self::Shape) -> Result<Vec<[f64; 3]>, KernelError>;
+
     /// Faces that share an edge with the face `face` (index into [`Kernel::faces`]), as
     /// sorted indices into [`Kernel::faces`], without `face` itself.
     fn face_neighbours(&self, shape: &Self::Shape, face: usize) -> Result<Vec<usize>, KernelError>;
@@ -884,6 +889,12 @@ impl Kernel for OcctKernel {
     fn tangent_contacts(&self, shape: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
         let raw = ffi::bridge::tangent_contacts(shape.inner())
             .map_err(|e| occt_err("tangent_contacts".into(), e, ""))?;
+        Ok(raw.as_chunks::<3>().0.to_vec())
+    }
+
+    fn tangent_junctions(&self, shape: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
+        let raw = ffi::bridge::tangent_junctions(shape.inner())
+            .map_err(|e| occt_err("tangent_junctions".into(), e, ""))?;
         Ok(raw.as_chunks::<3>().0.to_vec())
     }
 

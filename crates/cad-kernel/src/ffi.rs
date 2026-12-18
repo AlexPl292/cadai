@@ -131,6 +131,9 @@ pub(crate) mod bridge {
         /// Vertices where two faces touch with the same normal without a smooth edge
         /// between them there: [x, y, z] per vertex.
         fn tangent_contacts(s: &Shape) -> Result<Vec<f64>>;
+        /// Vertices where a convex edge continues a concave edge (directions within 10°):
+        /// [x, y, z] per vertex.
+        fn tangent_junctions(s: &Shape) -> Result<Vec<f64>>;
         /// Sorted indices into the `sub_shapes` face list of the faces that share an edge
         /// with the face at `index`, without that face.
         fn face_neighbours(s: &Shape, index: usize) -> Result<Vec<usize>>;

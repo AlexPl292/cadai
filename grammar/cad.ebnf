@@ -90,6 +90,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      every size, so the error names the contact point and says to move the boss off by 0.001.
      A cut wall just past the tangent line of a profile fillet leaves a sliver face where a
      fillet fails at every size; the error names it: move the wall off the line or clearly past it.
+     An arm whose side is tangent to a boss wall (hull of the boss circle) makes a
+     tangent junction where its top edge fillet fails at every size; make the arm narrower
+     there by 1% of the boss radius, at least 0.1.
    Planes (local y = normal × x_dir, as build123d):
      XY (x +X, normal +Z)   XZ (x +X, normal -Y, local y = +Z)   YZ (x +Y, normal +X, local y = +Z)
      offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal

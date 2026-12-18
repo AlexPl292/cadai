@@ -70,6 +70,12 @@ rust::Vec<std::uint8_t> edge_joins(const Shape &s);
 // fades to zero there. [x, y, z] per vertex.
 rust::Vec<double> tangent_contacts(const Shape &s);
 
+// Vertices where a convex and a concave edge end along one line (directions within
+// 10 degrees): a plate side tangent or nearly tangent to a boss wall, so the plate
+// top edge runs on into the plate/boss edge. A fillet cannot change from convex to
+// concave. [x, y, z] per vertex.
+rust::Vec<double> tangent_junctions(const Shape &s);
+
 // Sorted indices (into the sub_shapes face list) of the faces that share an
 // edge with the face at `index`, without that face.
 rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index);
