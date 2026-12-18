@@ -691,7 +691,7 @@ fn row_passed(row: &Value) -> bool {
 }
 
 /// Grams per mm³ from the manifest material density in kg/m³ (1 kg/m³ = 1e-6 g/mm³).
-fn mass_per_mm3(row: &Value) -> Result<f64, String> {
+pub fn mass_per_mm3(row: &Value) -> Result<f64, String> {
     if row["units"]["length"] != "mm" {
         return Err(format!(
             "expected length unit mm, got {}",
