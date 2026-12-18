@@ -104,3 +104,43 @@ fn following_the_hint_works() {
         m.volume
     );
 }
+
+/// Review check: a statement that makes a feature and rounds other edges tags both with its
+/// name. A contact of that feature (the T074 tube touching the top face) is not the end of
+/// the round, so the T074 advice stays (the base commit gave it for these inputs).
+#[test]
+fn feature_made_with_a_round_keeps_the_move_hint() {
+    let e = err("c = 30\n\
+         yc = sqrt(60 * 60 - c * c)\n\
+         tx = c * 40 / 60\n\
+         ty = yc * 20 / 60\n\
+         outline = polyline([[tx, ty], arc([c + 20, 0], [tx, -ty]), arc([0, -(yc - 40)], [-tx, -ty]), arc([-c - 20, 0], [-tx, ty]), arc([0, yc - 40], [tx, ty])])\n\
+         body = extrude(outline, 30)\n\
+         joined = (body + cylinder(13, 40).rotate(-90, X).move(0, -20, 17)).edges(\"<Z\").fillet(1)\n\
+         f = (joined.edges(created_by=joined) & joined.edges(created_by=body) & joined.edges(min_z=5)).fillet(3)\n");
+    assert!(
+        e.message.contains("tangent contact"),
+        "names the contact: {e}"
+    );
+    assert!(
+        e.hint.contains("`.move(0, 0, -0.001)`"),
+        "keeps the move hint: {e}"
+    );
+}
+
+/// Review check: when the earlier round is in the failing statement itself, the hint does
+/// not order the edges before or after that same statement.
+#[test]
+fn round_in_the_same_statement_is_not_ordered_against_itself() {
+    let e = err(&format!(
+        "{YOKE}result = (cut.edges(created_by=hub) - cut.edges(\">Z\") - cut.edges(\"|Z\") - cut.edges(created_by=cut)).fillet(2).edges(\"%ELLIPSE\", created_by=arms, min_z=41).fillet(2)\n"
+    ));
+    assert!(
+        e.message.contains("tangent contact"),
+        "names the contact: {e}"
+    );
+    assert!(
+        !e.hint.contains("before `result`") && !e.hint.contains("then `result`"),
+        "does not order `result` against itself: {e}"
+    );
+}
