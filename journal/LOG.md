@@ -970,3 +970,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no major; 1 minor confirmed (a missing `,` between list items on two lines reads as an index; the hint says add `]`). Auto mode blocked the review check (append to `tests/indexing.rs` after the test commit), so the fix moved to T108 (prio 6) instead of being done without a red check.
 - Gate green, 25/25 evals.
 - No workflow change: the block came from the session's permission rules, not the workflow.
+
+## 2026-12-18 T108 A missing comma between list items names the comma — done
+- Selection: T108 `ready`, priority 6, the only ready task. Gate green at start. New bench file `2026-12-18-2023.json` exists; no blocked task waits on it.
+- Research: an index `[` at the start of a line inside brackets is a parse error (no valid program needs it); a `,` inside an index gets the same "add a `,`" hint. GBNF bracket form now allows only spaces before an index.
+- Checks 77b152a: 4 Rust tests (`tests/missing_comma.rs`), 1 GBNF pytest. All red first for the expected reason. The first GBNF case (two-item index) passed on the base: the GBNF already rejected it; replaced with the one-item case, which then failed.
+- Review: no major, 1 minor confirmed (same-line one-number index `[[0, 0] [1], ...]` still reads as an index) → T109 (prio 7).
+- Reviewer saw a `getcwd` flake in `cad-cli` skills test while my gate ran in parallel; my gate run was green.
+- No new expected values (error checks only). Gate green, 25/25 evals; GBNF pytest 22/22.
+- No workflow change: the skill's "a check that passes on the stub tests nothing" rule caught the weak GBNF check.

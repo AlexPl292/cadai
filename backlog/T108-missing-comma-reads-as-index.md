@@ -1,7 +1,7 @@
 ---
 id: T108
 title: A missing comma between list items names the comma, not the index
-status: in-progress
+status: done
 priority: 6
 depends: [T104]
 ---
@@ -25,5 +25,20 @@ change to `crates/cad-lang/tests/indexing.rs` after the test commit.
 - Existing T104 checks stay green.
 
 ## Research
+- Chosen: inside brackets, an index `[` must be on the same line as the token before it.
+  A `[` at the start of a line after a value is a parse error at that `[`, with the hint
+  "add a `,` after the item before it". No valid program needs an index on a new line.
+- A `,` inside an index (`[[0, 0] [10, 0]]`) gets its own error: an index takes one
+  number; hint: add a `,` before that `[`, or `p[1][0]` to index twice.
+- GBNF: bracket form `bws index` → `ws index` (spaces and tabs only), so both sides agree.
+- Rejected: forbid indexing a list literal (`[3, 5][k]` is valid and useful); a hint only
+  at the consumer (`polygon`) error (the wrong value travels far before it).
+- Edge case not covered: a one-number index on the same line (`[[0, 0] [1], ...]`) → T109.
 
 ## Result
+- Built: two parse errors in `parser.rs` postfix loop (new-line index; `,` in an index).
+  GBNF bracket form needs `ws` before an index; EBNF spec line.
+- Checks: 4 tests in `crates/cad-lang/tests/missing_comma.rs`, 1 GBNF pytest (one-item
+  case; the two-item case was already rejected by the GBNF, so it tested nothing).
+- Review: no major; 1 minor (same-line one-number index) → T109.
+- Known limit: T109.
