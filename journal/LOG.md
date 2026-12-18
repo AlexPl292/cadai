@@ -565,4 +565,5 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks: 4 language tests + 1 unit test, all red first (analytic volumes). My hand-rounded sanity constant 10736.03 was wrong (exact 10735.997); fixed before the test commit, task text too.
 - Review: 1 major (stacked coaxial cylinders split into 3 faces: regression), confirmed → red check 1e6ccd8, fixed (a shared face with its own seam merges as before). 2 minor: per-boolean cost (known limit in the task), message checked on the constant only (kept).
 - test-fix c162674, proof: the review check also asserted 3 faces at 180°; the base shim (6f40bd2, rebuilt) gives 6 faces there too, so it is a pre-existing limit, not the regression. Angles now 0/90/270; tolerance and expected values unchanged.
-- Gate green, 25/25 evals. No workflow changes: the extra cost came from my own over-strict check, not a missing rule.
+- Gate green, 25/25 evals.
+- Workflow: next-task phase 6 now says to measure a regression check's inputs on the base commit first and assert only what the base did (cause of the test-fix).
