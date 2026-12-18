@@ -1,7 +1,7 @@
 ---
 id: T079
 title: Draft the side walls of a fused part
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -36,7 +36,25 @@ The workaround (draft plate and lug apart, then fuse) is not obvious to an agent
 - No regression: every existing draft check stays green.
 
 ## Research
-Filled in phase 2.
+- Reproduced in plain OCP (probe outside the repo): `MakeFillet2d` face → prism, fuse with the
+  lug, `UnifySameDomain` as cadai does, then `BRepOffsetAPI_DraftAngle` on the side planes
+  (the corner cylinders follow by tangency). `IsDone`, volume 17008.370780983, but
+  `BRepCheck_Analyzer` fails. Without the merge the draft is not done at all.
+- The invalid items: one edge, the tangent line between the drafted side plane y = 30 and
+  the drafted corner (now a cone) at (52, 30.2, 2.5), its two faces and the shell. The edge
+  has tolerance 1e-7, but its curve and pcurves disagree by more (not same-parameter).
+- `BRepLib::SameParameter(result, 1e-7, forced)` on the draft result makes it valid; max
+  tolerance 9.5e-7, volume unchanged. `ShapeFix_Shape` also works. Fixing the input (copy,
+  `ShapeFix_Shape`, `BRepTools::Clean`, `SameParameter`, unused pcurves) does not help.
+- build123d's `RectangleRounded` part and cadai's STEP export draft valid: other edge
+  parametrizations, so the tangent edge comes out in tolerance by chance.
+- Chosen: when the draft result is invalid, run `BRepLib::SameParameter` on it (in place, so
+  the draft history and tags stay) and accept it only if it is valid and its largest
+  tolerance stays ≤ 1e-5. Otherwise the old error.
+- Rejected: `ShapeFix_Shape` on the result (can rebuild faces, which breaks the tag history);
+  drafting before the fuse (changes the user's model, not the engine).
+- Phase-2 outline value (convex outline, so the drafted section at depth s below the hinge
+  has area A + P·s + π·s², Steiner): A = 1800 − 2(64 − 16π) + 112.5π, P = 118 + 23π.
 
 ## Result
 Filled when closing.
