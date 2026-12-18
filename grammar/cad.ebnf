@@ -167,6 +167,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      pocket(part, profile, [depth], through=false, symmetric=false)  [cut_extrude]
        part - extrude against the plane normal (into the material under a top-face sketch);
        through=true cuts through the whole part; give a depth or through=true, not both.
+     symmetric=true [midplane] (extrude, pad, pocket): the distance is the total,
+       half on each side: extrude(rect(10, 10), 30, symmetric=true) spans z = -15..15. No both=
+       (build123d both=True means the distance on each side); write 2 × that distance.
    Revolve (the new solid and its faces get the statement name as tag):
      revolve(profile, angle=360, axis=Z, origin=[0, 0, 0])  [lathe]   turn about the axis
        (global vectors; right-hand rule; 0 < |angle| <= 360). The axis must lie in the

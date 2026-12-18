@@ -289,11 +289,7 @@ const EDGES: Param = p(&["edges", "edge", "selection"], Kind::Edges, REQ);
 const PLANE: Param = p(&["plane", "on", "workplane"], Kind::Plane, Default::Xy);
 const PROFILE: Param = p(&["profile", "sketch", "face"], Kind::Profile, REQ);
 const DISTANCE: Param = p(&["distance", "d", "amount", "height", "h"], Kind::Num, REQ);
-const SYMMETRIC: Param = p(
-    &["symmetric", "both", "midplane"],
-    Kind::Bool,
-    Default::Bool(false),
-);
+const SYMMETRIC: Param = p(&["symmetric", "midplane"], Kind::Bool, Default::Bool(false));
 // Angle, axis direction and axis point of `revolve`, `revolution` and `groove`.
 const REV_ANGLE: Param = p(
     &["angle", "deg", "degrees", "revolution_arc"],
@@ -1823,6 +1819,20 @@ impl<K: Kernel> Ev<'_, K> {
                         .iter()
                         .position(|p| p.names.contains(&lower.as_str()))
                     else {
+                        if lower == "both" && b.params.iter().any(|p| p.names == SYMMETRIC.names) {
+                            return Err(err(
+                                a.pos,
+                                format!(
+                                    "`{fname}` has no argument `{kw}`: cadai has no `both=`. \
+                                     `symmetric=true` takes the total distance, half on each \
+                                     side (build123d `both=True` puts the distance on each side)."
+                                ),
+                                format!(
+                                    "Write `symmetric=true` with 2 × the per-side distance, e.g. \
+                                     10 on each side → `{fname}(..., 20, symmetric=true)`."
+                                ),
+                            ));
+                        }
                         let all = b.params.iter().flat_map(|p| p.names.iter().copied());
                         let hint = match suggest(kw, all) {
                             Some(s) => format!("Did you mean `{s}`? {}", usage()),
