@@ -1,7 +1,7 @@
 //! T081 acceptance checks: the errors name the way out for round walls.
 //! (1) `"#Z"` drops cylinder walls along Z; the hint names `type="cylinder"`.
-//! (2) `full_round` of a rib top that ends at a round boss names the order: round the rib
-//!     before the boss is added.
+//! (2) `full_round` of a rib top that ends at a conical boss names the order: round the rib
+//!     before the boss is added. (A cylindrical boss is a valid round end.)
 //! No expected geometric values: the checks assert error text only.
 
 use cad_kernel::OcctKernel;
@@ -16,7 +16,7 @@ fn err(src: &str) -> LangError {
 
 const RIB_AT_BOSS: &str = "plate = box(40, 20, 5)\n\
                            rib = translate(box(25, 4, 10), 5, 8, 5)\n\
-                           boss = translate(cylinder(6, 20), 30, 10, 0)\n\
+                           boss = translate(cone(6, 4, 20), 30, 10, 0)\n\
                            part = plate + rib + boss\n\
                            result = part.faces(\"+Z\", created_by=rib).full_round()\n";
 
