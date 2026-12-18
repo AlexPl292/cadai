@@ -1275,20 +1275,21 @@ impl<K: Kernel> Ev<'_, K> {
                     BinOp::Add => (
                         ProfileOp::Union,
                         "union",
-                        "The profiles of a union must overlap or share an edge. Check the \
+                        "The profiles of a union must overlap or share an edge, and a profile \
+                         of several regions must be joined at every region. Check the \
                          positions against the sizes, or make two separate features.",
                     ),
                     BinOp::Sub => (
                         ProfileOp::Difference,
                         "difference",
-                        "A cut must leave one region with an area. Cut less, or cut each \
-                         piece out of its own profile.",
+                        "A cut must leave some area. Check the positions against the sizes; \
+                         the result may have several separate regions.",
                     ),
                     _ => (
                         ProfileOp::Intersection,
                         "intersection",
                         "An intersection keeps the area both profiles cover. Make them \
-                         overlap in one region.",
+                         overlap.",
                     ),
                 };
                 self.k
@@ -2460,7 +2461,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             Op::Hull => self.hull(a),
             Op::Fillet2d => {
-                let (face, pl) = a.profile(0)?;
+                let (face, pl) = self.one_region(a, 0)?;
                 let r = a.num(1)?;
                 if !(r.is_finite() && r > 0.0) {
                     return Err(err(
@@ -2545,7 +2546,7 @@ impl<K: Kernel> Ev<'_, K> {
                     })
             }
             Op::Offset2d | Op::Inset => {
-                let (face, pl) = a.profile(0)?;
+                let (face, pl) = self.one_region(a, 0)?;
                 let given = a.num(1)?;
                 if !given.is_finite() || given == 0.0 {
                     return Err(err(
@@ -2715,7 +2716,7 @@ impl<K: Kernel> Ev<'_, K> {
                 } else {
                     (Some(a.shape(0)?), 1)
                 };
-                let (face, _) = a.profile(i)?;
+                let (face, _) = self.one_region(a, i)?;
                 let (angle, axis, origin) = (a.num(i + 1)?, a.vec3(i + 2)?, a.vec3(i + 3)?);
                 let tool = k
                     .revolve(&face, origin, axis, angle)
@@ -3435,7 +3436,7 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             (Some(a.shape(0)?), 1)
         };
-        let (face, pl) = a.profile(i)?;
+        let (face, pl) = self.one_region(a, i)?;
         let path = a.path3(i + 1)?;
         let (t0, _) = path3::tangents(path.start, &path.segs[0]);
         if path3::dot(t0, pl.normal).abs() < 1e-3 {
@@ -3556,6 +3557,7 @@ impl<K: Kernel> Ev<'_, K> {
             ));
         }
         for (face, _, pos) in &secs {
+            self.check_one_region(face, fname, *pos)?;
             let holes = k
                 .profile_holes(face)
                 .map_err(|e| kernel_err(*pos, &what, e))?;
@@ -3796,6 +3798,7 @@ impl<K: Kernel> Ev<'_, K> {
         for (v, pos) in &items {
             match v {
                 Value::Profile(face, pl) => {
+                    self.check_one_region(face, fname, *pos)?;
                     let what = format!("`{fname}`");
                     let edges = k.edges(face).map_err(|e| kernel_err(*pos, &what, e))?;
                     let circle = match edges.as_slice() {
@@ -3908,6 +3911,38 @@ impl<K: Kernel> Ev<'_, K> {
                 hint,
             )
         })
+    }
+
+    /// Parameter `i` as a profile of one region, for operations that cannot take several.
+    fn one_region(&self, a: &Args<K::Shape>, i: usize) -> Result<(Rc<K::Shape>, Plane), LangError> {
+        let (face, pl) = a.profile(i)?;
+        self.check_one_region(&face, a.b.names[0], a.call)?;
+        Ok((face, pl))
+    }
+
+    /// An error at `pos` when `profile` has several separate regions (one face each).
+    fn check_one_region(&self, profile: &K::Shape, fname: &str, pos: Pos) -> Result<(), LangError> {
+        let n = self
+            .k
+            .faces(profile)
+            .map_err(|e| kernel_err(pos, &format!("`{fname}`"), e))?
+            .len();
+        if n <= 1 {
+            return Ok(());
+        }
+        Err(err(
+            pos,
+            format!(
+                "`{fname}` takes a profile of one region; this profile has {n} separate regions \
+                 (a profile `-` or `&` split it)."
+            ),
+            format!(
+                "Split the profile and use `{fname}` on each region: draw each region as its \
+                 own profile (e.g. cut the other regions away), or apply `{fname}` before the \
+                 cut that splits the profile. `extrude`, `pad` and `pocket` take several \
+                 regions."
+            ),
+        ))
     }
 
     /// Solid of `face` swept from `span.0` to `span.1` along the plane normal, tagged with

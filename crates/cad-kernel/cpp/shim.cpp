@@ -13,6 +13,9 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <Message.hxx>
@@ -1528,6 +1531,39 @@ std::vector<TopoDS_Vertex> corners_of(const TopoDS_Face &face) {
   return out;
 }
 
+// The regions of a profile: its face, or the faces of a compound of planar faces
+// (a profile of several separate regions).
+std::vector<TopoDS_Face> profile_regions(const Shape &profile) {
+  if (!profile.shape.IsNull() && profile.shape.ShapeType() == TopAbs_COMPOUND) {
+    std::vector<TopoDS_Face> out;
+    for (TopoDS_Iterator it(profile.shape); it.More(); it.Next()) {
+      if (it.Value().ShapeType() != TopAbs_FACE) {
+        throw UserError("the shape is not a profile (planar faces).");
+      }
+      out.push_back(planar_face(Shape{it.Value(), TagMap()}));
+    }
+    if (out.empty()) {
+      throw UserError("the profile has no region.");
+    }
+    return out;
+  }
+  return {planar_face(profile)};
+}
+
+// One face, or a compound of the faces when there are several.
+TopoDS_Shape regions_shape(const std::vector<TopoDS_Face> &faces) {
+  if (faces.size() == 1) {
+    return faces[0];
+  }
+  BRep_Builder builder;
+  TopoDS_Compound c;
+  builder.MakeCompound(c);
+  for (const TopoDS_Face &f : faces) {
+    builder.Add(c, f);
+  }
+  return c;
+}
+
 std::string point_text(const gp_Pnt &p) {
   std::ostringstream s;
   auto num = [](double x) { return std::abs(x) < 5e-10 ? 0.0 : x; };
@@ -1539,12 +1575,20 @@ std::string point_text(const gp_Pnt &p) {
 std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
                                        std::uint8_t op) {
   return guarded([&]() -> std::unique_ptr<Shape> {
-    const TopoDS_Face fa = planar_face(a);
-    TopoDS_Face fb = planar_face(b);
-    // Faces with opposite normals do not merge; turn `b` to the normal of `a`.
-    if (face_normal(fb).Dot(face_normal(fa)) < 0) {
-      fb.Reverse();
+    std::vector<TopoDS_Face> ra = profile_regions(a);
+    std::vector<TopoDS_Face> rb = profile_regions(b);
+    const gp_Dir na = face_normal(ra[0]);
+    // Faces with opposite normals do not merge; turn every region to the normal of the
+    // first region of `a`.
+    for (std::vector<TopoDS_Face> *regions : {&ra, &rb}) {
+      for (TopoDS_Face &f : *regions) {
+        if (face_normal(f).Dot(na) < 0) {
+          f.Reverse();
+        }
+      }
     }
+    const TopoDS_Shape fa = regions_shape(ra);
+    const TopoDS_Shape fb = regions_shape(rb);
     TopoDS_Shape raw;
     if (op == 0) {
       BRepAlgoAPI_Fuse mk(fa, fb);
@@ -1586,20 +1630,28 @@ std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
                               : "the result has no area: the profiles do not "
                                 "overlap.");
     }
-    if (faces.size() > 1) {
+    if (op == 0 && faces.size() > 1) {
       const std::string n = std::to_string(faces.size());
-      throw UserError(
-          op == 0 ? "the profiles do not touch: the union gives " + n +
-                        " separate regions (pieces that meet only at a point "
-                        "count as separate). A profile must be one region."
-                  : "the result splits into " + n +
-                        " separate regions. A profile must be one region.");
+      const std::size_t split = std::max(ra.size(), rb.size());
+      if (split > 1) {
+        throw UserError(
+            "the union gives " + n + " separate regions: the " +
+            (ra.size() > 1 ? "left" : "right") + " profile already has " +
+            std::to_string(split) +
+            " separate regions, and the union does not join them all. A "
+            "union must be one region. Add to the profile before the cut "
+            "that splits it, or make the other profile touch every region.");
+      }
+      throw UserError("the profiles do not touch: the union gives " + n +
+                      " separate regions (pieces that meet only at a point "
+                      "count as separate). A union must be one region.");
     }
-    TopoDS_Face out = faces[0];
-    if (face_normal(out).Dot(face_normal(fa)) < 0) {
-      out.Reverse();
+    for (TopoDS_Face &f : faces) {
+      if (face_normal(f).Dot(na) < 0) {
+        f.Reverse();
+      }
     }
-    return std::make_unique<Shape>(Shape{out, TagMap()});
+    return std::make_unique<Shape>(Shape{regions_shape(faces), TagMap()});
   });
 }
 
@@ -1698,24 +1750,25 @@ std::unique_ptr<Shape> fillet_profile(const Shape &profile, double radius,
 std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
                                double dz) {
   return guarded([&] {
-    if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
+    const bool region_kind =
+        !profile.shape.IsNull() &&
+        (profile.shape.ShapeType() == TopAbs_FACE ||
+         profile.shape.ShapeType() == TopAbs_COMPOUND);
+    if (!region_kind) {
       throw UserError("the shape is not a profile (a planar face); extrude "
                       "takes a profile such as rect, circle or polygon.");
     }
-    const TopoDS_Face &face = TopoDS::Face(profile.shape);
-    BRepAdaptor_Surface surf(face);
-    if (surf.GetType() != GeomAbs_Plane) {
-      throw UserError("the profile is not planar; extrude takes a planar "
-                      "profile.");
-    }
+    const std::vector<TopoDS_Face> regions = profile_regions(profile);
     const gp_Vec v(dx, dy, dz);
-    const gp_Dir n = surf.Plane().Axis().Direction();
-    if (std::abs(v.Normalized().Dot(gp_Vec(n))) <= 1e-9) {
-      throw UserError("the extrude direction lies in the profile plane, so "
-                      "the result has no volume. Extrude along the plane "
-                      "normal.");
+    for (const TopoDS_Face &face : regions) {
+      const gp_Dir n = BRepAdaptor_Surface(face).Plane().Axis().Direction();
+      if (std::abs(v.Normalized().Dot(gp_Vec(n))) <= 1e-9) {
+        throw UserError("the extrude direction lies in the profile plane, so "
+                        "the result has no volume. Extrude along the plane "
+                        "normal.");
+      }
     }
-    BRepPrimAPI_MakePrism mk(face, v);
+    BRepPrimAPI_MakePrism mk(regions_shape(regions), v);
     return build(mk, "BRepPrimAPI_MakePrism");
   });
 }

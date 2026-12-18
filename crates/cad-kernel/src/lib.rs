@@ -361,9 +361,11 @@ pub trait Kernel {
         round: bool,
     ) -> Result<Self::Shape, KernelError>;
 
-    /// Union, difference or intersection of two planar faces on one plane, merged into one
-    /// face (holes allowed) with the normal of `a`. A result with no area, or with several
-    /// separate regions, is an error.
+    /// Union, difference or intersection of two profiles on one plane (each a planar face or
+    /// a compound of planar faces, one per region), with the normal of `a`. The result is one
+    /// face (holes allowed), or for a difference or intersection that leaves several separate
+    /// regions a compound of one face per region. A result with no area, or a union of
+    /// several separate regions, is an error.
     fn profile_boolean(
         &self,
         a: &Self::Shape,
@@ -385,7 +387,8 @@ pub trait Kernel {
         corners: &[usize],
     ) -> Result<Self::Shape, KernelError>;
 
-    /// Solid swept by the planar face `profile` along `vector`.
+    /// Solid swept by the planar face `profile` along `vector`. A compound of planar faces (a
+    /// profile of several regions) gives a compound of one solid per region.
     fn extrude(&self, profile: &Self::Shape, vector: [f64; 3]) -> Result<Self::Shape, KernelError>;
 
     /// Solid swept by the planar face `profile` turning `angle_deg` degrees (right-hand rule)
