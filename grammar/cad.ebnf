@@ -43,6 +43,15 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      mirror(shape, plane, keep=false)                    [mirrored]   mirror image about a plane
        value (YZ, XZ, XY, plane(origin=[10, 0, 0], normal=X), part.face(">X")); keep=true
        returns shape + its image as one part (same union rule as +): half.mirror(YZ, keep=true)
+     move, rotate and mirror also take a profile and return a profile on the moved plane
+       (origin, normal and x direction transformed; holes kept). Draw once, use twice:
+       win = rect(30, 20).fillet2d(5); part.pocket(win.move(0, 0, 20), 5) pockets from the top
+       (z = 20); profile.mirror(XY) flips the normal to -Z (pocket from the bottom);
+       profile.rotate(90, X) turns an XY profile onto the plane y = 0 with normal -Y;
+       profile.move(0, 0, 5) is on XY.offset(5). Plane coordinates (at= of fillet2d) move
+       with the profile: after a mirror the x axis is mirrored too. profile.mirror(plane, keep=true) is the 2D
+       union of the profile and its image: the mirror plane must be perpendicular to the
+       profile plane (YZ for a profile on XY) and the two must touch.
    Patterns (copies of a feature; the original is copy 0; faces keep their created_by tags):
      pattern_linear(shape, direction, count, spacing)    [linear_pattern]
        copy i moved by i * spacing along the unit direction (negative spacing: the other way)

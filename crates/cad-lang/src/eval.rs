@@ -1910,20 +1910,42 @@ impl<K: Kernel> Ev<'_, K> {
                     .and_then(|s| centered(s, [0.0; 3], false)),
             ),
             Op::Move => {
-                let s = a.shape(0)?;
                 let offset = a.num_or_vec3(1, 2, 3)?;
+                if let Some((face, pl)) = a.profile_slot(0) {
+                    let moved = k
+                        .translate(&face, offset)
+                        .map_err(|e| kernel_err(a.call, "`move` of a profile", e))?;
+                    let origin = add3(pl.origin, offset);
+                    return Ok(Value::Profile(Rc::new(moved), Plane { origin, ..pl }));
+                }
+                let s = a.shape(0)?;
                 shape(k.translate(&s, offset))
             }
             Op::Rotate => {
-                let s = a.shape(0)?;
                 let angle = a.num(1)?;
                 let axis = a.vec3(2)?;
                 let origin = a.vec3(3)?;
+                if let Some((face, pl)) = a.profile_slot(0) {
+                    let turned = k
+                        .rotate(&face, origin, axis, angle)
+                        .map_err(|e| kernel_err(a.call, "`rotate` of a profile", e))?;
+                    let turn = |v| rotate_vec(v, unit3(axis), angle.to_radians());
+                    let plane = Plane {
+                        origin: add3(origin, turn(sub3(pl.origin, origin))),
+                        x_dir: turn(pl.x_dir),
+                        normal: turn(pl.normal),
+                    };
+                    return Ok(Value::Profile(Rc::new(turned), plane));
+                }
+                let s = a.shape(0)?;
                 shape(k.rotate(&s, origin, axis, angle))
             }
             Op::Mirror => {
-                let s = a.shape(0)?;
                 let plane = a.plane(1)?;
+                if let Some((face, pl)) = a.profile_slot(0) {
+                    return self.mirror_profile(a, &face, pl, plane);
+                }
+                let s = a.shape(0)?;
                 let image = k
                     .mirror(&s, plane.origin, plane.normal)
                     .map_err(|e| kernel_err(a.call, "`mirror`", e))?;
@@ -4182,6 +4204,56 @@ impl<K: Kernel> Ev<'_, K> {
              or wall that is at least half its width tall.",
         )
     }
+
+    /// `mirror` of a profile: the image on the reflected plane, or with keep=true the 2D
+    /// union of the profile and its image (only when both lie on one plane).
+    fn mirror_profile(
+        &self,
+        a: &Args<K::Shape>,
+        face: &K::Shape,
+        pl: Plane,
+        mirror: Plane,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let image = k
+            .mirror(face, mirror.origin, mirror.normal)
+            .map_err(|e| kernel_err(a.call, "`mirror` of a profile", e))?;
+        let m = unit3(mirror.normal);
+        let reflect_point = |p| sub3(p, scale3(m, 2.0 * dot3(sub3(p, mirror.origin), m)));
+        let image_plane = Plane {
+            origin: reflect_point(pl.origin),
+            x_dir: reflect_vec(pl.x_dir, m),
+            normal: reflect_vec(pl.normal, m),
+        };
+        if !a.bool(2)? {
+            return Ok(Value::Profile(Rc::new(image), image_plane));
+        }
+        if !same_plane(&pl, &image_plane) {
+            return Err(err(
+                a.arg_pos(2),
+                format!(
+                    "`mirror` with keep=true of a profile on the plane {}: the image lies on the \
+                     plane {}, so the profile and its image cannot form one 2D profile.",
+                    describe_plane(&pl),
+                    describe_plane(&image_plane)
+                ),
+                "keep=true on a profile needs a mirror plane perpendicular to the profile plane \
+                 (e.g. `YZ` for a profile on `XY`). For a copy on another plane use \
+                 keep=false and extrude both profiles, or mirror the solid with keep=true.",
+            ));
+        }
+        k.profile_boolean(face, &image, ProfileOp::Union)
+            .map(|s| Value::Profile(Rc::new(s), pl))
+            .map_err(|e| {
+                err(
+                    a.call,
+                    format!("`mirror` with keep=true of a profile failed: {e}"),
+                    "With keep=true the profile must touch or cross the mirror line, so that \
+                     the profile and its image join into one region. Check the mirror plane \
+                     position, or use keep=false for a separate mirrored profile.",
+                )
+            })
+    }
 }
 
 fn add3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
@@ -4190,6 +4262,20 @@ fn add3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
 
 fn sub3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
     [p[0] - q[0], p[1] - q[1], p[2] - q[2]]
+}
+
+/// `v` turned by `angle` radians about the unit axis `k` (right-hand rule, Rodrigues).
+fn rotate_vec(v: [f64; 3], k: [f64; 3], angle: f64) -> [f64; 3] {
+    let (s, c) = angle.sin_cos();
+    add3(
+        add3(scale3(v, c), scale3(cross3(k, v), s)),
+        scale3(k, dot3(k, v) * (1.0 - c)),
+    )
+}
+
+/// `v` reflected in a plane with the unit normal `m`.
+fn reflect_vec(v: [f64; 3], m: [f64; 3]) -> [f64; 3] {
+    sub3(v, scale3(m, 2.0 * dot3(v, m)))
 }
 
 fn scale3(p: [f64; 3], s: f64) -> [f64; 3] {
@@ -4818,6 +4904,14 @@ impl<S> Args<S> {
                 Default::Xy => Ok(PLANE_XY),
                 _ => unreachable!("required arguments are checked before apply"),
             },
+        }
+    }
+
+    /// Parameter `i` when it holds a profile, for operations that take a shape or a profile.
+    fn profile_slot(&self, i: usize) -> Option<(Rc<S>, Plane)> {
+        match self.slot(i) {
+            Some((Value::Profile(s, p), _)) => Some((Rc::clone(s), *p)),
+            _ => None,
         }
     }
 

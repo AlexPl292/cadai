@@ -1280,9 +1280,15 @@ TopoDS_Face planar_face(const Shape &profile) {
   return face;
 }
 
-// Normal of a planar face, with its orientation.
+// Normal of a planar face, with its orientation. The surface normal is
+// XDirection × YDirection; a left-handed plane (the image of a mirror) has it
+// opposite to the axis direction.
 gp_Dir face_normal(const TopoDS_Face &face) {
-  gp_Dir n = BRepAdaptor_Surface(face).Plane().Axis().Direction();
+  const gp_Ax3 pos = BRepAdaptor_Surface(face).Plane().Position();
+  gp_Dir n = pos.Direction();
+  if (!pos.Direct()) {
+    n.Reverse();
+  }
   if (face.Orientation() == TopAbs_REVERSED) {
     n.Reverse();
   }

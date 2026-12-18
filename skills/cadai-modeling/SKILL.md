@@ -47,6 +47,7 @@ result = holes.edges(">Z", created_by=boss).chamfer(1)
 - Solids: `box`, `cylinder(r, h)` (axis Z, from z 0), `cone(r1, r2, h)`, `sphere(r)`.
 - Booleans: `a + b` union, `a - b` cut, `a & b` intersection.
 - Transforms: `.move(x, y, z)`, `.rotate(angle, axis=X, origin=[...])`, `mirror(part, YZ)`; `half.mirror(YZ, keep=true)` joins a half and its image.
+- Profiles move too: `profile.move(0, 0, 20)`, `profile.rotate(90, X)`, `profile.mirror(XY)` return a profile on the transformed plane. Draw a window once and pocket it from both sides: `part.pocket(win.move(0, 0, h), d)` and `part.pocket(win.mirror(XY), d)`. `profile.mirror(YZ, keep=true)` joins a half profile and its image (mirror plane perpendicular to the profile plane).
 - Repeated features: build one copy, then `pattern_linear(tool, X, count, spacing)` or `pattern_circular(tool, count, angle=360, axis=Z)`, and add or cut the whole pattern: `plate - bolt.pattern_circular(6)`. Change `count` instead of writing copies by hand.
 - Profiles: `rect`, `circle`, `polygon(points)`, `polyline(points with arc(through, to))`, on a `plane`.
 - Free-form outlines: a `spline(points, tangents=[start, end])` item in a `polyline` runs smoothly from the previous point through `points` (the last one is its end). Give `tangents=` equal to the direction of the neighbouring straight sides for a smooth joint: `polyline([[0, 0], [20, 0], spline([[25, 8], [0, 12]], tangents=[[1, 0], [-1, 0]]), [0, 0]])`.
