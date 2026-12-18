@@ -144,3 +144,33 @@ fn corners_rounded_first_shell_like_the_oracle() {
     let expected = 33124.64796989072;
     assert!((v - expected).abs() <= 1e-4 * expected, "{v} vs {expected}");
 }
+
+/// Review check: a part changed by another operation after the rounds (a thin rib added) is
+/// not proven by a shell of the part before the rounds, so the rounds are not blamed.
+#[test]
+fn a_later_operation_is_not_blamed_on_the_rounds() {
+    let e = err("b = box(40, 40, 20)\n\
+         r = b.fillet(b.edges(\"|Z\"), 2)\n\
+         u = r + box(1, 30, 10).move(20, 5, 20)\n\
+         part = u.shell(u.faces(\"<Z\"), 2)\n");
+    assert!(
+        !e.message.contains("rounds cause"),
+        "the rib, not the rounds, follows the shelled base: {e}"
+    );
+}
+
+/// Review check: the radius in the hint's statement is not a name of the program (here the
+/// round statement is `r`, a shape).
+#[test]
+fn the_hint_radius_is_not_a_program_name() {
+    let src = format!(
+        "{PART}r = base.fillet(base.edges(min_z=4, min_length=12, max_y=-1) - base.edges(type=\"other\"), 5)\n\
+         part = r.shell(r.faces(\"<Z\") + r.faces(\">Y\"), 3)\n"
+    );
+    let e = err(&src);
+    assert!(
+        e.hint.contains("base.fillet(base.edges(type=\"other\"), "),
+        "the diagnosis still fires: {e}"
+    );
+    assert!(!e.hint.contains(", r)"), "radius `r` is the shape `r`: {e}");
+}
