@@ -1,7 +1,7 @@
 ---
 id: T076
 title: Symmetric extrude states its distance; `both=` is not a silent alias
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
@@ -28,7 +28,19 @@ first error showed up two statements later, as "the pocket splits the part" at t
 - No other function changes behavior. All existing checks that use `symmetric=` stay green, unchanged.
 
 ## Research
-Filled in phase 2.
+- Code: `SYMMETRIC` param in `crates/cad-lang/src/eval.rs` has names `symmetric`, `both`,
+  `midplane`; only `extrude`, `pad`, `pocket` use it. `both` is also an alias of `keep` in
+  `mirror` (there it means "keep both", no conflict) — that stays.
+- Chosen: drop `both` from `SYMMETRIC`; in the unknown-keyword branch of the binder, when the
+  builtin has `SYMMETRIC` and the keyword is `both` (any case), give a dedicated message at the
+  argument. Two binder paths exist (function form and method form); both get it through one
+  helper. `both=false` is an error too: the user meant build123d semantics either way.
+- Rejected: keep `both` as alias with per-side meaning (2 × distance): two names with
+  different totals for the same flag is a trap. Rejected: a warning: cadai has no warning
+  channel in eval; an error stops before a wrong solid.
+- Spec: one sentence on the extrude block with the example; mention that `both=` is not
+  accepted.
+- Edge: `BOTH=` (case-insensitive lookup) → same error.
 
 ## Result
 Filled when closing.

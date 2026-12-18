@@ -303,6 +303,25 @@ fn spec_lists_the_number_functions_in_degrees() {
     assert!(section.contains("in degrees"), "{section}");
 }
 
+/// T076: the reference states that `symmetric=true` takes the total distance, half on each
+/// side, with the example from the task (analytic: 30 total → z = -15..15).
+#[test]
+fn spec_states_the_symmetric_distance() {
+    let o = cad(&["spec"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    assert!(
+        spec.contains("extrude(rect(10, 10), 30, symmetric=true)"),
+        "spec lacks the symmetric example"
+    );
+    assert!(spec.contains("z = -15..15"), "spec lacks the span");
+    assert!(spec.contains("half on each side"), "spec lacks the rule");
+    assert!(
+        spec.contains("both="),
+        "spec does not say that both= is not accepted"
+    );
+}
+
 /// T056: the reference and the modeling skill name mirror and patterns, and the reference
 /// states that pattern copies may be disjoint.
 #[test]
