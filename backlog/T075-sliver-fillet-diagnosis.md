@@ -1,7 +1,7 @@
 ---
 id: T075
 title: Fillet errors name a sliver where a cut grazes a tangent edge
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -49,7 +49,42 @@ official 40332.28.
 - Spec (`cad spec`) and the modeling skill state the rule in one sentence each.
 
 ## Research
-Filled in phase 2. Start points:
+Findings:
+- The sliver is the R20 fillet face between its tangent line x = 25.887 and the window
+  wall (apex x = 26): cylinder, area 0.363, centre (25.932, 0, 46). Its boundary is the tangent line
+  (4.834 long) and the spline where the window wall meets the R20 face (4.841). The rim chain
+  runs R5 → R26 arc → spline (on the sliver) → R26 arc → R5.
+- Kernel routes, tried in build123d/OCP 0.14 on the same body (no bore): plain
+  `BRepFilletAPI_MakeFillet` builds a compound of 56153.7 mm³ (body 59967.6), invalid;
+  `ShapeFix_Shape` (precision 1e-5) before the fillet: same; `SetParams` tolerances 1e-4 and 1e-3: same
+  invalid compound; 1e-2: exception "BSpline curve: Knots interval values too close". No
+  kernel route, so the task delivers the diagnosis.
+- Nudges: window `circle(25.8)` (wall on the flat face) and `circle(26.5)`/`circle(27)`
+  (wall clearly on the R20 face) fillet the whole rim; valid.
+
+Approach:
+- Kernel query `face_edges(shape, face)`: indices into the `edges` list of the edges that bound
+  the face. The width estimate is computed in the language layer: w = 2 · area / perimeter. This is
+  the strip width for a long thin face; the sliver gives 0.075 (its largest width is 0.113).
+- Fillet/chamfer error path, after the tangent contact check: faces that border an edge of
+  the tangent chain of the selected edges (the chain walk of the contact check, now a shared
+  helper) with w < size / 2 are slivers. Name them only if a tenth of the size fails too
+  (causality, as for contacts). Message: "sliver face (cylinder, area 0.363, width about
+  0.075) at (x, y, z)". Hint: no radius helps; move the cut wall off the tangent line (onto the
+  flat face) or clearly past it; e.g. change the cut profile by 0.2.
+
+Rejected:
+- Width from `ShapeAnalysis_CheckSmallFace`: it finds spot and strip faces only below a fixed
+  tolerance, which here is far below 0.1 mm.
+- Auto-nudging the cut: it changes the geometry silently (≈ 46 mm³ here).
+
+Edge cases:
+- A legitimately narrow face (a 0.3 step) next to edges that fail for radius: the causality
+  probe keeps the old message (check with `box(10,10,10) + box(10,5,10.3)`, R6 fails and
+  R0.6 works).
+- A face with no edges listed (closed sphere): no perimeter, so it is skipped.
+
+Start points (from planning):
 - Detect narrow faces next to the failing edges (e.g. `BRepGProp` area or the
   `ShapeAnalysis_FreeBoundsProperties`/`ShapeAnalysis_CheckSmallFace` width). The failing edges border the
   0.36 mm² cylinder face. A causality probe, as for the tangent contact diagnosis: name the sliver only
