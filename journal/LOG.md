@@ -799,3 +799,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 major, 2 minor, all confirmed. (1) A hole in the rib top was taken as an end: round silently lost. (2) A fillet at the rib end was taken as an end: corner stubs left. Both fixed by the axis-in-region test; review checks b4fce27 (red first, assert the base's error). (3) No spline check → added in b4fce27. (4) Journal proof for the test-fix → this entry.
 - Slip: one Bash call contained `sed -i` (denied, no change).
 - Spec text and modelling skill changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T093, T093 Round-in-round contact hint on a shared cylinder — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2012 (lever, never modelled; FoS only, no answer) in `/tmp` (not committed).
+  - Phase 1 (R7 arm 8 thick, R20 transitions to a 24 thick clevis, 8 slot, R2 everywhere): 29214.4 mm³, no engine trouble.
+  - Phase 2: R30 arc tangent to the R9 hole boss, R9 boss full height. The R2 fillet fails at the R30/R9 contact. The hint offered boss 9 → 8.999 first (fails: the boss shares the profile's R9 cylinder, 0.001 step) and called the R30 profile arc a "hole". R30 → 29.999 works → T093 (prio 3).
+- Oracle: build123d (OCP 8.0.1) fails this fillet in every variant, even on cadai's STEP export with the same edges in the same order; cadai links OCCT 7.9.3. The volume criterion was dropped in Research (no formula, only one working way); the follow-the-hint check asserts validity only.
+- Built: `TangentContact.faces`; the radius hint leaves out a convex face on a cylinder shared with another statement's face, says why, and names faces by their own tags.
+- Checks c1ba4a0: 3 tests; 2 failed first for the expected reason, the follow-the-hint check passes by design.
+- Review: 1 major, 3 minor, all confirmed. (1) R30 face named "`body`, `boss`" → tags both faces carry are left out; review check a60bd17 (red first) also fixes (2) the weak `body` check. (3) "but not …" read as part of the generic tail → own sentence before "Change a radius". (4) Why no cross-check → written in Research.
+- Slip: a Bash call edited a scratch file with a Python heredoc (denied); redone with the edit tool.
+- No spec text change. Gate green, 25/25 evals. No workflow change.

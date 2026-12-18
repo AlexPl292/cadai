@@ -1,7 +1,7 @@
 ---
 id: T093
 title: Round-in-round contact hint names a change that works (boss on a shared cylinder, concave profile arc)
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -66,7 +66,9 @@ Dry run notes (2026-12-18, `/tmp`, not committed):
   own STEP export with the same 36 sharp edges added in cadai's order. cadai links OCCT
   7.9.3, which builds R29.999. So there is no independent volume for the filleted lever;
   criterion changed: the follow-the-hint check asserts a valid solid only. Unfilleted volumes
-  agree (cadai 25128.2, build123d 25128.18 at R29.999).
+  agree (cadai 25128.2, build123d 25128.18 at R29.999). No other cross-check exists: the
+  36-edge R2 blend has torus and spline faces (no closed formula), and the T089 two-way
+  method needs two working ways to compare, but here only R29.999 works.
 - Smaller reproducers: an arm with a concave fillet2d arc tangent to a boss under a planar
   top does not reproduce (exact R works); partial edge sets of the lever all work. The lever
   stays the reproducer.
@@ -82,3 +84,14 @@ Dry run notes (2026-12-18, `/tmp`, not committed):
   is shared (two coaxial holes) is still offered (it shrinks into material).
 
 ## Result
+- `TangentContact.faces`: indices of the touching pair in `Kernel::faces` order.
+- `radius_change` leaves out a convex face whose cylinder (axis line, radius) another face
+  of other statements shares, and says why in its own sentence. Faces are named by the tags
+  only they carry ("radius 30 of `body`"); the concave face is "the concave round face".
+- Lever hint now: "Do not change the round boss radius 9 of `boss`: it shares its cylinder
+  with a face of `body` ... Change a radius by 0.001: the concave round face radius 30 of
+  `body` → 29.999". Following it gives a valid solid (24582.1 mm³, no oracle value).
+- Checks: 4 in `tests/round_contact_shared_cylinder.rs` (1 review check).
+- Limits: no volume oracle (build123d / OCP 8.0.1 cannot build the fillet). Both faces
+  shared → falls back to the generic per-contact text. A face whose only tags are also on
+  the other face is named by all its tags.
