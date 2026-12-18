@@ -1,7 +1,7 @@
 ---
 id: T091
 title: Full round of a slot or window end (concave)
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -60,3 +60,15 @@ the Plan of 2026-12-18 (dry run of ModelMania 2015 Phase 1).
   r = w/2 (fails, the blends consume the face).
 - Edge cases: the end planes are outer faces (through slot) or slot walls (closed slot in
   plan); a cylinder end neighbour stays refused (T092).
+
+## Result
+- Built: `round_sides` keeps a concave pair (sides facing each other, both perpendicular to
+  the face) and uses it when no rib pair fits; no face-length rule for it. `full_round` builds
+  part + (S − C) with the axis r in front of the face. Errors: slot sides shorter than r past
+  the end; tapered or drafted slot sides (slot-end wording). Hints name the slot-end use.
+- Numbers: through slot end 6400 + 160 − 40π, both ends 6400 + 2·(160 − 40π), vertical slot
+  end 7680 − 20π, all analytic, within 1e-9 / 1e-6.
+- Known limits: drafted slot sides are refused; cylindrical end neighbours (window through a
+  tube wall) are refused (T092). A face with both a too-short rib pair and a facing pair (a
+  rib top whose ends meet channel walls) is rounded as a slot end (fill above it between the
+  walls): the same structure as a through-slot end, so it cannot be told apart by topology.

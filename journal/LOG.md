@@ -780,3 +780,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings.
 - Slip: the close commit 9135a4f went in without this entry (the journal edit failed on a non-unique match); added in a follow-up commit.
 - No spec text change. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T091-T092, T091 Full round of a slot or window end — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2015 Phase 1 (never modelled; drawing titled "Model Mania 2014"; FoS only, no answer) in `/tmp` (not committed): Ø60/Ø50 ring 20 high, two 5 thick plates with 3 ears (R8 bosses on Ø75, 30° side lines, R8 fillets), 10 high windows over 90° with "6X FULL ROUND" ends.
+  - `full_round` refused the window end ("sides face each other ... not a rib"). Hand-built ends (offset prism + cylinders ∩ ring) work: 16482.9 mm³ → T091 (concave, prio 3), T092 (cylindrical end neighbours, the window case, prio 3).
+- Built: concave side pair in `round_sides` (used when no rib pair fits); part + (slab − cylinder) in front of the face.
+- test-fix 0da45b9, proof: two T068 checks asserted the T068 limit (slot end refused; fillet hint must not name `full_round`). That limit is what T091 removes, so they contradict its criteria. They now assert the new behaviour (vertical slot end 7680 − 20π analytic; hint names `full_round`). Rib checks unchanged.
+- Checks 81cbbd1: 3 tests; the 2 positive ones failed first for the expected reason; the tapered-pocket error passes by design. Criterion selector corrected before the test commit (`"#X"` selects faces perpendicular to X; the end needs `"+X"`), values unchanged.
+- Review: 4 minor. Fixed: steep tapered slot got rib/wedge wording (review check b8b7da1, red first); hints spoke only of ribs. Kept as known limit: a too-short rib top between channel walls rounds as a slot end (same topology as a through-slot end). Journal proof: this entry.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
