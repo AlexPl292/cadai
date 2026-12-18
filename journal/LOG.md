@@ -609,3 +609,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor, confirmed. The hint said "cross by more than the strip width", but the reported width (0.075) is below the failing overlap (0.113). The hint now gives fixed steps: 0.2 back, or 0.5 past the line. Text only, no check.
 - Slip: the skill sentence first held "0.2"; the skill integrity check rejects it (it matches a benchmark value), so the sentence now has no number.
 - Spec text changed (no syntax); GBNF pytest green. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 T076 Symmetric extrude distance — done
+- Selection: T076 was the only ready task (priority 5). T051 stays blocked: no new `bench/results/` data.
+- Built: `both=` on `extrude`/`pad`/`pocket` is an error at the argument; message names the build123d meaning (per side) and the hint says 2 × the per-side distance with `symmetric=true`. `midplane=` stays; `mirror`'s `both` (= `keep`) unchanged. Spec states the total-distance rule with the example.
+- Checks: 7 language + 1 CLI, analytic. 6 failed first ("expected an error", "spec lacks"); the symmetric/midplane volume checks lock existing behaviour. Columns counted with `awk`.
+- Slip: my first spec wrap split "half on each side" over two lines; the CLI check caught it.
+- Review: 1 minor: the CLI check's `both=` match is loose (any `both=` in the spec). Not wrong, kept; written in the task Result.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.

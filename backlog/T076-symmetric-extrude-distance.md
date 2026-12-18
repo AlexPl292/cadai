@@ -1,7 +1,7 @@
 ---
 id: T076
 title: Symmetric extrude states its distance; `both=` is not a silent alias
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -43,4 +43,12 @@ first error showed up two statements later, as "the pocket splits the part" at t
 - Edge: `BOTH=` (case-insensitive lookup) → same error.
 
 ## Result
-Filled when closing.
+- `both=` is no longer an alias of `symmetric` on `extrude`/`pad`/`pocket`. It is an error at
+  the argument (any case, any value): "cadai has no `both=`; `symmetric=true` takes the total
+  distance", hint "write `symmetric=true` with 2 × the per-side distance" with an example.
+  `midplane=` stays an alias. `mirror(..., both=true)` (alias of `keep`) is unchanged.
+- Spec: one entry under Extrude with the example `extrude(rect(10, 10), 30, symmetric=true)`
+  → z = -15..15.
+- Checks: 7 language + 1 CLI; 6 failed first, the symmetric/midplane volume checks lock
+  existing behaviour (analytic V = 3000).
+- Known limit: the CLI spec check finds `both=` anywhere in the spec (reviewer minor, kept).
