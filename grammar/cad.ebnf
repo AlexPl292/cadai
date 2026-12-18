@@ -243,6 +243,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Shell and holes (new faces get the statement name as tag):
      shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick inward; the selected
        faces are removed (open). Also part.faces(">Z").shell(2).
+       Convex rounds with a radius not larger than the thickness (R4 corners, 4 wall) give
+       sharp inner corners, as in other CAD systems; the outer rounds stay.
      hole(part, face, at, diameter, [depth], through=false, [cbore_diameter], [cbore_depth],
           [csk_diameter], [csk_angle])  [drill]
        face: exactly one planar face (part.face(">Z")); the hole goes against its outward

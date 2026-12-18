@@ -12,6 +12,7 @@
 #include <string>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
@@ -2957,6 +2958,312 @@ std::unique_ptr<Shape> loft_build(const LoftSections &l) {
   });
 }
 
+namespace {
+
+// `s` made hollow by BRepOffsetAPI_MakeThickSolid with the faces `open`
+// removed; the new inner faces and their edges carry `tag`.
+std::unique_ptr<Shape> thick_solid(const Shape &s,
+                                   const TopTools_ListOfShape &open,
+                                   double thickness, rust::Str tag) {
+  TopTools_IndexedMapOfShape all;
+  TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+  BRepOffsetAPI_MakeThickSolid mk;
+  mk.MakeThickSolidByJoin(s.shape, open, -thickness, 1e-6, BRepOffset_Skin,
+                          Standard_False, Standard_False, GeomAbs_Arc);
+  mk.Build();
+  if (!mk.IsDone()) {
+    throw std::runtime_error("BRepOffsetAPI_MakeThickSolid did not finish");
+  }
+  auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+  out->tags = propagate(mk, {&s}, out->shape);
+  if (tag.empty()) {
+    return out;
+  }
+  // Faces that come from an input face (kept or modified, e.g. the rim left
+  // of an open face) are not new.
+  TopTools_IndexedMapOfShape from_input;
+  for (int i = 1; i <= all.Extent(); ++i) {
+    from_input.Add(all(i));
+    const TopTools_ListOfShape &modified = mk.Modified(all(i));
+    for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+      from_input.Add(m.Value());
+    }
+  }
+  const std::vector<std::string> tags{std::string(tag)};
+  TopTools_IndexedMapOfShape result_faces;
+  TopExp::MapShapes(out->shape, TopAbs_FACE, result_faces);
+  for (int i = 1; i <= result_faces.Extent(); ++i) {
+    const TopoDS_Shape &face = result_faces(i);
+    if (from_input.Contains(face)) {
+      continue;
+    }
+    add_tags(out->tags, face, tags);
+    TopTools_IndexedMapOfShape face_edges;
+    TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+    for (int j = 1; j <= face_edges.Extent(); ++j) {
+      add_tags(out->tags, face_edges(j), tags);
+    }
+  }
+  return out;
+}
+
+// Radius of `face` if it is a convex round (a cylinder, the tube of a torus
+// or a sphere with the material inside), else 0.
+double convex_round_radius(const TopoDS_Face &face) {
+  BRepAdaptor_Surface surf(face);
+  const double u = 0.5 * (surf.FirstUParameter() + surf.LastUParameter());
+  const double v = 0.5 * (surf.FirstVParameter() + surf.LastVParameter());
+  BRepLProp_SLProps props(surf, u, v, 1, 1e-9);
+  if (!props.IsNormalDefined()) {
+    return 0.0;
+  }
+  gp_Dir n = props.Normal();
+  if (face.Orientation() == TopAbs_REVERSED) {
+    n.Reverse();
+  }
+  const gp_Pnt p = props.Value();
+  gp_Vec out;
+  double radius = 0.0;
+  switch (surf.GetType()) {
+  case GeomAbs_Cylinder: {
+    const gp_Cylinder c = surf.Cylinder();
+    const gp_Ax1 axis = c.Axis();
+    const gp_Vec along(axis.Direction());
+    const gp_Vec to_p(axis.Location(), p);
+    out = to_p - along * to_p.Dot(along);
+    radius = c.Radius();
+    break;
+  }
+  case GeomAbs_Torus: {
+    const gp_Torus t = surf.Torus();
+    const gp_Ax1 axis = t.Axis();
+    const gp_Vec along(axis.Direction());
+    const gp_Vec to_p(axis.Location(), p);
+    gp_Vec in_plane = to_p - along * to_p.Dot(along);
+    if (in_plane.Magnitude() < 1e-12) {
+      return 0.0;
+    }
+    in_plane.Normalize();
+    const gp_Pnt centre =
+        axis.Location().Translated(in_plane * t.MajorRadius());
+    out = gp_Vec(centre, p);
+    radius = t.MinorRadius();
+    break;
+  }
+  case GeomAbs_Sphere: {
+    const gp_Sphere sp = surf.Sphere();
+    out = gp_Vec(sp.Location(), p);
+    radius = sp.Radius();
+    break;
+  }
+  default:
+    return 0.0;
+  }
+  if (out.Magnitude() < 1e-12 || gp_Vec(n).Dot(out) <= 0.0) {
+    return 0.0;
+  }
+  return radius;
+}
+
+// True if `hollow` is one valid solid with less volume than `part`.
+bool is_hollow_of(const TopoDS_Shape &hollow, const TopoDS_Shape &part) {
+  TopTools_IndexedMapOfShape solids;
+  TopExp::MapShapes(hollow, TopAbs_SOLID, solids);
+  if (solids.Extent() != 1 || !BRepCheck_Analyzer(hollow).IsValid()) {
+    return false;
+  }
+  GProp_GProps a;
+  GProp_GProps b;
+  BRepGProp::VolumeProperties(hollow, a);
+  BRepGProp::VolumeProperties(part, b);
+  return a.Mass() > 0.0 && a.Mass() < b.Mass() * (1.0 - 1e-9);
+}
+
+double edge_length(const TopoDS_Edge &edge) {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  return props.Mass();
+}
+
+gp_Pnt edge_middle(const TopoDS_Edge &edge) {
+  BRepAdaptor_Curve curve(edge);
+  return curve.Value(0.5 * (curve.FirstParameter() + curve.LastParameter()));
+}
+
+// The shell of a part whose convex rounds are not larger than the wall: the
+// inward offset of such a round collapses, so BRepOffsetAPI_MakeThickSolid
+// fails. The rounds are removed (their neighbours extended to sharp edges),
+// the sharp part is shelled (sharp inner corners, as a CAD system makes
+// them) and the outer sharp edges are rounded again with the same radii.
+// Returns null when the part has no such round; throws when a step fails.
+std::unique_ptr<Shape> shell_without_small_rounds(
+    const Shape &s, const TopTools_ListOfShape &open, double thickness,
+    rust::Str tag) {
+  TopTools_IndexedMapOfShape open_map;
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    open_map.Add(it.Value());
+  }
+  TopTools_IndexedMapOfShape all_faces;
+  TopExp::MapShapes(s.shape, TopAbs_FACE, all_faces);
+  std::vector<std::pair<TopoDS_Face, double>> rounds;
+  for (int i = 1; i <= all_faces.Extent(); ++i) {
+    const TopoDS_Face face = TopoDS::Face(all_faces(i));
+    if (open_map.Contains(face)) {
+      continue;
+    }
+    const double r = convex_round_radius(face);
+    if (r > 0.0 && r <= thickness + 1e-7) {
+      rounds.emplace_back(face, r);
+    }
+  }
+  if (rounds.empty()) {
+    return nullptr;
+  }
+  BRepAlgoAPI_Defeaturing defeat;
+  defeat.SetShape(s.shape);
+  for (const auto &round : rounds) {
+    defeat.AddFaceToRemove(round.first);
+  }
+  defeat.SetRunParallel(Standard_False);
+  defeat.SetToFillHistory(Standard_True);
+  defeat.Build();
+  if (!defeat.IsDone() || defeat.HasWarnings()) {
+    throw std::runtime_error("BRepAlgoAPI_Defeaturing did not remove the rounds");
+  }
+  Shape sharp{defeat.Shape(), TagMap()};
+  sharp.tags = propagate(defeat, {&s}, sharp.shape);
+  // The sharp edges where the rounds were: edges that are no image of an
+  // edge of the part.
+  TopTools_IndexedMapOfShape images;
+  TopTools_IndexedMapOfShape old_edges;
+  TopExp::MapShapes(s.shape, TopAbs_EDGE, old_edges);
+  for (int i = 1; i <= old_edges.Extent(); ++i) {
+    const TopTools_ListOfShape &modified = defeat.Modified(old_edges(i));
+    if (!modified.IsEmpty()) {
+      for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+        images.Add(m.Value());
+      }
+    } else if (!defeat.IsDeleted(old_edges(i))) {
+      images.Add(old_edges(i));
+    }
+  }
+  struct Sharp {
+    gp_Pnt middle;
+    double length;
+    double radius;
+    std::vector<std::string> tags;
+  };
+  std::vector<Sharp> sharp_edges;
+  TopTools_IndexedMapOfShape new_edges;
+  TopExp::MapShapes(sharp.shape, TopAbs_EDGE, new_edges);
+  for (int i = 1; i <= new_edges.Extent(); ++i) {
+    const TopoDS_Edge edge = TopoDS::Edge(new_edges(i));
+    if (images.Contains(edge) || BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    // The radius and tags of the nearest removed round.
+    double best = std::numeric_limits<double>::max();
+    const std::pair<TopoDS_Face, double> *nearest = nullptr;
+    for (const auto &round : rounds) {
+      BRepExtrema_DistShapeShape dist(edge, round.first);
+      if (dist.IsDone() && dist.Value() < best) {
+        best = dist.Value();
+        nearest = &round;
+      }
+    }
+    if (nearest == nullptr) {
+      throw std::runtime_error("no round found for a sharp edge");
+    }
+    std::vector<std::string> tags;
+    if (const std::vector<std::string> *t = s.tags.Seek(nearest->first)) {
+      tags = *t;
+    }
+    sharp_edges.push_back(
+        {edge_middle(edge), edge_length(edge), nearest->second, tags});
+  }
+  if (sharp_edges.empty()) {
+    throw std::runtime_error("the rounds left no sharp edge");
+  }
+  TopTools_ListOfShape sharp_open;
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    const TopTools_ListOfShape &modified = defeat.Modified(it.Value());
+    if (!modified.IsEmpty()) {
+      for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+        sharp_open.Append(m.Value());
+      }
+    } else if (!defeat.IsDeleted(it.Value())) {
+      sharp_open.Append(it.Value());
+    }
+  }
+  if (sharp_open.IsEmpty()) {
+    throw std::runtime_error("the open faces were removed with the rounds");
+  }
+  std::unique_ptr<Shape> hollow = thick_solid(sharp, sharp_open, thickness, tag);
+  // The same sharp edges on the outside of the hollow part (outer faces keep
+  // their place, so their edges keep middle and length).
+  TopTools_IndexedMapOfShape hollow_edges;
+  TopExp::MapShapes(hollow->shape, TopAbs_EDGE, hollow_edges);
+  BRepFilletAPI_MakeFillet mk(hollow->shape);
+  std::vector<std::pair<TopoDS_Edge, const Sharp *>> picked;
+  for (const Sharp &want : sharp_edges) {
+    const double tol = 1e-6 * std::max(1.0, want.length);
+    const TopoDS_Edge *found = nullptr;
+    for (int i = 1; i <= hollow_edges.Extent(); ++i) {
+      const TopoDS_Edge &edge = TopoDS::Edge(hollow_edges(i));
+      if (BRep_Tool::Degenerated(edge) ||
+          std::abs(edge_length(edge) - want.length) > tol ||
+          edge_middle(edge).Distance(want.middle) > tol) {
+        continue;
+      }
+      found = &edge;
+      break;
+    }
+    if (found == nullptr) {
+      throw std::runtime_error("a sharp edge is gone after the shell");
+    }
+    mk.Add(want.radius, *found);
+    picked.emplace_back(*found, &want);
+  }
+  mk.Build();
+  if (!mk.IsDone()) {
+    throw std::runtime_error("the rounds could not be made again on the shell");
+  }
+  auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+  out->tags = propagate(mk, {hollow.get()}, out->shape);
+  TopTools_IndexedMapOfShape present;
+  TopExp::MapShapes(out->shape, TopAbs_FACE, present);
+  auto tag_generated = [&](const TopoDS_Shape &from,
+                           const std::vector<std::string> &tags) {
+    const TopTools_ListOfShape &generated = mk.Generated(from);
+    for (TopTools_ListOfShape::Iterator g(generated); g.More(); g.Next()) {
+      const TopoDS_Shape &face = g.Value();
+      if (face.ShapeType() != TopAbs_FACE || !present.Contains(face)) {
+        continue;
+      }
+      add_tags(out->tags, face, tags);
+      TopTools_IndexedMapOfShape face_edges;
+      TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+      for (int i = 1; i <= face_edges.Extent(); ++i) {
+        add_tags(out->tags, face_edges(i), tags);
+      }
+    }
+  };
+  for (const auto &pick : picked) {
+    if (pick.second->tags.empty()) {
+      continue;
+    }
+    tag_generated(pick.first, pick.second->tags);
+    TopTools_IndexedMapOfShape vertices;
+    TopExp::MapShapes(pick.first, TopAbs_VERTEX, vertices);
+    for (int i = 1; i <= vertices.Extent(); ++i) {
+      tag_generated(vertices(i), pick.second->tags);
+    }
+  }
+  return out;
+}
+
+} // namespace
+
 std::unique_ptr<Shape> shell(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double thickness, rust::Str tag) {
@@ -2970,44 +3277,29 @@ std::unique_ptr<Shape> shell(const Shape &s,
       }
       open.Append(all(static_cast<int>(index) + 1));
     }
-    BRepOffsetAPI_MakeThickSolid mk;
-    mk.MakeThickSolidByJoin(s.shape, open, -thickness, 1e-6, BRepOffset_Skin,
-                            Standard_False, Standard_False, GeomAbs_Arc);
-    mk.Build();
-    if (!mk.IsDone()) {
-      throw std::runtime_error("BRepOffsetAPI_MakeThickSolid did not finish");
+    std::unique_ptr<Shape> first;
+    std::exception_ptr failure;
+    try {
+      first = thick_solid(s, open, thickness, tag);
+    } catch (...) {
+      failure = std::current_exception();
     }
-    auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
-    out->tags = propagate(mk, {&s}, out->shape);
-    if (tag.empty()) {
-      return out;
+    if (first && is_hollow_of(first->shape, s.shape)) {
+      return first;
     }
-    // Faces that come from an input face (kept or modified, e.g. the rim left
-    // of an open face) are not new.
-    TopTools_IndexedMapOfShape from_input;
-    for (int i = 1; i <= all.Extent(); ++i) {
-      from_input.Add(all(i));
-      const TopTools_ListOfShape &modified = mk.Modified(all(i));
-      for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
-        from_input.Add(m.Value());
-      }
+    // A failure of the fallback keeps the shell's own result or error.
+    std::unique_ptr<Shape> other;
+    try {
+      other = shell_without_small_rounds(s, open, thickness, tag);
+    } catch (...) {
     }
-    const std::vector<std::string> tags{std::string(tag)};
-    TopTools_IndexedMapOfShape result_faces;
-    TopExp::MapShapes(out->shape, TopAbs_FACE, result_faces);
-    for (int i = 1; i <= result_faces.Extent(); ++i) {
-      const TopoDS_Shape &face = result_faces(i);
-      if (from_input.Contains(face)) {
-        continue;
-      }
-      add_tags(out->tags, face, tags);
-      TopTools_IndexedMapOfShape face_edges;
-      TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
-      for (int j = 1; j <= face_edges.Extent(); ++j) {
-        add_tags(out->tags, face_edges(j), tags);
-      }
+    if (other && is_hollow_of(other->shape, s.shape)) {
+      return other;
     }
-    return out;
+    if (failure) {
+      std::rethrow_exception(failure);
+    }
+    return first;
   });
 }
 
