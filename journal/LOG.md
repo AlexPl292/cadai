@@ -675,3 +675,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor, both confirmed. (1) No check for a leaning rib or steep sides. (2) A leaning rib (±5°) got the hint "draft both sides together", which does not fix it. Review checks efda400 (lean red, steep locks behaviour), then a "the rib leans" message.
 - Slip: the review test commit first failed `cargo fmt --check`; formatted, then committed.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 T081 Round-wall and full-round order hints — done
+- Selection: T081 `ready`, priority 5 (only ready task). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Built: a `"#"` filter that empties a face selection and removed a cylinder/cone along its axis gets a hint naming `type="cylinder"` / `"%CYLINDER"`. The `full_round` non-planar-neighbour error names the order (round the rib before the boss is added). Skill draft line names `type="cylinder"`.
+- Both ways out verified in `/tmp` first: cylinder wall draft gives a valid cone; round-then-fuse gives a valid solid.
+- Checks 33e132d: 5 text checks, 3 failed first for the expected reason; 2 negative ones pass by design.
+- Review: 2 minor, confirmed. (1) The order hint also fires for a slot-ended rib with no boss → text now adds "build the rib with flat ends" (text only, no check). (2) The round-wall hint misses chains like `faces("#Z", created_by=boss)` → T082 (prio 6).
+- Slips: first gate run failed `cargo fmt --check` on the new code (formatted, rerun green). The first close commit missed this entry (non-unique edit anchor); amended.
+- Skill text changed (no syntax). Gate green, 25/25 evals. No workflow change.
