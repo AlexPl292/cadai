@@ -27,7 +27,7 @@ result = p.edges(min_z=11.5, radius=20).fillet(1)
 ```
 - The last statement is an error at `fillet`. The message names the wall where the round
   ends: the word "cylinder", the radius 11, and both end points of the rim (analytic: the
-  circles (x − 18)² + y² = 400 and x² + y² = 121 meet at x = 1.25, y = ±10.9259, z = 12;
+  circles (x − 18)² + y² = 400 and x² + y² = 121 meet at x = 1.25, y = ±10.928746, z = 12;
   each within 0.05). The message does not say "smaller radius" and does not say "Change
   the radius".
 - The hint tells to round the edges before the wall exists and add its solid back (the

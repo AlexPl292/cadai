@@ -6,7 +6,7 @@
 //! Reproducer A: plate 80 × 80 × 12, pocket circle R20 at (18, 0), 9 deep, around a hub
 //! island R11 at the origin. The rim (R20 circle on the top face) ends where the circles
 //! (x − 18)² + y² = 400 and x² + y² = 121 meet: x = (121 − 400 + 324) / 36 = 1.25,
-//! y = ±sqrt(121 − 1.25²) = ±10.9259, z = 12.
+//! y = ±sqrt(121 − 1.25²) = ±10.928746, z = 12.
 //!
 //! Provenance of the volume of the way that works (round the rim of the pocket without the
 //! island, then add the hub cylinder R11, z 3..12): build123d, the same construction
@@ -71,7 +71,7 @@ fn round_ending_against_the_hub_wall_names_the_wall() {
         "wall radius 11 not named: {e}"
     );
     let found = points(&e.message);
-    for y in [10.9259, -10.9259] {
+    for y in [10.928746, -10.928746] {
         assert!(
             found.iter().any(|p| (p[0] - 1.25).abs() <= 0.05
                 && (p[1] - y).abs() <= 0.05
