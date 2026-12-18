@@ -10,18 +10,19 @@ expr       ::= sum (ws "&" ws sum)*
 sum        ::= term (ws [-+] ws term)*
 term       ::= unary (ws [*/] ws unary)*
 unary      ::= [-+] ws unary | postfix
-postfix    ::= primary ("." name call)*
+postfix    ::= primary ("." name call | index)*
 primary    ::= number | string | name call? | group | list
 
 bexpr      ::= bsum (bws "&" bws bsum)*
 bsum       ::= bterm (bws [-+] bws bterm)*
 bterm      ::= bunary (bws [*/] bws bunary)*
 bunary     ::= [-+] bws bunary | bpostfix
-bpostfix   ::= bprimary (bws "." name bws call)*
+bpostfix   ::= bprimary (bws "." name bws call | bws index)*
 bprimary   ::= number | string | name (bws call)? | group | list
 
 call       ::= "(" bws args? bws ")"
 group      ::= "(" bws bexpr bws ")"
+index      ::= "[" bws bexpr bws "]"
 list       ::= "[" bws (bexpr (bws "," bws bexpr)* (bws ",")?)? bws "]"
 args       ::= arg (bws "," bws arg)* (bws ",")?
 arg        ::= (name bws "=" bws)? bexpr

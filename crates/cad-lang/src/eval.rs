@@ -103,6 +103,82 @@ fn err(pos: Pos, message: impl Into<String>, hint: impl Into<String>) -> LangErr
     }
 }
 
+/// `recv[index]` at `pos` (the `[`): an item of a vector or list; a negative index counts
+/// from the end.
+fn index_value<S>(recv: Value<S>, index: Value<S>, pos: Pos) -> Result<Value<S>, LangError> {
+    let len = match &recv {
+        Value::Vector(v) => v.len(),
+        Value::List(items) => items.len(),
+        other => {
+            let hint = match other {
+                Value::Shape(_) => {
+                    "Pick faces or edges with `.faces(\">Z\")` or `.edges(\"|Z\")`; read sizes \
+                     from the numbers you built it with."
+                }
+                Value::Profile(..) => {
+                    "Keep the points in a list, e.g. `pts = [[0, 0], [10, 0], [0, 5]]`, index \
+                     it (`pts[1]`) and draw the profile with `polygon(pts)`."
+                }
+                Value::Selection(..) => {
+                    "Narrow the selection with a selector string, e.g. `.faces(\">Z\")`, \
+                     instead of an index."
+                }
+                _ => "Only lists and vectors take an index, e.g. `v = [3, 4]` then `v[0]`.",
+            };
+            return Err(err(
+                pos,
+                format!("cannot index {}.", other.type_name()),
+                hint,
+            ));
+        }
+    };
+    let whole_hint = "The index must be a whole number: `v[0]` is the first item, `v[-1]` \
+                      the last.";
+    let n = match index {
+        Value::Num(n) => n,
+        other => {
+            return Err(err(
+                pos,
+                format!(
+                    "the index is {}; it must be a whole number.",
+                    other.type_name()
+                ),
+                whole_hint,
+            ))
+        }
+    };
+    let k = n.round();
+    if !n.is_finite() || (n - k).abs() > 1e-9 {
+        return Err(err(
+            pos,
+            format!("the index {n} is not a whole number."),
+            whole_hint,
+        ));
+    }
+    let items = if len == 1 { "item" } else { "items" };
+    let i = if k < 0.0 { k + len as f64 } else { k };
+    if i < 0.0 || i >= len as f64 {
+        return Err(err(
+            pos,
+            format!("index {k} out of range for a list of {len} {items}."),
+            if len == 0 {
+                "The list is empty; add items before you index it.".to_string()
+            } else {
+                format!(
+                    "Valid indices are 0..{} (or -{len}..-1 from the end).",
+                    len as i64 - 1
+                )
+            },
+        ));
+    }
+    let i = i as usize;
+    Ok(match recv {
+        Value::Vector(v) => Value::Num(v[i]),
+        Value::List(mut items) => items.swap_remove(i).0,
+        _ => unreachable!("checked above"),
+    })
+}
+
 // ---- built-in functions -----------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1167,7 +1243,11 @@ impl<K: Kernel> Ev<'_, K> {
                 let r = self.eval(recv)?;
                 self.call(name, Some((r, recv.pos)), args, e.pos)
             }
-            ExprKind::Index { .. } => todo!("T104"),
+            ExprKind::Index { recv, index } => {
+                let r = self.eval(recv)?;
+                let i = self.eval(index)?;
+                index_value(r, i, e.pos)
+            }
         }
     }
 

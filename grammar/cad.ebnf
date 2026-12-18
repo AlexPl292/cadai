@@ -13,7 +13,8 @@ expr        = sum , { "&" , sum } ;
 sum         = term , { ( "+" | "-" ) , term } ;
 term        = unary , { ( "*" | "/" ) , unary } ;
 unary       = ( "-" | "+" ) , unary | postfix ;
-postfix     = primary , { "." , name , "(" , [ args ] , ")" } ;   (* a.f(x) = f(a, x) *)
+postfix     = primary , { "." , name , "(" , [ args ] , ")"      (* a.f(x) = f(a, x) *)
+                        | "[" , expr , "]" } ;                  (* v[i]: item i of a list *)
 primary     = number
             | string
             | name , [ "(" , [ args ] , ")" ]
@@ -176,6 +177,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        Error if there are fewer than two items, an item is not a circle or a point, the
        circles are on different planes, or the points have no area (one line).
      A list with non-number items (e.g. [[0, 0], [10, 0], [0, 5]]) is a list value.
+     Indexing: v[i] is item i of a list or vector, from 0: v = [3, 4] then v[0] is 3; v[-1]
+       is the last item; p[1][0] indexes a list of points. The index is a whole number;
+       shapes, profiles and selections take no index (use selectors like .faces(">Z")).
    Extrude (the new solid and its faces get the statement name as tag):
      extrude(profile, distance, symmetric=false)    [prism]   along the plane normal; negative
                                                               distance = other side

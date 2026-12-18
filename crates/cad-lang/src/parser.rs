@@ -219,7 +219,24 @@ impl Parser {
 
     fn postfix(&mut self) -> Parsed {
         let (mut e, mut depth) = self.primary()?;
-        while self.peek() == &Tok::Sym('.') {
+        loop {
+            if self.peek() == &Tok::Sym('[') {
+                let (_, pos) = self.bump();
+                let (index, id) = self.expr()?;
+                self.expect_sym(']', "to close the index `[`")?;
+                (e, depth) = Self::node(
+                    ExprKind::Index {
+                        recv: Box::new(e),
+                        index: Box::new(index),
+                    },
+                    pos,
+                    1 + depth.max(id),
+                )?;
+                continue;
+            }
+            if self.peek() != &Tok::Sym('.') {
+                break;
+            }
             self.i += 1;
             let pos = self.pos();
             let name = match self.peek().clone() {
