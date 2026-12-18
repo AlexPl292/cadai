@@ -575,3 +575,24 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - test-fix 338bc47, proof: the T058 check `difference_that_splits_is_an_error` asserted the one-region rule for `-`. T073's acceptance criteria replace that rule ("Profile `-` and `&` may return a profile of several separate regions"), so the old expectation is wrong by the new spec. The check now asserts the new rule on the same input (2 solids, area 200, analytic); no tolerance changed.
 - Review: 3 minor, all confirmed. (1) A union of a split profile with a profile that touches one region said "do not touch" → red check 7623cce, then the message names the split input. (2) A doc comment of `prism` sat on the new helper → moved. (3) The test-fix proof was missing from the journal → this entry.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow changes: no slips, no wasted step.
+
+## 2026-12-18 Plan T074, T074 Tangent contact diagnosis — done
+- Bench: no new results since `2026-12-18.json`; no ModelMania publication. T051 stays blocked.
+- Plan: no ready task. Dry run of ModelMania 2011 Phase 1 (pipe connector) in `/tmp` (not committed). The Ø26 cross tube sits 13 below the top, so it is tangent to the top face. The R3 fillets where it meets the walls fail at every radius (R0.5 too; build123d fails the same way). The hint said "smaller radius". `shell` fails there too. With the tube moved 0.001 down and a cavity cut instead of `shell`: 29445.8 mm³ vs official 29445.03 → T074 (prio 3). Phase 2 has no official answer.
+- Agent mistakes, not defects: `hull(...) - R40 circles` leaves cusps (the hull's straight sides stay); the concave outline needs a polyline with arcs. My first fillet selection also caught the tube end circles.
+- Built: kernel query `tangent_contacts` finds vertices where two faces touch with the same normal and are not joined by a smooth edge. Fillet/chamfer errors name a contact on the tangent chain of the selected edges; shell errors name any contact. Both only when a tenth of the size fails too. The culprit text drops "The other edges work alone." when no other edges exist.
+- Found: OCCT's fillet is not stable when two fillets run at once in one process. The nudged-tube check failed in about 1 of 6 parallel `cargo test` runs; with one thread it passed every time. Fix: a process-wide mutex around fillet/chamfer, after which 40/40 concurrent runs were equal. It went into the feat commit, not its own commit: without the T074 implementation the gate is red, so a separate commit could not pass the gate.
+- Checks: 6 language tests + 2 review checks. The oracle is the build123d nudged-tube fillet, 102008.07171099137. 4 checks failed first for the expected reason. The nudge-volume check and the no-false-alarm check pass by design. Error columns counted with `awk`. One check was wrong before the test commit: a 10 mm cube fillets with R6, so it now uses R11.
+- Review: 2 major, 3 minor.
+  - Major 1, confirmed: on a square→circle loft, the fillet path blamed fading loft edges for a too-large radius. R1 works there.
+  - Major 2, confirmed: the shell error dropped the kernel text.
+  - Fix for both: red checks 4a5817e, then a causality retry at a tenth of the size, and the shell keeps `e`.
+  - Minor, mutex scope: kept, reason above.
+  - Minor, spec and skill were 3 sentences each: now 1.
+  - Minor, "tangent contacts at (a), (b)" wording: kept, because the committed check parses "tangent contact at (".
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.
+- Slips:
+  - One Bash call used `sed -i` on a scratch file in `/tmp`. The deny rule blocked it, and no file changed.
+  - The first journal edit failed on a duplicate anchor, and the close commit went in without this entry. Fixed by amending that local commit.
+  - A temporary concurrency test `zz_scratch.rs` was deleted before any commit.
+- No workflow change.

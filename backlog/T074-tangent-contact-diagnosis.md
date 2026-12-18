@@ -1,7 +1,7 @@
 ---
 id: T074
 title: Fillet and shell errors name a tangent contact
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -50,5 +50,31 @@ ModelMania 2011 Phase 1 (pipe connector): with that move and a cavity cut instea
 - `cad spec` and the modeling skill state the rule in one sentence each.
 
 ## Research
+- At the contact the tube meets the R40 wall at 90°; the singular point is a vertex where
+  the tube and the top face (or the R6 rim at its top) touch with the same normal and share
+  no edge. So the detector works on vertices, not on edge angles.
+- Detector (`tangent_contacts`, shim.cpp): per vertex, the faces at it with their outward
+  normals; faces joined by a smooth (G1) edge at the vertex form one group (ordinary corners
+  where fillets meet tangent walls); a contact is two faces of different groups with normals
+  within 1e-3 rad.
+- Relevance for a fillet: the contact is at an end of a selected edge or of an edge that
+  continues one tangentially (OCCT fillets run along such chains). Causality: the batch also
+  fails at a tenth of the size (rejected: always blaming the contact; a loft square→circle
+  has real fading edges, yet fillet(1) works there).
+- Rejected: an automatic 0.001 nudge (a silent geometry change); C++ edge-angle sampling
+  (misses the vertex case).
+- Found while testing: OCCT's fillet gave different results on the nudged tube when two
+  fillets ran at once in one process (cargo test threads), about 1 in 6 runs. A process-wide
+  mutex around fillet/chamfer made 40/40 runs equal.
 
 ## Result
+- `Kernel::tangent_contacts`; fillet/chamfer and shell errors name the contact points when
+  they are the cause, with the hint to move the boss off by 0.001 (shell also: cavity cut via
+  `offset2d`). The culprit text drops "The other edges work alone." when no other edges exist.
+- Checks: 8 language tests (2 review checks); oracle `crates/cad-lang/tests/oracle/
+  tangent_tube_nudged.py` 102008.07171099137 (cadai within 1e-6).
+- ModelMania 2011 Phase 1 with the nudge and a cavity cut: 29445.8 mm³ vs official 29445.03.
+- Limits: a contact inside an edge (not at a vertex) is not detected. Shell blames contacts
+  anywhere on the part when a tenth of the thickness also fails (e.g. a square→circle loft,
+  where the move hint does not apply; the cavity hint does). Fillet/chamfer are serialized
+  per process.
