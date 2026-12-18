@@ -811,6 +811,11 @@ const BUILTINS: &[Builtin] = &[
                 Kind::Plane,
                 REQ,
             ),
+            p(
+                &["pull", "pull_direction", "direction", "dir"],
+                Kind::Vec3,
+                Default::Absent,
+            ),
         ],
         op: Op::Draft,
     },
@@ -3307,6 +3312,9 @@ impl<K: Kernel> Ev<'_, K> {
                     ));
                 }
                 let neutral = a.plane(3)?;
+                if a.opt_vec3(4)?.is_some() {
+                    todo!("T112: draft pull direction");
+                }
                 let drafted = k
                     .draft(&part, &faces.indices, angle, &neutral, &self.stmt)
                     .map_err(|e| {
