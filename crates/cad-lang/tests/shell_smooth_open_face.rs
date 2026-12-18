@@ -88,3 +88,37 @@ fn a_shell_that_still_fails_names_the_smooth_edge() {
         "no claim that planar smooth faces never open: {text}"
     );
 }
+
+/// Review finding: a kept face on the plane of the open face (the top of a second tower)
+/// must stay closed. Towers R6 × 25 with R2 top rounds: each top is a disc R4 at z 25, its
+/// inner image a disc R4 at z 24. Opening one top instead of both keeps the second top and
+/// the prism of its image, π·4²·1, as material.
+#[test]
+fn a_kept_face_on_the_plane_of_the_open_face_stays_closed() {
+    let part = "base = box(60, 20, 5, center=true).move(0, 0, 2.5)\n\
+                a = cylinder(6, 25).move(-15, 0, 0)\n\
+                b = cylinder(6, 25).move(15, 0, 0)\n\
+                p = base + a + b\n\
+                q = p.fillet(p.edges(\">Z\"), 2)\n";
+    let one = eval(
+        &OcctKernel,
+        &format!("{part}result = q.shell(q.faces(\">Z\", max_x=0), 1)\n"),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(OcctKernel.is_valid(one.result()).unwrap(), "valid solid");
+    let kept_top = OcctKernel
+        .faces(one.result())
+        .unwrap()
+        .into_iter()
+        .any(|f| {
+            f.normal.is_some_and(|n| n[2] > 0.999)
+                && (f.center[0] - 15.0).abs() < 1e-6
+                && f.center[1].abs() < 1e-6
+                && (f.center[2] - 25.0).abs() < 1e-6
+                && (f.size - PI * 16.0).abs() < 1e-6 * PI * 16.0
+        });
+    assert!(kept_top, "the top of tower b (x 15) stays closed");
+    let v_one = OcctKernel.volume(one.result()).unwrap();
+    let v_both = volume_of(&format!("{part}result = q.shell(q.faces(\">Z\"), 1)\n"));
+    assert_close(v_one - v_both, PI * 16.0);
+}
