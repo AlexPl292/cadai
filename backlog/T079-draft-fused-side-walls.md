@@ -48,10 +48,18 @@ The workaround (draft plate and lug apart, then fuse) is not obvious to an agent
   `ShapeFix_Shape`, `BRepTools::Clean`, `SameParameter`, unused pcurves) does not help.
 - build123d's `RectangleRounded` part and cadai's STEP export draft valid: other edge
   parametrizations, so the tangent edge comes out in tolerance by chance.
-- Chosen: when the draft result is invalid, run `BRepLib::SameParameter` on it (in place, so
-  the draft history and tags stay) and accept it only if it is valid and its largest
-  tolerance stays ≤ 1e-5. Otherwise the old error.
-- Rejected: `ShapeFix_Shape` on the result (can rebuild faces, which breaks the tag history);
+- The ModelMania outline (half disc r 15) fails differently: OCCT's own tangent propagation
+  from the planes leaves the r 15 cylinder undrafted (volume 13117.7, invalid), and
+  `SameParameter` cannot fix that.
+- Adding the whole tangent chain explicitly, curved faces first, gives valid results for
+  both outlines with no repair (17008.370780983, 18939.098743119). Planes first still fails
+  on outline 1, so the order matters.
+- Chosen: the shim collects the tangent chain of the picked faces itself (neighbours over
+  G1 edges that are walls along the pull: planes with normal ⊥ pull, cylinders/cones with
+  axis ∥ pull) and adds it to `BRepOffsetAPI_DraftAngle`, curved faces first. Other tangent
+  neighbours (a fillet to the top) are left to OCCT's propagation as before.
+- Rejected: `SameParameter` on an invalid result (fixes outline 1 only; first attempt, dropped);
+  `ShapeFix_Shape` on the result (can rebuild faces, which breaks the tag history);
   drafting before the fuse (changes the user's model, not the engine).
 - Phase-2 outline value (convex outline, so the drafted section at depth s below the hinge
   has area A + P·s + π·s², Steiner): A = 1800 − 2(64 − 16π) + 112.5π, P = 118 + 23π.

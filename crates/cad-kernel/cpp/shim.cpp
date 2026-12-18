@@ -2673,6 +2673,22 @@ std::string face_label(const TopoDS_Face &face, const char *kind) {
   return out.str();
 }
 
+// A wall parallel to the pull direction: a plane whose normal is
+// perpendicular to it, or a cylinder or cone whose axis is along it.
+bool wall_along(const TopoDS_Face &face, const gp_Dir &pull) {
+  BRepAdaptor_Surface surf(face);
+  switch (surf.GetType()) {
+  case GeomAbs_Plane:
+    return std::abs(surf.Plane().Axis().Direction().Dot(pull)) < 1e-9;
+  case GeomAbs_Cylinder:
+    return surf.Cylinder().Axis().Direction().IsParallel(pull, 1e-9);
+  case GeomAbs_Cone:
+    return surf.Cone().Axis().Direction().IsParallel(pull, 1e-9);
+  default:
+    return false;
+  }
+}
+
 } // namespace
 
 std::unique_ptr<Shape> draft(const Shape &s,
@@ -2712,8 +2728,47 @@ std::unique_ptr<Shape> draft(const Shape &s,
       }
       picked.push_back(face);
     }
-    BRepOffsetAPI_DraftAngle mk(s.shape);
+    // OCCT extends each added face to its tangent chain (a side wall and the
+    // rounded corners next to it), but the chain it builds on its own can
+    // miss a face or give edges out of tolerance (a plate fused with a lug).
+    // Adding the whole chain explicitly, curved faces first, gives a valid
+    // result.
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    TopTools_IndexedMapOfShape chain;
     for (const TopoDS_Face &face : picked) {
+      chain.Add(face);
+    }
+    for (int i = 1; i <= chain.Extent(); ++i) {
+      const TopoDS_Face face = TopoDS::Face(chain(i));
+      for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+        const TopTools_ListOfShape *fs = faces_of_edge.Seek(e.Current());
+        if (fs == nullptr || fs->Extent() != 2) {
+          continue;
+        }
+        const TopoDS_Face other = TopoDS::Face(
+            fs->First().IsSame(face) ? fs->Last() : fs->First());
+        if (!chain.Contains(other) && wall_along(other, pull) &&
+            BRepLib::ContinuityOfFaces(TopoDS::Edge(e.Current()), face, other,
+                                       1e-5) != GeomAbs_C0) {
+          chain.Add(other);
+        }
+      }
+    }
+    std::vector<TopoDS_Face> ordered;
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int i = 1; i <= chain.Extent(); ++i) {
+        const TopoDS_Face face = TopoDS::Face(chain(i));
+        const bool planar =
+            BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane;
+        if (planar == (pass == 1)) {
+          ordered.push_back(face);
+        }
+      }
+    }
+    BRepOffsetAPI_DraftAngle mk(s.shape);
+    for (const TopoDS_Face &face : ordered) {
       mk.Add(face, pull, angle_rad, neutral, Standard_True);
       if (!mk.AddDone()) {
         throw UserError(
