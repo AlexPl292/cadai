@@ -603,7 +603,11 @@ const INVALID_RESULT: &str = "the result fails BRepCheck_Analyzer (invalid topol
                               large often cause this; use sizes in a practical range.";
 
 /// Message for a boolean whose result fails `BRepCheck_Analyzer`.
-const INVALID_BOOLEAN: &str = INVALID_RESULT;
+const INVALID_BOOLEAN: &str = "the result fails BRepCheck_Analyzer (invalid topology or \
+                               geometry). Coincident or tangent faces of the two operands \
+                               often cause this (e.g. faces that touch along a curve): move \
+                               or resize one operand slightly, or build the part in another \
+                               order. Sizes below ~1e-6 or very large sizes cause it too.";
 
 const SIZE_HINT: &str = "Every size must be larger than 1e-7 (Precision::Confusion) and in a \
                          practical range (OCCT fails on values like 1e300).";

@@ -53,6 +53,9 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepFilletAPI_MakeFillet2d.hxx>
+#include <BRepTools_History.hxx>
+#include <ShapeBuild_ReShape.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <BRepTools.hxx>
@@ -79,6 +82,7 @@
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_MapOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <gp_Circ.hxx>
@@ -311,37 +315,227 @@ std::unique_ptr<Shape> mirror(const Shape &s, double ox, double oy, double oz,
   });
 }
 
-std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
+namespace {
+
+// Marks with `bit` every face of the boolean result that comes from a face of
+// `operand` (its splits, or the face itself when unchanged).
+void mark_faces_from(BRepAlgoAPI_BooleanOperation &algo,
+                     const TopoDS_Shape &operand, int bit,
+                     NCollection_DataMap<TopoDS_Shape, int,
+                                         TopTools_ShapeMapHasher> &origin) {
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(operand, TopAbs_FACE, faces);
+  auto mark = [&](const TopoDS_Shape &f) {
+    if (int *bits = origin.ChangeSeek(f)) {
+      *bits |= bit;
+    } else {
+      origin.Bind(f, bit);
+    }
+  };
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const TopTools_ListOfShape &modified = algo.Modified(faces(i));
+    if (!modified.IsEmpty()) {
+      for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+        mark(m.Value());
+      }
+    } else if (!algo.IsDeleted(faces(i))) {
+      mark(faces(i));
+    }
+  }
+}
+
+// Edges of the boolean result between two non-planar faces. With
+// `only_shared`, only those next to a face that lies on both operands (a
+// coincident face).
+TopTools_MapOfShape curved_face_edges(BRepAlgoAPI_BooleanOperation &algo,
+                                      const TopoDS_Shape &a,
+                                      const TopoDS_Shape &b, bool only_shared) {
+  NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> origin;
+  if (only_shared) {
+    mark_faces_from(algo, a, 1, origin);
+    mark_faces_from(algo, b, 2, origin);
+  }
+  auto curved = [](const TopoDS_Shape &f) {
+    return BRepAdaptor_Surface(TopoDS::Face(f), Standard_False).GetType() !=
+           GeomAbs_Plane;
+  };
+  // A full revolution (a face with its own seam, e.g. stacked coaxial
+  // cylinders) merges safely; only a partial shared face is a problem.
+  auto has_seam = [](const TopoDS_Shape &f) {
+    const TopoDS_Face face = TopoDS::Face(f);
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      if (BRep_Tool::IsClosed(TopoDS::Edge(e.Current()), face)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  auto shared = [&](const TopoDS_Shape &f) {
+    const int *bits = origin.Seek(f);
+    return bits != nullptr && *bits == 3 && !has_seam(f);
+  };
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndAncestors(algo.Shape(), TopAbs_EDGE, TopAbs_FACE,
+                                faces_of_edge);
+  TopTools_MapOfShape keep;
+  for (int i = 1; i <= faces_of_edge.Extent(); ++i) {
+    const TopTools_ListOfShape &faces = faces_of_edge(i);
+    bool any_shared = false;
+    bool all_curved = true;
+    for (TopTools_ListOfShape::Iterator f(faces); f.More(); f.Next()) {
+      any_shared = any_shared || shared(f.Value());
+      all_curved = all_curved && curved(f.Value());
+    }
+    if ((any_shared || !only_shared) && all_curved && faces.Extent() > 1) {
+      keep.Add(faces_of_edge.FindKey(i));
+    }
+  }
+  return keep;
+}
+
+} // namespace
+
+namespace {
+
+std::unique_ptr<BRepAlgoAPI_BooleanOperation>
+run_boolean(const TopoDS_Shape &a, const TopoDS_Shape &b, std::uint8_t op) {
+  std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo;
+  switch (op) {
+  case 0:
+    algo = std::make_unique<BRepAlgoAPI_Fuse>(a, b);
+    break;
+  case 1:
+    algo = std::make_unique<BRepAlgoAPI_Cut>(a, b);
+    break;
+  case 2:
+    algo = std::make_unique<BRepAlgoAPI_Common>(a, b);
+    break;
+  default:
+    throw std::runtime_error("unknown boolean op code");
+  }
+  if (algo->HasErrors() || !algo->IsDone()) {
+    std::ostringstream out;
+    algo->DumpErrors(out);
+    std::string text = out.str();
+    throw std::runtime_error("boolean algorithm failed" +
+                             (text.empty() ? std::string() : ": " + text));
+  }
+  return algo;
+}
+
+// History of a ShapeBuild_ReShape, in the form `propagate` reads.
+struct ReShapeHistory {
+  Handle(BRepTools_History) history;
+  const TopTools_ListOfShape &Modified(const TopoDS_Shape &s) {
+    return history->Modified(s);
+  }
+  const TopTools_ListOfShape &Generated(const TopoDS_Shape &s) {
+    return history->Generated(s);
+  }
+  bool IsDeleted(const TopoDS_Shape &s) { return history->IsRemoved(s); }
+};
+
+// `s` with every closed face (a full cylinder, cone, sphere, torus) split in
+// two along its seam and the opposite line, tags kept.
+Shape split_closed_faces(const Shape &s) {
+  ShapeUpgrade_ShapeDivideClosed divide(s.shape);
+  divide.Perform();
+  Shape out{divide.Result(), TagMap()};
+  ReShapeHistory history{divide.GetContext()->History()};
+  out.tags = propagate(history, {&s}, out.shape);
+  return out;
+}
+
+} // namespace
+
+std::unique_ptr<Shape> boolean_op(const Shape &a_in, const Shape &b_in,
                                   std::uint8_t op) {
   return guarded([&]() -> std::unique_ptr<Shape> {
-    std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo;
-    switch (op) {
-    case 0:
-      algo = std::make_unique<BRepAlgoAPI_Fuse>(a.shape, b.shape);
-      break;
-    case 1:
-      algo = std::make_unique<BRepAlgoAPI_Cut>(a.shape, b.shape);
-      break;
-    case 2:
-      algo = std::make_unique<BRepAlgoAPI_Common>(a.shape, b.shape);
-      break;
-    default:
-      throw std::runtime_error("unknown boolean op code");
-    }
-    if (algo->HasErrors() || !algo->IsDone()) {
-      std::ostringstream out;
-      algo->DumpErrors(out);
-      std::string text = out.str();
-      throw std::runtime_error("boolean algorithm failed" +
-                               (text.empty() ? std::string() : ": " + text));
+    std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo =
+        run_boolean(a_in.shape, b_in.shape, op);
+    // General Fuse gives an invalid result when a seam lies on a face that
+    // coincides with a face of the other operand (a boss on an outline that
+    // follows the boss circle). Without seams the same boolean is valid.
+    Shape a_split, b_split;
+    const Shape *a = &a_in;
+    const Shape *b = &b_in;
+    if (!BRepCheck_Analyzer(algo->Shape()).IsValid()) {
+      a_split = split_closed_faces(a_in);
+      b_split = split_closed_faces(b_in);
+      a = &a_split;
+      b = &b_split;
+      algo = run_boolean(a->shape, b->shape, op);
     }
     // Merge faces and edges that lie on the same surface/curve, as build123d
-    // does after every boolean.
-    // SimplifyResult merges its own history into the algorithm's history,
-    // so tags follow merged faces and edges too.
-    algo->SimplifyResult();
-    auto out = std::make_unique<Shape>(Shape{algo->Shape(), TagMap()});
-    out->tags = propagate(*algo, {&a, &b}, out->shape);
+    // does after every boolean (BRepAlgoAPI_BuilderAlgo::SimplifyResult).
+    // Merging faces on one cylinder can give an open wire when a seam lies on
+    // the merged face, and merging a face shared by both operands with its
+    // neighbours can make UnifySameDomain loop forever (OCCT 7.9). So the
+    // edges next to shared curved faces are always kept; if the result is
+    // still invalid, no curved faces are merged; if that is invalid too, the
+    // result stays unmerged (the General Fuse result is valid on its own).
+    // UnifySameDomain changes its input in place even in safe input mode, so
+    // each try works on a copy of the General Fuse result.
+    struct Merged {
+      std::unique_ptr<ShapeUpgrade_UnifySameDomain> unify;
+      Handle(BRepTools_History) copy_history;
+    };
+    auto merged = [&](bool only_shared) -> Merged {
+      const TopoDS_Shape &gf = algo->Shape();
+      BRepBuilderAPI_Copy copy(gf, Standard_True, Standard_False);
+      Handle(BRepTools_History) copy_history = new BRepTools_History;
+      TopTools_IndexedMapOfShape subs;
+      TopExp::MapShapes(gf, TopAbs_FACE, subs);
+      TopExp::MapShapes(gf, TopAbs_EDGE, subs);
+      for (int i = 1; i <= subs.Extent(); ++i) {
+        copy_history->AddModified(subs(i), copy.ModifiedShape(subs(i)));
+      }
+      TopTools_MapOfShape keep;
+      const TopTools_MapOfShape edges =
+          curved_face_edges(*algo, a->shape, b->shape, only_shared);
+      for (TopTools_MapOfShape::Iterator e(edges); e.More(); e.Next()) {
+        keep.Add(copy.ModifiedShape(e.Value()));
+      }
+      // The options of SimplifyResult.
+      auto unify = std::make_unique<ShapeUpgrade_UnifySameDomain>(
+          copy.Shape(), Standard_True, Standard_True, Standard_True);
+      unify->SetLinearTolerance(algo->FuzzyValue());
+      unify->SetAngularTolerance(Precision::Angular());
+      unify->AllowInternalEdges(Standard_False);
+      unify->KeepShapes(keep);
+      unify->Build();
+      return Merged{std::move(unify), copy_history};
+    };
+    // A try counts only if it is valid and keeps the volume: on such faces
+    // UnifySameDomain can also return a valid solid with a face missing.
+    auto volume = [](const TopoDS_Shape &s) {
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(s, props);
+      return props.Mass();
+    };
+    const double gf_volume = volume(algo->Shape());
+    auto valid = [&](const Merged &m) {
+      return BRepCheck_Analyzer(m.unify->Shape()).IsValid() &&
+             std::abs(volume(m.unify->Shape()) - gf_volume) <=
+                 1e-9 * std::max(1.0, std::abs(gf_volume));
+    };
+    Merged chosen = merged(true);
+    if (!valid(chosen)) {
+      chosen = merged(false);
+      if (!valid(chosen)) {
+        chosen.unify.reset();
+      }
+    }
+    TopoDS_Shape result = algo->Shape();
+    if (chosen.unify) {
+      // The algorithm's history then maps the operands to the merged shapes,
+      // so tags follow merged faces and edges too.
+      algo->History()->Merge(chosen.copy_history);
+      algo->History()->Merge(chosen.unify->History());
+      result = chosen.unify->Shape();
+    }
+    auto out = std::make_unique<Shape>(Shape{result, TagMap()});
+    out->tags = propagate(*algo, {a, b}, out->shape);
     return out;
   });
 }
