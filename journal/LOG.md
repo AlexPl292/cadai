@@ -771,3 +771,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - During the fix a T074 check went red: at a vertex the first same-normal pair was tube + rim fillet, not tube + top plane. Pairs are now ranked (plane + cylinder first). The T074 check was not changed.
 - Slip: one Bash call contained `sed -i` (denied, no change).
 - No spec text change. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 T090 Shell contact hint that fits the contact — done
+- Selection: T090 `ready`, priority 5 (only ready task). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Research changed the criteria (written in the task): the planned reproducer (boss on the plate top) has no contact; a boss from z = 0 touches the side x = 60. A 0.001 move never makes a shell work, in XY or Z: the threshold is exactly the wall t on both shapes (−1.999 fails, −2.001 works; tube 14.001 fails, 13.999 works). So the old `.move(0, 0, -0.001)` shell hint was wrong for every contact, not only XY normals. Round in round (T089 hub): no tiny change works.
+- Built: shell hint moves against the shared plane normal by t + 0.001; no move otherwise; keeps the cavity cut.
+- Checks 19e979b: 5 tests, analytic volume 11712 + (280 + 8/3)π + 20π² (Pappus for the inner junction arc). 3 failed first for the expected reason; 2 follow-the-hint checks pass by design.
+- Review: no findings.
+- Slip: the close commit 9135a4f went in without this entry (the journal edit failed on a non-unique match); added in a follow-up commit.
+- No spec text change. Gate green, 25/25 evals. No workflow change.
