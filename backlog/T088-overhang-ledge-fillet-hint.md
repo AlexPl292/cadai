@@ -1,7 +1,7 @@
 ---
 id: T088
 title: Fillet error names a narrow overhang ledge at the end of the edges
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -71,4 +71,16 @@ f = body.fillet(body.edges("#Y", min_z=27), 2)
   old message.
 
 ## Result
-Filled when closing.
+- Kernel query `end_ledges(shape, edges, max)`: faces at an edge end that hold the end
+  vertex but not the edge, with their width there (vertex to the face edges that do not
+  touch it).
+- Fillet error: after the edges that fail alone are known, a ledge narrower than the
+  radius is named when (1) the failing edges work with 0.9 × the narrowest width and (2) the
+  statement that made them holds the same edges and they round there with the full radius.
+  Reproducer: 4 faces "about 1.0505 wide" at (±16.2753, ±4.5103, 26); "work with radius
+  0.9454"; hint `tangr = tang.fillet(tang.edges(...), 2)`, then add `tangr`.
+- Way out: valid, 54673.3936842976 vs oracle 54673.39368429736.
+- Checks: 4 tests in `crates/cad-lang/tests/overhang_ledge.rs` (1 review check).
+- Known limits: the edge match on the maker statement is by kind, length and centre; an edge
+  that a later boolean shortened is not matched, so no ledge hint is given there (old message).
+  The hint names one statement even when the edges carry several tags.

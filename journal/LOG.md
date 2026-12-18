@@ -747,3 +747,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 4a741c5: 2 tests; the error check failed first for the expected reason, the follow-the-hint check passes by design.
 - Review: 1 major, 1 minor, both confirmed. (1) A statement that makes a primitive and a round tags both: a real T074 tangency was blamed on the round → round recorded only when its tag is new on the part. (2) A round in the failing statement gave a hint ordering the statement against itself → "split the statement" hint. Review checks 9a296f1, both red first.
 - No spec text change. Gate green, 25/25 evals. No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 Plan T088, T088 Narrow overhang ledge at fillet edge ends — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2016 (never modelled; FoS only, no answer) in `/tmp` (not committed): clevis, turned R20 body with a cone to z = 26, 12 thick tang (R14 end, Ø15), 15 wide slot, Ø9 / Ø11 cross holes with Ø18.5 cbore, R2 red fillets.
+  - The tang corners overhang the round shoulder by 1.05; the R2 tang outline fillet fails (R1 works; build123d fails too). The error said "smaller radius". Rounding the tang before the union works → T088 (prio 3).
+  - Phase 2 R22 spherical slot top: the T086 concave-then-convex hint worked as written.
+- Oracle: build123d `make_hull` puts tangent points ~0.03 off (7e-6 in volume). The oracle draws the outline from exact tangent points; sub-volumes then equal the analytic values to 1e-11.
+- Built: kernel `end_ledges`; fillet error names the ledge faces, width, and a working radius; hint names the maker statement.
+- Checks a3acfeb: 3 tests, the error check failed first for the expected reason; the way-out and no-alarm checks pass by design.
+- Review: 1 major, 1 minor, both confirmed. (1) A thin plate (end faces narrower than R) got the overhang hint → review check f26f4bd (red first); the hint is now given only when the edges round with the full radius on the maker statement. (2) Hint fell back to a made-up name `tool` → gone with the same fix.
+- Slip: the review check was appended with `>>` (the skill says to use the edit tool); content correct.
+- No spec text change. Gate green, 25/25 evals. No workflow change.
