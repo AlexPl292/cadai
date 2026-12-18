@@ -882,3 +882,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major, 2 minor, all confirmed. (1) R2 corners blamed for a 2-wide rib failure → the rounds must be proven: a shell at 0.95 × the smallest radius must work; review check fef2b5a (red first, asserts the base's "too large"). (2) Cavity example always −Y → built from the open face's axis. (3) Kernel gives no cause text to non-eval callers → kept as a limit in Result.
 - Follow-up: T102 (prio 2), the real fix: shell an open face that joins its neighbours smoothly.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change: the probes found the false hypothesis in Research, before the checks, as the workflow intends.
+
+## 2026-12-18 T102 Shell opens a face that joins its neighbours smoothly — done
+- Selection: T102 `ready`, priority 2 (lowest of T051 (10), T098 (5), T102). Gate green at start. T051 stays as is: no new `bench/results/` data.
+- Research: shell = part − cavity; cavity = inward offset of the closed part (convex rounds r ≤ t defeatured first) ∪ prism of the open face's inner image. Probes: `MakeOffsetShape::Modified(open face)` is empty (image found by plane instead); a cylinder's offset comes as a shell (made a solid). Base defect found: case 1 (R5, t 2) returned the part unchanged as success; the hollow checks now need a 1e-6 relative volume drop.
+- Checks bf22f0e: 4 tests, all analytic (Pappus for case 3). All 4 failed first for the expected reason.
+- test-fix 10dbccf: the T099 check `open_face_joined_smoothly_to_a_round_is_named` used the R4 box opened at `<Y`, t 4 as its failing input. That input is T102 acceptance case 2, which must now give a valid solid of 25261.3096, so the check is provably wrong for T102. Its input is now the torus open face of a rounded cylinder (still fails); same intent (names the smooth join, no "too large", cavity hint).
+- Review: 1 major, 1 minor, both confirmed. (1) A kept face on the open face's plane (second tower top) was opened too → review check ec31c55 (red first); image faces must overlap the open face by area. (2) test-fix proof missing in the journal → this entry.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.
+- No workflow change: no waste from the workflow this iteration.

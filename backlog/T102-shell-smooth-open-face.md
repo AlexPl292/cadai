@@ -1,7 +1,7 @@
 ---
 id: T102
 title: Shell opens a face that joins its neighbours smoothly
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -83,4 +83,17 @@ Volumes (analytic):
   only if it is planar and the inward offset works at this thickness.
 
 ## Result
-Filled when closing.
+- Built: kernel `shell` fallback `shell_by_cavity` (C++), run when an open face joins a
+  kept face smoothly and the plain shell and the T097 fallback fail. Part − (inward offset
+  of the closed part, convex rounds r ≤ t defeatured first, ∪ prisms of the open faces'
+  inner images that overlap the open face). Cavity faces carry the shell tag. Shared
+  `tag_new_faces` helper.
+- Base defect fixed: a shell that left the part unchanged (case 1 on the base) passed as
+  "hollow"; the C++ and Rust checks now need a 1e-6 relative volume drop.
+- Numbers: case 1 13838.406984678, case 2 25261.309649149, case 3 1481.715016015 (analytic
+  within ~1e-12).
+- Checks: bf22f0e (4 tests, red first), test-fix 10dbccf (T099 check input → torus open
+  face), review check ec31c55 (coplanar kept face stays closed, red first).
+- Known limits: non-planar open faces with a smooth join still fail (error names the join,
+  hint: cavity cut). A thickness that collapses the inward offset (R5 box `<Y`, t 10) still
+  fails with the smooth-join text, not "too large".
