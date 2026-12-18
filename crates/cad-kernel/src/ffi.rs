@@ -132,7 +132,8 @@ pub(crate) mod bridge {
         /// between them there: [x, y, z] per vertex.
         fn tangent_contacts(s: &Shape) -> Result<Vec<f64>>;
         /// Vertices where a convex edge continues a concave edge (directions within 10°):
-        /// [x, y, z] per vertex.
+        /// [x, y, z, flush] per vertex; flush is 1 when two faces at the junction are
+        /// planes on one plane with opposite normals (a cut flush with an outer face), else 0.
         fn tangent_junctions(s: &Shape) -> Result<Vec<f64>>;
         /// Sorted indices into the `sub_shapes` face list of the faces that share an edge
         /// with the face at `index`, without that face.

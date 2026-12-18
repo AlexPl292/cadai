@@ -204,6 +204,16 @@ pub struct EdgeEnd {
     pub tangent: [f64; 3],
 }
 
+/// A vertex where a convex edge continues a concave edge (see [`Kernel::tangent_junctions`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TangentJunction {
+    pub point: [f64; 3],
+    /// Two faces at the junction are planes on one plane with opposite normals: a cut face
+    /// that ends on the plane of an outer face (a window cut up to a plate top that also
+    /// cuts a wall rising from that plate).
+    pub flush: bool,
+}
+
 /// How the faces on both sides of an edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeJoin {
@@ -310,7 +320,7 @@ pub trait Kernel {
     /// Vertices where a convex edge continues a concave edge (their directions at the vertex
     /// are within 10°): a plate side tangent or nearly tangent to a boss wall. A fillet
     /// cannot run from convex to concave.
-    fn tangent_junctions(&self, shape: &Self::Shape) -> Result<Vec<[f64; 3]>, KernelError>;
+    fn tangent_junctions(&self, shape: &Self::Shape) -> Result<Vec<TangentJunction>, KernelError>;
 
     /// Faces that share an edge with the face `face` (index into [`Kernel::faces`]), as
     /// sorted indices into [`Kernel::faces`], without `face` itself.
@@ -892,10 +902,18 @@ impl Kernel for OcctKernel {
         Ok(raw.as_chunks::<3>().0.to_vec())
     }
 
-    fn tangent_junctions(&self, shape: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
+    fn tangent_junctions(&self, shape: &OcctShape) -> Result<Vec<TangentJunction>, KernelError> {
         let raw = ffi::bridge::tangent_junctions(shape.inner())
             .map_err(|e| occt_err("tangent_junctions".into(), e, ""))?;
-        Ok(raw.as_chunks::<3>().0.to_vec())
+        Ok(raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[x, y, z, flush]| TangentJunction {
+                point: [x, y, z],
+                flush: flush != 0.0,
+            })
+            .collect())
     }
 
     fn face_neighbours(&self, shape: &OcctShape, face: usize) -> Result<Vec<usize>, KernelError> {

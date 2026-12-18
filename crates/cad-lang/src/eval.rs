@@ -2137,7 +2137,36 @@ impl<K: Kernel> Ev<'_, K> {
                     ));
                 }
                 let junctions = junctions_on_chains(k, &part, &sharp.indices);
+                let flush: Vec<[f64; 3]> = junctions
+                    .iter()
+                    .filter(|j| j.flush)
+                    .map(|j| j.point)
+                    .collect();
+                if !flush.is_empty() && small_fails() {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "{head}: the selected edges run into a {}. There a cut face lies \
+                             on the same plane as an outer face and faces the other way (e.g. \
+                             a window cut up to a plate top that also cuts a wall rising from \
+                             the plate), so a convex edge on the outer face continues into a \
+                             concave edge of the cut face, and a {fname} cannot change from \
+                             convex to concave.",
+                            describe_points("tangent junction", &flush)
+                        ),
+                        format!(
+                            "No {size_name} helps here. Move the end of the cut past that \
+                             plane by at least twice the {size_name} (the cutting box's top \
+                             face 2 × {size_name} above the plate top), or {fname} only the \
+                             edges on the outer face and leave the edges of the cut face out \
+                             (e.g. `part.edges(created_by=cut, min_z=..., max_x=...)` with \
+                             range keys that keep the rim on the outer face); then `{fname}` \
+                             again."
+                        ),
+                    ));
+                }
                 if !junctions.is_empty() && small_fails() {
+                    let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
                     return Err(err(
                         a.call,
                         format!(
@@ -2146,7 +2175,7 @@ impl<K: Kernel> Ev<'_, K> {
                              another one tangentially or nearly so (e.g. the side of an arm \
                              drawn as the hull of a boss circle runs into the boss wall), and \
                              a {fname} cannot change from convex to concave.",
-                            describe_points("tangent junction", &junctions)
+                            describe_points("tangent junction", &points)
                         ),
                         format!(
                             "No {size_name} helps here, and a nudge of 0.001 does not either. \
@@ -4805,7 +4834,11 @@ fn contacts_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> 
 /// The tangent junctions of `part` (see [`Kernel::tangent_junctions`]) at an end of the
 /// edges `selected` or of an edge that continues one of them tangentially. Empty when the
 /// kernel cannot tell.
-fn junctions_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> Vec<[f64; 3]> {
+fn junctions_on_chains<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+) -> Vec<cad_kernel::TangentJunction> {
     let junctions = k.tangent_junctions(part).unwrap_or_default();
     if junctions.is_empty() {
         return junctions;
@@ -4818,7 +4851,7 @@ fn junctions_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) ->
             chain
                 .iter()
                 .filter_map(|&i| ends[i])
-                .any(|e| e.iter().any(|end| near(&end.point, c)))
+                .any(|e| e.iter().any(|end| near(&end.point, &c.point)))
         })
         .collect()
 }

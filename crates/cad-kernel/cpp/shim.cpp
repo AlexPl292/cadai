@@ -1184,9 +1184,14 @@ rust::Vec<double> tangent_junctions(const Shape &s) {
     rust::Vec<double> out;
     for (int i = 1; i <= edges_of_vertex.Extent(); ++i) {
       const TopoDS_Vertex vertex = TopoDS::Vertex(edges_of_vertex.FindKey(i));
-      // Direction of each convex or concave edge at the vertex.
-      std::vector<gp_Dir> convex;
-      std::vector<gp_Dir> concave;
+      // Direction and faces of each convex or concave edge at the vertex.
+      struct Leg {
+        gp_Dir dir;
+        TopoDS_Face f1;
+        TopoDS_Face f2;
+      };
+      std::vector<Leg> convex;
+      std::vector<Leg> concave;
       for (const TopoDS_Shape &e : edges_of_vertex(i)) {
         const TopoDS_Edge edge = TopoDS::Edge(e);
         const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
@@ -1208,20 +1213,54 @@ rust::Vec<double> tangent_junctions(const Shape &s) {
           if (d.Magnitude() <= 1e-12) {
             continue;
           }
-          (type == ChFiDS_Convex ? convex : concave).push_back(gp_Dir(d));
+          (type == ChFiDS_Convex ? convex : concave)
+              .push_back({gp_Dir(d), TopoDS::Face(fs->First()), TopoDS::Face(fs->Last())});
         } catch (const Standard_Failure &) {
           // No type or no direction for this edge: not a candidate.
         }
       }
+      // A flush junction: a face of the convex edge and a different face of the concave
+      // edge are planes on one plane with opposite outward normals (a cut that ends on the
+      // plane of an outer face).
+      const auto flush_pair = [](const TopoDS_Face &a, const TopoDS_Face &b) {
+        if (a.IsSame(b)) {
+          return false;
+        }
+        BRepAdaptor_Surface sa(a, Standard_False);
+        BRepAdaptor_Surface sb(b, Standard_False);
+        if (sa.GetType() != GeomAbs_Plane || sb.GetType() != GeomAbs_Plane) {
+          return false;
+        }
+        const gp_Pln pa = sa.Plane();
+        const gp_Pln pb = sb.Plane();
+        gp_Dir na = pa.Axis().Direction();
+        gp_Dir nb = pb.Axis().Direction();
+        if (a.Orientation() == TopAbs_REVERSED) {
+          na.Reverse();
+        }
+        if (b.Orientation() == TopAbs_REVERSED) {
+          nb.Reverse();
+        }
+        return na.Dot(nb) <= -std::cos(1e-3) && pa.Distance(pb.Location()) <= 1e-6;
+      };
       bool found = false;
-      for (const gp_Dir &a : convex) {
-        for (const gp_Dir &b : concave) {
-          found = found || std::abs(a.Dot(b)) >= min_cos;
+      bool flush = false;
+      for (const Leg &a : convex) {
+        for (const Leg &b : concave) {
+          if (std::abs(a.dir.Dot(b.dir)) < min_cos) {
+            continue;
+          }
+          found = true;
+          for (const TopoDS_Face &fa : {a.f1, a.f2}) {
+            for (const TopoDS_Face &fb : {b.f1, b.f2}) {
+              flush = flush || flush_pair(fa, fb);
+            }
+          }
         }
       }
       if (found) {
         const gp_Pnt p = BRep_Tool::Pnt(vertex);
-        for (const double v : {p.X(), p.Y(), p.Z()}) {
+        for (const double v : {p.X(), p.Y(), p.Z(), flush ? 1.0 : 0.0}) {
           out.push_back(v);
         }
       }
