@@ -1,7 +1,7 @@
 ---
 id: T085
 title: Fillet error names two edges closer than twice the radius
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -40,7 +40,24 @@ case; provenance: analytic), and says that two rounds need 2 × radius. The hint
   keeps its text (existing checks), and existing fillet-diagnosis checks stay green.
 
 ## Research
-Filled in phase 2.
+- Current path (`eval.rs`, `Op::Fillet`): after a failed batch, cadai checks tangent
+  contacts, junctions, slivers, then `edges_two_radii_apart` (parallel lines exactly 2r
+  apart, full-round hint), then probes edges one by one and gives the "in groups" hint.
+- Approach: new kernel query `narrow_gaps(shape, edges, max)`: for each face, the given edges
+  on it; for each pair that does not touch, `BRepExtrema_DistShapeShape` gives the closest
+  points P, Q and distance d. Keep the pair when d < max and the midpoint of P, Q lies on
+  that face (projected onto its surface, `BRepClass_FaceClassifier` IN). Eval calls it with
+  max = 2r (strictly below, so the exact-2r full-round case keeps its hint, which runs first)
+  only for fillets, after the existing causes, before the probes; only when a smaller radius
+  (below d/2) works for the same edges, so the gap is the cause.
+- Rejected: distance between edge centres or radii (fails for eccentric circles and
+  non-parallel lines); midpoint test omitted (a slot 3 wide with a rim fillet r2: the two
+  rim edges are 3 apart across the void, but the rounds go away from each other).
+- Edge cases: touching edges (a shared vertex, d = 0) are skipped; concentric circles have
+  infinitely many closest pairs, any one works; a cylindrical face between two circles: the
+  chord midpoint lies on the surface.
+- Chamfer has the same overlap (two distances d > gap/2); out of scope (criteria are for
+  fillets), noted in Result.
 
 ## Result
 Filled when closing: what was built, numbers, known limits.
