@@ -99,6 +99,20 @@ fn pocket_along_a_boss() {
     }
 }
 
+/// Review check: overlapping coaxial cylinders of one radius still merge into one
+/// cylinder r 10, h 30 (analytic: 2 planes + 1 cylinder face, 3000π).
+#[test]
+fn stacked_coaxial_cylinders_stay_one_face() {
+    for a in [0, 90, 180] {
+        let src =
+            format!("result = cylinder(10, 20) + rotate(cylinder(10, 20), {a}).move(0, 0, 10)");
+        let m = metrics(&src);
+        assert!(m.valid, "invalid result for {src:?}");
+        assert_eq!(m.faces, 3, "face count for {src:?}");
+        assert!((m.volume - 3000.0 * PI).abs() <= 1e-6 * 3000.0 * PI);
+    }
+}
+
 #[test]
 fn three_bosses_on_a_hull_arm() {
     let hull = 1000.0 + 10.0 * (50.0 + 2.0 * (25f64 * 25.0 + 40.0 * 40.0).sqrt()) + 100.0 * PI;
