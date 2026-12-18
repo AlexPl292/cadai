@@ -693,3 +693,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slips: one `sed -i` on the task status (denied, no change; redone with the edit tool). First gate run failed `cargo fmt --check`; formatted, rerun green.
 - No spec/syntax change. Gate green, 25/25 evals.
 - Retro: the fmt slip repeats (T080, T081, T082). The skill says to run fmt before the commit, but the implementation phase has no such step. Added "run `cargo fmt` before the gate" to phase 5.
+
+## 2026-12-18 Plan T083, T083 Flush-cut junction hint — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2023 in `/tmp` (not committed); Phase 2 never modelled before.
+  - Phase 1 (ring Ø50/Ø42, 30-wide arm with R15 end, ear with hex and cbore, slit, 14-wide window, R2 red fillets in two groups): 42101.5 mm³ vs official 43329.
+  - Phase 2 (arm turned 45°, 73 long, cbored slot 8 × 6.6 / Ø11 ↧6): 44447.6 vs official 45675.5. My Phase 1 → 2 change is +2346.1, the official one is +2346.5. So the edit is right, and the constant gap is my reading of the window (the drawing does not settle how far up it cuts).
+  - Gap: the window cut up to the arm top also cuts the ring wall. It leaves a ceiling face on the arm-top plane, and the window fillets fail at a tangent junction. The T077 hint then said to narrow a hull circle, which does not apply → T083 (prio 3).
+- Built: the kernel junction query marks a "flush" junction: two different planar faces on one plane with opposite normals. Then the error names the cut face on the same plane, with both verified fixes: end the cut ≥ 2 × size past the plane, or fillet only the rim on the outer face.
+- Checks bd180ac: 4 language tests, build123d oracles for both fixes (cadai agrees). 2 failed first for the expected reason. The 2 oracle checks lock the fixes, which already worked.
+- Review: 2 minor, both confirmed. (1) A mixed flush and hull selection names only the flush junction: kept, written in Result as a known limit. (2) Hint wording was ambiguous ("2 × higher") and had no selector example: text fixed.
+- Slip: one `sed -i` on a scratch file in `/tmp` (denied, no change).
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.

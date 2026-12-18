@@ -1,7 +1,7 @@
 ---
 id: T083
 title: Fillet error names a cut that ends flush with an outer face
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -59,3 +59,13 @@ face. Found in a dry run of ModelMania 2023 (both phases).
   under it). The drawing does not settle how far up the official cut goes.
 
 ## Result
+- `Kernel::tangent_junctions` returns `TangentJunction { point, flush }`. flush: a face of
+  the convex edge and a different face of the concave edge are planes on one plane with
+  opposite outward normals (shim.cpp).
+- Fillet/chamfer errors with a flush junction say "a cut face lies on the same plane as an
+  outer face" and give both fixes; other junctions keep the T077 hull hint.
+- Checks: 4 language tests. 2 failed first (message, spec/skill); the 2 oracle checks lock
+  the verified fixes (35392.319900784365, 35533.690594520274, build123d).
+- ModelMania 2023 Phase 1 window fillet now gets the flush hint.
+- Known limit (review): when one selection has both a flush and a hull junction, the error
+  names only the flush ones; the hull error comes on the next try.
