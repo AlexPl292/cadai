@@ -1,7 +1,7 @@
 ---
 id: T086
 title: Fillet error splits a loop that mixes concave and convex edges
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -57,3 +57,18 @@ cut = hub - extrude(rect(22, 41, center=true, plane=XZ).move(0, 0, 19.5) + circl
   fail for their own reasons).
 
 ## Result
+- Built: kernel query `edge_concavity` (convex / concave / none per edge). Fillet/chamfer
+  error branch after the existing cause checks: mixed concave and convex edges that share an
+  end point, and the concave subset works → message names the concave list, then the convex
+  list ("not tried yet"); hint gives the order with the user's size.
+- Reproducer: R2 and R0.5 both split 7 concave / 2 convex; the two stages give 40991.3
+  (build123d GK 40991.25609).
+- Known limits:
+  - The convex stage is not probed. In the full ModelMania 2018 yoke (33 edges: hub loop plus
+    arm rims), concave first works, but the remaining convex edges then fail at tangent
+    contacts that the first fillet made → T087.
+  - A mixed selection where a convex edge fails for its own reason (too large radius) also
+    gets this message, when the concave subset works.
+  - Smooth / unknown edges are in neither list.
+  - No check for the two no-alarm edge cases (concave subset fails; no shared end point);
+    they fall through to the old message by construction.

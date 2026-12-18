@@ -727,3 +727,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor, confirmed. (1) Gap exactly 2r on circles kept the group hint → review check 8fe8d91 (red first), limit now ≤ 2r. (2) "below d/2" not verified → the pair must work at 0.9 × d/2 (no reproducer found; no check). (3) No cap for huge selections → skipped above 200 edges (no check: costly to build).
 - Slip: one Bash call contained `sed -i` (denied, no change).
 - No spec text change. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 Plan T086, T086 Fillet loop of concave and convex edges — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task; every scorable year was dry-run before. Dry run of ModelMania 2018 Phase 1 (never modelled; FoS only, no answer) in `/tmp` (not committed): yoke, U arms R24/R11 with 7° outer taper, 2° side taper to an R10 end, Ø10 pin holes, hub Ø26/Ø18, R2 everywhere.
+  - Reading: the hub runs down to z = 40 and the slot is cut after it (a hub bottom face at z = 51 left a 1.56 lip where R2 cannot fit). Unfilleted: 29835 mm³.
+  - The hub junction loop is concave (hub wall on R24 and the arm sides) and convex (hub wall ending at the slot arch). One fillet fails at every radius (build123d too). The error said "keep them in one selection" (R2) or "smaller radius" (R0.5). Concave first, then convex works → T086 (prio 3).
+  - The rest of the R2 set then fails at contacts made by the first fillet; the hint says to move a boss → T087 (prio 4). The rims-first order also fails, and that eval took 227 s (noted in T087).
+  - `rect` has no `at=` (seen again; T084 noted it). No task.
+- Built: kernel query `edge_concavity`; fillet/chamfer error names concave then convex lists when they share an end point and the concave subset works.
+- Checks 2904ee5: 3 tests on a straight-arm reproducer; 2 failed first for the expected reason, the two-stage oracle check passes by design (build123d GK 40991.25609).
+- Review: 1 major, 5 minor. Fixed: hint example dropped the user's selection and hard-coded R2 (now "your selection minus the convex edges", real size); message embedded the kernel's "try a smaller radius" (removed); a doc comment was split. test-fix e97223e: the check used 1e-5 relative, the criterion says 1e-6 (both oracle values agree to 2e-7); committed before the feat, so that commit's tree had the T086 checks red, as the test commit. Not fixed, in Result as limits: convex stage not probed; no checks for the no-alarm edge cases; smooth edges in neither list.
+- No spec text change. Gate green, 25/25 evals.
