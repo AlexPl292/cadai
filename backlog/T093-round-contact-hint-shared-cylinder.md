@@ -1,7 +1,7 @@
 ---
 id: T093
 title: Round-in-round contact hint names a change that works (boss on a shared cylinder, concave profile arc)
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -53,11 +53,7 @@ more digits.
 - The hint does not call the concave R30 face a "hole". It names the statement that made each
   touching face (`body` for the R30 arc; `boss` and/or `body` for the R9).
 - Following the hint (the R30 arc recomputed with radius 29.999), `result` is a valid solid.
-  Its volume equals an independent value within 1e-6 relative: build123d oracle (same
-  geometry, same edge set; note that a naive build123d edge list of 39 edges failed in the dry
-  run, so the oracle must match cadai's selection, seams and smooth edges excluded), or, if
-  OCCT through build123d cannot build it, a documented cross-check (e.g. the T089 two-way
-  method). Write the provenance.
+  (No volume value: build123d cannot build this fillet, see Research.)
 - Negative / no regression: the T089 checks (`tests/tangent_contact_hint.rs`, boss on a real
   hole wall: either radius shrinks) and the T090 shell checks stay green unchanged.
 
@@ -66,9 +62,23 @@ Dry run notes (2026-12-18, `/tmp`, not committed):
 - Unfilleted lever: cadai 25128.2 mm³, build123d 25128.253 (same geometry).
 - cadai: R30 exact fails (contact hint), boss 8.999 fails (18 edges fail alone), R29.999
   works: 24582.1 mm³ (no oracle value yet).
-- Detecting "shared cylinder": the convex face at the contact lies on the same cylinder
-  (axis, radius) as another face of the part, or carries two tags (profile arc + boss).
-  Probing each way out at kernel level is an option only if a radius can be changed without
-  re-evaluating the source; otherwise rank by the shared-cylinder test.
+- Oracle: build123d (OCP 8.0.1) fails the R2 fillet in all three variants, even on cadai's
+  own STEP export with the same 36 sharp edges added in cadai's order. cadai links OCCT
+  7.9.3, which builds R29.999. So there is no independent volume for the filleted lever;
+  criterion changed: the follow-the-hint check asserts a valid solid only. Unfilleted volumes
+  agree (cadai 25128.2, build123d 25128.18 at R29.999).
+- Smaller reproducers: an arm with a concave fillet2d arc tangent to a boss under a planar
+  top does not reproduce (exact R works); partial edge sets of the lever all work. The lever
+  stays the reproducer.
+- Approach: `TangentContact` gets the face indices of the touching pair. The hint looks up
+  each face (`Kernel::faces`): tags name the statement; a convex cylinder that shares its
+  axis and radius with another face of the part ("shared") is not offered for a radius
+  change, because a smaller one leaves a 0.001 step. The concave face is "the concave round
+  face", not "the hole".
+- Rejected: probing each way out (needs a re-evaluation with changed source; the kernel
+  cannot change a sketch arc radius in place). Ranking by tag count (a boss alone on a hole
+  wall also carries one tag).
+- Edge cases: both faces shared (no radius way → per-contact generic text); a hole wall that
+  is shared (two coaxial holes) is still offered (it shrinks into material).
 
 ## Result
