@@ -790,3 +790,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 81cbbd1: 3 tests; the 2 positive ones failed first for the expected reason; the tapered-pocket error passes by design. Criterion selector corrected before the test commit (`"#X"` selects faces perpendicular to X; the end needs `"+X"`), values unchanged.
 - Review: 4 minor. Fixed: steep tapered slot got rib/wedge wording (review check b8b7da1, red first); hints spoke only of ribs. Kept as known limit: a too-short rib top between channel walls rounds as a slot end (same topology as a through-slot end). Journal proof: this entry.
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 T092 Full round with cylindrical end faces — done
+- Selection: T092 `ready`, priority 3 (only ready task). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Built: kernel `SubShape.origin` (axis point); `full_round` cuts its slab by a cylindrical end neighbour (∩ inside, − outside). Cone/spline/other ends and cylinders whose axis crosses the replaced region are errors naming the face and type.
+- Checks 1013420: 3 tests; oracles `tests/oracle/full_round_window.py`, `full_round_boss.py` (measure.py), each cross-checked analytically (1.2e-10, 8e-12). The 2 positive ones failed first for the expected reason; the cone error failed on the new "cylindrical" wording.
+- test-fix a0505dc, proof: the T081 check `full_round_at_a_round_boss_names_the_order` asserted that a rib ending at a cylindrical boss is refused. T092's criteria make that boss a valid round end, so the check contradicts the task. It now uses a conical boss (still refused) and asserts the same text. Committed before the feat; that commit's tree had the T092 checks red, as the test commit.
+- Review: 2 major, 2 minor, all confirmed. (1) A hole in the rib top was taken as an end: round silently lost. (2) A fillet at the rib end was taken as an end: corner stubs left. Both fixed by the axis-in-region test; review checks b4fce27 (red first, assert the base's error). (3) No spline check → added in b4fce27. (4) Journal proof for the test-fix → this entry.
+- Slip: one Bash call contained `sed -i` (denied, no change).
+- Spec text and modelling skill changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change.

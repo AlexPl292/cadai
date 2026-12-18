@@ -1,7 +1,7 @@
 ---
 id: T092
 title: Full round with cylindrical end faces
-status: in-progress
+status: done
 priority: 3
 depends: [T091]
 ---
@@ -52,3 +52,17 @@ ends at a round boss (convex case). Found in the Plan of 2026-12-18.
   0)`. Oracle `full_round_boss.py`: 19694.61123842152. Analytic cross-check: 12000 + 2000π +
   ∫₋₃³ (7 + √(9 − y²))(35 − √(100 − y²)) dy = 19694.611238258592 (8e-12 relative).
 - Negative: conical boss `cone(12, 8, 20)` in place of the boss.
+
+## Result
+- Built: kernel `SubShape.origin` (point on the axis of a cylinder, cone or circle; sphere
+  centre). `full_round` accepts a cylindrical end neighbour whose axis is across the round
+  and stays out of the replaced region: the slab is cut by the solid cylinder (∩ when the
+  face is inside it, − when outside). A cylinder with its axis in that region (a hole in the
+  face, a fillet at its end) and other surface types are errors naming the face and type.
+- Numbers: ring window 4812.5π + 53.7270428426264 (analytic integral, oracle 1.2e-10); rib
+  at a boss 19694.61123842152 (oracle, analytic 8e-12). Both within 1e-6.
+- test-fix a0505dc: a T081 check asserted that a rib ending at a cylindrical boss is
+  refused; it now uses a conical boss with the same text.
+- Known limits: the face centre decides inside/outside a cylinder end; a cylinder end
+  whose surface crosses the face interior is not detected beyond the axis test. Spline,
+  cone, sphere, torus ends are refused.
