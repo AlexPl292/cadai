@@ -61,8 +61,10 @@ Probes (`cad eval`, before any change):
   (otherwise the walls do meet).
 Chosen: kernel `convex_round_radii` (per face, the shim's `convex_round_radius`) and
 `shell_obstacle` (smooth open edge first, then a convex round r ≤ t that is not an open face,
-only when 2t < smallest extent). The kernel shell message uses the obstacle text in place of
-the "too large" text; the eval hint gives the matching way-out.
+only when 2t < smallest extent and a shell with t = 0.95 × the smallest such radius works,
+so plain fillets that the T097 fallback remakes are not blamed). When an obstacle is found,
+the kernel shell message drops the "too large" text, and eval names the obstacle and gives
+the matching way-out.
 Rejected: a real fix for case 2 by defeaturing the pin and fusing it back (the true shell
 bulges the cavity under the pin, so the fused result is not the shell either; a hint is
 honest); detecting case 1 by "round next to an open face" (fails for R4.5 too, which is not

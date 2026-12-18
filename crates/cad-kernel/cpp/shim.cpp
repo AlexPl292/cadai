@@ -3363,6 +3363,18 @@ bool wall_along(const TopoDS_Face &face, const gp_Dir &pull) {
 
 } // namespace
 
+rust::Vec<double> convex_round_radii(const Shape &s) {
+  return guarded([&] {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+    rust::Vec<double> out;
+    for (int i = 1; i <= all.Extent(); ++i) {
+      out.push_back(convex_round_radius(TopoDS::Face(all(i))));
+    }
+    return out;
+  });
+}
+
 std::unique_ptr<Shape> draft(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double angle_rad, std::array<double, 3> origin,

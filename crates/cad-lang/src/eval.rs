@@ -6,7 +6,7 @@ use std::rc::Rc;
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
     ContactSurface, EdgeEnd, EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment,
-    TangentContact,
+    ShellObstacle, SubShape, TangentContact,
 };
 
 use crate::hull::{self, Disk, Hull, HullError};
@@ -3024,6 +3024,21 @@ impl<K: Kernel> Ev<'_, K> {
                             ),
                         );
                     }
+                    let obstacle = k.shell_obstacle(&part, &faces.indices, t).ok().flatten();
+                    let all = k.faces(&part).unwrap_or_default();
+                    if let Some((cause, hint)) =
+                        obstacle.and_then(|o| shell_obstacle_text(&o, &all, t))
+                    {
+                        return err(
+                            a.call,
+                            format!(
+                                "`shell` in `{}` failed with the open {}: {e} {cause}",
+                                self.stmt,
+                                describe_selection(&faces)
+                            ),
+                            hint,
+                        );
+                    }
                     err(
                         a.call,
                         format!(
@@ -5719,6 +5734,140 @@ fn shell_contact_move(contacts: &[TangentContact], t: f64) -> String {
             move_by(n, t + 0.001)
         ),
         None => String::new(),
+    }
+}
+
+/// "cylinder face (radius 4) at (28.5465, -18.5465, 10)".
+fn describe_round(face: &SubShape, radius: f64) -> String {
+    let c = face.center;
+    format!(
+        "{} face (radius {}) at ({}, {}, {})",
+        face.kind.name(),
+        short(radius),
+        short(c[0]),
+        short(c[1]),
+        short(c[2])
+    )
+}
+
+/// ", e.g. for a box w × d × h centred at (x, y, z) opened at its −Y face: `part - box(...)`"
+/// for an open face with the axis-aligned outward normal `n` and the wall `t`; empty for
+/// other normals.
+fn cavity_example(n: Option<[f64; 3]>, t: f64) -> String {
+    let Some(n) = n else {
+        return String::new();
+    };
+    let Some(axis) = (0..3).find(|&i| n[i].abs() >= 1.0 - 1e-9) else {
+        return String::new();
+    };
+    let sign = if n[axis] > 0.0 { "+" } else { "−" };
+    let face = format!("{sign}{}", ["X", "Y", "Z"][axis]);
+    let dims: Vec<String> = ["w", "d", "h"]
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == axis {
+                l.to_string()
+            } else {
+                format!("{l} - {}", short(2.0 * t))
+            }
+        })
+        .collect();
+    let at: Vec<String> = ["x", "y", "z"]
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            if i == axis {
+                let shift = if n[axis] > 0.0 { "+" } else { "-" };
+                format!("{c} {shift} {}", short(t))
+            } else {
+                c.to_string()
+            }
+        })
+        .collect();
+    format!(
+        ", e.g. for a box w × d × h centred at (x, y, z) and opened at its {face} face: \
+         `part - box({}, center=true).move({})`",
+        dims.join(", "),
+        at.join(", ")
+    )
+}
+
+/// The cause sentence and the hint for a shell `obstacle` with the wall `t`; `faces` is the
+/// face list of the part. `None` when a face index is not in `faces`.
+fn shell_obstacle_text(
+    obstacle: &ShellObstacle,
+    faces: &[SubShape],
+    t: f64,
+) -> Option<(String, String)> {
+    match obstacle {
+        ShellObstacle::SmoothOpenFace { open, face } => {
+            let f = faces.get(*face)?;
+            let what = match f.radius {
+                Some(r) => describe_round(f, r),
+                None => format!(
+                    "{} face at ({}, {}, {})",
+                    f.kind.name(),
+                    short(f.center[0]),
+                    short(f.center[1]),
+                    short(f.center[2])
+                ),
+            };
+            Some((
+                format!(
+                    "The open face joins the {what} along a smooth (tangent) edge: the shell \
+                     cannot open a face that continues smoothly into a kept face, at any \
+                     thickness."
+                ),
+                format!(
+                    "Hollow the part with a cavity cut instead of `shell`: subtract a box or an \
+                     extrude of the inner shape that runs out through the open side{}. Or open \
+                     a face whose edges are all sharp. Nothing was changed.",
+                    cavity_example(faces.get(*open).and_then(|f| f.normal), t)
+                ),
+            ))
+        }
+        ShellObstacle::SmallRounds(rounds) => {
+            let named: Vec<String> = rounds
+                .iter()
+                .take(3)
+                .filter_map(|&(i, r)| faces.get(i).map(|f| describe_round(f, r)))
+                .collect();
+            if named.is_empty() {
+                return None;
+            }
+            let more = if rounds.len() > 3 {
+                format!(" and {} more", rounds.len() - 3)
+            } else {
+                String::new()
+            };
+            let (has, its, is) = if rounds.len() == 1 {
+                (
+                    "has a radius",
+                    "its inward offset collapses",
+                    "it is not a round",
+                )
+            } else {
+                (
+                    "have radii",
+                    "their inward offsets collapse",
+                    "they are not rounds",
+                )
+            };
+            Some((
+                format!(
+                    "The convex {}{more} {has} not larger than the thickness {}: {its}, and \
+                     {is} the shell can remove and make again.",
+                    named.join(", "),
+                    short(t)
+                ),
+                "Make the part without that feature, shell it, and add the feature after the \
+                 shell, e.g. `body.shell(body.faces(\"<Z\"), t) + pin`. Or give the feature a \
+                 radius larger than the thickness, or use a thickness below its radius. Nothing \
+                 was changed."
+                    .to_string(),
+            ))
+        }
     }
 }
 

@@ -202,6 +202,11 @@ std::unique_ptr<Shape> shell(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double thickness, rust::Str tag);
 
+// Per face of the sub_shapes face list: the radius if the face is a convex
+// round (a cylinder, the tube of a torus or a sphere with the material
+// inside), else 0.
+rust::Vec<double> convex_round_radii(const Shape &s);
+
 // `s` with the faces at the given indices into the sub_shapes face list tilted
 // by `angle_rad` about the neutral plane (origin, unit normal = pull
 // direction). The drafted faces (and the tangent faces OCCT drafts with them)

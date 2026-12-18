@@ -286,6 +286,18 @@ pub enum EdgeJoin {
     Smooth,
 }
 
+/// Why a shell cannot be made (see [`Kernel::shell_obstacle`]). Faces are indices into
+/// [`Kernel::faces`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShellObstacle {
+    /// The open face `open` joins the kept face `face` along a smooth (tangent) edge: the
+    /// offset cannot open a face there.
+    SmoothOpenFace { open: usize, face: usize },
+    /// Convex rounds (face, radius) with a radius not larger than the thickness: their
+    /// inward offset collapses to a line or a point.
+    SmallRounds(Vec<(usize, f64)>),
+}
+
 /// How the two faces of a sharp edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Concavity {
@@ -577,6 +589,19 @@ pub trait Kernel {
         thickness: f64,
         tag: &str,
     ) -> Result<Self::Shape, KernelError>;
+
+    /// A known cause why [`Kernel::shell`] of `shape` with the open faces `faces` and this
+    /// `thickness` fails, or `None`. Checked in order: an open face that joins a kept face
+    /// smoothly, then convex rounds not larger than the thickness (only when twice the
+    /// thickness is below the smallest bounding-box extent, so the walls do not meet, and
+    /// a shell with a wall of 0.95 × the smallest such radius works). Empty hint text in
+    /// the kernel's own shell error when an obstacle is found: the caller names it.
+    fn shell_obstacle(
+        &self,
+        shape: &Self::Shape,
+        faces: &[usize],
+        thickness: f64,
+    ) -> Result<Option<ShellObstacle>, KernelError>;
 
     /// `shape` with the faces `faces` (indices into [`Kernel::faces`]) tilted by `angle_deg`
     /// about their intersection lines with the plane `neutral`. The pull direction is
@@ -1563,33 +1588,96 @@ impl Kernel for OcctKernel {
         let size = (0..3)
             .map(|i| bbox.max[i] - bbox.min[i])
             .fold(0.0f64, f64::max);
-        let hint = if thickness < 1e-4 * size {
-            format!(
-                "The thickness {thickness} is tiny next to the part size {size}; the offset \
-                 cannot resolve walls that thin. Use a practical wall thickness."
-            )
-        } else {
-            format!(
+        // The caller names a found obstacle; the generic guess would then be false.
+        let hint = || -> Result<String, KernelError> {
+            if thickness < 1e-4 * size {
+                return Ok(format!(
+                    "The thickness {thickness} is tiny next to the part size {size}; the \
+                     offset cannot resolve walls that thin. Use a practical wall thickness."
+                ));
+            }
+            if self.shell_obstacle(shape, &picked, thickness)?.is_some() {
+                return Ok(String::new());
+            }
+            Ok(format!(
                 "The thickness {thickness} is likely too large for the part (the inner walls \
                  meet or cross), or a removed face meets the rest at a shape the offset cannot \
                  follow. Try a smaller thickness or other open faces."
-            )
+            ))
         };
         let built = match ffi::bridge::shell(shape.inner(), &picked, thickness, tag) {
             Ok(ptr) => self.checked(op.clone(), ptr),
-            Err(e) => return Err(occt_err(op.clone(), e, &hint)),
+            Err(e) => return Err(occt_err(op.clone(), e, &hint()?)),
         };
-        let built = built.map_err(|e| fail(format!("{} {hint}", e.message)))?;
+        let built = match built {
+            Ok(b) => b,
+            Err(e) => {
+                let text = format!("{} {}", e.message, hint()?);
+                return Err(fail(text.trim_end().to_string()));
+            }
+        };
         let m = self.metrics(&built)?;
         let before = self.volume(shape)?;
         if m.solids != 1 || !(m.volume > 0.0 && m.volume < before) {
-            return Err(fail(format!(
+            let text = format!(
                 "the result is not one hollow solid ({} solids, volume {} of the original {}). \
-                 {hint}",
-                m.solids, m.volume, before
-            )));
+                 {}",
+                m.solids,
+                m.volume,
+                before,
+                hint()?
+            );
+            return Err(fail(text.trim_end().to_string()));
         }
         Ok(built)
+    }
+
+    fn shell_obstacle(
+        &self,
+        shape: &OcctShape,
+        faces: &[usize],
+        thickness: f64,
+    ) -> Result<Option<ShellObstacle>, KernelError> {
+        let joins = self.edge_joins(shape)?;
+        for &open in faces {
+            let open_edges = self.face_edges(shape, open)?;
+            for face in self.face_neighbours(shape, open)? {
+                if faces.contains(&face) {
+                    continue;
+                }
+                let smooth = self
+                    .face_edges(shape, face)?
+                    .into_iter()
+                    .any(|e| open_edges.contains(&e) && joins.get(e) == Some(&EdgeJoin::Smooth));
+                if smooth {
+                    return Ok(Some(ShellObstacle::SmoothOpenFace { open, face }));
+                }
+            }
+        }
+        let bbox = self.metrics(shape)?.bbox;
+        let smallest = (0..3)
+            .map(|i| bbox.max[i] - bbox.min[i])
+            .fold(f64::INFINITY, f64::min);
+        if 2.0 * thickness >= smallest {
+            return Ok(None);
+        }
+        let radii = ffi::bridge::convex_round_radii(shape.inner())
+            .map_err(|e| occt_err("convex_round_radii".into(), e, ""))?;
+        let rounds: Vec<(usize, f64)> = radii
+            .into_iter()
+            .enumerate()
+            .filter(|&(i, r)| r > 0.0 && r <= thickness + 1e-7 && !faces.contains(&i))
+            .collect();
+        // The rounds are the cause only if a wall just below the smallest of them works
+        // (the shell remakes plain fillets r <= t itself, so their presence proves nothing).
+        let Some(smallest_r) = rounds.iter().map(|&(_, r)| r).reduce(f64::min) else {
+            return Ok(None);
+        };
+        let below = 0.95 * smallest_r;
+        if below <= 1e-7 || self.shell(shape, faces, below, "").is_err() {
+            return Ok(None);
+        }
+        Ok(Some(ShellObstacle::SmallRounds(rounds)))
     }
 
     fn draft(

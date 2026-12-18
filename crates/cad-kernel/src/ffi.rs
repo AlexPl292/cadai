@@ -235,6 +235,9 @@ pub(crate) mod bridge {
         /// face list removed; new faces and their edges get `tag` unless it is empty.
         fn shell(s: &Shape, faces: &[usize], thickness: f64, tag: &str)
             -> Result<UniquePtr<Shape>>;
+        /// Per face of the `sub_shapes` face list: the radius if the face is a convex round
+        /// (a cylinder, the tube of a torus or a sphere with the material inside), else 0.
+        fn convex_round_radii(s: &Shape) -> Result<Vec<f64>>;
         /// Draft of the faces at these indices into the `sub_shapes` face list about the
         /// neutral plane (origin, unit normal = pull direction); drafted faces and their
         /// edges get `tag` unless it is empty.
