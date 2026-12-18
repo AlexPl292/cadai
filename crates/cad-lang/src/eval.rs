@@ -151,7 +151,9 @@ enum Default {
 const UNION_HINT: &str = "Move one operand so that the two share a face (overlap or touch along \
                           an area); check the `.move(...)` offsets against the sizes. To join \
                           several parts, add them in an order where each step touches the \
-                          result so far.";
+                          result so far. For a tool of separate solids (holes at different \
+                          places), use `group([a, b, c])` (or a pattern), or cut them one by \
+                          one: `part - a - b`.";
 
 const CUT_HINT: &str = "The cut leaves pieces that do not share a face. Check the second \
                         operand's size and position (`.move(...)` offsets against the part's \
@@ -2031,7 +2033,7 @@ impl<K: Kernel> Ev<'_, K> {
                     k.rotate(s, origin, axis, step * i as f64)
                 })
             }
-            Op::Group => todo!("T071: group"),
+            Op::Group => self.group(a),
             Op::Union => self.fuse_connected(
                 a.call,
                 &format!("`{fname}`"),
@@ -3264,6 +3266,49 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(acc))
     }
 
+    /// Union of the listed shapes; members may be separate, like the copies of a pattern.
+    fn group(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        let fname = a.b.names[0];
+        let items: &[(Value<K::Shape>, Pos)] = match a.slot(0) {
+            Some((Value::List(items), _)) => items,
+            Some((Value::Vector(v), _)) if v.is_empty() => &[],
+            Some((v, pos)) => return Err(a.type_err(0, "a list of shapes", v, *pos)),
+            None => unreachable!("group members are required"),
+        };
+        let mut acc: Option<Rc<K::Shape>> = None;
+        for (v, pos) in items {
+            let s = match v {
+                Value::Shape(s) => s,
+                v => {
+                    let mut e = a.type_err(0, "a list of shapes", v, *pos);
+                    e.message = format!(
+                        "every member of `{fname}` must be a shape, got {}.",
+                        v.type_name()
+                    );
+                    return Err(e);
+                }
+            };
+            acc = Some(match acc {
+                None => Rc::clone(s),
+                Some(prev) => {
+                    let joined = self
+                        .k
+                        .union(&prev, s)
+                        .map_err(|e| kernel_err(*pos, &format!("`{fname}`"), e))?;
+                    Rc::new(joined)
+                }
+            });
+        }
+        match acc {
+            Some(s) => Ok(Value::Shape(s)),
+            None => Err(err(
+                a.call,
+                format!("`{fname}` needs at least one shape, got an empty list."),
+                "List the shapes of the tool: `group([hole1, hole2, hole3])`.",
+            )),
+        }
+    }
+
     /// `a ∪ b`; an error if some material does not share a face with the rest: the result
     /// has more solids than either operand, or one operand is a single solid and the result
     /// is not (every copy of a pattern must join it). `what` names the operation, `hint`
@@ -3291,13 +3336,13 @@ impl<K: Kernel> Ev<'_, K> {
                 pos,
                 format!(
                     "{what} in `{}` gives {n} separate solids: one operand has {} solids (a \
-                     pattern), and not all of its copies share a face with the single solid. \
-                     One part must be one connected solid.",
+                     pattern or a group), and not all of its copies (members) share a face \
+                     with the single solid. One part must be one connected solid.",
                     self.stmt,
                     na.max(nb)
                 ),
-                "Add a pattern to a part only where every copy touches it. To make a \
-                 bigger tool, build the finished single feature first, then pattern it: \
+                "Add a pattern or a group to a part only where every member touches it. To \
+                 make a bigger tool, build the finished single feature first, then pattern it: \
                  `(bolt + head).pattern_circular(6)`.",
             ));
         }
