@@ -1,7 +1,7 @@
 ---
 id: T094
 title: Fillet error names a side wall narrower than the radius
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -77,3 +77,19 @@ f = body.fillet(body.edges(radius=17.5, min_z=26, max_z=28), 4)
   cause).
 
 ## Result
+- Kernel query `side_widths`: per selected edge and face beside it, the smallest distance
+  from the points at 1/4, 1/2, 3/4 of the edge to the face edges that share no vertex with
+  it, and the place. First version measured from the whole edge; it caught the T088 ledge
+  (narrow only at the edge end) → inner points only.
+- Fillet error (`narrow_side_wall`, before the generic single-edge / failing-edges errors):
+  edges with such a face that fail alone, fail with the radius and work with 0.9 × width.
+  Message: face type, width, place; hint: a radius below the width, or make the maker reach
+  more than R past the edge, fillet, cut back.
+- Reproducer: "cylinder face 3 wide at (0, 17.5, 28.5)", "e.g. 2.7", maker `hub`. Way out
+  volume = analytic 86157.66711518321 within 1e-6. Also on the 2008 dry-run web.
+- Thin plate with R above its thickness now gets this message (correct cause); its T088
+  check (no overhang hint, "fail with radius 2") still passes.
+- Spec text: fillet paragraph of `grammar/cad.ebnf`.
+- Known limits: a face narrow only between the sample points is missed (falls back to the
+  generic error); with several candidates each is filleted alone, and on a `None` return
+  the generic path probes them again (slower error path, not wrong).

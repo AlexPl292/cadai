@@ -812,3 +812,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: a Bash call edited a scratch file with a Python heredoc (denied); redone with the edit tool.
 - No spec text change. Gate green, 25/25 evals.
 - Workflow: next-task phase 3 now says the oracle's OCCT differs from cadai's and what to do when build123d cannot build a shape (much time went into matching edge sets before the version difference showed).
+
+## 2026-12-18 Plan T094, T094 Fillet runs off a side wall narrower than the radius — done
+- Bench: no new results since `2026-12-18.json` (`bench_failures`: nothing listed); no ModelMania publication. T051 stays blocked. Gate green at start.
+- Plan: no ready task. Dry run of ModelMania 2008 Phase 1 (never modelled; FoS only, no answer) in `/tmp` (not committed): Ø35 × 30 hub with keyed Ø22 bore, 6 thick web arms 14 high (top 3 below the hub top), curved R100 end bar with slot, red R4 hub junction, blue R2.
+  - Arm sides tangent to the hub: the T077 tangent-junction hint fit and worked.
+  - R4 junction at z = 27 fails: the hub wall above is only 3 high. R2.99 works, R3+ fails. Error said "smaller radius" (raw OCCT text for one edge). Hub 34 high, fillet, cut back to 30 works → T094 (prio 3).
+  - Not finished: my end-bar / web overlap made tangent junctions of my own; drawing reading, not an engine defect.
+- Built: kernel `side_widths` (from inner points of the edge, so T088 end ledges stay apart); fillet error names the narrow face, width, place, a working radius and the cut-back way.
+- Checks 1c60ffa: 5 tests, analytic Pappus volume 86157.66711518321. 3 failed first for the expected reason; way-out and no-alarm checks pass by design.
+- First implementation broke 2 T088 checks (ledge at the edge end measured as a side width; thin-plate text). Fixed in code (inner points; message keeps "fail with radius"); checks unchanged.
+- Review: 3 minor. Fixed: spec paragraph missing; hint said "taller boss" for plates. Kept as limit (in Result): repeated single-edge probes on the error path.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change: no waste from the workflow this iteration.
