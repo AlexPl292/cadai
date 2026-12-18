@@ -2096,17 +2096,20 @@ impl<K: Kernel> Ev<'_, K> {
                     self.stmt,
                     describe_selection(&sharp)
                 );
-                // A contact is the cause only if a much smaller size fails too.
-                let contacts = contacts_on_chains(k, &part, &sharp.indices);
-                let caused = !contacts.is_empty() && {
-                    let small = size / 10.0;
-                    if op == Op::Fillet {
-                        k.fillet(&part, &sharp.indices, small, &self.stmt).is_err()
-                    } else {
-                        k.chamfer(&part, &sharp.indices, small, &self.stmt).is_err()
-                    }
+                // A contact or a sliver is the cause only if a much smaller size fails too.
+                let small_fails = std::cell::OnceCell::new();
+                let small_fails = || {
+                    *small_fails.get_or_init(|| {
+                        let small = size / 10.0;
+                        if op == Op::Fillet {
+                            k.fillet(&part, &sharp.indices, small, &self.stmt).is_err()
+                        } else {
+                            k.chamfer(&part, &sharp.indices, small, &self.stmt).is_err()
+                        }
+                    })
                 };
-                if caused {
+                let contacts = contacts_on_chains(k, &part, &sharp.indices);
+                if !contacts.is_empty() && small_fails() {
                     return Err(err(
                         a.call,
                         format!(
@@ -2120,6 +2123,24 @@ impl<K: Kernel> Ev<'_, K> {
                              tangency by a tiny amount, e.g. `.move(0, 0, -0.001)` on the boss \
                              (the volume changes by a negligible amount), or make the faces \
                              cross clearly; then `{fname}` again."
+                        ),
+                    ));
+                }
+                let slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
+                if !slivers.is_empty() && small_fails() {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "{head}: the selected edges run along a {}. Such a strip is left \
+                             where a cut wall passes just past the tangent line of a smooth \
+                             face (a wall that grazes a profile fillet), and a {fname} cannot \
+                             run over it.",
+                            describe_slivers(&slivers)
+                        ),
+                        format!(
+                            "No {size_name} helps here. Move the cut wall so that it stays off \
+                             the tangent line (back onto the flat face, e.g. by 0.2) or crosses it \
+                             clearly (by 0.5 or more); then `{fname}` again."
                         ),
                     ));
                 }
@@ -4646,6 +4667,101 @@ fn contacts_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> 
     if contacts.is_empty() {
         return contacts;
     }
+    let (chain, ends, tol) = tangent_chain(k, part, selected);
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    contacts
+        .into_iter()
+        .filter(|c| {
+            chain
+                .iter()
+                .filter_map(|&i| ends[i])
+                .any(|e| e.iter().any(|end| near(&end.point, c)))
+        })
+        .collect()
+}
+
+/// A narrow face next to the edges of a failed fillet or chamfer.
+struct Sliver {
+    kind: cad_kernel::GeomKind,
+    center: [f64; 3],
+    area: f64,
+    /// 2 · area / perimeter: the width of a long thin strip.
+    width: f64,
+}
+
+/// Faces of `part` narrower than `max_width` (see [`Sliver::width`]) that border one of the
+/// edges `selected` or an edge that continues one of them tangentially. Empty when the
+/// kernel cannot tell.
+fn slivers_on_chains<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+    max_width: f64,
+) -> Vec<Sliver> {
+    let (Ok(faces), Ok(edges)) = (k.faces(part), k.edges(part)) else {
+        return Vec::new();
+    };
+    let (chain, _, _) = tangent_chain(k, part, selected);
+    let mut out = Vec::new();
+    for (i, face) in faces.iter().enumerate() {
+        let Ok(bounds) = k.face_edges(part, i) else {
+            continue;
+        };
+        if !bounds.iter().any(|e| chain.contains(e)) {
+            continue;
+        }
+        let perimeter: f64 = bounds
+            .iter()
+            .filter_map(|&e| edges.get(e))
+            .map(|e| e.size)
+            .sum();
+        if perimeter <= 0.0 {
+            continue;
+        }
+        let width = 2.0 * face.size / perimeter;
+        if width < max_width {
+            out.push(Sliver {
+                kind: face.kind,
+                center: face.center,
+                area: face.size,
+                width,
+            });
+        }
+    }
+    out
+}
+
+/// "sliver face (cylinder, area 0.363, width about 0.075) at (25.93, 0, 46)", one per face,
+/// at most 4.
+fn describe_slivers(slivers: &[Sliver]) -> String {
+    let mut parts: Vec<String> = slivers
+        .iter()
+        .take(4)
+        .map(|s| {
+            let [x, y, z] = s.center.map(short);
+            format!(
+                "sliver face ({}, area {}, width about {}) at ({x}, {y}, {z})",
+                s.kind.name(),
+                short(s.area),
+                short(s.width)
+            )
+        })
+        .collect();
+    if slivers.len() > 4 {
+        parts.push(format!("{} more", slivers.len() - 4));
+    }
+    parts.join(", ")
+}
+
+/// The edges `selected` (indices into [`Kernel::edges`]) and every edge that continues one
+/// of them tangentially, directly or through other edges (a fillet runs on along such a
+/// chain); with the end points of all edges and the distance under which two points meet.
+#[allow(clippy::type_complexity)]
+fn tangent_chain<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+) -> (Vec<usize>, Vec<Option<[EdgeEnd; 2]>>, f64) {
     let count = k.edges(part).map(|e| e.len()).unwrap_or(0);
     let ends: Vec<Option<[EdgeEnd; 2]>> = (0..count).map(|i| k.edge_ends(part, i).ok()).collect();
     let scale = ends
@@ -4682,15 +4798,7 @@ fn contacts_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> 
         }
         next += 1;
     }
-    contacts
-        .into_iter()
-        .filter(|c| {
-            chain
-                .iter()
-                .filter_map(|&i| ends[i])
-                .any(|e| e.iter().any(|end| near(&end.point, c)))
-        })
-        .collect()
+    (chain, ends, tol)
 }
 
 /// "tangent contact at (0, 11.9615, 30)", one per point, at most 4.

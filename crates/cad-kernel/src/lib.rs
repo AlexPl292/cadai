@@ -311,6 +311,10 @@ pub trait Kernel {
     /// sorted indices into [`Kernel::faces`], without `face` itself.
     fn face_neighbours(&self, shape: &Self::Shape, face: usize) -> Result<Vec<usize>, KernelError>;
 
+    /// Edges that bound the face `face` (index into [`Kernel::faces`]), as sorted indices
+    /// into [`Kernel::edges`].
+    fn face_edges(&self, shape: &Self::Shape, face: usize) -> Result<Vec<usize>, KernelError>;
+
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
     /// faces and edges keep their tags.
@@ -886,6 +890,11 @@ impl Kernel for OcctKernel {
     fn face_neighbours(&self, shape: &OcctShape, face: usize) -> Result<Vec<usize>, KernelError> {
         ffi::bridge::face_neighbours(shape.inner(), face)
             .map_err(|e| user_or_occt_err(format!("face_neighbours(face {face})"), e, ""))
+    }
+
+    fn face_edges(&self, shape: &OcctShape, face: usize) -> Result<Vec<usize>, KernelError> {
+        ffi::bridge::face_edges(shape.inner(), face)
+            .map_err(|e| user_or_occt_err(format!("face_edges(face {face})"), e, ""))
     }
 
     fn fillet(

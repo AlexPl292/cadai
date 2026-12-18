@@ -74,6 +74,10 @@ rust::Vec<double> tangent_contacts(const Shape &s);
 // edge with the face at `index`, without that face.
 rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index);
 
+// Sorted indices (into the sub_shapes edge list) of the non-degenerated edges
+// that bound the face at `index`.
+rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index);
+
 // Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
 // distance) of the edges with the given indices into the sub_shapes edge
 // list. The new faces and their edges get `tag` unless it is empty.

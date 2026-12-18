@@ -134,6 +134,9 @@ pub(crate) mod bridge {
         /// Sorted indices into the `sub_shapes` face list of the faces that share an edge
         /// with the face at `index`, without that face.
         fn face_neighbours(s: &Shape, index: usize) -> Result<Vec<usize>>;
+        /// Sorted indices into the `sub_shapes` edge list of the edges that bound the face
+        /// at `index` (degenerated edges left out).
+        fn face_edges(s: &Shape, index: usize) -> Result<Vec<usize>>;
 
         /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
         /// distance) of the edges with these indices into the `sub_shapes` edge list.

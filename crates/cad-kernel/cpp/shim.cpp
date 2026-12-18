@@ -1186,6 +1186,36 @@ rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index) {
   });
 }
 
+rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index) {
+  return guarded([&] {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+    if (index >= static_cast<std::size_t>(all.Extent())) {
+      throw UserError("face index " + std::to_string(index) +
+                      " is out of range; the shape has " +
+                      std::to_string(all.Extent()) + " faces.");
+    }
+    const TopoDS_Shape &face = all(static_cast<int>(index) + 1);
+    const std::vector<TopoDS_Edge> edges = listed_edges(s.shape);
+    std::vector<std::size_t> found;
+    for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+      for (std::size_t i = 0; i < edges.size(); ++i) {
+        if (edges[i].IsSame(ex.Current())) {
+          found.push_back(i);
+          break;
+        }
+      }
+    }
+    std::sort(found.begin(), found.end());
+    found.erase(std::unique(found.begin(), found.end()), found.end());
+    rust::Vec<std::size_t> out;
+    for (std::size_t i : found) {
+      out.push_back(i);
+    }
+    return out;
+  });
+}
+
 namespace {
 
 // Builds `mk` (a fillet or chamfer maker with its edges added), moves the
