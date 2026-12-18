@@ -690,7 +690,8 @@ fn row_passed(row: &Value) -> bool {
     flags.iter().all(|k| row[*k] == true)
 }
 
-/// Grams per mm³ from the manifest material density in kg/m³ (1 kg/m³ = 1e-6 g/mm³).
+/// Grams per mm³ from the manifest material density: 1 kg/m³ = 1e-6 g/mm³,
+/// 1 g/cm³ = 1e-3 g/mm³.
 pub fn mass_per_mm3(row: &Value) -> Result<f64, String> {
     if row["units"]["length"] != "mm" {
         return Err(format!(
@@ -699,16 +700,20 @@ pub fn mass_per_mm3(row: &Value) -> Result<f64, String> {
         ));
     }
     let density = &row["material"]["density"];
-    if density["unit"] != "kg/m^3" {
-        return Err(format!(
-            "expected density in kg/m^3, got {}",
-            density["unit"]
-        ));
-    }
+    let factor = match density["unit"].as_str() {
+        Some("kg/m^3") => 1e-6,
+        Some("g/cm^3") => 1e-3,
+        _ => {
+            return Err(format!(
+                "expected density in kg/m^3 or g/cm^3, got {}",
+                density["unit"]
+            ))
+        }
+    };
     density["value"]
         .as_f64()
         .filter(|v| v.is_finite() && *v > 0.0)
-        .map(|v| v * 1e-6)
+        .map(|v| v * factor)
         .ok_or_else(|| "expected a positive density value".into())
 }
 
