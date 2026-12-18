@@ -97,3 +97,19 @@ fn walls_that_really_meet_keep_the_too_large_message() {
                  result = b.shell(b.faces(\">Z\"), 25)\n");
     assert!(e.to_string().contains("too large"), "too large: {e}");
 }
+
+/// Review finding: R2 corners shell fine at t 4 without the rib (the fallback remakes
+/// them); the 2-wide rib is the cause. The base commit gave the "too large" message here.
+#[test]
+fn small_rounds_that_are_not_the_cause_are_not_blamed() {
+    let e = err("b = extrude(rect(60, 40, center=true).fillet2d(2), 20)\n\
+                 r = box(2, 30, 10, center=true).move(0, 0, 25)\n\
+                 u = b + r\n\
+                 result = u.shell(u.faces(\"<Z\"), 4)\n");
+    let text = e.to_string();
+    assert!(text.contains("too large"), "keeps the base message: {text}");
+    assert!(
+        !text.contains("not larger than the thickness"),
+        "does not blame the R2 corners: {text}"
+    );
+}
