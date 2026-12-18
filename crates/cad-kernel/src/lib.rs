@@ -492,8 +492,8 @@ impl OcctShape {
     /// the default. Test hook for the path where the work budget runs out.
     #[doc(hidden)]
     pub fn area_with_budget(&self, budget: i64) -> Result<f64, KernelError> {
-        let _ = budget;
-        todo!()
+        ffi::bridge::area_with_budget(self.inner(), budget)
+            .map_err(|e| occt_err("area_with_budget".into(), e, ""))
     }
 
     fn inner(&self) -> &ffi::bridge::Shape {

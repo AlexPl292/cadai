@@ -51,6 +51,8 @@ std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
 std::size_t solid_count(const Shape &s);
 RawMetrics metrics(const Shape &s);
 double volume(const Shape &s);
+// Surface area as in metrics, with `face_budget` Gauss-Kronrod rules per face.
+double area_with_budget(const Shape &s, std::int64_t face_budget);
 bool is_valid(const Shape &s);
 
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);

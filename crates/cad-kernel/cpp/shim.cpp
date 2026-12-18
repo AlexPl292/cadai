@@ -378,8 +378,20 @@ constexpr double kWg[3] = {0.129484966168869693270611432679082,
                            0.279705391489276667901467771423780,
                            0.381830050505118944950369775488975};
 constexpr double kWgCenter = 0.417959183673469387755102040816327;
-constexpr double kAreaRel = 1e-12;
+// Each piece of an integral stops splitting when |Kronrod − Gauss| is at most
+// the relative target times ∫|f| on that piece. The inner integral F(u, v) is
+// computed to 1e-12, so the outer integrand carries noise near 1e-12; the
+// outer target stays above that noise, or it would split without end.
+constexpr double kInnerRel = 1e-12;
+constexpr double kOuterRel = 1e-10;
 constexpr int kMaxDepth = 30;
+// Work bound per face: every Gauss-Kronrod rule (inner and outer) costs one
+// unit. Once the budget is spent, no piece splits again and each takes its
+// current estimate, so the area is still the best estimate so far. Bound per
+// face: kFaceBudget rules, plus the outer rules still due (one per remaining
+// edge piece, plus at most one pending sibling per recursion level), each with
+// 15 inner integrals of one rule per piece of the surface's u range.
+constexpr long kFaceBudget = 200000;
 
 using Fn = std::function<double(double)>;
 
@@ -402,19 +414,29 @@ Gk15 gk15(const Fn &f, double a, double b) {
   return {k * h, g * h, ka * std::abs(h)};
 }
 
-double adaptive(const Fn &f, double a, double b, const Gk15 &est, double tol,
-                int depth) {
-  if (std::abs(est.kronrod - est.gauss) <= tol || depth >= kMaxDepth) {
+// One rule on [a, b], charged to the face's work budget.
+Gk15 charged_gk15(const Fn &f, double a, double b, long &budget) {
+  --budget;
+  return gk15(f, a, b);
+}
+
+// `budget`: the rules the face may still use; shared by all its integrals.
+double adaptive(const Fn &f, double a, double b, const Gk15 &est, double rel,
+                int depth, long &budget) {
+  if (std::abs(est.kronrod - est.gauss) <= rel * est.abs_kronrod ||
+      depth >= kMaxDepth || budget <= 0) {
     return est.kronrod;
   }
   const double m = 0.5 * (a + b);
-  return adaptive(f, a, m, gk15(f, a, m), tol / 2, depth + 1) +
-         adaptive(f, m, b, gk15(f, m, b), tol / 2, depth + 1);
+  const Gk15 left = charged_gk15(f, a, m, budget);
+  const Gk15 right = charged_gk15(f, m, b, budget);
+  return adaptive(f, a, m, left, rel, depth + 1, budget) +
+         adaptive(f, m, b, right, rel, depth + 1, budget);
 }
 
 // ∫f from a to b, split at the `breaks` inside the range, each piece adaptive.
 double integrate(const Fn &f, double a, double b,
-                 const std::vector<double> &breaks) {
+                 const std::vector<double> &breaks, double rel, long &budget) {
   const double lo = std::min(a, b), hi = std::max(a, b);
   std::vector<double> points{lo};
   for (double x : breaks) {
@@ -427,8 +449,8 @@ double integrate(const Fn &f, double a, double b,
   for (std::size_t i = 0; i + 1 < points.size(); ++i) {
     const double p = points[i], q = points[i + 1];
     if (q > p) {
-      const Gk15 est = gk15(f, p, q);
-      total += adaptive(f, p, q, est, kAreaRel * est.abs_kronrod, 0);
+      const Gk15 est = charged_gk15(f, p, q, budget);
+      total += adaptive(f, p, q, est, rel, 0, budget);
     }
   }
   return b >= a ? total : -total;
@@ -447,7 +469,7 @@ std::vector<double> c2_breaks(const Adaptor &adaptor, Count count, Fill fill) {
 // adaptive Gauss-Kronrod, split at the C2 breaks of the pcurve and of the
 // surface in u. OCCT's own SurfaceProperties uses a fixed-order rule that does
 // not converge on extrusions of B-splines.
-double face_area_precise(const TopoDS_Face &input) {
+double face_area_precise(const TopoDS_Face &input, long face_budget) {
   const TopoDS_Face face = TopoDS::Face(input.Oriented(TopAbs_FORWARD));
   const BRepAdaptor_Surface surf(face);
   double umin, umax, vmin, vmax;
@@ -459,7 +481,10 @@ double face_area_precise(const TopoDS_Face &input) {
     return du.Crossed(dv).Magnitude();
   };
 
+  long budget = face_budget;
   std::function<double(double, double)> big_f;
+  // F has no inner-integral noise on the u-free surfaces below.
+  double outer_rel = kInnerRel;
   switch (surf.GetType()) {
   // On these surfaces |S_u × S_v| does not depend on u.
   case GeomAbs_Plane:
@@ -488,9 +513,11 @@ double face_area_precise(const TopoDS_Face &input) {
       }
       breaks.assign(all.begin(), all.end());
     }
-    big_f = [&g, umin, breaks](double u, double v) {
-      return integrate([&g, v](double s) { return g(s, v); }, umin, u, breaks);
+    big_f = [&g, umin, breaks, &budget](double u, double v) {
+      return integrate([&g, v](double s) { return g(s, v); }, umin, u, breaks,
+                       kInnerRel, budget);
     };
+    outer_rel = kOuterRel;
   }
   }
 
@@ -515,16 +542,17 @@ double face_area_precise(const TopoDS_Face &input) {
     const double value =
         integrate(h, curve.FirstParameter(), curve.LastParameter(),
                   c2_breaks(curve, &BRepAdaptor_Curve2d::NbIntervals,
-                            &BRepAdaptor_Curve2d::Intervals));
+                            &BRepAdaptor_Curve2d::Intervals),
+                  outer_rel, budget);
     total += edge.Orientation() == TopAbs_REVERSED ? -value : value;
   }
   return std::abs(total);
 }
 
-double precise_area(const TopoDS_Shape &shape) {
+double precise_area(const TopoDS_Shape &shape, long face_budget = kFaceBudget) {
   double total = 0.0;
   for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
-    total += face_area_precise(TopoDS::Face(ex.Current()));
+    total += face_area_precise(TopoDS::Face(ex.Current()), face_budget);
   }
   return total;
 }
@@ -596,6 +624,11 @@ RawMetrics metrics(const Shape &s) {
 
 double volume(const Shape &s) {
   return guarded([&] { return precise_volume(s.shape); });
+}
+
+double area_with_budget(const Shape &s, std::int64_t face_budget) {
+  return guarded(
+      [&] { return precise_area(s.shape, static_cast<long>(face_budget)); });
 }
 
 bool is_valid(const Shape &s) {

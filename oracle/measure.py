@@ -94,8 +94,19 @@ _WG = (
     0.381830050505118944950369775488975,
 )
 _WG_CENTER = 0.417959183673469387755102040816327
-_AREA_REL = 1e-12
+# Each piece of an integral stops splitting when |Kronrod − Gauss| is at most the relative
+# target times ∫|f| on that piece. The inner integral F(u, v) is computed to 1e-12, so the
+# outer integrand carries noise near 1e-12; the outer target stays above that noise, or it
+# would split without end.
+_INNER_REL = 1e-12
+_OUTER_REL = 1e-10
 _MAX_DEPTH = 30
+# Work bound per face: every Gauss-Kronrod rule (inner and outer) costs one unit. Once the
+# budget is spent, no piece splits again and each takes its current estimate, so the area
+# is still the best estimate so far. Bound per face: _FACE_BUDGET rules, plus the outer
+# rules still due (one per remaining edge piece, plus at most one pending sibling per
+# recursion level), each with 15 inner integrals of one rule per piece of the u range.
+_FACE_BUDGET = 200000
 
 
 def _gk15(f, a, b):
@@ -112,26 +123,33 @@ def _gk15(f, a, b):
     return k * h, g * h, ka * abs(h)
 
 
-def _adaptive(f, a, b, k, g, tol, depth):
-    if abs(k - g) <= tol or depth >= _MAX_DEPTH:
+def _charged_gk15(f, a, b, budget):
+    """One rule on [a, b], charged to the face's work budget."""
+    budget[0] -= 1
+    return _gk15(f, a, b)
+
+
+def _adaptive(f, a, b, est, rel, depth, budget):
+    """`budget` is a one-item list: the rules the face may still use."""
+    k, g, ka = est
+    if abs(k - g) <= rel * ka or depth >= _MAX_DEPTH or budget[0] <= 0:
         return k
     m = 0.5 * (a + b)
-    k1, g1, _ = _gk15(f, a, m)
-    k2, g2, _ = _gk15(f, m, b)
-    return _adaptive(f, a, m, k1, g1, tol / 2, depth + 1) + _adaptive(
-        f, m, b, k2, g2, tol / 2, depth + 1
+    left = _charged_gk15(f, a, m, budget)
+    right = _charged_gk15(f, m, b, budget)
+    return _adaptive(f, a, m, left, rel, depth + 1, budget) + _adaptive(
+        f, m, b, right, rel, depth + 1, budget
     )
 
 
-def _integrate(f, a, b, breaks) -> float:
+def _integrate(f, a, b, breaks, rel, budget) -> float:
     """∫f from a to b, split at the `breaks` inside the range, each piece adaptive."""
     lo, hi = min(a, b), max(a, b)
     points = [lo, *(x for x in breaks if lo < x < hi), hi]
     total = 0.0
     for p, q in zip(points, points[1:]):
         if q > p:
-            k, g, ka = _gk15(f, p, q)
-            total += _adaptive(f, p, q, k, g, _AREA_REL * ka, 0)
+            total += _adaptive(f, p, q, _charged_gk15(f, p, q, budget), rel, 0, budget)
     return total if b >= a else -total
 
 
@@ -176,6 +194,9 @@ def _face_area(face) -> float:
         surf.D1(u, v, p, du, dv)
         return du.Crossed(dv).Magnitude()
 
+    budget = [_FACE_BUDGET]
+    # F has no inner-integral noise on the u-free surfaces below.
+    outer_rel = _INNER_REL
     # On these surfaces |S_u × S_v| does not depend on u.
     if surf.GetType() in (
         GeomAbs_Plane,
@@ -198,7 +219,9 @@ def _face_area(face) -> float:
             breaks = sorted({x + k * period for k in range(k0, k1 + 1) for x in breaks})
 
         def big_f(u, v):
-            return _integrate(lambda s: g(s, v), umin, u, breaks)
+            return _integrate(lambda s: g(s, v), umin, u, breaks, _INNER_REL, budget)
+
+        outer_rel = _OUTER_REL
 
     total = 0.0
     p2, d2 = gp_Pnt2d(), gp_Vec2d()
@@ -217,7 +240,9 @@ def _face_area(face) -> float:
             return big_f(p2.X(), p2.Y()) * d2.Y()
 
         breaks = _intervals(curve, curve.NbIntervals, curve.Intervals)
-        value = _integrate(h, curve.FirstParameter(), curve.LastParameter(), breaks)
+        value = _integrate(
+            h, curve.FirstParameter(), curve.LastParameter(), breaks, outer_rel, budget
+        )
         total += -value if edge.Orientation() == TopAbs_REVERSED else value
     return abs(total)
 

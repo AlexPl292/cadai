@@ -117,6 +117,7 @@ pub(crate) mod bridge {
         fn solid_count(s: &Shape) -> Result<usize>;
         fn metrics(s: &Shape) -> Result<RawMetrics>;
         fn volume(s: &Shape) -> Result<f64>;
+        fn area_with_budget(s: &Shape, face_budget: i64) -> Result<f64>;
         fn is_valid(s: &Shape) -> Result<bool>;
 
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
