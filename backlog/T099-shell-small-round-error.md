@@ -1,7 +1,7 @@
 ---
 id: T099
 title: Shell error names a convex round not larger than the wall
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -71,4 +71,14 @@ honest); detecting case 1 by "round next to an open face" (fails for R4.5 too, w
 r ≤ t).
 
 ## Result
-Filled when closing.
+- Built: kernel `convex_round_radii` (shim) and `shell_obstacle`; eval names the obstacle.
+  - Smooth open face → "The open face joins the cylinder face (radius 4) at (28.5465,
+    -18.5465, 10) along a smooth (tangent) edge …"; hint: cavity cut, with a box example
+    for the picked face's axis.
+  - Pin → "The convex cylinder face (radius 2) at (0, 0, 25) has a radius not larger than
+    the thickness 4 …"; hint: shell first, then add it.
+- Checks 06fc713 (5) + review check fef2b5a (1). Way-outs: 25261.3096 and 21086.22, both
+  = formula within 1e-6. t = 25 keeps "too large".
+- Known limits: a failing shell runs `shell_obstacle` twice (kernel and eval) and one trial
+  shell at 0.95 r; error path only. Callers of `Kernel::shell` other than eval get no
+  cause text when an obstacle is found. The real fix of smooth open faces → T102.

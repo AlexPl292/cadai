@@ -873,3 +873,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 8754db7: 4 tests, analytic unit factors; 3 failed first for the expected reason; the kg/m^3 regression check passes by design.
 - Review: no findings.
 - No spec change. Gate green, 25/25 evals. No workflow change: the Plan step "investigate malformed results" found the defect directly.
+
+## 2026-12-18 T099 Shell error names a convex round not larger than the wall — done
+- Selection: T099 `ready`, priority 4 (lowest of T051 (10), T098 (5), T099). Gate green at start. T051 is ready since the last iteration but has priority 10.
+- Research: case 1 (rounded box opened at `<Y`) fails at every thickness (t 1, 2, 3.9, 4; R4.5), and rounded tops opened at `>Z` fail too. The cause is the smooth edge between the open face and the round, not r ≤ t. The criterion "says its radius is not larger than the thickness" would state a false cause for case 1, so Research changed it: case 1 names the smooth edge and its round. Case 2 (pin R2) is r ≤ t: t 1.9 works, t 2 fails; R4.5 at t 4 works.
+- Built: kernel `convex_round_radii`, `shell_obstacle`; eval names the obstacle and gives a cavity-cut (case 1) or shell-then-add (case 2) way-out. Spec: two limits under `shell`.
+- Checks 06fc713: 5 tests, analytic volumes 25261.3096 and 21086.22. 2 failed first for the expected reason; the way-out and t = 25 checks pass by design.
+- Review: 1 major, 2 minor, all confirmed. (1) R2 corners blamed for a 2-wide rib failure → the rounds must be proven: a shell at 0.95 × the smallest radius must work; review check fef2b5a (red first, asserts the base's "too large"). (2) Cavity example always −Y → built from the open face's axis. (3) Kernel gives no cause text to non-eval callers → kept as a limit in Result.
+- Follow-up: T102 (prio 2), the real fix: shell an open face that joins its neighbours smoothly.
+- Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals. No workflow change: the probes found the false hypothesis in Research, before the checks, as the workflow intends.
