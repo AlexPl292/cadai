@@ -134,9 +134,10 @@ pub(crate) mod bridge {
         /// smooth, free or unknown).
         fn edge_concavity(s: &Shape) -> Result<Vec<u8>>;
         /// Vertices where two faces touch with the same normal without a smooth edge
-        /// between them there: [x, y, z, nx, ny, nz, kind_a, radius_a, kind_b, radius_b]
-        /// per vertex. n = the shared outward normal; kind 0 other, 1 plane, 2 convex
-        /// cylinder, 3 concave cylinder (radius set only for a cylinder).
+        /// between them there: [x, y, z, nx, ny, nz, kind_a, radius_a, kind_b, radius_b,
+        /// face_a, face_b] per vertex. n = the shared outward normal; kind 0 other, 1 plane,
+        /// 2 convex cylinder, 3 concave cylinder (radius set only for a cylinder); face = index
+        /// into the `sub_shapes` face list.
         fn tangent_contacts(s: &Shape) -> Result<Vec<f64>>;
         /// Vertices where a convex edge continues a concave edge (directions within 10°):
         /// [x, y, z, flush] per vertex; flush is 1 when two faces at the junction are

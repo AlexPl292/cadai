@@ -2166,7 +2166,7 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                         format!(
                             "No {size_name} helps here. {}; then `{fname}` again.",
-                            contact_way_out(&found)
+                            contact_way_out(&found, &k.faces(&part).unwrap_or_default())
                         ),
                     ));
                 }
@@ -5436,8 +5436,12 @@ fn contacts_on_chains<K: Kernel>(
 /// - every contact is between two cylinders: a radius change of 0.001 per radius pair (see
 ///   [`radius_change`]);
 /// - otherwise one way out per contact (a radius change, or a move off its plane face).
-fn contact_way_out(contacts: &[TangentContact]) -> String {
+///
+/// `faces` are the faces of the part (see [`Kernel::faces`]); they name the statements
+/// that made the touching faces.
+fn contact_way_out(contacts: &[TangentContact], faces: &[cad_kernel::SubShape]) -> String {
     let same_normal = same_normal(contacts);
+    let radius_change = |c: &TangentContact| radius_change(c, faces);
     let has_plane = |c: &TangentContact| c.surfaces.contains(&ContactSurface::Plane);
     if let Some(n) = shared_plane_normal(contacts) {
         return format!(
@@ -5447,16 +5451,22 @@ fn contact_way_out(contacts: &[TangentContact]) -> String {
             move_off(n)
         );
     }
-    let changes: Vec<Option<String>> = contacts.iter().map(radius_change).collect();
+    let changes: Vec<Option<(String, Vec<String>)>> = contacts.iter().map(&radius_change).collect();
     if !contacts.is_empty() && changes.iter().all(Option::is_some) {
         let mut unique: Vec<String> = Vec::new();
-        for c in changes.into_iter().flatten() {
+        let mut notes: Vec<String> = Vec::new();
+        for (c, n) in changes.into_iter().flatten() {
             if !unique.contains(&c) {
                 unique.push(c);
             }
+            for n in n {
+                if !notes.contains(&n) {
+                    notes.push(n);
+                }
+            }
         }
         return format!(
-            "There a round face touches a round face{}. Change a radius by 0.001: {} (the \
+            "There a round face touches a round face{}. {}Change a radius by 0.001: {} (the \
              circles of a hull, or a cylinder; the volume changes by a negligible amount), \
              or make the faces cross clearly",
             if same_normal {
@@ -5464,6 +5474,7 @@ fn contact_way_out(contacts: &[TangentContact]) -> String {
             } else {
                 " at points with different normals, so no single move takes them all off"
             },
+            notes.iter().map(|n| format!("{n} ")).collect::<String>(),
             unique.join("; ")
         );
     }
@@ -5478,8 +5489,9 @@ fn contact_way_out(contacts: &[TangentContact]) -> String {
                 short(c.point[1]),
                 short(c.point[2])
             );
-            if let Some(r) = radius_change(c) {
-                format!("{at}: {r}")
+            if let Some((r, notes)) = radius_change(c) {
+                let notes: String = notes.iter().map(|n| format!(" ({n})")).collect();
+                format!("{at}: {r}{notes}")
             } else if has_plane(c) {
                 format!(
                     "{at}: `{}` on the feature that touches the plane face",
@@ -5556,10 +5568,19 @@ fn move_by(n: [f64; 3], d: f64) -> String {
 }
 
 /// The radius changes of 0.001 that take two touching cylinder faces apart, or `None` when
-/// the contact is not between two cylinders or both are hole walls. Two convex faces with
-/// one outward normal touch inside each other: the smaller one shrinks or the larger one
-/// grows. A convex face touches a hole wall (concave) from outside: either one shrinks.
-fn radius_change(c: &TangentContact) -> Option<String> {
+/// the contact is not between two cylinders, both are concave, or no change is left. Two
+/// convex faces with one outward normal touch inside each other: the smaller one shrinks or
+/// the larger one grows. A convex face touches a concave face (a hole wall or a concave
+/// profile arc) from outside: either one shrinks. A convex face that shares its cylinder
+/// with a face of another statement (a boss on the arc of the profile it stands on) is not
+/// changed: the other face keeps the old radius and leaves a 0.001 step; the second value
+/// holds one sentence per face left out. Each face is named by the statements that made it
+/// (`faces`: the part's faces); a tag both faces carry is left out, since the boolean that
+/// joined them tags each with the other's statement, unless the face has no other tag.
+fn radius_change(
+    c: &TangentContact,
+    faces: &[cad_kernel::SubShape],
+) -> Option<(String, Vec<String>)> {
     let [ContactSurface::Cylinder {
         radius: a,
         concave: ca,
@@ -5570,29 +5591,113 @@ fn radius_change(c: &TangentContact) -> Option<String> {
     else {
         return None;
     };
-    match (ca, cb) {
+    let face = |i: usize| faces.get(c.faces[i]);
+    let by = |i: usize| match face(i) {
+        Some(f) if !f.tags.is_empty() => {
+            let other = face(1 - i).map(|g| g.tags.as_slice()).unwrap_or_default();
+            let own: Vec<&String> = f.tags.iter().filter(|t| !other.contains(t)).collect();
+            let tags: Vec<&String> = if own.is_empty() {
+                f.tags.iter().collect()
+            } else {
+                own
+            };
+            let names: Vec<String> = tags.iter().map(|t| format!("`{t}`")).collect();
+            format!(" of {}", names.join(", "))
+        }
+        _ => String::new(),
+    };
+    let shared = |i: usize| face(i).and_then(|f| shared_cylinder(c.faces[i], f, faces));
+    // (what, radius, new radius) of a face, or the reason it is left out.
+    let change = |i: usize, what: &str, r: f64, to: f64| match shared(i) {
+        Some(other) => Err(format!(
+            "Do not change the {what} radius {}{}: it shares its cylinder with a face{other}, \
+             so a changed one leaves a step.",
+            short(r),
+            by(i)
+        )),
+        None => Ok(format!(
+            "the {what} radius {}{} → {}",
+            short(r),
+            by(i),
+            short(to)
+        )),
+    };
+    let ways = match (ca, cb) {
         (false, false) => {
-            let (s, l) = (a.min(b), a.max(b));
-            Some(format!(
-                "the smaller radius {} → {}, or the larger radius {} → {}",
-                short(s),
-                short(s - 0.001),
-                short(l),
-                short(l + 0.001)
-            ))
+            let (s, l) = if a <= b { (0, 1) } else { (1, 0) };
+            let r = [a, b];
+            [
+                change(s, "smaller", r[s], r[s] - 0.001),
+                change(l, "larger", r[l], r[l] + 0.001),
+            ]
         }
         (false, true) | (true, false) => {
-            let (boss, hole) = if ca { (b, a) } else { (a, b) };
-            Some(format!(
-                "the round boss radius {} → {}, or the hole radius {} → {}",
-                short(boss),
-                short(boss - 0.001),
-                short(hole),
-                short(hole - 0.001)
-            ))
+            let (boss, hollow) = if ca { (1, 0) } else { (0, 1) };
+            let r = [a, b];
+            [
+                change(boss, "round boss", r[boss], r[boss] - 0.001),
+                Ok(format!(
+                    "the concave round face radius {}{} → {}",
+                    short(r[hollow]),
+                    by(hollow),
+                    short(r[hollow] - 0.001)
+                )),
+            ]
         }
-        (true, true) => None,
+        (true, true) => return None,
+    };
+    let works: Vec<&String> = ways.iter().filter_map(|w| w.as_ref().ok()).collect();
+    if works.is_empty() {
+        return None;
     }
+    let text = works
+        .iter()
+        .map(|s| s.as_str())
+        .collect::<Vec<_>>()
+        .join(", or ");
+    let notes = ways
+        .iter()
+        .filter_map(|w| w.as_ref().err().cloned())
+        .collect();
+    Some((text, notes))
+}
+
+/// " of `body`" when the cylinder face `f` (index `index` into `faces`) is convex and another
+/// face of `faces` lies on the same cylinder (axis line and radius) but was made by other
+/// statements; `None` otherwise.
+fn shared_cylinder(
+    index: usize,
+    f: &cad_kernel::SubShape,
+    faces: &[cad_kernel::SubShape],
+) -> Option<String> {
+    let (Some(r), Some(axis), Some(origin)) = (f.radius, f.axis, f.origin) else {
+        return None;
+    };
+    if f.kind != cad_kernel::GeomKind::Cylinder {
+        return None;
+    }
+    faces
+        .iter()
+        .enumerate()
+        .filter(|&(j, g)| j != index && g.kind == f.kind && g.tags != f.tags)
+        .find(|(_, g)| {
+            let (Some(rg), Some(ag), Some(og)) = (g.radius, g.axis, g.origin) else {
+                return false;
+            };
+            let off = sub3(og, origin);
+            let across = sub3(off, scale3(axis, dot3(off, axis)));
+            (rg - r).abs() <= 1e-7 * r.max(1.0)
+                && dot3(ag, axis).abs() >= 1.0 - 1e-9
+                && dot3(across, across).sqrt() <= 1e-6 * r.max(1.0)
+        })
+        .map(|(_, g)| {
+            let names: Vec<String> = g.tags.iter().map(|t| format!("`{t}`")).collect();
+            if names.is_empty() {
+                String::new()
+            } else {
+                format!(" of {}", names.join(", "))
+            }
+        })
 }
 
 /// The tangent junctions of `part` (see [`Kernel::tangent_junctions`]) at an end of the

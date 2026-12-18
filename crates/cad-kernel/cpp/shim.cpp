@@ -1131,6 +1131,8 @@ rust::Vec<double> tangent_contacts(const Shape &s) {
     TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
     TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
                                         faces_of_edge);
+    TopTools_IndexedMapOfShape all_faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, all_faces);
     rust::Vec<double> out;
     for (int i = 1; i <= faces_of_vertex.Extent(); ++i) {
       const TopoDS_Vertex vertex = TopoDS::Vertex(faces_of_vertex.FindKey(i));
@@ -1252,6 +1254,10 @@ rust::Vec<double> tangent_contacts(const Shape &s) {
           }
           out.push_back(kind);
           out.push_back(radius);
+        }
+        // Index of each face in the `sub_shapes` face list.
+        for (const std::size_t f : {fa, fb}) {
+          out.push_back(static_cast<double>(all_faces.FindIndex(faces[f]) - 1));
         }
       }
     }

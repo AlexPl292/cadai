@@ -226,6 +226,8 @@ pub struct TangentContact {
     pub normal: [f64; 3],
     /// The two faces that touch.
     pub surfaces: [ContactSurface; 2],
+    /// Indices of the two faces into [`Kernel::faces`], in the order of `surfaces`.
+    pub faces: [usize; 2],
 }
 
 /// A vertex where a convex edge continues a concave edge (see [`Kernel::tangent_junctions`]).
@@ -1003,14 +1005,17 @@ impl Kernel for OcctKernel {
             _ => ContactSurface::Other,
         };
         Ok(raw
-            .as_chunks::<10>()
+            .as_chunks::<12>()
             .0
             .iter()
-            .map(|&[x, y, z, nx, ny, nz, ka, ra, kb, rb]| TangentContact {
-                point: [x, y, z],
-                normal: [nx, ny, nz],
-                surfaces: [surface(ka, ra), surface(kb, rb)],
-            })
+            .map(
+                |&[x, y, z, nx, ny, nz, ka, ra, kb, rb, fa, fb]| TangentContact {
+                    point: [x, y, z],
+                    normal: [nx, ny, nz],
+                    surfaces: [surface(ka, ra), surface(kb, rb)],
+                    faces: [fa as usize, fb as usize],
+                },
+            )
             .collect())
     }
 
