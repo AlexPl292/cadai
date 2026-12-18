@@ -1,7 +1,7 @@
 ---
 id: T091
 title: Full round of a slot or window end (concave)
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -22,7 +22,7 @@ the Plan of 2026-12-18 (dry run of ModelMania 2015 Phase 1).
   radius w/2 (w = distance of the side planes) tangent to both sides and to the face middle.
   The round face gets the statement name as tag. The result passes `BRepCheck`.
 - Block with a through slot: `b = box(40, 20, 10) - box(20, 20, 4).move(10, 0, 3)`, then
-  `b.face("#X", min_x=9, max_x=11, min_z=3, max_z=7).full_round()` (the end at x = 10):
+  `b.face("+X", max_x=11).full_round()` (the end at x = 10, facing into the slot):
   volume = 8000 − 1600 + 20·(4·2 − π·2²/2) = 6560 − 40π (analytic: the added region per unit
   length is the 4 × 2 rectangle minus the half disk of radius 2), within 1e-9 relative; one
   new cylinder face of radius 2; bbox unchanged (0..40, 0..20, 0..10).
@@ -31,5 +31,32 @@ the Plan of 2026-12-18 (dry run of ModelMania 2015 Phase 1).
 - A pocket end whose two side walls are not parallel (a tapered pocket from the top, e.g. a
   trapezoid profile) gives an error that names the face and says what is needed; not a panic
   and not a wrong solid.
-- The rib case of the existing `full_round` checks stays green (no check changed).
+- The rib checks of `full_round` stay green. Two T068 checks assert the old limit (a slot end
+  is refused; a fillet of slot end edges must not point to `full_round`); they contradict
+  this task and are replaced in a `test-fix` commit by checks of the new behaviour: the
+  vertical slot end of `box(40, 20, 10) - box(10, 4, 20).move(15, 8, -5)` rounds to
+  V = 8000 − 400 + 10·(4·2 − 2π) = 7680 − 20π (analytic), and that fillet hint names
+  `full_round`.
 - Spec text (`cad spec`) and the modelling skill mention the slot-end use with a short example.
+
+## Research
+- Current code (`full_round` in `crates/cad-lang/src/eval.rs`): `round_sides` finds the side
+  pair (planar neighbours whose normals, projected off the face normal n, are antiparallel);
+  sides facing each other set `facing_each_other` and are skipped. Build: part − (S − C), S =
+  slab between the side planes from the face to the tangent depth, clipped by the half-spaces
+  of the end planes; C = cylinder tagged with the statement.
+- Chosen: the mirror image of the rib case. A concave pair (sides facing each other, both
+  perpendicular to the face) is used only when no convex pair fits. Axis at middle + n·r (in
+  the void), r = w/2; S = slab from the face to the axis plane (depth r along +n), clipped by
+  the end planes as before; result = part + (S − C). The sides must reach at least r from the
+  face along +n (else the fill sticks out of the slot): error naming the face.
+- No face-length condition for the concave case (a window end through a 5 wall is 5 long
+  with w = 10; SOLIDWORKS rounds it).
+- Drafted concave sides (pocket walls drafted by the same angle) are refused with a message:
+  the radius formula and slab differ; no drawing needs it yet. A taper ≤ 10° projects to an
+  "equally drafted" pair, so the negative check uses a steep trapezoid (±16.7°), which no
+  pair matches.
+- Rejected: two fillets of r slightly below w/2 (sliver face, T068); `BRepFilletAPI` with
+  r = w/2 (fails, the blends consume the face).
+- Edge cases: the end planes are outer faces (through slot) or slot walls (closed slot in
+  plan); a cylinder end neighbour stays refused (T092).

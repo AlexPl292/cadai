@@ -39,6 +39,14 @@ fn assert_close(got: f64, want: f64) {
     );
 }
 
+/// Volume of a valid one-solid result.
+fn volume(m: &Model<OcctShape>) -> f64 {
+    let metrics = OcctKernel.metrics(m.result()).unwrap();
+    assert!(metrics.valid, "result fails BRepCheck");
+    assert_eq!(metrics.solids, 1);
+    metrics.volume
+}
+
 fn assert_mentions_all(e: &LangError, words: &[&str]) {
     let text = e.to_string().to_lowercase();
     for w in words {
@@ -164,26 +172,24 @@ fn wall_lower_than_the_radius_is_an_error() {
 }
 
 #[test]
-fn slot_end_error_says_the_sides_face_each_other() {
-    let e = err(
+fn slot_end_in_plan_becomes_a_half_round() {
+    // T091: the end at x = 15 of a 4 wide through slot (z 0..10) gets a half round of
+    // radius 2: added 10·(4·2 − π·2²/2), so V = 8000 − 400 + 80 − 20π (analytic).
+    let m = ok(
         "b = box(40, 20, 10) - translate(box(10, 4, 20), 15, 8, -5)\n\
          result = b.faces(\"+X\", max_x=20).full_round()\n",
     );
-    assert_mentions_all(&e, &["slot"]);
+    assert_close(volume(&m), 7680.0 - 20.0 * PI);
 }
 
 #[test]
-fn fillet_of_slot_end_edges_does_not_point_to_full_round() {
-    // The two edges are 2r apart, but the face between them is a slot end: `full_round`
-    // cannot round it, so the hint must not send the reader there.
+fn fillet_of_slot_end_edges_points_to_full_round() {
+    // T091: the two edges are 2r apart and bound a slot end, which `full_round` rounds.
     let e = err(
         "b = box(40, 20, 10) - translate(box(10, 4, 20), 15, 8, -5)\n\
          result = b.edges(\"|Z\", min_x=14, max_x=16, min_y=7, max_y=13).fillet(2)\n",
     );
-    assert!(
-        !e.to_string().contains("full_round"),
-        "hint points to full_round: {e}"
-    );
+    assert_mentions_all(&e, &["full_round"]);
 }
 
 #[test]
