@@ -810,4 +810,5 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks c1ba4a0: 3 tests; 2 failed first for the expected reason, the follow-the-hint check passes by design.
 - Review: 1 major, 3 minor, all confirmed. (1) R30 face named "`body`, `boss`" → tags both faces carry are left out; review check a60bd17 (red first) also fixes (2) the weak `body` check. (3) "but not …" read as part of the generic tail → own sentence before "Change a radius". (4) Why no cross-check → written in Research.
 - Slip: a Bash call edited a scratch file with a Python heredoc (denied); redone with the edit tool.
-- No spec text change. Gate green, 25/25 evals. No workflow change.
+- No spec text change. Gate green, 25/25 evals.
+- Workflow: next-task phase 3 now says the oracle's OCCT differs from cadai's and what to do when build123d cannot build a shape (much time went into matching edge sets before the version difference showed).
