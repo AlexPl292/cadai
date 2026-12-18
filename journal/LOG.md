@@ -684,3 +684,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor, confirmed. (1) The order hint also fires for a slot-ended rib with no boss → text now adds "build the rib with flat ends" (text only, no check). (2) The round-wall hint misses chains like `faces("#Z", created_by=boss)` → T082 (prio 6).
 - Slips: first gate run failed `cargo fmt --check` on the new code (formatted, rerun green). The first close commit missed this entry (non-unique edit anchor); amended.
 - Skill text changed (no syntax). Gate green, 25/25 evals. No workflow change.
+
+## 2026-12-18 T082 Round-wall hint in filter chains — done
+- Selection: T082 `ready`, priority 6 (only ready task). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Built: a `"#"` step on faces records the round walls around its axis that it removed. When a later step empties the selection and one of those walls passes every later step, the hint names `type="cylinder"` and the `"#"` step. Rejected: hint whenever any `"#"` step dropped a round wall (misleads when the later filter drops the wall too).
+- Checks 0919b75: 2 text checks; the boss example failed first for the expected reason, the box negative passes by design.
+- Review: no findings. Noted gap: no check for the case where a later filter also drops the wall (verified by hand, not in the criteria).
+- Slips: one `sed -i` on the task status (denied, no change; redone with the edit tool). First gate run failed `cargo fmt --check`; formatted, rerun green.
+- No spec/syntax change. Gate green, 25/25 evals.
+- Retro: the fmt slip repeats (T080, T081, T082). The skill says to run fmt before the commit, but the implementation phase has no such step. Added "run `cargo fmt` before the gate" to phase 5.

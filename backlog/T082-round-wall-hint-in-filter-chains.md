@@ -1,7 +1,7 @@
 ---
 id: T082
 title: Round-wall hint when "#Z" drops a boss wall earlier in a filter chain
-status: in-progress
+status: done
 priority: 6
 depends: []
 ---
@@ -34,4 +34,12 @@ already has this hint.
   the survivor test; edges never get the hint (as in T081).
 
 ## Result
-Filled when closing.
+- Built (`select.rs`): each `"#"` step on faces records the round walls around its axis that it
+  removed. When a later step empties the selection and one of those walls passes every step
+  after the `"#"` step (extreme steps pass), the hint names `type="cylinder"` and the `"#"`
+  step. The T081 single-filter case is the same rule with no later steps.
+- Checks 0919b75: 2 language tests; the boss example failed first for the expected reason, the
+  box negative passes by design.
+- Manual: `part.faces("#Z", created_by=plate, min_z=50)` gives no round-wall hint (the later
+  filters also drop the boss wall).
+- Known limit: that negative case has no check (not in the criteria); reviewer noted it.
