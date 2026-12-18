@@ -2,8 +2,12 @@
 #include "cad-kernel/src/ffi.rs.h"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <csignal>
+#include <pthread.h>
 #include <signal.h>
+#include <thread>
 #include <utility>
 #include <cmath>
 #include <iomanip>
@@ -177,6 +181,106 @@ template <typename F> auto guarded(F f) -> decltype(f()) {
     throw std::runtime_error("unknown C++ exception");
   }
 }
+
+// The build that runs under a deadline on this thread: while `deadline_armed`
+// is set, SIGUSR2 aborts it with `deadline_failure`.
+thread_local volatile sig_atomic_t deadline_armed = 0;
+thread_local Standard_Failure *deadline_failure = nullptr;
+
+void on_deadline(int) {
+  if (deadline_armed != 0 && deadline_failure != nullptr) {
+    deadline_failure->Jump();
+  }
+}
+
+// Thrown by with_deadline when `f` did not return in time.
+struct DeadlineHit {};
+
+// Runs `f` on this thread. If it has not returned after `seconds`, a watchdog
+// thread sends SIGUSR2 to this thread every 50 ms until it returns; the handler
+// jumps out of `f` to the OCC_CATCH_SIGNALS below (OCCT's own catch blocks
+// inside `f` may swallow a jump, hence the repeats). Then DeadlineHit is
+// thrown. The jump skips destructors inside `f` and leaks their memory; it
+// only happens to a build that would not return otherwise.
+template <typename F> void with_deadline(double seconds, F f) {
+  static const bool installed = [] {
+    struct sigaction act {};
+    act.sa_handler = on_deadline;
+    sigemptyset(&act.sa_mask);
+    act.sa_flags = 0;
+    sigaction(SIGUSR2, &act, nullptr);
+    return true;
+  }();
+  (void)installed;
+  Handle(Standard_Failure) failure =
+      new Standard_Failure("the build did not finish in time");
+  deadline_failure = failure.get();
+  const pthread_t worker = pthread_self();
+  std::mutex m;
+  std::condition_variable cv;
+  bool done = false;
+  bool fired = false;
+  deadline_armed = 1;
+  std::thread dog([&] {
+    std::unique_lock<std::mutex> lock(m);
+    const auto limit = std::chrono::duration<double>(seconds);
+    if (cv.wait_for(lock, limit, [&] { return done; })) {
+      return;
+    }
+    fired = true;
+    while (!done) {
+      pthread_kill(worker, SIGUSR2);
+      cv.wait_for(lock, std::chrono::milliseconds(50), [&] { return done; });
+    }
+  });
+  sigset_t usr2;
+  sigemptyset(&usr2);
+  sigaddset(&usr2, SIGUSR2);
+  // Called with SIGUSR2 blocked on this thread: stops the watchdog, drops a
+  // signal it sent before it stopped, and unblocks SIGUSR2.
+  auto stop = [&] {
+    {
+      std::lock_guard<std::mutex> lock(m);
+      done = true;
+    }
+    cv.notify_all();
+    dog.join();
+    deadline_armed = 0;
+    sigset_t pending;
+    sigpending(&pending);
+    if (sigismember(&pending, SIGUSR2)) {
+      int sig = 0;
+      sigwait(&usr2, &sig);
+    }
+    deadline_failure = nullptr;
+    pthread_sigmask(SIG_UNBLOCK, &usr2, nullptr);
+  };
+  try {
+    OCC_CATCH_SIGNALS
+    f();
+    // Still inside the catch scope: a signal that comes after `f` returns
+    // waits until stop() drops it.
+    pthread_sigmask(SIG_BLOCK, &usr2, nullptr);
+  } catch (...) {
+    // The jump restored the mask saved by setjmp (SIGUSR2 unblocked); block
+    // it before anything else. A signal in the few instructions before this
+    // line would jump to an outer handler; at one signal per 50 ms after the
+    // deadline this window is not reached in practice.
+    pthread_sigmask(SIG_BLOCK, &usr2, nullptr);
+    stop();
+    if (fired) {
+      throw DeadlineHit{};
+    }
+    throw;
+  }
+  stop();
+  if (fired) {
+    throw DeadlineHit{};
+  }
+}
+
+// Seconds a draft build may take before it counts as a kernel loop.
+constexpr double DRAFT_DEADLINE_S = 8.0;
 
 template <typename Maker>
 std::unique_ptr<Shape> build(Maker &mk, const char *name) {
@@ -4121,7 +4225,24 @@ std::unique_ptr<Shape> draft(const Shape &s,
             "crosses the face, or draft before fillets and chamfers.");
       }
     }
-    mk.Build();
+    try {
+      with_deadline(DRAFT_DEADLINE_S, [&] { mk.Build(); });
+    } catch (const DeadlineHit &) {
+      char limit[32];
+      std::snprintf(limit, sizeof limit, "%g", DRAFT_DEADLINE_S);
+      char deg[32];
+      std::snprintf(deg, sizeof deg, "%g", std::abs(angle_rad) * 180.0 / M_PI);
+      const std::string a(deg);
+      throw UserError(
+          std::string("OCCT did not finish the draft in ") + limit +
+          " s: its intersection of the tilted faces can take many minutes (a "
+          "kernel defect, seen with round walls that meet at a sharp corner). "
+          "Way out: build the drafted walls as solids and add or cut them. "
+          "With base radius r on the neutral plane and height h, a round wall "
+          "drafted inwards is `cone(r, r - h * tan(" + a + "), h)` and a round "
+          "hole wall `cone(r, r + h * tan(" + a + "), h)`; cut the hole cones "
+          "from the wall cones.");
+    }
     if (!mk.IsDone()) {
       throw UserError(
           "OCCT could not rebuild the part after the draft (the tilted faces "
