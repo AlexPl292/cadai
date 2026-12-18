@@ -120,7 +120,7 @@ fn following_the_hint_works() {
     assert_eq!(m.solids, 1);
     let want = 40991.25609273811;
     assert!(
-        (m.volume - want).abs() <= 1e-5 * want,
+        (m.volume - want).abs() <= 1e-6 * want,
         "volume {}, expected {want}",
         m.volume
     );
