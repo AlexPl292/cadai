@@ -1536,6 +1536,90 @@ rust::Vec<double> end_ledges(const Shape &s,
   });
 }
 
+rust::Vec<double> side_widths(const Shape &s,
+                              rust::Slice<const std::size_t> edges,
+                              double max) {
+  return guarded([&] {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    for (std::size_t i : edges) {
+      if (i >= all.size()) {
+        throw UserError("edge index " + std::to_string(i) +
+                        " is out of range; the shape has " +
+                        std::to_string(all.size()) + " edges.");
+      }
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    rust::Vec<double> out;
+    for (std::size_t i : edges) {
+      const TopoDS_Edge &edge = all[i];
+      if (BRep_Tool::Degenerated(edge)) {
+        continue;
+      }
+      TopoDS_Vertex e0;
+      TopoDS_Vertex e1;
+      TopExp::Vertices(edge, e0, e1);
+      const TopTools_ListOfShape *beside = faces_of_edge.Seek(edge);
+      if (beside == nullptr) {
+        continue;
+      }
+      std::vector<gp_Pnt> inner;
+      {
+        const BRepAdaptor_Curve curve(edge);
+        const double t0 = curve.FirstParameter();
+        const double t1 = curve.LastParameter();
+        for (double f : {0.25, 0.5, 0.75}) {
+          inner.push_back(curve.Value(t0 + f * (t1 - t0)));
+        }
+      }
+      for (const TopoDS_Shape &face : *beside) {
+        // Width across the edge: the distance to the face edges that share no vertex with
+        // it (the far rim of a wall strip above a junction edge), from inner points.
+        double width = -1.0;
+        gp_Pnt at;
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+          const TopoDS_Edge &other = TopoDS::Edge(ex.Current());
+          if (other.IsSame(edge) || BRep_Tool::Degenerated(other)) {
+            continue;
+          }
+          TopoDS_Vertex a;
+          TopoDS_Vertex b;
+          TopExp::Vertices(other, a, b);
+          const auto touches = [&](const TopoDS_Vertex &v) {
+            return !v.IsNull() && (v.IsSame(e0) || v.IsSame(e1));
+          };
+          if (touches(a) || touches(b)) {
+            continue;
+          }
+          // Measured from inner points of the edge: a face that is narrow only at an
+          // end of the edge is a ledge at the end, not a narrow side.
+          for (const gp_Pnt &p : inner) {
+            BRepExtrema_DistShapeShape dist(BRepBuilderAPI_MakeVertex(p).Vertex(),
+                                            other);
+            if (dist.IsDone() && dist.NbSolution() > 0 &&
+                (width < 0.0 || dist.Value() < width)) {
+              width = dist.Value();
+              at = gp_Pnt((p.XYZ() + dist.PointOnShape2(1).XYZ()) / 2.0);
+            }
+          }
+        }
+        if (width > 1e-6 && width < max) {
+          out.push_back(static_cast<double>(i));
+          out.push_back(static_cast<double>(faces.FindIndex(face) - 1));
+          out.push_back(width);
+          out.push_back(at.X());
+          out.push_back(at.Y());
+          out.push_back(at.Z());
+        }
+      }
+    }
+    return out;
+  });
+}
+
 rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index) {
   return guarded([&] {
     TopTools_IndexedMapOfShape all;

@@ -2298,6 +2298,9 @@ impl<K: Kernel> Ev<'_, K> {
                         ));
                     }
                 }
+                if let Some(e) = self.narrow_side_wall(a.call, &part, &sharp, op, size) {
+                    return Err(e);
+                }
                 if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
                     let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
                         format!(
@@ -4794,6 +4797,138 @@ impl<K: Kernel> Ev<'_, K> {
                  `{first}`; the round then ends in the joined solid. Or make the part under it \
                  cover the overhang (a shoulder wide enough for the corners); then `fillet` \
                  again.",
+                r = short(radius)
+            ),
+        ))
+    }
+
+    /// Error for a fillet of `sharp` when some of its edges have a face beside them narrower
+    /// than `radius` across the edge (a hub wall that ends 3 above a web, R4 junction round):
+    /// the round must touch that face `radius` away from the edge and runs off its far edge.
+    /// Those edges must fail with `radius` and work with 0.9 × the narrowest width. `None`
+    /// for a chamfer, a selection of more than [`MAX_EDGE_PROBES`] edges, or when no such
+    /// face is the cause.
+    fn narrow_side_wall(
+        &self,
+        pos: Pos,
+        part: &K::Shape,
+        sharp: &Selection,
+        op: Op,
+        radius: f64,
+    ) -> Option<LangError> {
+        if op != Op::Fillet || sharp.indices.len() > MAX_EDGE_PROBES {
+            return None;
+        }
+        let mut sides = self.k.side_widths(part, &sharp.indices, radius).ok()?;
+        let mut picked: Vec<usize> = (0..sharp.indices.len())
+            .filter(|&n| sides.iter().any(|s| s.edge == sharp.indices[n]))
+            .collect();
+        // Several candidates: keep the edges that fail alone (an edge that only ends near
+        // the far edge of the face, like a side line of a junction loop, rounds fine).
+        if picked.len() > 1 {
+            picked.retain(|&n| {
+                self.k
+                    .fillet(part, &sharp.indices[n..=n], radius, &self.stmt)
+                    .is_err()
+            });
+            sides.retain(|s| picked.iter().any(|&n| sharp.indices[n] == s.edge));
+        }
+        let narrowest = sides.iter().min_by(|p, q| p.width.total_cmp(&q.width))?;
+        let fit = 0.9 * narrowest.width;
+        let edges = Selection {
+            entity: sharp.entity,
+            indices: picked.iter().map(|&n| sharp.indices[n]).collect(),
+            items: picked.iter().map(|&n| sharp.items[n].clone()).collect(),
+        };
+        if self
+            .k
+            .fillet(part, &edges.indices, radius, &self.stmt)
+            .is_ok()
+            || self
+                .k
+                .fillet(part, &edges.indices, fit, &self.stmt)
+                .is_err()
+        {
+            return None;
+        }
+        let faces = self.k.faces(part).ok()?;
+        let mut shown: Vec<usize> = Vec::new();
+        for s in &sides {
+            if !shown.contains(&s.face) {
+                shown.push(s.face);
+            }
+        }
+        let mut places: Vec<String> = shown
+            .iter()
+            .take(4)
+            .filter_map(|&f| {
+                let face = faces.get(f)?;
+                let side = sides
+                    .iter()
+                    .filter(|s| s.face == f)
+                    .min_by(|p, q| p.width.total_cmp(&q.width))?;
+                let [x, y, z] = side.point.map(short);
+                Some(format!(
+                    "{} face {} wide at ({x}, {y}, {z})",
+                    face.kind.name(),
+                    short(side.width)
+                ))
+            })
+            .collect();
+        if shown.len() > 4 {
+            places.push(format!("{} more", shown.len() - 4));
+        }
+        let mut makers: Vec<&str> = Vec::new();
+        for &f in &shown {
+            for t in faces.get(f).map(|x| x.tags.as_slice()).unwrap_or_default() {
+                if t != &self.stmt && !makers.contains(&t.as_str()) {
+                    makers.push(t);
+                }
+            }
+        }
+        let them = if edges.indices.len() == 1 {
+            "it"
+        } else {
+            "them"
+        };
+        let (faces_word, that) = if shown.len() == 1 {
+            (format!("the face beside {them} is"), "that face")
+        } else {
+            (format!("faces beside {them} are"), "such a face")
+        };
+        let maker = match makers.first() {
+            Some(m) => format!("make `{m}` (the statement that made {that}) reach"),
+            None => format!("make {that} reach"),
+        };
+        Some(err(
+            pos,
+            format!(
+                "`fillet` in `{}` failed on {}: {} with radius {r} because {faces_word} \
+                 narrower than the radius {r} across the edge ({}). The round must touch \
+                 {that} {r} away from the edge and runs off its far edge. {} with radius {}.",
+                self.stmt,
+                describe_items(&edges, MAX_EDGE_PROBES, true),
+                if edges.indices.len() == 1 {
+                    "it fails"
+                } else {
+                    "they fail"
+                },
+                places.join(", "),
+                if edges.indices.len() == 1 {
+                    "It works"
+                } else {
+                    "They work"
+                },
+                short(fit),
+                r = short(radius)
+            ),
+            format!(
+                "Use a radius below {w}, e.g. {}. For the full radius (a round that runs over \
+                 the far edge, like a SOLIDWORKS fillet that overflows), {maker} more than {r} \
+                 past the edge (a taller boss, a thicker plate), `fillet` there, then cut the part back to \
+                 the old face (`part - box(...)` beyond it).",
+                short(fit),
+                w = short(narrowest.width),
                 r = short(radius)
             ),
         ))

@@ -260,6 +260,21 @@ pub struct EndLedge {
     pub width: f64,
 }
 
+/// A face beside an edge that is narrow across it (see [`Kernel::side_widths`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SideWidth {
+    /// Index into [`Kernel::edges`].
+    pub edge: usize,
+    /// Index into [`Kernel::faces`].
+    pub face: usize,
+    /// Smallest distance from the points at 1/4, 1/2 and 3/4 of the edge to the face edges
+    /// that share no vertex with it (a face narrow only at an end of the edge is not
+    /// counted: that is a ledge, see [`Kernel::end_ledges`]).
+    pub width: f64,
+    /// Midpoint of that gap.
+    pub point: [f64; 3],
+}
+
 /// How the faces on both sides of an edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeJoin {
@@ -409,6 +424,16 @@ pub trait Kernel {
         edges: &[usize],
         max: f64,
     ) -> Result<Vec<EndLedge>, KernelError>;
+
+    /// Faces that hold one of the edges `edges` (indices into [`Kernel::edges`]) and are
+    /// less than `max` wide across it: the round of the edge must touch such a face `radius`
+    /// away from the edge and runs off it (a hub wall that ends just above a web).
+    fn side_widths(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        max: f64,
+    ) -> Result<Vec<SideWidth>, KernelError>;
 
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
@@ -1078,6 +1103,27 @@ impl Kernel for OcctKernel {
                 edge: edge as usize,
                 face: face as usize,
                 width,
+            })
+            .collect())
+    }
+
+    fn side_widths(
+        &self,
+        shape: &OcctShape,
+        edges: &[usize],
+        max: f64,
+    ) -> Result<Vec<SideWidth>, KernelError> {
+        let raw = ffi::bridge::side_widths(shape.inner(), edges, max)
+            .map_err(|e| user_or_occt_err("side_widths".into(), e, ""))?;
+        Ok(raw
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .map(|&[edge, face, width, x, y, z]| SideWidth {
+                edge: edge as usize,
+                face: face as usize,
+                width,
+                point: [x, y, z],
             })
             .collect())
     }
