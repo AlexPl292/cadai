@@ -855,3 +855,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 17788ef: 5 tests, all analytic. 3 failed first for the expected reason; the "too large" negative and the r = 5 regression pass by design.
 - Review: 2 minor, confirmed, no fix in this task (not regressions): open face next to R t rounds, and pins r ≤ t, keep the misleading message → T099 (prio 4). Reviewer also saw one SIGSEGV in `step_round_trip_cylinder` (passed on rerun) → T100 (prio 3).
 - Spec text changed (no syntax); GBNF pytest 20/20. Gate green, 25/25 evals.
+
+## 2026-12-18 T100 SIGSEGV flake in STEP export — done
+- Selection: T100 `ready`, priority 3 (lowest of T098-T100). Gate green at start. T051 stays blocked: no new `bench/results/` data.
+- Research: the plain export tests did not crash in 200 serial + 400 parallel-process runs. A stress (8 threads export + import together, fresh process) crashed in 9 of 50 runs. lldb: a writer faults in `StepSelect_WorkLibrary::WriteFile` while another thread destroys a `STEPControl_Reader` work session. Each thread has its own objects, so the shared state is OCCT's static STEP translator state. The crash is in OCCT.
+- Checks 98ba938: `export_threads.rs` runs the stress in 16 child processes; red 10 of 10 before the fix.
+- Built: process-wide `step_mutex()` around each STEP reader/writer lifetime, taken outside `guarded()` so a signal longjmp cannot leave it locked. After the fix: 208 + 200 (reviewer) stress processes, 0 failures.
+- Review: no major. 1 minor (post-fix 200/200 evidence missing in the task) → added to Result.
+- No spec change. Gate green, 25/25 evals. No workflow change: plain repetition could not reproduce the flake, and a targeted thread stress did. That is task-specific, not a workflow gap.

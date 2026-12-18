@@ -1,7 +1,7 @@
 ---
 id: T100
 title: Find the SIGSEGV flake in the STEP export test
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -49,4 +49,13 @@ test threads, e.g. the STEP writer's static interface data).
   earlier rounds succeeded, e.g. round 4, so it is not init-only).
 
 ## Result
-Filled when closing.
+- Built: `step_mutex()` in `shim.cpp`; `export_step` and `import_step` hold it for the whole
+  reader/writer lifetime, taken outside `guarded()`.
+- Check `export_threads.rs` (98ba938): red in 10 of 10 runs before the fix (4 of 16 child
+  processes failed in a typical run).
+- After the fix: 13 check runs = 208 stress processes, 0 failures. The reviewer ran the
+  stress child mode 200 times, 4 at a time: 200 of 200 ok
+  (`CADAI_T100_STRESS_CHILD=<i> target/debug/deps/export_threads-<hash> --exact
+  step_export_and_import_from_many_threads_at_once --test-threads=1`).
+- Cost: the check takes about 4 s (16 sequential child processes).
+- Known limit: STEP I/O is serial across threads in one process; modelling stays parallel.
