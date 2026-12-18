@@ -106,6 +106,22 @@ fn rounds_ending_at_sharp_corners_hint_rounds_the_corners_first() {
     assert!(!e.hint.contains("offset2d"), "no cavity cut: {e}");
 }
 
+/// The part before the rounds shells: the diagnosis needs it as proof that the rounds
+/// cause the failure. Oracle `tests/oracle/shell_cover_base.py` (build123d `offset` on
+/// cadai's STEP of `base`; build123d builds the same base, 192237.02770513762, but cannot
+/// offset its own): BRepGProp eps 1e-9 / 1e-11 33814.91711727108 / 33814.9171172699.
+#[test]
+fn the_cover_without_rounds_shells_like_the_oracle() {
+    let src = format!("{PART}part = base.shell(base.faces(\"<Z\") + base.faces(\">Y\"), 3)\n");
+    let m = eval(&OcctKernel, &src).unwrap_or_else(|e| panic!("{e}"));
+    let part = m.result();
+    assert!(OcctKernel.is_valid(part).unwrap());
+    assert_eq!(OcctKernel.metrics(part).unwrap().solids, 1);
+    let v = OcctKernel.volume(part).unwrap();
+    let expected = 33814.91711727108;
+    assert!((v - expected).abs() <= 1e-6 * expected, "{v} vs {expected}");
+}
+
 #[test]
 fn corners_rounded_first_shell_like_the_oracle() {
     let m = eval(&OcctKernel, &way_out()).unwrap_or_else(|e| panic!("{e}"));
