@@ -13,8 +13,10 @@ const MAX_DEPTH: usize = 100;
 type Parsed = Result<(Expr, usize), LangError>;
 
 pub(crate) fn parse(src: &str) -> Result<Program, LangError> {
+    let (toks, spaced) = lex(src);
     let mut p = Parser {
-        toks: lex(src),
+        toks,
+        spaced,
         i: 0,
         depth: 0,
     };
@@ -44,6 +46,8 @@ pub(crate) fn parse(src: &str) -> Result<Program, LangError> {
 
 struct Parser {
     toks: Vec<(Tok, Pos)>,
+    /// Per token: whitespace or a comment comes right before it.
+    spaced: Vec<bool>,
     i: usize,
     depth: usize,
 }
@@ -229,6 +233,15 @@ impl Parser {
                             .into(),
                         "If `[` starts a new list item, add a `,` after the item before it. \
                          To index, put `[` on the same line as the value."
+                            .into(),
+                    ));
+                }
+                if self.spaced.get(self.i) == Some(&true) {
+                    return Err(self.error_here(
+                        "a space before `[` after a value: an index `[i]` touches its value."
+                            .into(),
+                        "If `[` starts a new list item, add a `,` before it. To index, remove \
+                         the space: `v[i]`."
                             .into(),
                     ));
                 }

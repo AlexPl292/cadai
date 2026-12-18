@@ -39,9 +39,13 @@ impl Tok {
 
 /// Splits `src` into tokens with their positions. Never fails: bad input becomes
 /// `Tok::Invalid` / `Tok::BadNum`, which the parser reports at its position.
-pub(crate) fn lex(src: &str) -> Vec<(Tok, Pos)> {
+/// The second vector holds, for each token, whether whitespace or a comment comes
+/// right before it.
+pub(crate) fn lex(src: &str) -> (Vec<(Tok, Pos)>, Vec<bool>) {
     let chars: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
+    let mut spaced = Vec::new();
+    let mut gap = false;
     let (mut i, mut line, mut col) = (0usize, 1usize, 1usize);
     let mut depth = 0usize;
     while i < chars.len() {
@@ -50,18 +54,22 @@ pub(crate) fn lex(src: &str) -> Vec<(Tok, Pos)> {
         if c == '\n' {
             if depth == 0 {
                 out.push((Tok::Newline, pos));
+                spaced.push(gap);
             }
+            gap = true;
             i += 1;
             line += 1;
             col = 1;
             continue;
         }
         if c.is_whitespace() {
+            gap = true;
             i += 1;
             col += 1;
             continue;
         }
         if c == '#' {
+            gap = true;
             while i < chars.len() && chars[i] != '\n' {
                 i += 1;
                 col += 1;
@@ -125,7 +133,10 @@ pub(crate) fn lex(src: &str) -> Vec<(Tok, Pos)> {
         };
         col += i - start;
         out.push((tok, pos));
+        spaced.push(gap);
+        gap = false;
     }
     out.push((Tok::Eof, Pos { line, col }));
-    out
+    spaced.push(gap);
+    (out, spaced)
 }

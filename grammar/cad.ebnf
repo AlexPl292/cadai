@@ -180,8 +180,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      Indexing: v[i] is item i of a list or vector, from 0: v = [3, 4] then v[0] is 3; v[-1]
        is the last item; p[1][0] indexes a list of points. The index is a whole number;
        shapes, profiles and selections take no index (use selectors like .faces(">Z")).
-       The `[` of an index is on the same line as its value; a `[` at the start of a line
-       inside a list is an error (a missing `,` between list items).
+       The `[` of an index touches its value (`v[i]`, no space or line break before `[`);
+       `v [i]` or a `[` at the start of a line inside a list is an error (a missing `,`
+       between list items).
    Extrude (the new solid and its faces get the statement name as tag):
      extrude(profile, distance, symmetric=false)    [prism]   along the plane normal; negative
                                                               distance = other side
