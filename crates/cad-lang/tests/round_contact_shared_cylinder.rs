@@ -115,6 +115,21 @@ fn lever_contact_hint_names_the_faces_by_their_statements() {
     );
 }
 
+/// Review check: the R30 arc is named by `body` alone (the `boss` cylinder has no R30 face),
+/// and the R9 face by `boss` or `body`.
+#[test]
+fn lever_contact_hint_names_only_the_statement_of_each_face() {
+    let e = err(&lever(R30, "9"));
+    assert!(
+        e.hint.contains("radius 30 of `body` →"),
+        "the R30 arc is named by `body` only: {e}"
+    );
+    assert!(
+        e.hint.contains("radius 9 of `boss`") || e.hint.contains("radius 9 of `body`"),
+        "the R9 face is named by its statement: {e}"
+    );
+}
+
 #[test]
 fn lever_follows_the_hint() {
     let m = eval(&OcctKernel, &lever(R29_999, "9")).unwrap_or_else(|e| panic!("{e}"));
