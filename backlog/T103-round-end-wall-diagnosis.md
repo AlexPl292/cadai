@@ -1,7 +1,7 @@
 ---
 id: T103
 title: Fillet error names a round that must end against a wall
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -74,7 +74,22 @@ Plan dry run (ModelMania 2020 Phase 2) and this iteration:
 - Working construction (agent side), checked on the full Phase 2 part: cut the channels
   without the hub, round the rims, add the tube, then the concave edges. Chosen as the hint.
 - Chosen: kernel query for the faces at the open ends of the selected chains that hold no
-  selected edge (end walls); the error branch runs after the existing causes, when a tenth
-  of the radius fails too.
+  selected edge (end walls); the error branch runs after the existing causes when an edge
+  at such an end fails alone. Reproducer A works up to R0.38 (R0.5 fails), so the branch
+  does not require a tenth of the radius to fail: it bisects for the largest size that
+  works and names it; with none (Reproducer B) it says no size helps.
 
 ## Result
+- Built: kernel query `end_walls` (faces at open chain ends that hold no selected edge;
+  a tangent continuation is not an end). Fillet/chamfer error branch after the existing
+  causes: an edge at such an end fails alone → names the walls (type, radius, tags,
+  centre) and end points; bisects for the largest working size (2 digits, rounded down);
+  hint: apply the fillet before the wall exists, then add the wall's solid back.
+- Reproducer A: names cylinder R11 and (1.25, ±10.9287, 12); R0.38 works (checked).
+  Reproducer B: names the R11 walls, "a tenth of the radius fails too".
+- Way out: valid, = build123d 67365.26335327876 (quadrature cross-check 1.5e-11).
+- Checks: f07e761 (4; 2 red first, way-out and acute pass by design), test-fix df02cd9.
+- Review: no major, 5 minor, all fixed (wording, wall locations, task text, journal proof).
+- Limits: `end_walls` reports the third face at any open chain end (box corner too); the
+  branch relies on the earlier diagnoses and the fail-alone test to avoid false alarms. The
+  2-digit rounded size is not re-probed. The fillet itself is T105.

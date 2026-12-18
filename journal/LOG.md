@@ -911,3 +911,19 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - New tasks: none. `prompt.md` and `reference.json` unchanged. The skeleton check stays red until the owner specifies the post layout.
 - No code change, so no checks, gate run or reviewer: the acceptance criteria are journal and backlog content only.
 - No workflow change: no waste from the workflow this iteration.
+
+## 2026-12-18 Plan T103-T105, T103 Fillet error names a round that must end against a wall — done
+- Bench: no new results since `2026-12-18-1554.json`; no task ready (4 blocked: T044-T047). Gate green at start.
+- Plan: dry run of ModelMania 2020 (tri-arm, never modelled; FoS only, no answer) in `/tmp` (not committed).
+  - Phase 1 (22° arms, R22 blends, 22° cone top, Ø22 boss, cbores, R1 red): 23452.7 mm³, no engine trouble after my own reading errors (arm taper direction; a flat I added at the tip).
+  - No list indexing: `pu[0]` gave a bare parse error → T104 (prio 5).
+  - Phase 2 (channel arms, 3 walls/floor, R30, Ø22/Ø16 tube): R1 pocket rims fail at every radius, build123d too → T103 (prio 2).
+- Research changed T103: the cone is not the cause; open rim chains that end against the hub wall at an obtuse angle fail (flat plate: pocket R20 at d 16/18 fails, d ≥ 22 works; cadai and build123d). ShapeFix, UnifySameDomain, DivideClosed, other seams: no help. Split once (rule 7): T103 = diagnosis; T105 (prio 3) = kernel fallback (defeature the wall, round, restore; prototype leaves a groove).
+- Working order found for Phase 2: channels without the hub → rim rounds → add tube → concave edges. Used as the hint.
+- Built: kernel `end_walls`; error names the walls and end points, the largest size that works (A: R0.38), and the order hint.
+- Checks f07e761: 4 tests, oracle `rim_before_hub.py` (build123d 67365.26335327876; quadrature cross-check 1.5e-11). 2 failed first for the expected reason; way-out and no-alarm pass by design.
+- test-fix df02cd9: the end point y was ±10.9259; proof: sqrt(121 − 1.25²) = sqrt(119.4375) = 10.928746. Arithmetic slip; both values were inside the 0.05 tolerance.
+- Review: no major, 5 minor, all confirmed and fixed (hint casing, chamfer wording and unchecked build123d claim removed, wall locations, task text vs code, this test-fix proof).
+- Slips: a `sed -i` status flip (denied; redone with the edit tool); a long background quadrature run, replaced by a 1D formula.
+- No spec change (error text only). Gate green, 25/25 evals.
+- No workflow change: Research found the false premise before the checks, as intended.
