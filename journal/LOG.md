@@ -941,3 +941,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-up: T107 (prio 4) cone walls (drafted hubs).
 - No spec change. Gate green, 25/25 evals.
 - No workflow change: the probes in Research found the failing defeaturing before the checks, as intended.
+
+## 2026-12-18 T106 Speaker skeleton reference volume from the oracle — done
+- Selection: T106 `ready`, priority 1 (T107 (4), T104 (5) also ready). Gate green at start.
+- Research: oracle `oracle/speaker_skeleton.py` (build123d), outside the task dir so no solution sits next to the prompt. Readings: P z 75.3 (prompt); flat counterbore Ø11, floor 12 below the face at the axis; peg shank 4 deep, so 1 mm sticks out under the 3 mm plate; both recesses run off the footprint (partial).
+- Oracle: A = B = 67580.43052 mm³, valid, 1 solid, bbox z max 101.884. Owner's v3 67.3 cm³ is 0.4 % lower.
+- Checks f69f3d2: 2 tests. Reference test red first (skeleton 67.3); the analytic estimate (67.5724 cm³, 0.012 %) passes by design.
+- Built: `reference.json` skeleton 67.5804 + `skeleton_provenance`; shell, full unchanged.
+- Review: no findings.
+- No spec change. Gate green, 25/25 evals; oracle pytest 16/16.
+- No workflow change: no waste from the workflow this iteration.

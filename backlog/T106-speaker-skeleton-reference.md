@@ -1,7 +1,7 @@
 ---
 id: T106
 title: Speaker wall mount - oracle reference volume for the specified skeleton
-status: in-progress
+status: done
 priority: 1
 depends: [T051]
 ---
@@ -31,4 +31,8 @@ The skeleton reference volume must now come from the independent oracle (rule 2)
 - Checks: the reference test pins skeleton, shell 79.6, full 332 and a provenance note; the analytic test passes by design (it guards the constant).
 
 ## Result
-(empty)
+- `reference.json` → `checks.volume_cm3.skeleton` = 67.5804 cm³ (oracle 67580.43052 mm³, A = B). New key `skeleton_provenance` names the script and keeps the owner's 67.3 as informational. Shell 79.6 and full 332 unchanged.
+- Oracle `oracle/speaker_skeleton.py` (build123d only): valid, 1 solid, bbox z max 101.884.
+- Analytic estimate 67.5724 cm³, 0.012 % from the oracle (`evals/tests/speaker_skeleton_reference.rs`).
+- Checker unchanged; it reads the new value by key. Gate green, 25/25 evals; oracle pytest 16/16.
+- Limits: the estimate shares the oracle's prompt readings (flat counterbore; 1 mm of peg shank under the plate). Old live results (cadai 74.45, build123d 61.95) still fail against the new value; the next live run scores against it.
