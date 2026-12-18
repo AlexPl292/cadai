@@ -35,8 +35,20 @@ fn official_2020_search() {
     assert_eq!(a["source"], "https://www.youtube.com/watch?v=a_O9pxy-7PU");
     assert!(a["where"].as_str().unwrap().contains("08:20"));
     assert!(y["notes"].to_string().contains("Mass Properties"));
+    assert_no_official_mass_or_volume(y);
+}
+
+/// The official sources give no mass or volume for the year. Community answers may still
+/// make a phase `benchmark_ready` (T120).
+fn assert_no_official_mass_or_volume(y: &Value) {
     for phase in PHASES {
-        assert_eq!(y["benchmark_ready"][phase], false);
+        assert!(
+            answers(y, phase)
+                .iter()
+                .all(|a| a["provenance"] != "official"),
+            "{} {phase}: official answer",
+            year_of(y)
+        );
     }
 }
 
@@ -56,9 +68,7 @@ fn official_2021_results() {
     assert!(results.iter().any(|a| {
         a["quantity"] == "factor_of_safety" && a["value"] == 3.3 && a["provenance"] == "community"
     }));
-    for phase in PHASES {
-        assert_eq!(y["benchmark_ready"][phase], false);
-    }
+    assert_no_official_mass_or_volume(y);
 }
 
 #[test]
