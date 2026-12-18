@@ -1,7 +1,7 @@
 ---
 id: T087
 title: Tangent contact made by an earlier fillet gets a fitting hint
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---
@@ -48,5 +48,25 @@ result = rest.fillet(2)
 - Existing tangent-contact checks (T074) stay green.
 
 ## Research
+- Split of the failing `rest`: the slot rims (`created_by=cut`) work after `cc`. The arm
+  outlines (14 edges: R24 top rims, tapered sides, end lines) fail. Their tangent chains
+  end where the `cc` fillet faces end on the R24 top and the side planes; the kernel
+  reports those vertices as tangent contacts.
+- Way that works (cadai and build123d): round the arm outlines on `cut` first, then the
+  concave hub junction (`cc`), then the slot rims. build123d (oracle/measure.py, GK):
+  35177.256746522144, 58 faces, 127 edges; cadai the same counts and volume to 1e-6.
+  Also works: outlines on `arms` before the hub is fused (another construction; not the
+  hint, as it moves a boolean).
+- Rejected: the "rims first" order (fails, 227 s in the T086 dry run); one statement for
+  all (fails, T086); moving a feature by 0.001 (no boss; the contact is the end of a
+  fillet face).
+- Approach: the evaluator records each successful fillet/chamfer statement and the name
+  of the part it changed. When a contact on the selected chains is an end of an edge
+  tagged by such a statement, the error names that statement, lists the selected edges
+  whose chains run into it, and the hint says: round those edges on the changed part
+  (`cut`) before `cc`, then `cc`, then the other edges. No probe of the order (it needs
+  a rebuild of the earlier statements).
+- Edge cases: a contact with no earlier round keeps the T074 message; a round input that
+  has no name gets "the part that `cc` changes".
 
 ## Result
