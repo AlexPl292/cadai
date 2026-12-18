@@ -2397,6 +2397,9 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ));
                 }
+                if let Some(e) = self.ledge_at_edge_ends(a.call, &part, &pick(&alone), op, size) {
+                    return Err(e);
+                }
                 let rest = sharp.indices.len() - alone.len();
                 let others = if rest == 0 || rest == with_neighbours.len() {
                     ""
@@ -4618,6 +4621,125 @@ impl<K: Kernel> Ev<'_, K> {
                 short(fit)
             ),
         ))
+    }
+
+    /// Error for a fillet of `failing` (edges that fail alone) when they end on a face
+    /// narrower than `radius` there (a ledge under a tang that overhangs a round shoulder):
+    /// the round must end on that face and has no room. The edges must work with 0.9 × the
+    /// narrowest width. `None` for a chamfer or when no such face is the cause.
+    fn ledge_at_edge_ends(
+        &self,
+        pos: Pos,
+        part: &K::Shape,
+        failing: &Selection,
+        op: Op,
+        radius: f64,
+    ) -> Option<LangError> {
+        if op != Op::Fillet || failing.indices.is_empty() {
+            return None;
+        }
+        let ledges = self.k.end_ledges(part, &failing.indices, radius).ok()?;
+        let narrowest = ledges.iter().min_by(|p, q| p.width.total_cmp(&q.width))?;
+        let fit = 0.9 * narrowest.width;
+        self.k
+            .fillet(part, &failing.indices, fit, &self.stmt)
+            .ok()?;
+        let faces = self.k.faces(part).ok()?;
+        let mut shown: Vec<usize> = Vec::new();
+        for l in &ledges {
+            if !shown.contains(&l.face) {
+                shown.push(l.face);
+            }
+        }
+        let width_of = |f: usize| {
+            ledges
+                .iter()
+                .filter(|l| l.face == f)
+                .map(|l| l.width)
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut places: Vec<String> = shown
+            .iter()
+            .take(4)
+            .filter_map(|&f| {
+                let face = faces.get(f)?;
+                let [x, y, z] = face.center.map(short);
+                Some(format!(
+                    "{} face about {} wide at ({x}, {y}, {z})",
+                    face.kind.name(),
+                    short(width_of(f))
+                ))
+            })
+            .collect();
+        if shown.len() > 4 {
+            places.push(format!("{} more", shown.len() - 4));
+        }
+        let mut makers: Vec<&str> = Vec::new();
+        for item in &failing.items {
+            for t in &item.tags {
+                if t != &self.stmt && !makers.contains(&t.as_str()) {
+                    makers.push(t);
+                }
+            }
+        }
+        // The hint is given only when it works: the statement that made the edges holds
+        // the same edges, and they round with the full radius there.
+        let first = *makers
+            .iter()
+            .find(|m| self.rounds_on_maker(m, failing, radius))?;
+        let (faces_word, that) = if shown.len() == 1 {
+            ("a narrow face", "that face")
+        } else {
+            ("narrow faces", "such a face")
+        };
+        Some(err(
+            pos,
+            format!(
+                "`fillet` in `{}` failed on {}: they end on {faces_word} ({}), narrower than \
+                 the radius {} there. The round must end on {that} and has no room. Such a \
+                 ledge is left where a feature overhangs the part under it (a tang that reaches \
+                 past a round shoulder). These edges work with radius {}.",
+                self.stmt,
+                describe_items(failing, MAX_EDGE_PROBES, true),
+                places.join(", "),
+                short(radius),
+                short(fit)
+            ),
+            format!(
+                "Round these edges on `{first}` before it joins the part: e.g. `{first}r = \
+                 {first}.fillet({first}.edges(...), {r})`, then add `{first}r` instead of \
+                 `{first}`; the round then ends in the joined solid. Or make the part under it \
+                 cover the overhang (a shoulder wide enough for the corners); then `fillet` \
+                 again.",
+                r = short(radius)
+            ),
+        ))
+    }
+
+    /// True when the shape bound to `name` holds an edge like each edge of `edges` (same
+    /// kind, length and centre) and those edges round there with `radius`.
+    fn rounds_on_maker(&self, name: &str, edges: &Selection, radius: f64) -> bool {
+        let Some((_, Value::Shape(shape))) = self.env.iter().find(|(n, _)| n == name) else {
+            return false;
+        };
+        let Ok(own) = self.k.edges(shape) else {
+            return false;
+        };
+        let mut idx = Vec::new();
+        for item in &edges.items {
+            let tol = 1e-6 * item.size.max(1.0);
+            let same = |e: &cad_kernel::SubShape| {
+                e.kind == item.kind && (e.size - item.size).abs() <= tol && {
+                    let d = sub3(e.center, item.center);
+                    dot3(d, d).sqrt() <= tol
+                }
+            };
+            match own.iter().position(same) {
+                Some(i) => idx.push(i),
+                None => return false,
+            }
+        }
+        self.k.fillet(shape, &idx, radius, "").is_ok()
     }
 
     /// True when a planar face of `part` holds the two parallel line edges `p` and `q`

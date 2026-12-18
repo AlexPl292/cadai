@@ -94,6 +94,13 @@ rust::Vec<double> narrow_gaps(const Shape &s,
                               rust::Slice<const std::size_t> edges,
                               double max);
 
+// Faces at the ends of the given edges (indices into the sub_shapes edge list) that
+// hold the end vertex but not the edge, and are less than `max` wide there: the
+// distance from the vertex to the face edges that do not touch it.
+// [edge, face (index into the sub_shapes face list), width] per face and end.
+rust::Vec<double> end_ledges(const Shape &s,
+                             rust::Slice<const std::size_t> edges, double max);
+
 // Fillet (chamfer = false, size = radius) or symmetric chamfer (size =
 // distance) of the edges with the given indices into the sub_shapes edge
 // list. The new faces and their edges get `tag` unless it is empty.

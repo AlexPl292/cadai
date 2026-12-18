@@ -1404,6 +1404,75 @@ rust::Vec<double> narrow_gaps(const Shape &s,
   });
 }
 
+rust::Vec<double> end_ledges(const Shape &s,
+                             rust::Slice<const std::size_t> edges, double max) {
+  return guarded([&] {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    for (std::size_t i : edges) {
+      if (i >= all.size()) {
+        throw UserError("edge index " + std::to_string(i) +
+                        " is out of range; the shape has " +
+                        std::to_string(all.size()) + " edges.");
+      }
+    }
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_FACE,
+                                        faces_of_vertex);
+    rust::Vec<double> out;
+    for (std::size_t i : edges) {
+      const TopoDS_Edge &edge = all[i];
+      TopoDS_Vertex ends[2];
+      TopExp::Vertices(edge, ends[0], ends[1]);
+      for (const TopoDS_Vertex &vertex : ends) {
+        if (vertex.IsNull()) {
+          continue;
+        }
+        const TopTools_ListOfShape *at = faces_of_vertex.Seek(vertex);
+        if (at == nullptr) {
+          continue;
+        }
+        for (const TopoDS_Shape &face : *at) {
+          bool holds_edge = false;
+          for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More() && !holds_edge;
+               ex.Next()) {
+            holds_edge = ex.Current().IsSame(edge);
+          }
+          if (holds_edge) {
+            continue;
+          }
+          // Width at the vertex: the distance to the face edges that do not touch it.
+          double width = -1.0;
+          for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge &other = TopoDS::Edge(ex.Current());
+            if (BRep_Tool::Degenerated(other)) {
+              continue;
+            }
+            TopoDS_Vertex a;
+            TopoDS_Vertex b;
+            TopExp::Vertices(other, a, b);
+            if (vertex.IsSame(a) || vertex.IsSame(b)) {
+              continue;
+            }
+            BRepExtrema_DistShapeShape dist(vertex, other);
+            if (dist.IsDone() && dist.NbSolution() > 0 &&
+                (width < 0.0 || dist.Value() < width)) {
+              width = dist.Value();
+            }
+          }
+          if (width > 1e-6 && width < max) {
+            out.push_back(static_cast<double>(i));
+            out.push_back(static_cast<double>(faces.FindIndex(face) - 1));
+            out.push_back(width);
+          }
+        }
+      }
+    }
+    return out;
+  });
+}
+
 rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index) {
   return guarded([&] {
     TopTools_IndexedMapOfShape all;

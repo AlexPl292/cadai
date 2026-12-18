@@ -223,6 +223,17 @@ pub struct EdgeGap {
     pub distance: f64,
 }
 
+/// A face at the end of an edge that is narrow there (see [`Kernel::end_ledges`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EndLedge {
+    /// Index into [`Kernel::edges`].
+    pub edge: usize,
+    /// Index into [`Kernel::faces`].
+    pub face: usize,
+    /// Distance from the end vertex to the face edges that do not touch it.
+    pub width: f64,
+}
+
 /// How the faces on both sides of an edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeJoin {
@@ -362,6 +373,16 @@ pub trait Kernel {
         edges: &[usize],
         max: f64,
     ) -> Result<Vec<EdgeGap>, KernelError>;
+
+    /// Faces at the ends of the edges `edges` (indices into [`Kernel::edges`]) that hold the
+    /// end vertex but not the edge, and are less than `max` wide at the vertex: a fillet of
+    /// the edge must end on such a face and needs room there (a ledge under an overhang).
+    fn end_ledges(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        max: f64,
+    ) -> Result<Vec<EndLedge>, KernelError>;
 
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) rounded with
     /// `radius`. The new faces and their edges carry `tag` (none if `tag` is empty); the other
@@ -987,6 +1008,26 @@ impl Kernel for OcctKernel {
             .map(|&[a, b, distance]| EdgeGap {
                 edges: [a as usize, b as usize],
                 distance,
+            })
+            .collect())
+    }
+
+    fn end_ledges(
+        &self,
+        shape: &OcctShape,
+        edges: &[usize],
+        max: f64,
+    ) -> Result<Vec<EndLedge>, KernelError> {
+        let raw = ffi::bridge::end_ledges(shape.inner(), edges, max)
+            .map_err(|e| user_or_occt_err("end_ledges".into(), e, ""))?;
+        Ok(raw
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&[edge, face, width]| EndLedge {
+                edge: edge as usize,
+                face: face as usize,
+                width,
             })
             .collect())
     }

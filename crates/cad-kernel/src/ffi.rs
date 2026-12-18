@@ -148,6 +148,11 @@ pub(crate) mod bridge {
         /// one face, do not touch, are less than `max` apart and have that face between
         /// their closest points: [a, b, distance] per pair.
         fn narrow_gaps(s: &Shape, edges: &[usize], max: f64) -> Result<Vec<f64>>;
+        /// Faces at the ends of the edges `edges` (indices into the `sub_shapes` edge list)
+        /// that hold the end vertex but not the edge and are less than `max` wide there
+        /// (distance from the vertex to the face edges that do not touch it):
+        /// [edge, face, width] per face and end.
+        fn end_ledges(s: &Shape, edges: &[usize], max: f64) -> Result<Vec<f64>>;
 
         /// Fillet (`chamfer = false`, `size` = radius) or symmetric chamfer (`size` =
         /// distance) of the edges with these indices into the `sub_shapes` edge list.
