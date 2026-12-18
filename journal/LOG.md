@@ -1008,3 +1008,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Not done: `draft` still does not build the drafted crescent; the 2005 Phase 2 cavity needs the cone way out. Revisit in a later dry run before making a task.
 - Slip: the first gate rerun hit my 10-min background limit; the gate takes ≈ 13 min now.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-18 Plan T111-T112
+- No task ready (4 blocked: T044-T047). Gate green at start. No new bench results since the T110 plan; every scored year passes in the latest files (2009-2011 rows predate the T101 fix).
+- Dry run of ModelMania 2004 (cover, never modelled; no material, no answer) in `/tmp` (not committed).
+  - Phase 1 (plan 125 wide with 15° sides and an R75 front, 15° drafted walls, R160/R170 sphere tops, raised plateau 25 in, R10 corners, R6 step rounds, 4 shell open at bottom and back): valid, 56444 mm³; the shell takes 28 s. Shell after only the R6 rounds fails, with a "tangent contact" diagnosis at sharp 34° corners and a cavity-cut hint that cannot fit a drafted sphere top. The oracle (OCP 8.0.1) fails there too; rounding the corners first works in both → T111 (prio 1), generic reproducer.
+  - Shell result vs oracle on the same STEP: 2.7e-5 relative; per-face areas differ both ways (OCCT 7.9.3 vs 8.0.1 approximation), wall-distance sampling equal → no defect claimed.
+  - Phase 2 (plateau top → 20° plane, walls switch draft at that plane): `draft` has pull = neutral plane normal, so a vertical pull about the inclined plane cannot be written; a cylinder about the tilted plane fails. OCCT `DraftAngle::Add` takes direction and plane separately (oracle box works) → T112 (prio 2).
+- Agent slips (mine): `#Z` selects planar faces only, so a cylinder wall was left out of a draft (error was clear); stale release binary printed `DBG` lines (rebuilt, source is clean).
+- Slip: one Bash `sed` rewrite of a scratch file (denied); done with the edit tool.
