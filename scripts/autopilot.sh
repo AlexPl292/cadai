@@ -14,9 +14,9 @@ MAX_STALL="${MAX_STALL:-2}"
 AGENT="${AGENT:-claude}"
 FALLBACK="${FALLBACK:-codex}"
 LIMIT_WAIT="${LIMIT_WAIT:-1800}"
-BENCH_EVERY="${BENCH_EVERY:-20}"   # run scripts/bench.sh every N iterations; 0 = never
+BENCH_EVERY="${BENCH_EVERY:-10}"   # run scripts/bench.sh every N iterations; 0 = never
 BENCH_AGENT="${BENCH_AGENT:-codex}"  # benchmark sessions use Codex so Claude quota stays for development
-BENCH_LIMIT="${BENCH_LIMIT:-12}"     # max agent sessions per benchmark run
+BENCH_LIMIT="${BENCH_LIMIT:-24}"     # max agent sessions per benchmark run
 MODEL="${MODEL:-opus}" # claude only
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
 LOG_DIR=".autopilot/logs"
@@ -81,7 +81,9 @@ while ((i < MAX_ITER)); do
     && [[ -z "$(git status --porcelain)" ]]; then
     blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
     echo "[$(date +%T)] benchmark ($BENCH_AGENT) -> $blog"
-    BENCH_AGENT="$BENCH_AGENT" scripts/bench.sh --suite all --limit "$BENCH_LIMIT" >"$blog" 2>&1
+    # A time stamp, not only the date: bench.sh skips a run whose result file exists.
+    BENCH_DATE="$(date +%F-%H%M)" BENCH_AGENT="$BENCH_AGENT" \
+      scripts/bench.sh --suite all --limit "$BENCH_LIMIT" >"$blog" 2>&1
     echo "[$(date +%T)] benchmark exit=$? $(tail -1 "$blog")"
   fi
 
