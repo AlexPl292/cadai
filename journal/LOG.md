@@ -1036,3 +1036,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major confirmed (a corner fillet added as tangent neighbour got the old "selected face cannot be extended" text). Review check 212afc7, red first; fix: the ellipse check runs on the whole tangent chain. "Draft first, round after" verified by hand.
 - Gate green, 25/25 evals.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T120 Score community-confirmed ModelMania answers — done
+- Selection: T120 and T113 `ready`; T120 has priority 2. Gate green at start.
+- Research: `tier` per answer (missing = official), `alt_values` pass on either (rejected: a wider tolerance), mass answer first, else volume; `summary_by_tier` next to the old `summary`.
+- test-fix 7b78c38 (proof): `official_2020_search` and `official_2021_results` asserted `benchmark_ready` false because no official mass existed. T120 makes readiness follow confirmed community answers, so the assert contradicts the task criterion. The checks now assert that no official mass/volume exists, which is the fact they recorded.
+- Checks be550b2: 14 tests, red first for the expected reason; 3 manifest invariants (tier/sources schema, readiness rule, mass-wins) pass on the base by design.
+- Built: 17 community answers (sources and values traced to `community-answers.md` by a read-only cross-check), candidates, 2015 density 7900 (SOLIDWORKS AISI 1020, official 2010/2011 ratio). Scorable: Phase 1 10 → 22 years, Phase 2 4 → 9.
+- Review: no major, 4 minor. Fixed: volume scored on an inch year (review check 4a04497, red first); source notes for 2003 P1 and the 2021 dissent; this proof. Kept: the `bench.sh` stdout line counts all tiers (exact-format tests); the JSON report has the tier counts.
+- Gate green, 25/25 evals.
+- No workflow change: no waste from the workflow itself.

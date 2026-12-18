@@ -1,7 +1,7 @@
 ---
 id: T120
 title: ModelMania - score the years with community-confirmed answers
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -68,4 +68,15 @@ Approach:
   disagreement note.
 
 ## Result
-(empty)
+- Manifest: 17 community answers (11 mass, 6 volume) with `tier`, `sources`, `alt_values`;
+  candidates of 15 years in `candidate_answers`. All values and video ids trace to
+  `community-answers.md`.
+- Scorable phases: Phase 1 10 → 22 years, Phase 2 4 → 9 years.
+- Scorer: volume answers, `alt_values`, `tier` per row, `summary_by_tier`. Bench session
+  records `volume_mm3` without a density on mm drawings; an inch year with a mm³ answer is an
+  error, not a silent score (review check).
+- Checks: `mania_community.rs` (4), `mania_tier.rs` (8), `bench_volume.rs`,
+  `bench_volume_units.rs`; test-fix of the 2020/2021 readiness asserts.
+- Known limit: the `bench.sh` stdout line still counts all tiers together (exact-format tests
+  depend on it); the published `modelmania-<date>.json` is the report with tier counts.
+- Not done: no live bench run on the new years yet (outer loop).
