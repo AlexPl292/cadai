@@ -61,6 +61,37 @@ fn rim_running_into_the_hub_rounds_at_x16() {
     check_volume(16.0, VOLUME_X16);
 }
 
+/// Review check: a second picked edge that runs partly behind the hub wall (the R6 rim of
+/// a recess under the plate at (0, 14), z 0..2, crosses the hub circle R11) must keep its
+/// whole round. A result, if any, has the volume of both rounds.
+/// Expected: VOLUME_X18 − recess π·6²·2 − recess round. The recess round is the corner
+/// section 1 − π/4 (unit square minus quarter disc, centroid (5/6 − π/4)/(1 − π/4) from the
+/// corner) turned about the recess axis (Pappus): 2π·(6 + c)·(1 − π/4) = 8.391484. The
+/// recess (z ≤ 2) and the pocket (z ≥ 3) do not meet, so the changes add.
+#[test]
+fn edge_partly_behind_the_wall_keeps_its_whole_round() {
+    let src = "plate = extrude(rect(80, 80, center=true), 12)\n\
+        win = circle(20, at=[18, 0]) - circle(11)\n\
+        p0 = plate - extrude(win.move(0, 0, 3), 30)\n\
+        p = p0 - extrude(circle(6, at=[0, 14]), 2)\n\
+        result = (p.edges(min_z=11.5, radius=20) + p.edges(max_z=0.5, radius=6)).fillet(1)\n";
+    let pi = std::f64::consts::PI;
+    let quarter = 1.0 - pi / 4.0;
+    let c = (5.0 / 6.0 - pi / 4.0) / quarter;
+    let expected = VOLUME_X18 - pi * 36.0 * 2.0 - 2.0 * pi * (6.0 + c) * quarter;
+    let Ok(r) = eval(&OcctKernel, src) else {
+        return;
+    };
+    let m = OcctKernel.metrics(r.result()).expect("metrics");
+    assert!(m.valid && m.solids == 1, "not one valid solid: {m:?}");
+    let rel = (m.volume - expected).abs() / expected;
+    assert!(
+        rel <= 1e-6,
+        "a round is cut short: volume {} vs {expected} (rel {rel:e})",
+        m.volume
+    );
+}
+
 const CHANNELS: &str = "h = 4\n\
     ap = 35 + 6 / sin(h)\n\
     w = (ap + 5) * tan(h)\n\
