@@ -64,6 +64,11 @@ rust::Vec<double> edge_ends(const Shape &s, std::size_t index);
 // How the faces meet along each edge of the sub_shapes edge list: 0 sharp,
 // 1 seam (closed on one face, no other face), 2 smooth (G1 within 1e-5 rad).
 rust::Vec<std::uint8_t> edge_joins(const Shape &s);
+// Vertices where two different faces touch with the same outward normal (within
+// 1e-3 rad) and no edge at the vertex joins them smoothly (G1): a cylinder whose
+// side touches a plane face only at that vertex, or a sharp edge whose angle
+// fades to zero there. [x, y, z] per vertex.
+rust::Vec<double> tangent_contacts(const Shape &s);
 
 // Sorted indices (into the sub_shapes face list) of the faces that share an
 // edge with the face at `index`, without that face.

@@ -4,7 +4,7 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
-use cad_kernel::{EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment};
+use cad_kernel::{EdgeEnd, EdgeJoin, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment};
 
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::path3::{self, PathError};
@@ -2096,6 +2096,33 @@ impl<K: Kernel> Ev<'_, K> {
                     self.stmt,
                     describe_selection(&sharp)
                 );
+                // A contact is the cause only if a much smaller size fails too.
+                let contacts = contacts_on_chains(k, &part, &sharp.indices);
+                let caused = !contacts.is_empty() && {
+                    let small = size / 10.0;
+                    if op == Op::Fillet {
+                        k.fillet(&part, &sharp.indices, small, &self.stmt).is_err()
+                    } else {
+                        k.chamfer(&part, &sharp.indices, small, &self.stmt).is_err()
+                    }
+                };
+                if caused {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "{head}: the selected edges run into a {}. There two faces touch \
+                             with the same normal (e.g. a cylinder tangent to a plane face), \
+                             and a {fname} cannot end or pass there.",
+                            describe_contacts(&contacts)
+                        ),
+                        format!(
+                            "No {size_name} helps here. Move the feature that touches off the \
+                             tangency by a tiny amount, e.g. `.move(0, 0, -0.001)` on the boss \
+                             (the volume changes by a negligible amount), or make the faces \
+                             cross clearly; then `{fname}` again."
+                        ),
+                    ));
+                }
                 let apart = (op == Op::Fillet)
                     .then(|| {
                         edges_two_radii_apart(&sharp, size, |p, q, d| {
@@ -2220,16 +2247,19 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ));
                 }
-                let others = if with_neighbours.is_empty() {
-                    "The other edges work alone."
+                let rest = sharp.indices.len() - alone.len();
+                let others = if rest == 0 || rest == with_neighbours.len() {
+                    ""
+                } else if with_neighbours.is_empty() {
+                    " The other edges work alone."
                 } else {
-                    "The other edges work alone or with the selected edges they meet."
+                    " The other edges work alone or with the selected edges they meet."
                 };
                 Err(err(
                     a.call,
                     format!(
                         "`{fname}` in `{}` failed on {} edges. Tried alone and with the \
-                         selected edges they meet, these fail with {size_name} {}: {}. \
+                         selected edges they meet, these fail with {size_name} {}: {}.\
                          {others}{needs}",
                         self.stmt,
                         sharp.indices.len(),
@@ -2766,6 +2796,32 @@ impl<K: Kernel> Ev<'_, K> {
                 self.same_part(fname, &part, &src, faces_pos)?;
                 let t = a.num(2)?;
                 let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
+                    // A contact is the likely cause only if a much thinner wall fails too.
+                    let contacts = k.tangent_contacts(&part).unwrap_or_default();
+                    let caused = !contacts.is_empty()
+                        && k.shell(&part, &faces.indices, t / 10.0, &self.stmt)
+                            .is_err();
+                    if caused {
+                        return err(
+                            a.call,
+                            format!(
+                                "`shell` in `{}` failed with the open {}: {e} A wall of a \
+                                 tenth of this thickness fails too, and the part has a {}: \
+                                 there two faces touch with the same normal (e.g. a cylinder \
+                                 tangent to a plane face), and the inner walls cannot follow \
+                                 it.",
+                                self.stmt,
+                                describe_selection(&faces),
+                                describe_contacts(&contacts)
+                            ),
+                            "A thinner wall does not help. If a feature touches a face \
+                             tangentially (a boss), move it off the tangency by a tiny amount, \
+                             e.g. `.move(0, 0, -0.001)`. Or hollow the part with a cavity cut \
+                             instead of `shell`: `part - extrude(outline.offset2d(-t), h - t)` \
+                             (outline = the base profile, t = the wall, h = the height). \
+                             Nothing was changed.",
+                        );
+                    }
                     err(
                         a.call,
                         format!(
@@ -4580,6 +4636,81 @@ fn connected_groups(ends: &[[[f64; 3]; 2]]) -> Vec<usize> {
         }
     }
     (0..ends.len()).map(|i| root(&mut group, i)).collect()
+}
+
+/// The tangent contacts of `part` (see [`Kernel::tangent_contacts`]) at an end of the edges
+/// `selected` or of an edge that continues one of them tangentially (a fillet runs on along
+/// such a chain). Empty when the kernel cannot tell.
+fn contacts_on_chains<K: Kernel>(k: &K, part: &K::Shape, selected: &[usize]) -> Vec<[f64; 3]> {
+    let contacts = k.tangent_contacts(part).unwrap_or_default();
+    if contacts.is_empty() {
+        return contacts;
+    }
+    let count = k.edges(part).map(|e| e.len()).unwrap_or(0);
+    let ends: Vec<Option<[EdgeEnd; 2]>> = (0..count).map(|i| k.edge_ends(part, i).ok()).collect();
+    let scale = ends
+        .iter()
+        .flatten()
+        .flatten()
+        .flat_map(|e| e.point)
+        .fold(1.0_f64, |m, c| m.max(c.abs()));
+    let tol = (1e-6 * scale).max(1e-4);
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    let parallel = |a: &[f64; 3], b: &[f64; 3]| {
+        let c = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt() <= 1e-3
+    };
+    let mut chain: Vec<usize> = selected.iter().copied().filter(|&i| i < count).collect();
+    let mut next = 0;
+    while next < chain.len() {
+        if let Some(own) = ends[chain[next]] {
+            for (j, other) in ends.iter().enumerate() {
+                let Some(other) = other else { continue };
+                let joined = own.iter().any(|a| {
+                    other
+                        .iter()
+                        .any(|b| near(&a.point, &b.point) && parallel(&a.tangent, &b.tangent))
+                });
+                if joined && !chain.contains(&j) {
+                    chain.push(j);
+                }
+            }
+        }
+        next += 1;
+    }
+    contacts
+        .into_iter()
+        .filter(|c| {
+            chain
+                .iter()
+                .filter_map(|&i| ends[i])
+                .any(|e| e.iter().any(|end| near(&end.point, c)))
+        })
+        .collect()
+}
+
+/// "tangent contact at (0, 11.9615, 30)", one per point, at most 4.
+fn describe_contacts(points: &[[f64; 3]]) -> String {
+    let mut parts: Vec<String> = points
+        .iter()
+        .take(4)
+        .map(|p| {
+            format!(
+                "tangent contact at ({}, {}, {})",
+                short(p[0]),
+                short(p[1]),
+                short(p[2])
+            )
+        })
+        .collect();
+    if points.len() > 4 {
+        parts.push(format!("{} more", points.len() - 4));
+    }
+    parts.join(", ")
 }
 
 /// The edges of `s` with a corner: seams and smooth (tangent) edges left out.

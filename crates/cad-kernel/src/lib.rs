@@ -302,6 +302,11 @@ pub trait Kernel {
     /// How the faces meet along each edge, in the order of [`Kernel::edges`].
     fn edge_joins(&self, shape: &Self::Shape) -> Result<Vec<EdgeJoin>, KernelError>;
 
+    /// Vertices where two faces touch with the same normal and no smooth edge joins them
+    /// there (a cylinder tangent to a plane face at one point). Fillets and offsets cannot
+    /// run through such a point.
+    fn tangent_contacts(&self, shape: &Self::Shape) -> Result<Vec<[f64; 3]>, KernelError>;
+
     /// Faces that share an edge with the face `face` (index into [`Kernel::faces`]), as
     /// sorted indices into [`Kernel::faces`], without `face` itself.
     fn face_neighbours(&self, shape: &Self::Shape, face: usize) -> Result<Vec<usize>, KernelError>;
@@ -870,6 +875,12 @@ impl Kernel for OcctKernel {
                 _ => EdgeJoin::Sharp,
             })
             .collect())
+    }
+
+    fn tangent_contacts(&self, shape: &OcctShape) -> Result<Vec<[f64; 3]>, KernelError> {
+        let raw = ffi::bridge::tangent_contacts(shape.inner())
+            .map_err(|e| occt_err("tangent_contacts".into(), e, ""))?;
+        Ok(raw.as_chunks::<3>().0.to_vec())
     }
 
     fn face_neighbours(&self, shape: &OcctShape, face: usize) -> Result<Vec<usize>, KernelError> {

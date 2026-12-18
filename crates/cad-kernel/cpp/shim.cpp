@@ -71,6 +71,7 @@
 #include <BRepAdaptor_Curve2d.hxx>
 #include <TColStd_Array1OfReal.hxx>
 #include <functional>
+#include <mutex>
 #include <set>
 #include <vector>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -84,6 +85,8 @@
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
+#include <BRepLProp_SLProps.hxx>
+#include <gp_Pnt2d.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_MapOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -1057,6 +1060,96 @@ rust::Vec<std::uint8_t> edge_joins(const Shape &s) {
   });
 }
 
+rust::Vec<double> tangent_contacts(const Shape &s) {
+  return guarded([&] {
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_FACE,
+                                        faces_of_vertex);
+    TopTools_IndexedDataMapOfShapeListOfShape edges_of_vertex;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_EDGE,
+                                        edges_of_vertex);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    rust::Vec<double> out;
+    for (int i = 1; i <= faces_of_vertex.Extent(); ++i) {
+      const TopoDS_Vertex vertex = TopoDS::Vertex(faces_of_vertex.FindKey(i));
+      std::vector<TopoDS_Face> faces;
+      std::vector<gp_Dir> normals;
+      for (const TopoDS_Shape &f : faces_of_vertex(i)) {
+        const TopoDS_Face face = TopoDS::Face(f);
+        try {
+          const gp_Pnt2d uv = BRep_Tool::Parameters(vertex, face);
+          BRepAdaptor_Surface surface(face);
+          BRepLProp_SLProps props(surface, uv.X(), uv.Y(), 1, 1e-9);
+          if (!props.IsNormalDefined()) {
+            continue;
+          }
+          gp_Dir n = props.Normal();
+          if (face.Orientation() == TopAbs_REVERSED) {
+            n.Reverse();
+          }
+          faces.push_back(face);
+          normals.push_back(n);
+        } catch (const Standard_Failure &) {
+          // No parameters of the vertex on this face: not a candidate.
+        }
+      }
+      // Group the faces at this vertex through the smooth edges at it: faces of one
+      // group blend into each other (a corner where fillets meet tangent walls).
+      std::vector<std::size_t> group(faces.size());
+      for (std::size_t a = 0; a < faces.size(); ++a) {
+        group[a] = a;
+      }
+      auto root = [&](std::size_t a) {
+        while (group[a] != a) {
+          a = group[a] = group[group[a]];
+        }
+        return a;
+      };
+      auto index_of = [&](const TopoDS_Shape &f) {
+        for (std::size_t a = 0; a < faces.size(); ++a) {
+          if (faces[a].IsSame(f)) {
+            return a;
+          }
+        }
+        return faces.size();
+      };
+      if (const TopTools_ListOfShape *edges = edges_of_vertex.Seek(vertex)) {
+        for (const TopoDS_Shape &e : *edges) {
+          const TopTools_ListOfShape *fs = faces_of_edge.Seek(e);
+          if (fs == nullptr || fs->Extent() != 2) {
+            continue;
+          }
+          const TopoDS_Face f1 = TopoDS::Face(fs->First());
+          const TopoDS_Face f2 = TopoDS::Face(fs->Last());
+          const std::size_t a = index_of(f1);
+          const std::size_t b = index_of(f2);
+          if (a < faces.size() && b < faces.size() &&
+              BRepLib::ContinuityOfFaces(TopoDS::Edge(e), f1, f2, 1e-5) !=
+                  GeomAbs_C0) {
+            group[root(a)] = root(b);
+          }
+        }
+      }
+      bool found = false;
+      for (std::size_t a = 0; a < faces.size() && !found; ++a) {
+        for (std::size_t b = a + 1; b < faces.size() && !found; ++b) {
+          found = !faces[a].IsSame(faces[b]) && root(a) != root(b) &&
+                  normals[a].Angle(normals[b]) <= 1e-3;
+        }
+      }
+      if (found) {
+        const gp_Pnt p = BRep_Tool::Pnt(vertex);
+        for (const double v : {p.X(), p.Y(), p.Z()}) {
+          out.push_back(v);
+        }
+      }
+    }
+    return out;
+  });
+}
+
 rust::Vec<std::size_t> face_neighbours(const Shape &s, std::size_t index) {
   return guarded([&] {
     TopTools_IndexedMapOfShape all;
@@ -1146,6 +1239,11 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag) {
   return guarded([&]() -> std::unique_ptr<Shape> {
+    // OCCT's fillet and chamfer code keeps state between calls that is not
+    // thread-local: two at once in one process can give different results on a
+    // close case. One at a time keeps the result the same as in a single thread.
+    static std::mutex edge_feature_mutex;
+    const std::lock_guard<std::mutex> lock(edge_feature_mutex);
     const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
     std::vector<TopoDS_Edge> picked;
     for (std::size_t index : edges) {

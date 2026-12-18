@@ -86,6 +86,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      a selection of only such edges is an error. When several edges fail, the error names
      the edges that fail alone (up to 200 edges are tried one by one); an edge that fails alone
      but works with the selected edges it meets (a closed pocket rim) is named apart, not as failing.
+     A fillet or shell at a tangent contact (a cylinder boss tangent to the top face) fails at
+     every size, so the error names the contact point and says to move the boss off by 0.001.
    Planes (local y = normal × x_dir, as build123d):
      XY (x +X, normal +Z)   XZ (x +X, normal -Y, local y = +Z)   YZ (x +Y, normal +X, local y = +Z)
      offset(plane, distance)  [shifted]           XY.offset(8): origin moved along the normal
