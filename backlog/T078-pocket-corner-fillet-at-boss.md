@@ -1,7 +1,7 @@
 ---
 id: T078
 title: Fillet a pocket corner against a boss wall
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -36,7 +36,35 @@ boss built as `cylinder(10, 20).rotate(180)` all fillets worked, 24825.3 mm³ vs
 - No regression: every existing fillet and chamfer check stays green.
 
 ## Research
-Filled in phase 2.
+Cause (probes in build123d/OCP on the reproducer and on cadai's STEP export):
+- The fillet works only when the wall face lies on a surface whose natural normal points
+  into the material, with the face REVERSED (build123d's pocket cut from the top: indirect
+  frame, axis +Z). On the same geometry with the natural normal pointing out of the
+  material and the face FORWARD (the boss's own face; or the tool cut from the floor up, as
+  cadai's `pocket` does: direct frame, axis −Z) it fails at every radius.
+- `ShapeCustom::DirectFaces` on the working build123d shape turns that face direct and
+  FORWARD: the fillet then fails. So the face form alone decides it.
+- At boss angle 0 cadai's boolean merge joins the wall with the boss face above the pocket
+  (u ∈ [0, 7.21], one face): fails too.
+- A whole-shape mirror (fillet the mirror image, mirror back) keeps the same pass/fail
+  pattern: no help.
+
+Chosen approach: when the fillet fails, retry once on a copy where every non-planar
+elementary face (cylinder, cone, sphere, torus) next to the picked edges gets the opposite
+form: surface `UReversed()` (u → 2π − u), pcurves mirrored the same way, face orientation
+reversed. Done with a `BRepTools_Modification` subclass run by `BRepTools_Modifier` (like
+`ShapeCustom_DirectModification`, which does the opposite), so shared edges and seams
+stay consistent. Tags follow through the modifier's `ModifiedShape`. Geometry is unchanged,
+so the result has the same volume.
+
+Rejected:
+- Change `pocket` to cut from the top: fixes only the tool-made faces, not the boss face
+  (angles 180, 270 fail in build123d too).
+- Hand rebuild of the face with `BRep_Builder` (Python probe): invalid solids where the
+  wall shares its surface with the boss face above.
+
+Edge cases: faces with a seam (full boss faces) — the modifier handles closed edges;
+chamfer uses the same retry.
 
 Plan-phase notes:
 - `ShapeFix_Shape`, `BRepBuilderAPI_Copy`, `ShapeUpgrade_ShapeDivideClosed` (1, 2, 4
