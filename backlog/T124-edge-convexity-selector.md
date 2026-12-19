@@ -1,7 +1,7 @@
 ---
 id: T124
 title: Select edges by convexity, and the mixed-loop fillet hint uses it
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -95,3 +95,16 @@ that always isolates the listed edges.
   ends make the arm side edges meet the junction, so only the yoke shows the defect.
 
 ## Result
+- Built: `Filter::Convexity` in `cad-core::select` (`select`/`select_one` take the per-edge
+  convexity slice); `concave=true` / `convex=true` keys in `cad-lang`, computed with one
+  `edge_concavity` call only when a step needs it. Errors: `=false` (names the other key and
+  the smooth-edge case), non-boolean value, keys on faces; no-match message says there are
+  no concave (convex) edges.
+- Mixed-loop hint: `a = (<your selection> & <part>.edges(concave=true)).fillet(r)`, then
+  `(<the same selection on a> - a.edges(created_by=a) & a.edges(convex=true)).fillet(r)`;
+  the part name comes from the variable that holds it.
+- Checks: 10 tests (`edge_convexity.rs`); T086 reproducer two stages with the keys
+  40991.256 (oracle GK) within 1e-6. Spec (`grammar/cad.ebnf`) lists the keys.
+- Limits: the yoke's second stage still meets the T087 tangent-contact error (its own hint
+  then gives the order). An edge whose convexity changes along its length is classified by
+  OCCT's `DefineConnectType` at one point.

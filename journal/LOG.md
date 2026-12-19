@@ -1113,3 +1113,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2018 P1 "R2 everywhere" finished in `/tmp/mm2018/s3.cad` (not committed) by following the hints: arm edges first (T087 hint), then the hub/arm concave junction, then the rest: valid, 29382.5 vs community 29629 (−0.8 %, fillet set reading). 3 error round-trips.
 - Defect: the T086 hint example `(sel - part.edges(created_by=cut))` failed again with the same error, because convex arm edges (not made by the cut) were in the selection. The language cannot select by convexity, though the kernel classifies it → T124 (prio 2): `edges(concave=true|convex=true)`, hint uses it.
 - Rejected: automatic staging inside one `fillet` (contradicts the committed T086 criterion that the mixed selection fails with the split error; a behaviour change of that size needs an owner decision, not a test-fix).
+
+## 2026-12-19 T124 Select edges by convexity; the mixed-loop hint uses it — done
+- Selection: T124 from the plan in this session (priority 2, the only ready task).
+- Research: the T086 reproducer could not show the defect (every mixed selection either works in one go or the old hint works too). The trimmed 2018 yoke (rounded, tapered side ends) does: the old literal hint fails again with the split error. Criteria changed to the yoke before the checks were written; the positive two-stage check reuses the T086 oracle (GK 40991.25609273811).
+- Checks f8abb61: 10 tests (`edge_convexity.rs`), all red first (stub `todo!`, hint without the keys).
+- Built: `Filter::Convexity` (core), `concave=true|convex=true` keys (lang), hint with the keys and the part's variable name, spec line.
+- Fix cycle: 1 (hint said "Smooth", the check wants "smooth"; wording changed, check untouched).
+- Review: no findings. Gate green, 25/25 evals; grammar check 23/23.
+- Slip: one Bash command held a `sed -i` (denied); redone without it, no file touched by sed.
+- No workflow change: no waste from the workflow itself.
