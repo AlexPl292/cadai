@@ -1,0 +1,11 @@
+# Shelf bracket: shelf plate 60 x 40 x 4 on XY, wall plate 4 x 40 x 60 on YZ.
+# Countersunk d4.5 holes in the wall plate along X at (y, z) = (12, 45), (28, 45), sink d9 90 deg
+# at x = 4; plain d4 holes in the shelf plate at (x, y) = (45, 12), (45, 28).
+# Inside corner R4, free plate corners R3, two 4 mm gussets (4,4) (34,4) (4,34) flush with the sides.
+body = box(60, 40, 4) + box(4, 40, 60)
+csk = body.hole(body.face("+X", max_x=5), at=[[4, 12, 45], [4, 28, 45]], diameter=4.5, through=true, csk_diameter=9, csk_angle=90)
+holes = csk.hole(csk.face(">Z", max_z=5), at=[[45, 12, 4], [45, 28, 4]], diameter=4, through=true)
+inner = holes.edges(concave=true).fillet(4)
+outer = (inner.edges("|Z", min_x=59) + inner.edges("|X", min_z=59)).fillet(3)
+rib = polygon([[4, 4], [34, 4], [4, 34]], plane=XZ).extrude(4, symmetric=true)
+result = outer + rib.move(0, 2, 0) + rib.move(0, 38, 0)
