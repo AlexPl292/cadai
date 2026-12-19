@@ -72,6 +72,21 @@ fn rim_across_a_7_degree_kink_names_the_kink_and_the_way_out() {
     assert!(!lower.contains("leave"), "no leave-out advice: {e}");
 }
 
+/// Review check: the +x rim rounds alone (T125: `(rim & p.edges(min_x=0)).fillet(2)`
+/// works), so its kinks at (24, ±6, 40) are no cause and the error does not name them.
+#[test]
+fn kinks_of_a_rim_that_rounds_alone_are_not_named() {
+    let e = match eval(&OcctKernel, &model("7", false)) {
+        Ok(_) => panic!("expected an error"),
+        Err(e) => e,
+    };
+    assert!(
+        !e.message.contains("(24, 6, 40)") && !e.message.contains("(24, -6, 40)"),
+        "kinks of the +x rim: {e}"
+    );
+    assert!(!e.hint.contains("[24, 40]"), "corner of the +x rim: {e}");
+}
+
 #[test]
 fn kink_rounded_in_the_profile_gives_the_oracle_volume() {
     let v = valid_volume(&model("7", true));
