@@ -1,7 +1,7 @@
 ---
 id: T128
 title: The sliver-face fillet error names a narrow face only when its edges fail
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
