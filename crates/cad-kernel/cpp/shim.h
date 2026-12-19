@@ -193,6 +193,14 @@ struct RawPathSegment;
 // edge.
 double farthest_distance(const Shape &s, std::array<double, 3> point);
 
+// Minimum distance between a part of `a` and a part of `b`. Kind 0: the whole
+// shape; 1: the face, 2: the edge with that index into the sub_shapes list.
+double min_distance(const Shape &a, std::uint8_t a_kind, std::size_t a_index,
+                    const Shape &b, std::uint8_t b_kind, std::size_t b_index);
+
+// A vertex at `point`.
+std::unique_ptr<Shape> make_vertex(std::array<double, 3> point);
+
 // Solid swept by a planar face along the open path from `start` through
 // `path` (lines and three-point arcs, global coordinates): corrected Frenet
 // frame, holes swept and cut on their own. No tags. The caller checks the

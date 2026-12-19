@@ -1,7 +1,10 @@
 //! Bare statements: `expect(part, volume=, area=, mass=, bbox=, tol=)` checks measured values
 //! against the drawing; `material(part, "steel")` sets the density for the mass.
 
-use cad_kernel::Kernel;
+use std::rc::Rc;
+
+use cad_core::select::Entity;
+use cad_kernel::{DistPart, GeomKind, Kernel, SubShape};
 
 use super::{err, kernel_err, suggest, Ev, Value};
 use crate::{Arg, Check, Expr, ExprKind, LangError, Pos};
@@ -128,26 +131,39 @@ impl<K: Kernel> Ev<'_, K> {
             }
         }
         if name.eq_ignore_ascii_case("expect") {
-            self.expect(e.pos, positional, keywords)
+            let first =
+                recv.or_else(|| args.iter().find(|a| a.keyword.is_none()).map(|a| &a.value));
+            let label = match first.map(|f| &f.kind) {
+                Some(ExprKind::Call { name, .. } | ExprKind::Method { name, .. })
+                    if name.eq_ignore_ascii_case("distance") =>
+                {
+                    "distance"
+                }
+                _ => "value",
+            };
+            self.expect(e.pos, label, positional, keywords)
         } else {
             material(e.pos, positional, keywords)
         }
     }
 
+    /// `expect(...)`; `label` names a number value in the report (`distance` or `value`).
     fn expect(
         &self,
         at: Pos,
+        label: &str,
         positional: Vec<(Value<K::Shape>, Pos)>,
         keywords: Vec<(&str, Value<K::Shape>, Pos)>,
     ) -> Result<Bare, LangError> {
         let usage = "Usage: `expect(part, volume=V, area=A, mass=M, bbox=[dx, dy, dz], \
-                     tol=0.001)` with at least one quantity; tol is relative (0.001 = 0.1 %).";
+                     tol=0.001)` with at least one quantity, or `expect(distance(a, b), 30)` \
+                     for one number; tol is relative (0.001 = 0.1 %).";
         let mut positional = positional.into_iter();
         let Some((target, tpos)) = positional.next() else {
             return Err(err(at, "`expect` needs the part to check.", usage));
         };
-        if let Value::Num(_) = target {
-            todo!("T149 number form of expect")
+        if let Value::Num(measured) = target {
+            return expect_number(at, label, measured, positional.collect(), &keywords, usage);
         }
         let Value::Shape(shape) = target else {
             return Err(err(
@@ -186,17 +202,7 @@ impl<K: Kernel> Ev<'_, K> {
                 )),
             }
         };
-        let tol = match number("tol")? {
-            None => DEFAULT_TOL,
-            Some((t, _)) if t > 0.0 => t,
-            Some((t, p)) => {
-                return Err(err(
-                    p,
-                    format!("`tol=` must be greater than 0, got {t}."),
-                    "tol is relative: 0.001 = 0.1 %, 0.01 = 1 %.",
-                ))
-            }
-        };
+        let tol = tolerance(number("tol")?)?;
         let bbox = match keywords.iter().find(|(k, _, _)| *k == "bbox") {
             None => None,
             Some((_, Value::Vector(v), _)) if v.len() == 3 && v.iter().all(|x| x.is_finite()) => {
@@ -259,16 +265,283 @@ impl<K: Kernel> Ev<'_, K> {
     }
 }
 
+/// The relative tolerance from a `tol=` value and its position (default [`DEFAULT_TOL`]).
+fn tolerance(tol: Option<(f64, Pos)>) -> Result<f64, LangError> {
+    match tol {
+        None => Ok(DEFAULT_TOL),
+        Some((t, _)) if t > 0.0 => Ok(t),
+        Some((t, p)) => Err(err(
+            p,
+            format!("`tol=` must be greater than 0, got {t}."),
+            "tol is relative: 0.001 = 0.1 %, 0.01 = 1 %.",
+        )),
+    }
+}
+
+/// `expect(value, expected, tol=)` on a number: one check named `label`.
+fn expect_number<S>(
+    at: Pos,
+    label: &str,
+    measured: f64,
+    rest: Vec<(Value<S>, Pos)>,
+    keywords: &[(&str, Value<S>, Pos)],
+    usage: &str,
+) -> Result<Bare, LangError> {
+    let mut rest = rest.into_iter();
+    let expected = match rest.next() {
+        None => {
+            return Err(err(
+                at,
+                "`expect` on a number needs the expected value: `expect(distance(a, b), 30)`.",
+                format!("To check a shape, give the shape: `expect(part, volume=...)`. {usage}"),
+            ))
+        }
+        Some((Value::Num(n), _)) if n.is_finite() => n,
+        Some((v, p)) => {
+            return Err(err(
+                p,
+                format!(
+                    "the expected value must be a number, but this is {}.",
+                    v.type_name()
+                ),
+                "Write the drawing's dimension: `expect(distance(a, b), 30)`.",
+            ))
+        }
+    };
+    if let Some((_, p)) = rest.next() {
+        return Err(err(
+            p,
+            "`expect` on a number takes the value and the expected value.",
+            usage,
+        ));
+    }
+    let mut tol = None;
+    for (k, v, p) in keywords {
+        match (*k, v) {
+            ("tol", Value::Num(t)) if t.is_finite() => tol = Some((*t, *p)),
+            ("tol", v) => {
+                return Err(err(
+                    *p,
+                    format!("`tol=` must be a number, but it is {}.", v.type_name()),
+                    usage,
+                ))
+            }
+            _ if !EXPECT_KEYS.contains(k) => {
+                let hint = match suggest(k, EXPECT_KEYS.iter().copied()) {
+                    Some(s) => format!("Did you mean `{s}=`? {usage}"),
+                    None => usage.to_string(),
+                };
+                return Err(err(*p, format!("`expect` has no keyword `{k}=`."), hint));
+            }
+            _ => {
+                return Err(err(
+                    *p,
+                    format!(
+                        "`{k}=` checks a shape, but this `expect` checks a number; only `tol=` \
+                         applies."
+                    ),
+                    format!(
+                        "Check the number with `expect(value, expected, tol=0.001)`, or the \
+                         shape with `expect(part, {k}=...)`."
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(Bare::Expect {
+        checks: vec![Check {
+            pos: at,
+            quantity: label.to_string(),
+            measured,
+            expected,
+            tol: tolerance(tol)?,
+        }],
+        mass: None,
+    })
+}
+
+/// Usage line of `distance`.
+const DISTANCE_USAGE: &str = "Usage: `distance(a, b)` or `a.distance(b)`; a and b are parts, \
+     single faces or edges (`part.face(\">X\")`, `part.edge(type=\"circle\", max_x=30)`) or \
+     points [x, y, z].";
+
+/// One argument of `distance`.
+enum Target<S> {
+    Whole(Rc<S>),
+    /// A face or edge, with its datum if it has one.
+    Sub(Rc<S>, DistPart, Option<Datum>),
+    Point([f64; 3]),
+}
+
+/// The reference a drawing dimension measures from: a plane (planar face) or an axis (hole
+/// or boss: a full cylinder face or a full circle edge).
+enum Datum {
+    Plane { at: [f64; 3], normal: [f64; 3] },
+    Axis { at: [f64; 3], dir: [f64; 3] },
+}
+
+fn datum(s: &SubShape) -> Option<Datum> {
+    match s.kind {
+        GeomKind::Plane => s.normal.map(|normal| Datum::Plane {
+            at: s.center,
+            normal,
+        }),
+        // Only a full turn has its centre of mass on the axis; an arc or a fillet face
+        // (a partial cylinder) has it off the axis and is measured by its surface.
+        GeomKind::Cylinder | GeomKind::Circle => match (s.origin, s.axis) {
+            (Some(at), Some(dir))
+                if cross_len(sub(s.center, at), dir) <= 1e-6 * s.radius.unwrap_or(1.0).max(1.0) =>
+            {
+                Some(Datum::Axis { at, dir })
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross_len(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let c = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    dot(c, c).sqrt()
+}
+
+/// Sine (or cosine) below this counts as parallel (perpendicular).
+const ANGLE_EPS: f64 = 1e-7;
+/// Axes closer than this are coaxial (mm).
+const COAXIAL_EPS: f64 = 1e-7;
+
+/// The drawing distance between two datums: parallel planes, parallel non-coaxial axes, or an
+/// axis parallel to a plane. `None` if no such rule applies.
+fn datum_distance(a: &Datum, b: &Datum) -> Option<f64> {
+    match (a, b) {
+        (Datum::Plane { at: p, normal: n }, Datum::Plane { at: q, normal: m }) => {
+            (cross_len(*n, *m) < ANGLE_EPS).then(|| dot(*n, sub(*q, *p)).abs())
+        }
+        (Datum::Axis { at: p, dir: d }, Datum::Axis { at: q, dir: e }) => {
+            let gap = cross_len(sub(*q, *p), *d);
+            (cross_len(*d, *e) < ANGLE_EPS && gap > COAXIAL_EPS).then_some(gap)
+        }
+        (Datum::Axis { at: p, dir: d }, Datum::Plane { at: q, normal: n })
+        | (Datum::Plane { at: q, normal: n }, Datum::Axis { at: p, dir: d }) => {
+            (dot(*d, *n).abs() < ANGLE_EPS).then(|| dot(*n, sub(*p, *q)).abs())
+        }
+    }
+}
+
 impl<K: Kernel> Ev<'_, K> {
     /// `distance(a, b)` or `a.distance(b)`: the distance a drawing dimension means between two
     /// shapes, single faces or edges, or points.
     pub(super) fn distance(
         &self,
-        _recv: Option<(Value<K::Shape>, Pos)>,
-        _args: &[Arg],
-        _pos: Pos,
+        recv: Option<(Value<K::Shape>, Pos)>,
+        args: &[Arg],
+        pos: Pos,
     ) -> Result<Value<K::Shape>, LangError> {
-        todo!("T149 distance")
+        let mut items: Vec<(Value<K::Shape>, Pos)> = recv.into_iter().collect();
+        for a in args {
+            if let Some(k) = &a.keyword {
+                return Err(err(
+                    a.pos,
+                    format!("`distance` has no keyword `{k}=`."),
+                    DISTANCE_USAGE,
+                ));
+            }
+            items.push((self.eval(&a.value)?, a.pos));
+        }
+        if items.len() != 2 {
+            return Err(err(
+                pos,
+                format!(
+                    "`distance` measures between two things, but got {} argument{}.",
+                    items.len(),
+                    if items.len() == 1 { "" } else { "s" }
+                ),
+                DISTANCE_USAGE,
+            ));
+        }
+        let b = self.target(items.pop().expect("two items"))?;
+        let a = self.target(items.pop().expect("two items"))?;
+        if let (Target::Sub(_, _, Some(da)), Target::Sub(_, _, Some(db))) = (&a, &b) {
+            if let Some(d) = datum_distance(da, db) {
+                return Ok(Value::Num(d));
+            }
+        }
+        let kernel = |e| kernel_err(pos, "`distance`", e);
+        let part = |t: Target<K::Shape>| -> Result<(Rc<K::Shape>, DistPart), LangError> {
+            Ok(match t {
+                Target::Whole(s) => (s, DistPart::Whole),
+                Target::Sub(s, p, _) => (s, p),
+                Target::Point(p) => (
+                    Rc::new(self.k.make_vertex(p).map_err(kernel)?),
+                    DistPart::Whole,
+                ),
+            })
+        };
+        let (sa, pa) = part(a)?;
+        let (sb, pb) = part(b)?;
+        self.k
+            .min_distance(&sa, pa, &sb, pb)
+            .map(Value::Num)
+            .map_err(kernel)
+    }
+
+    fn target(&self, (v, p): (Value<K::Shape>, Pos)) -> Result<Target<K::Shape>, LangError> {
+        match v {
+            Value::Shape(s) => Ok(Target::Whole(s)),
+            Value::Vector(v) if v.len() == 3 && v.iter().all(|x| x.is_finite()) => {
+                Ok(Target::Point([v[0], v[1], v[2]]))
+            }
+            Value::Selection(sel, src) => {
+                if sel.items.len() != 1 {
+                    let (one, kind) = match sel.entity {
+                        Entity::Face => ("face", "faces"),
+                        Entity::Edge => ("edge", "edges"),
+                    };
+                    return Err(err(
+                        p,
+                        format!(
+                            "`distance` needs one {one}, but this selection has {} {kind}; \
+                             the distance between them is ambiguous.",
+                            sel.items.len()
+                        ),
+                        format!(
+                            "Pick exactly one with `part.{one}(...)` and a narrower filter \
+                             (e.g. \">X\", max_x=30, created_by=hole)."
+                        ),
+                    ));
+                }
+                let part = match sel.entity {
+                    Entity::Face => DistPart::Face(sel.indices[0]),
+                    Entity::Edge => DistPart::Edge(sel.indices[0]),
+                };
+                Ok(Target::Sub(src, part, datum(&sel.items[0])))
+            }
+            v => Err(err(
+                p,
+                format!(
+                    "`distance` measures between parts, single faces or edges, or points, \
+                     but this is {}{}.",
+                    v.type_name(),
+                    match &v {
+                        Value::Vector(v) => format!(" of {} numbers", v.len()),
+                        _ => String::new(),
+                    }
+                ),
+                DISTANCE_USAGE,
+            )),
+        }
     }
 }
 

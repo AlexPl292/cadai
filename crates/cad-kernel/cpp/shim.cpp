@@ -4073,6 +4073,59 @@ double farthest_distance(const Shape &s, std::array<double, 3> point) {
   });
 }
 
+namespace {
+
+// The part of `s` that a distance query measures: kind 0 the whole shape,
+// 1 the face, 2 the edge with this index into the sub_shapes list.
+TopoDS_Shape dist_part(const Shape &s, std::uint8_t kind, std::size_t index) {
+  if (s.shape.IsNull()) {
+    throw UserError("the shape is empty.");
+  }
+  if (kind == 0) {
+    return s.shape;
+  }
+  if (kind == 1) {
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+    if (index >= static_cast<std::size_t>(faces.Extent())) {
+      throw UserError("face index " + std::to_string(index) +
+                      " is out of range; the shape has " +
+                      std::to_string(faces.Extent()) + " faces.");
+    }
+    return faces(static_cast<int>(index) + 1);
+  }
+  const std::vector<TopoDS_Edge> edges = listed_edges(s.shape);
+  if (index >= edges.size()) {
+    throw UserError("edge index " + std::to_string(index) +
+                    " is out of range; the shape has " +
+                    std::to_string(edges.size()) + " edges.");
+  }
+  return edges[index];
+}
+
+} // namespace
+
+double min_distance(const Shape &a, std::uint8_t a_kind, std::size_t a_index,
+                    const Shape &b, std::uint8_t b_kind, std::size_t b_index) {
+  return guarded([&] {
+    const TopoDS_Shape pa = dist_part(a, a_kind, a_index);
+    const TopoDS_Shape pb = dist_part(b, b_kind, b_index);
+    BRepExtrema_DistShapeShape dist(pa, pb);
+    if (!dist.IsDone() || dist.NbSolution() == 0) {
+      throw std::runtime_error("BRepExtrema_DistShapeShape found no solution");
+    }
+    return dist.Value();
+  });
+}
+
+std::unique_ptr<Shape> make_vertex(std::array<double, 3> point) {
+  return guarded([&] {
+    const gp_Pnt p(point[0], point[1], point[2]);
+    return std::make_unique<Shape>(
+        Shape{BRepBuilderAPI_MakeVertex(p).Vertex(), TagMap()});
+  });
+}
+
 std::unique_ptr<Shape> sweep(const Shape &profile,
                              std::array<double, 3> start,
                              rust::Slice<const RawPathSegment> path) {

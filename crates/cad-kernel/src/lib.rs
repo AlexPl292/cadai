@@ -1791,16 +1791,32 @@ impl Kernel for OcctKernel {
 
     fn min_distance(
         &self,
-        _a: &OcctShape,
-        _a_part: DistPart,
-        _b: &OcctShape,
-        _b_part: DistPart,
+        a: &OcctShape,
+        a_part: DistPart,
+        b: &OcctShape,
+        b_part: DistPart,
     ) -> Result<f64, KernelError> {
-        todo!("T149 min_distance")
+        let raw = |p: DistPart| match p {
+            DistPart::Whole => (0u8, 0usize),
+            DistPart::Face(i) => (1, i),
+            DistPart::Edge(i) => (2, i),
+        };
+        let ((ak, ai), (bk, bi)) = (raw(a_part), raw(b_part));
+        ffi::bridge::min_distance(a.inner(), ak, ai, b.inner(), bk, bi).map_err(|e| {
+            user_or_occt_err(
+                format!("distance({a_part:?}, {b_part:?})"),
+                e,
+                "Measure between other faces or edges, or between the whole parts.",
+            )
+        })
     }
 
-    fn make_vertex(&self, _point: [f64; 3]) -> Result<OcctShape, KernelError> {
-        todo!("T149 make_vertex")
+    fn make_vertex(&self, point: [f64; 3]) -> Result<OcctShape, KernelError> {
+        check_finite("make_vertex", "point", &point)?;
+        let op = format!("make_vertex({point:?})");
+        ffi::bridge::make_vertex(point)
+            .map(OcctShape::new)
+            .map_err(|e| occt_err(op, e, ""))
     }
 
     fn sweep(

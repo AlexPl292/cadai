@@ -241,6 +241,17 @@ pub(crate) mod bridge {
         ) -> Result<UniquePtr<Shape>>;
         /// Largest distance from `point` to the edges of `s` (sampled).
         fn farthest_distance(s: &Shape, point: [f64; 3]) -> Result<f64>;
+        /// Minimum distance between parts of two shapes (kind 0 whole, 1 face, 2 edge).
+        fn min_distance(
+            a: &Shape,
+            a_kind: u8,
+            a_index: usize,
+            b: &Shape,
+            b_kind: u8,
+            b_index: usize,
+        ) -> Result<f64>;
+        /// A vertex at `point`.
+        fn make_vertex(point: [f64; 3]) -> Result<UniquePtr<Shape>>;
         /// Solid swept by a planar face along the path from `start`; holes stay holes.
         fn sweep(
             profile: &Shape,

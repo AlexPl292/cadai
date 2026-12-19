@@ -1052,6 +1052,7 @@ fn known_functions() -> String {
         .iter()
         .map(|b| b.names[0])
         .chain(SELECTORS.iter().map(|(n, _, _)| *n))
+        .chain(["distance"])
         .collect();
     names.join(", ")
 }
@@ -2117,7 +2118,8 @@ impl<K: Kernel> Ev<'_, K> {
             let all = BUILTINS
                 .iter()
                 .flat_map(|b| b.names.iter().copied())
-                .chain(SELECTORS.iter().map(|(n, _, _)| *n));
+                .chain(SELECTORS.iter().map(|(n, _, _)| *n))
+                .chain(["distance"]);
             let hint = match suggest(name, all) {
                 Some(s) => format!("Did you mean `{s}`?"),
                 None => format!("Known functions: {}.", known_functions()),
