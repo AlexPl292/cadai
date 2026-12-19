@@ -14,4 +14,5 @@ face_sketch_block
 hole_plate
 l_bracket_countersunk
 snapfit_box
+hose_adapter_m24
 speaker-wall-mount
