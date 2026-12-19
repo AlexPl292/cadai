@@ -1,7 +1,7 @@
 ---
 id: T129
 title: The sliver-face fillet error does not blame a narrow face when its chain fails for a split
-status: in-progress
+status: done
 priority: 1
 depends: [T128]
 ---
@@ -45,8 +45,26 @@ result = sel.fillet(2)
 - The T128 checks (`sliver_cause.rs`) and the existing sliver-face checks still pass.
 
 ## Research
-Filled in phase 2. Ideas: limit the edges along a sliver to the convexity of the edges on
-the face; or run the concave/convex split diagnosis before the sliver diagnosis.
+- Tried first: stop the chain along a sliver at edges of the other convexity. The `along`
+  sets became convex-only (11 edges: outline + part of a pocket rim) but still failed: the
+  partial rim ends at sharp pocket corners. So a narrower `along` set does not prove the
+  sliver is the cause. Rejected.
+- `sel.fillet(0.2)` on the reproducer already gives the split diagnosis (no slivers below
+  width 0.1), and the concave edges round alone. The split is a structural fact: one fillet
+  cannot change from concave to convex.
+- Chosen: compute the split (concave and convex selected edges meet, the concave ones round
+  alone) once, lazily. When slivers were found and the split applies, drop the slivers. The
+  split error itself stays in its place (after "two radii apart" and overlapping fillets).
+- Rejected (review finding): move the whole split check before the sliver check. It then
+  also ran before the "twice the radius → `full_round`" diagnosis and gave a false cause on
+  a rib 4 wide rounded R2.
 
 ## Result
-Filled when closing.
+- The sliver diagnosis is skipped when the selection has a concave/convex split whose
+  concave edges round alone. The split is computed once (`OnceCell`) and shared with the
+  split error, which keeps its place in the diagnosis order.
+- Reproducer: the error is now the concave/convex split diagnosis; no "sliver" or "cut
+  wall". Guard (convex edges along the narrow faces) valid, 1 solid. Rib review check keeps
+  the full-round hint. T128 and earlier sliver checks unchanged and green.
+- Known limit: a part with a real sliver and a split in the same selection now gets the
+  split error first; the sliver error comes in the convex stage.

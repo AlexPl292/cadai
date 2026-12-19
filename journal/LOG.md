@@ -1182,3 +1182,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-19 Owner research: user complaints about OCCT, build123d, CadQuery, FreeCAD
 - Report `docs/research-complaints.md` (owner-session research: GitHub issue lists, LLM-CAD papers, forums; Reddit not reachable). Main openings over build123d: silent wrong geometry and hangs.
 - New tasks: T137 silent wrong results (prio 1), T138 deadline on every op (2), T139 boolean retry ladder (2), T140 self-intersection check (3), T141 helix/thread (3), T142 selection echo (3), T146 OCCT 8 evaluation (3), T143 STEP round-trip (4), T144 one boolean per pattern (4), T145 max_fillet (4).
+
+## 2026-12-19 T129 No sliver blame when the chain through the narrow face fails for a split — done
+- Selection: T129 (priority 1, the only ready task when the iteration started). Gate not rerun first: no code change since the green T128 close.
+- Checks e71ef5a: 2 tests (`sliver_split.rs`); the error test red first (sliver + cut wall), the convex guard green on the base by design.
+- Research: stopping the chain at the other convexity is not enough: the convex-only edge sets along the slivers still fail (partial pocket rims end at sharp corners). `sel.fillet(0.2)` gives the split diagnosis, and the concave edges round alone.
+- Built: the split (concave/convex meet, concave edges round alone) is computed once; slivers are dropped when it applies. The split error keeps its place.
+- Review: 1 major, confirmed: my first version moved the whole split check before the sliver check, so it also hid the "twice the radius → `full_round`" error on a rib 4 wide R2. Review check e9c6ae7 (base output asserted), red first; fixed as above. Re-review: no findings.
+- Gate: green before the review and after the fix. One run in between failed in `skills.rs` (`getcwd` error) because it ran in parallel with the reviewer's gate; the test passes alone, and the rerun alone was green.
+- Workflow change: the skill now says not to run a gate while the reviewer runs (cost here: one red run and a 20-minute reviewer gate).
+- Slip: one Edit left a placeholder line in `eval.rs` for a moment while I moved a block; removed before any build.
