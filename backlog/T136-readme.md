@@ -1,7 +1,7 @@
 ---
 id: T136
 title: README - what cadai is, how it works, honest comparison
-status: ready
+status: in-progress
 priority: 2
 depends: [T130]
 ---
@@ -41,7 +41,35 @@ No promotion yet (no posts on Reddit or elsewhere); only the README.
   `cad` (doc test); every relative link and image path exists.
 
 ## Research
-(empty)
+- Chosen: rewrite `README.md` for users; move the developer setup (build, oracle, GBNF check)
+  to `docs/development.md` and link it. Example image: `cad export docs/img/bracket.cad
+  docs/img/bracket.png --view iso`; the README's first `cad` block equals `docs/img/bracket.cad`
+  (checked), so the image can be regenerated from the shown code.
+- Checks (`crates/cad-cli/tests/readme.rs`, uses the `cad` binary): order of H2 sections, FAQ
+  questions as H3, image + alt + PNG source, every ```cad block runs `cad eval`, every `cad <cmd>`
+  in shell blocks is a command `cad help` lists, MCP/skills setup present, relative links exist,
+  every number in the comparison/benchmark sections appears in `advantage.json` or a file linked
+  in those sections (decimals match by rounding), a run date from `advantage.md`, the comparison
+  table header (5 tools) and rows (6 topics), an honesty H3, text rules (300-1000 words without
+  code/tables, paragraphs ≤ 4 lines / 400 chars, 2-3 bold spans, no em dash, ≥ 4 of the 6 search
+  keywords in H2/H3).
+- Not machine-checked: "each section answers in its first sentence" (editorial; done by hand).
+- The owner's Obsidian note "Transliterate Homepage" is outside the repo; the criteria above
+  already carry its rules, and only those are applied.
+- MCP setup: Claude Code `claude mcp add cadai -- <path>/cad mcp`; Codex `~/.codex/config.toml`
+  `[mcp_servers.cadai] command = ..., args = ["mcp"]`.
+- Numbers for other tools: build123d from `bench/results/advantage.json` (paired runs); CadQuery
+  token density 0.84× and build123d 0.55× from T132 (`backlog/T132-language-density.md`, cited by
+  link). OpenSCAD and FreeCAD have no measured benchmark: the table says "not measured".
+- Humanizer (blader/humanizer, SKILL.md v5.0.0, **MIT**, (c) 2025 Siqi Chen; not vendored, rules
+  applied by hand): no "not X but Y", no one-line closers or staged run-ups, no forced triads, no
+  em-dash connectors (checked), no inflated words (robust, crucial, seamless, ...) or sales
+  language, no "serves as"/"boasts", bold only 2-3 times (checked), sentence-case headings, no
+  chatbot residue, no "the table below ..." narration, no heading repeated in the first sentence,
+  claims with a named source.
+- Rejected: a generated README (template filled from advantage.json): numbers would stay fresh,
+  but the text rules and the honesty block need hand-written prose; the number check keeps a
+  hand-written README honest instead.
 
 ## Result
 (empty)
