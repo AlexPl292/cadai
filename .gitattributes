@@ -1,0 +1,2 @@
+# Parallel autopilot branches all append to the journal: a rebase keeps both sides.
+journal/LOG.md merge=union

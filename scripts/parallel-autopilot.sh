@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# Runs `next-task` iterations in WORKERS parallel worktrees.
+#
+# Each worker owns a git worktree (branch auto/w<k>) with its own target/ dir.
+# - Claim: under a short lock, the worker takes the ready task with the lowest priority
+#   number whose depends are done on master and that no other worker holds.
+#   With no ready task, one worker at a time runs Plan.
+# - Work: a fresh agent session runs one iteration on that task (`/next-task <id>`).
+# - Integrate: under the integration lock, the branch is rebased onto master
+#   (journal/LOG.md merges as union), checked for duplicate task ids, gated when the base
+#   moved, and fast-forwarded into master. A conflict or a red gate goes to a fixer session.
+#   Work that still cannot integrate is kept on branch auto/failed/<task>-<time>.
+# - Bench: every BENCH_EVERY integrated tasks, scripts/bench.sh runs on master (rule 9).
+#
+# Stops when .autopilot/STOP exists, after MAX_TASKS iterations in all,
+# or a worker stops after MAX_STALL iterations in a row without an integrated commit.
+#
+# Usage: [WORKERS=3] [AGENT=claude|codex] [FALLBACK=codex|claude|none] \
+#        scripts/parallel-autopilot.sh [MAX_TASKS]
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+MAIN="$PWD"
+MAX_TASKS="${1:-60}"
+WORKERS="${WORKERS:-3}"
+MAX_STALL="${MAX_STALL:-2}"
+AGENT="${AGENT:-claude}"
+FALLBACK="${FALLBACK:-codex}"
+LIMIT_WAIT="${LIMIT_WAIT:-1800}"
+BENCH_EVERY="${BENCH_EVERY:-10}"
+BENCH_AGENT="${BENCH_AGENT:-codex}"
+BENCH_LIMIT="${BENCH_LIMIT:-24}"
+MODEL="${MODEL:-opus}"
+CODEX_PROFILE="${CODEX_PROFILE:-central}"
+WT_ROOT="${WT_ROOT:-$(dirname "$MAIN")/cadai-worktrees}"
+STATE=".autopilot/par"
+LOG_DIR=".autopilot/logs"
+mkdir -p "$LOG_DIR" "$STATE/claims" "$WT_ROOT"
+rm -f .autopilot/STOP
+rm -rf "$STATE/claims"/* "$STATE/claim.lock" "$STATE/integrate.lock"
+echo 0 >"$STATE/started"
+[[ -f "$STATE/integrated" ]] || echo 0 >"$STATE/integrated"
+
+say() { echo "[$(date +%T)] $*"; }
+
+lock() { # $1 = lock dir; mkdir is atomic
+  until mkdir "$1" 2>/dev/null; do sleep 5; done
+}
+unlock() { rmdir "$1" 2>/dev/null; }
+
+stopped() { [[ -f .autopilot/STOP ]]; }
+
+# Prints "id status priority depends..." for each backlog task on master.
+backlog_table() {
+  local f
+  for f in backlog/T*.md; do
+    awk -v FS=': *' '
+      NR == 1 && $0 != "---" { exit }
+      NR > 1 && $0 == "---" { exit }
+      $1 == "id" { id = $2 }
+      $1 == "status" { split($2, s, " "); st = s[1] }
+      $1 == "priority" { split($2, p, " "); pr = p[1] }
+      $1 == "depends" { d = $2; gsub(/[][,]/, " ", d) }
+      END { if (id != "") print id, st, (pr == "" ? 99 : pr), d }
+    ' "$f"
+  done
+}
+
+# Prints the task to take next, or nothing.
+pick_task() {
+  local table done_ids
+  table="$(backlog_table)" # the main worktree holds master
+  done_ids=" $(awk '$2 == "done" { printf "%s ", $1 }' <<<"$table")"
+  awk -v done_ids="$done_ids" -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
+    ($2 == "ready" || $2 == "in-progress") && index(claims, " " $1 " ") == 0 {
+      ok = 1
+      for (i = 4; i <= NF; i++) if (index(done_ids, " " $i " ") == 0) ok = 0
+      if (ok) print ($2 == "in-progress" ? 0 : $3), $1
+    }' <<<"$table" | sort -n -k1,1 -k2,2 | awk 'NR == 1 { print $2 }'
+}
+
+run_agent() { # $1 = agent, $2 = log, $3 = prompt for claude, $4 = prompt for codex
+  case "$1" in
+    claude)
+      claude -p "$3" --model "$MODEL" --permission-mode auto \
+        --output-format stream-json --verbose >"$2" 2>&1 ;;
+    codex)
+      codex -p "$CODEX_PROFILE" exec --approve-for-me --json "$4" >"$2" 2>&1 ;;
+    *) echo "unknown agent $1" >&2; return 1 ;;
+  esac
+  local status=$?
+  if [[ $status -ne 0 ]] && grep -qiE "usage_limit_reached|rate_limit|usage limit" "$2"; then
+    return 3
+  fi
+  return $status
+}
+
+# Runs one session with fallback; waits while every agent is limited.
+session() { # $1 = log prefix, $2 = claude prompt, $3 = codex prompt
+  local status
+  while true; do
+    run_agent "$AGENT" "$1.$AGENT.log" "$2" "$3"; status=$?
+    if [[ $status -eq 3 && "$FALLBACK" != "none" ]]; then
+      say "$AGENT usage limit -> $FALLBACK ($1)"
+      run_agent "$FALLBACK" "$1.$FALLBACK.log" "$2" "$3"; status=$?
+    fi
+    [[ $status -ne 3 ]] && return $status
+    say "all agents limited, waiting ${LIMIT_WAIT}s ($1)"
+    sleep "$LIMIT_WAIT"
+  done
+}
+
+setup_worktree() { # $1 = worker
+  local wt="$WT_ROOT/w$1"
+  if [[ ! -d "$wt" ]]; then
+    git worktree add -q -B "auto/w$1" "$wt" master || return 1
+  fi
+  # APFS clones: a warm build cache and the local OCCT build at no copy cost.
+  if [[ ! -d "$wt/target" && -d target ]]; then cp -c -R target "$wt/target" 2>/dev/null || true; fi
+  if [[ ! -d "$wt/third_party/occt/install" && -d third_party/occt/install ]]; then
+    mkdir -p "$wt/third_party/occt"
+    cp -c -R third_party/occt/install "$wt/third_party/occt/install" 2>/dev/null || true
+  fi
+}
+
+# Puts the worktree on a fresh branch at master. Leftovers are stashed, never discarded.
+reset_worktree() { # $1 = worker
+  local wt="$WT_ROOT/w$1"
+  if [[ -n "$(git -C "$wt" status --porcelain)" ]]; then
+    git -C "$wt" stash push -q -u -m "autopilot leftover $(date +%F-%H%M%S)"
+  fi
+  git -C "$wt" checkout -q -B "auto/w$1" master
+}
+
+keep_failed() { # $1 = worker, $2 = task
+  local name="auto/failed/$2-$(date +%m%d-%H%M%S)"
+  git -C "$WT_ROOT/w$1" branch -q "$name" "auto/w$1"
+  say "w$1: $2 not integrated, kept on $name"
+}
+
+dup_ids() { # $1 = worktree; prints duplicated task ids
+  ls "$1/backlog" | grep -oE '^T[0-9]+' | sort | uniq -d
+}
+
+fix_prompt() { # $1 = worker, $2 = task, $3 = problem
+  printf '%s\n' \
+    "You are the integration fixer of the parallel autopilot, in worktree branch auto/w$1." \
+    "Task $2 was done on this branch. Problem: $3" \
+    "Fix only that. Rules: AGENTS.md constitution holds (never change an expected value, never loosen or skip a check). Keep the intent of both master and this branch." \
+    "journal/LOG.md is append-only: keep every entry of both sides. A duplicate task id: renumber this branch's new task to the next free id, also in its file name and in every reference." \
+    "Never push, never reset --hard. End with a clean tree, the branch rebased onto master, and scripts/gate.sh green; commit fixes as 'fix($2): integrate with master'."
+}
+
+# Rebases, checks, gates and fast-forwards one worker branch. Returns 0 when on master.
+integrate() { # $1 = worker, $2 = task, $3 = log prefix
+  local wt="$WT_ROOT/w$1" attempt problem moved
+  for attempt in 1 2; do
+    problem=""
+    moved=0
+    if [[ "$(git -C "$wt" merge-base master "auto/w$1")" != "$(git rev-parse master)" ]]; then
+      moved=1
+      if ! git -C "$wt" rebase -q master >>"$3.integrate.log" 2>&1; then
+        git -C "$wt" rebase --abort >/dev/null 2>&1
+        problem="git rebase onto master has conflicts. Run 'git rebase master' and resolve them."
+      fi
+    fi
+    if [[ -z "$problem" && -n "$(dup_ids "$wt")" ]]; then
+      problem="duplicate task ids after the rebase: $(dup_ids "$wt" | tr '\n' ' ')"
+    fi
+    if [[ -z "$problem" && $moved -eq 1 ]]; then
+      if ! (cd "$wt" && scripts/gate.sh) >"$3.gate.log" 2>&1; then
+        problem="scripts/gate.sh is red after the rebase onto master; see $3.gate.log"
+      fi
+    fi
+    if [[ -z "$problem" ]]; then
+      if git merge -q --ff-only "auto/w$1" >>"$3.integrate.log" 2>&1; then
+        return 0
+      fi
+      problem="master fast-forward failed (see $3.integrate.log)"
+      [[ $attempt -eq 2 ]] && break
+      sleep 60
+      continue
+    fi
+    [[ $attempt -eq 2 ]] && break
+    say "w$1: $2 integration: $problem -> fixer"
+    (cd "$wt" && session "$MAIN/$3.fix" "$(fix_prompt "$1" "$2" "$problem")" \
+      "$(fix_prompt "$1" "$2" "$problem")")
+    git -C "$wt" rebase --abort >/dev/null 2>&1
+  done
+  say "w$1: $2 integration failed: $problem"
+  return 1
+}
+
+maybe_bench() {
+  local n
+  n=$(cat "$STATE/integrated")
+  ((BENCH_EVERY > 0)) || return 0
+  ((n % BENCH_EVERY == 0)) || return 0
+  [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 0
+  local blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
+  say "benchmark ($BENCH_AGENT) -> $blog"
+  BENCH_DATE="$(date +%F-%H%M)" BENCH_AGENT="$BENCH_AGENT" \
+    scripts/bench.sh --suite all --limit "$BENCH_LIMIT" >"$blog" 2>&1
+  say "benchmark exit=$? $(tail -1 "$blog")"
+}
+
+worker() { # $1 = worker number
+  local k="$1" wt="$WT_ROOT/w$1" stall=0 task n log claude_prompt codex_prompt
+  setup_worktree "$k" || { say "w$k: worktree setup failed"; return 1; }
+  while ! stopped; do
+    lock "$STATE/claim.lock"
+    n=$(cat "$STATE/started")
+    if ((n >= MAX_TASKS)) || stopped; then unlock "$STATE/claim.lock"; break; fi
+    task="$(pick_task)"
+    if [[ -z "$task" ]]; then
+      if [[ -e "$STATE/claims/PLAN" ]]; then
+        unlock "$STATE/claim.lock"; sleep 300; continue
+      fi
+      task=PLAN
+    fi
+    : >"$STATE/claims/$task"
+    echo $((n + 1)) >"$STATE/started"
+    unlock "$STATE/claim.lock"
+
+    reset_worktree "$k"
+    log="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-w$k-$task"
+    if [[ "$task" == PLAN ]]; then
+      claude_prompt="/next-task PLAN base-green"
+      codex_prompt="Read .agents/skills/next-task/SKILL.md and run exactly one iteration as it describes. Prompt arguments: PLAN base-green"
+    else
+      claude_prompt="/next-task $task base-green"
+      codex_prompt="Read .agents/skills/next-task/SKILL.md and run exactly one iteration as it describes. Prompt arguments: $task base-green"
+    fi
+    say "w$k: $task -> $log.*.log"
+    (cd "$wt" && session "$MAIN/$log" "$claude_prompt" "$codex_prompt")
+    say "w$k: $task session exit=$? head=$(git -C "$wt" log -1 --format='%h %s')"
+    if [[ -f "$wt/.autopilot/STOP" ]]; then
+      mv "$wt/.autopilot/STOP" .autopilot/STOP
+    fi
+
+    if [[ -z "$(git -C "$wt" rev-list "master..auto/w$k")" ]]; then
+      stall=$((stall + 1))
+    else
+      lock "$STATE/integrate.lock"
+      if integrate "$k" "$task" "$log"; then
+        stall=0
+        echo $(($(cat "$STATE/integrated") + 1)) >"$STATE/integrated"
+        say "w$k: $task on master: $(git log -1 --format='%h %s')"
+        maybe_bench
+      else
+        keep_failed "$k" "$task"
+        stall=$((stall + 1))
+      fi
+      unlock "$STATE/integrate.lock"
+    fi
+    rm -f "$STATE/claims/$task"
+    if ((stall >= MAX_STALL)); then
+      say "w$k: stop, $stall iterations without an integrated commit"
+      break
+    fi
+  done
+  say "w$k: done"
+}
+
+say "parallel autopilot: $WORKERS workers, max $MAX_TASKS tasks, worktrees in $WT_ROOT"
+for ((k = 1; k <= WORKERS; k++)); do
+  worker "$k" &
+  sleep "${START_SPREAD:-30}" # spread the starts: first builds do not collide
+done
+wait
+say "parallel autopilot: all workers stopped"

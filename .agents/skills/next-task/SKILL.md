@@ -13,8 +13,13 @@ The constitution in `AGENTS.md` overrides everything here.
 1. Read `AGENTS.md`, `docs/vision.md`, the last ~5 entries of `journal/LOG.md`.
 2. `git status`: the tree must be clean. If not, inspect: finish or revert leftovers of a crashed iteration, write what you did in the journal.
 3. If `scripts/gate.sh` exists, run it. If it is red on a clean tree, the next task is to make it green (fix, not weaken).
+   Skip this step when the prompt arguments contain `base-green`: the parallel autopilot (`scripts/parallel-autopilot.sh`) starts you on master, which only takes gated commits.
+
+Parallel mode: the prompt arguments name a task id (or `PLAN`). You run in your own git worktree on branch `auto/w<k>`; other sessions work on other tasks at the same time. The script rebases and merges your commits into master after you end. Commit on your branch as usual; never switch or merge branches, never touch master.
 
 ## 1. Select
+
+If the prompt arguments name a task id, take that task: skip steps 0–3 below and go to step 4. If they say `PLAN`, run **Plan**.
 
 0. A task `blocked` only until live benchmark data exists (e.g. T051) becomes `ready` once `bench/results/` holds that data.
 1. Pick the `ready` task in `backlog/` with the lowest priority number whose `depends` are all `done`.

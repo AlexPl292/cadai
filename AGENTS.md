@@ -12,6 +12,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 - Backlog: `backlog/*.md` (format in `backlog/README.md`).
 - Journal: `journal/LOG.md`, append-only. Read the last entries before you start.
 - Autopilot: `scripts/autopilot.sh` runs iterations in fresh headless sessions until a stop condition.
+- Parallel autopilot: `scripts/parallel-autopilot.sh` runs several iterations at once, each in its own git worktree (`../cadai-worktrees/w<k>`, branch `auto/w<k>`) on a different task. The script claims tasks, then rebases, gates and fast-forwards each branch into master. An iteration in a worktree never touches master or other branches.
 
 ## Tool-neutral repo (Claude Code and Codex both work here)
 
