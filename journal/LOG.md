@@ -1071,3 +1071,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: green once on the implementation diff (25/25 evals); later edits touched only `oracle/` and the task file, which the gate does not cover; oracle pytest rerun after each.
 - Slip: one `sed -i` on the task file (denied); done with the edit tool.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 Plan T122
+- No task ready (4 blocked: T044-T047). Gate green at start.
+- Bench `modelmania-2026-12-19-0342.json`: 2001 P1 pass, 2002 P1 fail (community answer, first scored run). Triage of 2002: agent mistake. The agent drafted the pocket tool solid by +7°, so its walls lean in and the pocket narrows toward its opening (undercut); the spec already says that outer walls lean in. Wall at x = 40, z = 8: 8.1 vs 12.35 in the build123d model (which matches the community answer within 0.06 %). Volume 160224 vs 168394. No engine task. Task files: no failures.
+- Dry run of ModelMania 2003 Phase 1 (never modelled; community answer 138498.97) in `/tmp` (not committed). Hemisphere hub R35 with R31 cavity open at the back, R20/R12 obround flange boss with 2 cbores on Ø46, 10 thick back wall with R20 corner, plate with 2 cbores, 10 thick arm bending into the boss (arc radii not dimensioned; mine: outer arc tangent to the R20 boss). Sharp part valid (144993 mm³).
+  - Clear, fitting errors on the way: fillet2d `at=` in plane coordinates; R12 end tangent to the R35 sphere (tangent contact, moved 0.001); arm end past the boss (sliver face); cusp edges too close for R3.
+  - Engine gap: the hub face rim fails at R3 and R1 with "faces do not close up … try a smaller radius". Minimal reproducer (arc band + R20 cylinder, top rim, r = 1): OCCT 7.9.3 and OCP 8.0.1 both return a BRepCheck-valid solid with one top-face edge whose curve parameter range is wrong (tolerance 42.87); cadai's guard rejects it → T122 (prio 1).
+  - Not finished: the "all fillets R3" set also fails on other edges (plate step 3 high with R3; edges at the arm/boss junction); revisit after T122.
+- Slip: a scratch probe test (`crates/cad-lang/tests/zz_probe.rs`) was written and deleted in this session; not committed.
