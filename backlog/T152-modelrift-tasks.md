@@ -1,7 +1,7 @@
 ---
 id: T152
 title: Bench task after the ModelRift agent comparison - countersunk L-bracket
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -44,4 +44,13 @@ snap-fit box is T154 and the threaded adapter is T155 (split 1 of this goal).
   two-part enclosure need their own research; rule 7).
 
 ## Result
-(empty)
+- Bench task `bench/tasks/l_bracket_countersunk` (prompt, oracle link), in `order.txt` before
+  `speaker-wall-mount` (tier with `face_sketch_block`, `hole_plate`); 16 tasks, 32 jobs.
+- Golden eval `evals/parts/l_bracket_countersunk`: oracle 21 915.782 mm³ (= 22528 − 194.875π),
+  PLANE 12 / CYLINDER 9 / CONE 2, 61 edges; the cadai model (7 statements, `hole` with
+  `csk_diameter`, `edges(concave=true)` for the inside corner) matches on the first eval.
+- Fake-agent pair run `countersunk_bracket_runs_in_pairs` in `bench_run.rs`.
+- Limits: support-free printing is not scored. The first model's diff observation was 152
+  tokens (budget 150); shorter statement names bring it under, so a 6-feature part sits at
+  the observation budget.
+- Split: T154 snap-fit box, T155 M24 hose adapter.

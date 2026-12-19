@@ -1316,3 +1316,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fixes), 25/25 evals.
 - Slip: one `cat >>` heredoc appended a test to `readme_block.rs` (the skill says edit tool only); the content is the intended check.
 - No workflow change: the slip is a known rule, not a workflow gap.
+
+## 2026-12-19 T152 Bench task: countersunk L-bracket (ModelRift T1) — done
+- Selection: T152 (priority 2, the only ready priority-2 task; T125 prio 1 is blocked). Gate not rerun first: no code change since the green T150 close.
+- Split (1st of this goal): three agent-hard parts are too much for one iteration. This task adds `l_bracket_countersunk`; T154 snap-fit box, T155 M24 hose adapter.
+- Research: the blog publishes no prompt text and few dimensions; we fixed all of them in our own words. Oracle volume = 22528 − 194.875π to 1e-12.
+- Checks 792b735: golden eval part (oracle + expected, no model), order entry, tier test, jobs 30 → 32, fake-agent pair run. Red: the golden suite (missing `model.cad`); the corpus and harness checks are green by design (they guard the new data).
+- test-fix cf19321 (proof): the oracle rotated the countersink cone and the hole cylinder in opposite directions, so their seams met at different angles and the junction circle was split into two arcs: 63 edges / 42 vertices. With the same rotation, it gives 61 / 40. Volume, area, bbox and face types do not change (volume = formula both times). The topology difference is a seam artifact of the oracle script, so the solid is the same. The values still come from the oracle, not from cadai.
+- Built 50f094c: the cadai model. It matched on the first eval. Gate red once: the diff observation was 152 tokens (budget 150). Shorter statement names fix it; the check is unchanged.
+- Review: 1 minor (the test-fix proof belongs in the journal). Fixed by this entry.
+- Gate green before the review (the reviewer's gate also green); 26/26 evals.
+- No workflow change: no waste from the workflow itself.
