@@ -1224,3 +1224,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fixes), 25/25 evals, no false alarm.
 - Slips: an empty `python3` heredoc and a no-op `sed -i` in Bash calls (the second denied; no file edited by either); review checks appended with a `>>` heredoc instead of the edit tool.
 - No workflow change: the slips are mine, and the skill already forbids them.
+
+## 2026-12-19 T132 Language density: cadai is 0.55× build123d, no language change — done
+- Selection: T132 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T137 close.
+- Measured (chars/4, code only): 25 golden parts, cadai 1224 vs build123d 2236 tokens (0.547; 0.70 without imports). CadQuery on 4 parts: cadai 0.84×. OpenSCAD lacks 10 of 25 parts' features.
+- Decision: keep the language. Bench output tokens are 1.01× build123d, input 1.19–1.41×: the gap is input (docs, observations), covered by T135, T147, T148. Denser positional forms would save ≤ 6 % at the cost of misplacement risk.
+- Checks a98a0ee: `language_density.rs` (3 tests), green on the base by design (target already met; regression guard).
+- Review: 4 minor, all confirmed. Wrong no-import ratio (0.66 → 0.70), overstated OpenSCAD count, CadQuery/OpenSCAD snippets missing from Research: fixed in the task file. Escaped quote in `strip_comment`: review check f956d09 red first, fixed 4a27464.
+- Gate green twice (before the review and after the fix), 25/25 evals.
+- No workflow change: no waste from the workflow itself.
