@@ -1,7 +1,7 @@
 ---
 id: T123
 title: A union next to a 0.001 near-tangency still merges coplanar faces
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -72,3 +72,15 @@ Found in the Plan dry run of ModelMania 2003 (2026-12-19).
   enough split sphere faces.
 
 ## Result
+- Built: the merge-volume guard in `boolean_shapes` (`shim.cpp`) rechecks a try that
+  the fixed-order volume rejects with the Gauss-Kronrod volume (`precise_volume`, T113)
+  before it falls back to the unmerged result. A throw of the integrator rejects the try.
+- Checks: `union_near_tangent.rs`, 4 tests; the 2 near-tangent ones red first (3 faces
+  on z = 0; fillet failure), the 2 r = 11.9 guards pass on the base by design.
+- Numbers: body 148064.4602 vs oracle 148064.4427 (1.2e-7); 2003 Phase 1 model: the
+  back plane is now 1 face (was 4), the back outline R3 round works.
+- Known limits: when a merge really changes the volume, the precise volume runs up to 3
+  times (the boolean result and each try): extra seconds on large parts, only where the
+  merge is rejected anyway. ModelMania 2003 "all R3" still has geometric conflicts (4
+  thick sphere ring, cbore floors, a front edge 4.5 from a cbore); those errors are
+  correct.

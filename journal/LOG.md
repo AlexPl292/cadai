@@ -1096,3 +1096,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - "All edges R3" errors, in order: (1) the arm inner arc ends 2.28 from the boss/sphere junction → overlap error, correct (my R12 ends at the sphere equator); (2) the 3 high plate step → overlap error, correct (R3 + R3 on a 3 face fails in any CAD); (3) 15 edges "fail alone": cbore floors (2.2 annulus) and the front edge 4.5 from a cbore are geometric; but the back outline (x = −110, R20, y = −10 at z = 0) fails because the z = 0 plane stays in 4 coplanar faces.
 - Cause of (3): R11.999 (0.001 inside the sphere equator, as the tangent-contact hint tells) makes the union skip the face merge; at R11.9 the plane is one face and the same fillet works. 4-line reproducer (plate + 3-circle hull boss + hemisphere) → T123 (prio 1). Oracle: OCP 8.0.1 merges and fillets it; build123d `.volume` is ~5 mm³ off on the union, `measure.py` agrees with cadai (147731.527).
 - Slip (mine): fillet2d `at=` on a moved profile in global coordinates; the error listed the plane-coordinate corners, fixed in one step.
+
+## 2026-12-19 T123 A union next to a 0.001 near-tangency still merges coplanar faces — done
+- Selection: T123 from the plan in this session (priority 1, the only ready task).
+- Research (debug print, removed): both UnifySameDomain tries are valid; only the volume guard rejects them. `BRepGProp::VolumeProperties` (fixed order) is ~125 mm³ off on the split sphere faces (148193.86 fuse, 148318.62 / 148199.36 merges; true 148064.44; bound 1.48). `precise_volume` gives 148064.460162 for all three.
+- Checks 835b4f6: 4 tests (`union_near_tangent.rs`), oracle `tests/oracle/union_near_tangent.py` + `measure.py` (GK eps 1e-9). Near-tangent pair red first (3 faces at z = 0; fillet failure); the r = 11.9 pair passes on the base by design (regression guards).
+- Built: cheap volume first, Gauss-Kronrod recheck only when it rejects a try.
+- Review: no major, 2 minor. Fixed: a throw of the integrator now rejects the try instead of failing the boolean (no review check: no input is known that makes it throw). Kept: up to 3 precise volumes when a merge really loses volume (documented in Result).
+- 2003 model after the fix: back plane 1 face, the back outline R3 works; remaining "all R3" errors are geometric.
+- Gate green twice (after the implementation and after the review fix), 25/25 evals.
+- No workflow change: no waste from the workflow itself.
