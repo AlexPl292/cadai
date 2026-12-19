@@ -1202,4 +1202,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor. Confirmed and fixed: units no backend solves sorted last (looked best); review check 5eb0589, red first. Not changed: same year-phase with two tiers gives two rows (the tier column tells them apart). Journal proof for the test-fix: this entry.
 - Follow-up T147 (prio 2): turns are always 1 (Claude `num_turns`), so the turns ratio says nothing; count tool calls.
 - Gate green twice (before the review and after the fix), 25/25 evals; no gate ran during the review.
-- No workflow change beyond the task's own Plan-step edit: no waste from the workflow itself.
+- Workflow change: phase 3 now says to grep for exact assertions on an output the task changes (cost here: the extra test-fix commit for a missed file-list check).
