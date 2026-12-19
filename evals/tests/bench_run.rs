@@ -323,9 +323,10 @@ fn limit_rotates_pairs_and_publishes_each_run() {
         run("2099-01-01"),
         "tasks cadai 1/1, build123d 1/1; modelmania phase1 0/0, phase2 0/0"
     );
+    // T130: every run also regenerates the advantage report.
     assert_eq!(
         files(),
-        "bench/results/2099-01-01.json\nbench/results/cursor.json\n"
+        "bench/results/2099-01-01.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\n"
     );
     assert_eq!(
         read(root.join("bench/results/2099-01-01.json"))
@@ -340,7 +341,7 @@ fn limit_rotates_pairs_and_publishes_each_run() {
     );
     assert_eq!(
         files(),
-        "bench/results/cursor.json\nbench/results/modelmania-2099-01-02.json\n"
+        "bench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/modelmania-2099-01-02.json\n"
     );
     let mania = read(root.join("bench/results/modelmania-2099-01-02.json"));
     assert_eq!(mania["build123d"]["summary"], "phase1 1/1, phase2 1/1");
