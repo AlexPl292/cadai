@@ -1,7 +1,7 @@
 ---
 id: T129
 title: The sliver-face fillet error does not blame a narrow face when its chain fails for a split
-status: ready
+status: in-progress
 priority: 1
 depends: [T128]
 ---
