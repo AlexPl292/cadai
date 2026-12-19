@@ -1,5 +1,5 @@
 {
-  "volume": 21915.782131631688,
+  "volume": 21915.782131631677,
   "area": 12165.20782538883,
   "bbox": {
     "min": [
@@ -14,8 +14,8 @@
     ]
   },
   "face_count": 23,
-  "edge_count": 63,
-  "vertex_count": 42,
+  "edge_count": 61,
+  "vertex_count": 40,
   "is_valid": true,
   "solids": 1,
   "face_types": {

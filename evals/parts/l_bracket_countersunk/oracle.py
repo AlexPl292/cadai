@@ -33,8 +33,10 @@ for y in (12, 28):
     body = body - Pos(45, y, 0) * Cylinder(2, 100)
     # Along X: cylinder axis Z rotated onto X.
     body = body - Pos(0, y, 45) * Rot(0, 90, 0) * Cylinder(2.25, 100)
-    # 90 deg countersink: cone from r 4.5 at x=4 to r 0 at x=4-4.5 (apex inside the hole).
-    sink = Pos(4, y, 45) * Rot(0, -90, 0) * Cone(4.5, 0, 4.5, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    # 90 deg countersink: cone from r 0 at x=-0.5 (apex inside the hole) to r 4.5 at x=4.
+    # Same rotation as the hole cylinder, so their seams line up and the junction circle stays
+    # one edge (a mismatched seam splits it into two arcs: same solid, 2 more edges).
+    sink = Pos(-0.5, y, 45) * Rot(0, 90, 0) * Cone(0, 4.5, 4.5, align=(Align.CENTER, Align.CENTER, Align.MIN))
     body = body - sink
 
 result = body
