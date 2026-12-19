@@ -1058,3 +1058,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-up: T121 (oracle `measure.py` has the same area noise problem).
 - Slips: probe code went in and out of shim.cpp by edit tool; one pointless empty `python3` heredoc call (no file touched).
 - No workflow change: the reviewer's load-dependent finding came from a real thin margin, not from the workflow.
+
+## 2026-12-19 T121 Oracle area does not spend its budget on noise-only edges — done
+- Selection: T121 the only `ready` task (priority 5). Tree clean; gate not rerun first (green at the T113 close, no change since).
+- Fixture: the 10 slowest faces of the T113 R5 cover shell (cadai STEP, gzip 103 kB). Base: 28 s, one face 7e-3 off.
+- Checks ff28deb: time ≤ 10 s, default vs 10× budget within 1e-10, cross-check against OCCT GK. All red first.
+- test-fix 5bb87b8 (proof): the cross-check used GK eps 1e-9 (844.1446053) at 1e-6. GK does not converge on these offset faces: eps 1e-10 / 1e-11 / 1e-12 give 844.1455923 / 844.1455933 / 844.1464840 (2.3e-6 spread). Per face, BRepMesh areas side with the new values where GK is off (face 8: GK 2.99415 → 2.99459 as eps tightens, mesh 2.99476, new 2.99480). New reference: GK eps 1e-12, 1e-5 (above GK's spread, far below the smallest face, 2e-3 of the total).
+- Built: constant-v edge skip and absolute floors (T113 port), plus a cap of 64 deep splits per depth per integral. Cause of the last slow face: offset-surface evaluation noise (≈ 1e-10 relative) at a collapsed row.
+- Review 1: 3 minor. (1) My first noise stop ("split does not lower the error") lost precision at an interior √|x − x₀| (2.4e-7 vs base 8e-16): review check b81b94f, red first; a second try (both halves miss 3 times) failed too; the per-depth cap passes and equals the base on 2000 random x₀. (2) Proof: this entry. (3) UV-box floor scale: known limit in Research.
+- Review 2: 2 minor: many kinks in one C2 interval pass the cap (documented limit); journal proof (this entry).
+- Numbers: 28 s → 1.9 s, area 844.14668 converged. 45 repo oracle scripts move ≤ 2.9e-14. Oracle pytest 20/20.
+- Gate: green once on the implementation diff (25/25 evals); later edits touched only `oracle/` and the task file, which the gate does not cover; oracle pytest rerun after each.
+- Slip: one `sed -i` on the task file (denied); done with the edit tool.
+- No workflow change: no waste from the workflow itself.

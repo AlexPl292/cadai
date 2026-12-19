@@ -1,7 +1,7 @@
 ---
 id: T121
 title: Oracle area does not spend its budget on noise-only edges
-status: in-progress
+status: done
 priority: 5
 depends: []
 ---
@@ -68,4 +68,12 @@ slow or coarse expected areas on filleted or shelled parts.
   `shell_cover_base.py` need a STEP input and fail the same in both.
 
 ## Result
-Filled when closing.
+- `measure.py` area: constant-v edge skip, absolute floors (as cadai T113), and a cap of
+  64 deep splits per depth per integral (stops evaluation noise, keeps point
+  singularities at base precision).
+- Fixture (10 noisy faces of the R5 cover): 28 s → 1.9 s; 844.12248 → 844.14668, the
+  same at a 10× budget; OCCT GK eps 1e-12 844.14648. One face was 7e-3 off before.
+- Existing oracle areas: 45 scripts move ≤ 2.9e-14 relative; volumes untouched.
+- Limits: outer floor scales with the UV box (as cadai); dozens of kinks in one C2
+  interval get ≈ 1e-11 to 1e-9, not 1e-12.
+- cadai's `shim.cpp` has no cap (c); its T113 checks pass without it, so no task.
