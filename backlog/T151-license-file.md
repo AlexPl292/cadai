@@ -1,7 +1,7 @@
 ---
 id: T151
 title: LICENSE file at the repo root
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
@@ -16,7 +16,13 @@ The workspace declares `LGPL-2.1-only` in `Cargo.toml` and the skills, but the r
   the README License section links it.
 
 ## Research
-(empty)
+- Source: `https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt`, fetched 2026-12-19:
+  501 lines, sha256 `20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95`.
+  The test pins this hash: "unmodified" becomes a byte check.
+- Rejected: copy `third_party/occt/src/LICENSE_LGPL_21.txt`. It is an older gnu.org revision
+  (tabs, the old FSF postal address); the criterion asks for the gnu.org text.
+- The README test `relative_links_exist` already fails on a link to a missing file, so the
+  README link and the file land in the same commit.
 
 ## Result
 (empty)
