@@ -73,6 +73,29 @@ fn a_stopped_fillet_is_an_error_at_its_method_name() {
     assert_stopped(&e, "fillet", 3, 7, "1 s");
 }
 
+/// Review check: under the default 60 s window the crescent draft stops at its own 8 s
+/// limit. A longer `--timeout` cannot lift that limit, so the error must not advise it.
+#[test]
+fn the_draft_own_limit_does_not_advise_a_longer_timeout() {
+    let src = "tool = extrude(circle(10) - circle(8, at=[12, 0]), 40)\n\
+               result = tool.draft(tool.faces(type=\"cylinder\"), 3, XY)\n";
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(eval(&OcctKernel, src).map(|_| ()));
+    });
+    let e = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the draft returns")
+        .expect_err("the draft stops");
+    let text = e.to_string();
+    assert!(text.contains("did not finish"), "{text}");
+    assert!(!text.contains("--timeout"), "advises --timeout: {text}");
+    assert!(
+        !text.contains("raise the time limit"),
+        "advises a longer limit: {text}"
+    );
+}
+
 #[test]
 fn the_crescent_draft_stops_at_the_eval_limit() {
     // T110 reproducer A at 3°: OCCT needs 9.5 min. Under a 2 s window it stops at 2 s, not
