@@ -1178,3 +1178,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Paired runs show no measurable advantage yet; cadai uses 7–28 % more input tokens. The owner makes beating build123d for agents the top priority. `docs/vision.md` has a new section "Competitive advantage over build123d" (metrics and levers).
 - New tasks: T130 advantage report (prio 1), T131 token budget (1), T132 language density / reuse a known language (2), T135 fewer turns: expect() and mass in the observation (2), T133 local OCCT build with a patch queue (3), T134 patch OCCT for the T125 fillet bug (4).
 - Plan prefers these levers over polish of rare error messages.
+
+## 2026-12-19 Owner research: user complaints about OCCT, build123d, CadQuery, FreeCAD
+- Report `docs/research-complaints.md` (owner-session research: GitHub issue lists, LLM-CAD papers, forums; Reddit not reachable). Main openings over build123d: silent wrong geometry and hangs.
+- New tasks: T137 silent wrong results (prio 1), T138 deadline on every op (2), T139 boolean retry ladder (2), T140 self-intersection check (3), T141 helix/thread (3), T142 selection echo (3), T146 OCCT 8 evaluation (3), T143 STEP round-trip (4), T144 one boolean per pattern (4), T145 max_fillet (4).
