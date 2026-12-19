@@ -1833,6 +1833,7 @@ impl<K: Kernel> Ev<'_, K> {
                         }
                     }
                 }
+                "concave" | "convex" => todo!("T124: select edges by convexity"),
                 _ => {
                     let hint = match suggest(kw, SELECTOR_KEYWORDS.iter().copied()) {
                         Some(s) => format!("Did you mean `{s}`? {}", usage()),
