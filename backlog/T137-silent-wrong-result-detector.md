@@ -1,7 +1,7 @@
 ---
 id: T137
 title: Detect silent wrong results of booleans, offsets and features
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -55,8 +55,9 @@ the ~1e-4 integration noise on splines):
 - feature cut (`cut_some`): the same range and overlap checks; "removes nothing" stays an
   error (a feature that cuts nothing is always a mistake), but says "overlaps" when it does.
 - intersection (`&`, `intersection`): error if V(r) > min(V(a), V(b)) + tol.
-- fillet, chamfer, shell, draft: error if face count and volume equal the input's (the
-  request always changes the part: sharp edges only, size > 0, angle ≠ 0). offset2d/inset:
+- fillet, chamfer, shell, draft: error if face count, volume and area equal the input's
+  (the request always changes the part: sharp edges only, size > 0, angle ≠ 0; a draft
+  about the middle of a face keeps the volume, so the area must count too). offset2d/inset:
   error if the area is unchanged (distance ≠ 0 is enforced).
 - every statement whose value is a shape: error if V ≤ 0 or not finite (empty, a face, an
   inverted solid).
@@ -69,4 +70,21 @@ looseness before and after a boolean: false alarms); computing V(a ∩ b) on eve
 positions for the message).
 
 ## Result
-(empty)
+- Volume checks after every union (`+`, `union`, `pad`, `revolution`, `sweep_add`,
+  `loft_add`, `mirror keep=true`, pattern, group), cut (`-`, `difference`, feature cuts),
+  intersection; "unchanged" checks (faces, volume, area) after fillet, chamfer, shell,
+  draft; area check after `offset2d`/`inset`; an empty or zero-volume shape is an error
+  at its statement.
+- Warnings: `Model::warnings`; the session observation ends with
+  `warning: line L, col C: ... Hint: ...` (a cut that removes nothing, with the tool's
+  bbox; a union whose smaller operand lies inside the other).
+- `cad_kernel::fault::Faulty`: a kernel wrapper that injects silent wrong results (for
+  T139).
+- Checks: `silent_results.rs`, 18 tests. Every golden eval stays green (no false alarm).
+- Union tolerance: |V(r) − expected| ≤ 1e-3 · V(smaller) + 1e-6 · V(larger), so one lost
+  pattern copy shows; the "adds nothing" warning needs the volume unchanged to 1e-6.
+- Known limits: a partial loss (part of an operand dropped, V(r) − max above 1e-3 of the
+  smaller operand) is not caught: that needs V(a ∩ b) on every union. When the kernel's
+  own intersection fails in the check, a cut that removes nothing is reported as "does
+  not overlap" although the overlap is unknown (review minor, no reproducer). Review
+  coverage gap left open: no fault test for union-adds and cut-removes-more branches.
