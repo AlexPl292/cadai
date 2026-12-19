@@ -54,17 +54,25 @@ cd "$root" || exit 1
 "$BENCH_BIN" run "$suite" --root "$root" --date "$date" ${limit:+--limit "$limit"}
 status=$?
 
-# The paired cadai vs build123d report over all published runs (bench/results/advantage.md).
+# The paired cadai vs build123d report over all published runs (bench/results/advantage.md),
+# and the README benchmark block generated from it.
+paths=(bench/results)
+readme=()
+# A README with uncommitted edits stays untouched: the results commit must not carry them.
+if [[ -f README.md ]] && git diff --quiet HEAD -- README.md 2>/dev/null; then
+  paths+=(README.md)
+  readme=(--readme README.md)
+fi
 if [[ -d bench/results ]]; then
-  "$advantage" bench/results || status=1
+  "$advantage" bench/results ${readme[@]+"${readme[@]}"} || status=1
 fi
 
 # A failed run still commits what it published.
 if [[ -d bench/results ]]; then
-  git add -- bench/results
-  if ! git diff --cached --quiet -- bench/results; then
+  git add -- "${paths[@]}"
+  if ! git diff --cached --quiet -- "${paths[@]}"; then
     git commit -q -m "chore(bench): $suite results $date" \
-      -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- bench/results || status=1
+      -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- "${paths[@]}" || status=1
   fi
 fi
 exit "$status"

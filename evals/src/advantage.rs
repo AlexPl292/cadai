@@ -455,19 +455,180 @@ pub const README_BEGIN: &str =
 /// Last line of the generated README block.
 pub const README_END: &str = "<!-- bench:end -->";
 
+/// README rows: report group and its label.
+const README_GROUPS: [(&str, &str); 3] = [
+    ("tasks", "tasks"),
+    ("modelmania", "ModelMania"),
+    ("all", "all"),
+];
+/// README ratio columns: `ratio` keys of a report group.
+const README_RATIOS: [&str; 4] = ["input_tokens", "output_tokens", "tool_calls", "wall_ms"];
+
+const README_REGENERATE: &str =
+    "regenerate it with `cargo run -q -p cad-evals --bin advantage -- bench/results --readme README.md`";
+
 /// The README benchmark block for an `advantage.json` report, markers included.
-pub fn readme_block(_report: &Value) -> String {
-    todo!()
+pub fn readme_block(report: &Value) -> String {
+    let runs: Vec<&str> = report["runs"]
+        .as_array()
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let day = |stamp: &str| stamp.get(..10).unwrap_or(stamp).to_owned();
+    let first = runs.first().map(|s| day(s)).unwrap_or_default();
+    let last = runs.last().map(|s| day(s)).unwrap_or_default();
+    let when = if first == last {
+        format!("on {first}")
+    } else {
+        format!("from {first} to {last}")
+    };
+    let groups: Vec<&Value> = report["groups"]
+        .as_array()
+        .map(|g| g.iter().collect())
+        .unwrap_or_default();
+    let group = |name: &str| groups.iter().copied().find(|g| g["group"] == name);
+    let count = |g: &Value, side: &str| {
+        [
+            g[side]["passed"].as_u64().unwrap_or(0),
+            g[side]["scored"].as_u64().unwrap_or(0),
+        ]
+    };
+
+    let mut lines = vec![
+        README_BEGIN.to_owned(),
+        String::new(),
+        format!(
+            "Paired runs {when} ([advantage.md](bench/results/advantage.md)). \
+             Ratios are cadai / build123d; below 1 favours cadai."
+        ),
+        String::new(),
+        "| suite | pairs | cadai | build123d | input tokens | output tokens | tool calls | wall time |"
+            .to_owned(),
+        "|---|---|---|---|---|---|---|---|".to_owned(),
+    ];
+    for (key, label) in README_GROUPS {
+        let Some(g) = group(key) else { continue };
+        let [pc, sc] = count(g, "cadai");
+        let [pb, sb] = count(g, "build123d");
+        let mut cells = vec![
+            label.to_owned(),
+            g["pairs"].as_u64().unwrap_or(0).to_string(),
+            format!("{pc}/{sc}"),
+            format!("{pb}/{sb}"),
+        ];
+        cells.extend(
+            README_RATIOS
+                .iter()
+                .map(|r| fmt_ratio(g["ratio"][*r].as_f64())),
+        );
+        lines.push(format!("| {} |", cells.join(" | ")));
+    }
+    lines.push(String::new());
+    if let Some(all) = group("all") {
+        let [pc, sc] = count(all, "cadai");
+        let [pb, sb] = count(all, "build123d");
+        // Rates compared without rounding: pc/sc against pb/sb.
+        let (c, b) = (pc * sb, pb * sc);
+        let verdict = match c.cmp(&b) {
+            std::cmp::Ordering::Equal => "no measured win yet",
+            std::cmp::Ordering::Greater => "cadai solves more",
+            std::cmp::Ordering::Less => "build123d solves more",
+        };
+        let counts = if [pc, sc] == [pb, sb] {
+            format!("{pc}/{sc} for each backend")
+        } else {
+            format!("cadai {pc}/{sc}, build123d {pb}/{sb}")
+        };
+        lines.push(format!("- Success: **{verdict}**, {counts}."));
+        if let Some(input) = all["ratio"]["input_tokens"].as_f64() {
+            lines.push(format!(
+                "- Input tokens: cadai uses {input:.2} times the input tokens of build123d \
+                 over {} pairs.",
+                all["pairs"].as_u64().unwrap_or(0)
+            ));
+        }
+        lines.push(String::new());
+    }
+    lines.push(README_END.to_owned());
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+/// Byte range of the block in `readme`: from the start of the begin line to the end of the
+/// end line, its newline included.
+fn block_range(readme: &str) -> Result<std::ops::Range<usize>, String> {
+    let begin_prefix = "<!-- bench:begin";
+    let mut begins = Vec::new();
+    let mut ends = Vec::new();
+    let mut at = 0;
+    for line in readme.split_inclusive('\n') {
+        let text = line.trim_end();
+        if text.starts_with(begin_prefix) {
+            begins.push(at);
+        } else if text == README_END {
+            ends.push(at + line.len());
+        }
+        at += line.len();
+    }
+    match (begins.as_slice(), ends.as_slice()) {
+        ([b], [e]) if b < e => Ok(*b..*e),
+        _ => Err(format!(
+            "the README needs one benchmark block: a line starting with `{begin_prefix}`, then a \
+             line `{README_END}` (found {} begin and {} end lines); add both markers where the \
+             benchmark table goes, then {README_REGENERATE}",
+            begins.len(),
+            ends.len()
+        )),
+    }
 }
 
 /// `readme` with the text between the block markers replaced by `block`.
-pub fn splice_readme(_readme: &str, _block: &str) -> Result<String, String> {
-    todo!()
+pub fn splice_readme(readme: &str, block: &str) -> Result<String, String> {
+    let range = block_range(readme)?;
+    Ok(format!(
+        "{}{block}{}",
+        &readme[..range.start],
+        &readme[range.end..]
+    ))
 }
 
 /// Checks that the README block equals the generator output for `report`.
-pub fn check_readme(_readme: &str, _report: &Value) -> Result<(), String> {
-    todo!()
+pub fn check_readme(readme: &str, report: &Value) -> Result<(), String> {
+    let range = block_range(readme)?;
+    let have = &readme[range];
+    let want = readme_block(report);
+    if have == want {
+        return Ok(());
+    }
+    let (h, w): (Vec<&str>, Vec<&str>) = (have.lines().collect(), want.lines().collect());
+    if h == w {
+        return Err(format!(
+            "the README benchmark block lacks the newline after `{README_END}`; add it, or \
+             {README_REGENERATE}"
+        ));
+    }
+    let diff: Vec<String> = (0..h.len().max(w.len()))
+        .filter(|i| h.get(*i) != w.get(*i))
+        .map(|i| {
+            format!(
+                "  README:    {}\n  generated: {}",
+                h.get(i).unwrap_or(&"(none)"),
+                w.get(i).unwrap_or(&"(none)")
+            )
+        })
+        .collect();
+    Err(format!(
+        "the README benchmark block differs from advantage.json; {README_REGENERATE}:\n{}",
+        diff.join("\n")
+    ))
+}
+
+/// Rewrites the benchmark block of the README at `path` from the report in `dir`.
+pub fn write_readme(dir: &Path, path: &Path) -> Result<(), String> {
+    let (json, _) = report(dir)?;
+    let readme = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = splice_readme(&readme, &readme_block(&json))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Writes `advantage.json` and `advantage.md` into `dir`.
