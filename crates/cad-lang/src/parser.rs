@@ -140,7 +140,11 @@ impl Parser {
         }
         self.i += 2;
         let (value, _) = self.expr()?;
-        Ok(Stmt { name, pos, value })
+        Ok(Stmt {
+            name: Some(name),
+            pos,
+            value,
+        })
     }
 
     fn too_deep(pos: Pos) -> LangError {

@@ -1146,14 +1146,12 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         warnings: std::cell::RefCell::new(Vec::new()),
     };
     for stmt in &program.statements {
-        ev.stmt.clone_from(&stmt.name);
-        if CONSTANTS.contains(&stmt.name.as_str()) {
+        let Some(name) = &stmt.name else { todo!() };
+        ev.stmt.clone_from(name);
+        if CONSTANTS.contains(&name.as_str()) {
             return Err(err(
                 stmt.pos,
-                format!(
-                    "`{}` is a built-in constant and cannot be assigned.",
-                    stmt.name
-                ),
+                format!("`{name}` is a built-in constant and cannot be assigned."),
                 "Choose another name.",
             ));
         }
@@ -1161,9 +1159,9 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         if let Value::Shape(s) = &v {
             ev.not_empty(stmt.value.pos, s)?;
         }
-        match ev.env.iter_mut().find(|(n, _)| *n == stmt.name) {
+        match ev.env.iter_mut().find(|(n, _)| n == name) {
             Some(slot) => slot.1 = v,
-            None => ev.env.push((stmt.name.clone(), v)),
+            None => ev.env.push((name.clone(), v)),
         }
     }
     let is_shape = |name: &str| {
@@ -1177,7 +1175,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
                 .statements
                 .iter()
                 .rev()
-                .find(|s| s.name == "result")
+                .find(|s| s.name.as_deref() == Some("result"))
                 .map_or(Pos { line: 1, col: 1 }, |s| s.pos);
             return Err(err(
                 pos,
@@ -1191,7 +1189,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             .statements
             .iter()
             .rev()
-            .map(|s| s.name.clone())
+            .filter_map(|s| s.name.clone())
             .find(|n| is_shape(n))
             .ok_or_else(|| {
                 err(
@@ -1215,6 +1213,8 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         selections,
         result_name,
         warnings: ev.warnings.into_inner(),
+        checks: Vec::new(),
+        density: None,
     })
 }
 

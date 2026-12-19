@@ -6,6 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 
 pub use cad_core::select::Selection;
+
 use cad_kernel::Kernel;
 
 mod eval;
@@ -55,10 +56,12 @@ pub struct Program {
     pub statements: Vec<Stmt>,
 }
 
-/// `name = value`; `pos` is the position of `name`.
+/// `name = value`, or a bare `expect(...)` / `material(...)` statement (`name` is `None`,
+/// `value` is the call). `pos` is the position of `name`, or of the bare statement's first
+/// token.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stmt {
-    pub name: String,
+    pub name: Option<String>,
     pub pos: Pos,
     pub value: Expr,
 }
@@ -132,6 +135,30 @@ pub struct Model<S> {
     /// Steps that evaluated but had no effect (a cut that removes nothing, a union that adds
     /// nothing), in program order.
     pub warnings: Vec<LangError>,
+    /// Results of the `expect` statements, one per checked quantity, in program order.
+    pub checks: Vec<Check>,
+    /// Density of the part in g/cm³, set by `material(...)`.
+    pub density: Option<f64>,
+}
+
+/// One quantity checked by an `expect` statement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Check {
+    /// Position of the `expect` (its name, or the method name in `part.expect(...)`).
+    pub pos: Pos,
+    /// What was measured: `volume`, `area`, `mass`, `bbox x`, `bbox y`, `bbox z`.
+    pub quantity: String,
+    pub measured: f64,
+    pub expected: f64,
+    /// Relative tolerance (0.001 = 0.1 %).
+    pub tol: f64,
+}
+
+impl Check {
+    /// The measured value is within the tolerance of the expected value.
+    pub fn passed(&self) -> bool {
+        todo!()
+    }
 }
 
 impl<S> Model<S> {

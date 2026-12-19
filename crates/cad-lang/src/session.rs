@@ -60,7 +60,7 @@ impl<'k, K: Kernel> Session<'k, K> {
             .statements
             .iter()
             .rev()
-            .find(|s| s.name == model.result_name)
+            .find(|s| s.name.as_deref() == Some(model.result_name.as_str()))
             .map_or(crate::Pos { line: 1, col: 1 }, |s| s.pos);
         let measure_err = |e: KernelError| LangError {
             line: at.line,
@@ -74,7 +74,11 @@ impl<'k, K: Kernel> Session<'k, K> {
         };
         let metrics = self.kernel.metrics(result).map_err(measure_err)?;
         let faces = self.kernel.faces(result).map_err(measure_err)?;
-        let order: Vec<String> = program.statements.iter().map(|s| s.name.clone()).collect();
+        let order: Vec<String> = program
+            .statements
+            .iter()
+            .filter_map(|s| s.name.clone())
+            .collect();
         let snapshot = Snapshot::new(&model.result_name, metrics, &faces, &order);
         let warnings: String = model
             .warnings

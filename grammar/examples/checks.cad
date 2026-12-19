@@ -1,0 +1,7 @@
+# Self-check from a drawing: plate 80 x 50 x 12 with a through hole d10, steel.
+# expect and material are statements without a name.
+plate = box(80, 50, 12)
+result = plate - cylinder(5, 12).move(40, 25, 0)
+material(result, "steel")
+expect(result, volume=47057.5, mass=367.05, bbox=[80, 50, 12])
+result.expect(area=11339.9, tol=0.01)
