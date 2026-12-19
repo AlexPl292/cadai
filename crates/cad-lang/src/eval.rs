@@ -1208,6 +1208,22 @@ impl<K: Kernel> Ev<'_, K> {
             .map(|(n, _)| n.as_str())
     }
 
+    /// A name for the new variable of a hint's example statement: `base` if no variable
+    /// bound so far, the statement being evaluated and no constant use it, else the first
+    /// free one of `base2`, `base3`, ...
+    fn fresh_name(&self, base: &str) -> String {
+        let used = |n: &str| {
+            n == self.stmt || CONSTANTS.contains(&n) || self.env.iter().any(|(v, _)| v == n)
+        };
+        if !used(base) {
+            return base.to_string();
+        }
+        (2..)
+            .map(|i| format!("{base}{i}"))
+            .find(|n| !used(n))
+            .expect("a free name")
+    }
+
     /// "`name`" of the variables that hold `shape`, or "an unnamed shape".
     fn name_of(&self, shape: &Rc<K::Shape>) -> String {
         let names: Vec<String> = self
@@ -1323,10 +1339,11 @@ impl<K: Kernel> Ev<'_, K> {
             ),
             format!(
                 "Round those edges first, in their own statement, with a radius larger than \
-                 the rounds of `{stmt}`: `c = {name}.fillet({pick}, {radius})` (check that the \
-                 selection holds just those edges). Then make `{stmt}` round `c` instead of \
-                 {input}, and add `- c.edges(created_by=c)` to its edge selection. Or leave \
-                 out the rounds that end there. Nothing was changed."
+                 the rounds of `{stmt}`: `{c} = {name}.fillet({pick}, {radius})` (check that the \
+                 selection holds just those edges). Then make `{stmt}` round `{c}` instead of \
+                 {input}, and add `- {c}.edges(created_by={c})` to its edge selection. Or leave \
+                 out the rounds that end there. Nothing was changed.",
+                c = self.fresh_name("c")
             ),
         ))
     }
@@ -2523,12 +2540,13 @@ impl<K: Kernel> Ev<'_, K> {
                             ),
                             format!(
                                 "No {size_name} helps here. Swap the order: apply this \
-                                 `{fname}` first, to the same edges on {input} (e.g. `o = \
+                                 `{fname}` first, to the same edges on {input} (e.g. `{o} = \
                                  (<those edges>).{fname}({s})`, selected with `created_by=` \
-                                 and range keys), then {maker} on `o`, its edges selected \
-                                 there without the edges `o` made (`- \
-                                 o.edges(created_by=o)`).",
-                                s = short(size)
+                                 and range keys), then {maker} on `{o}`, its edges selected \
+                                 there without the edges `{o}` made (`- \
+                                 {o}.edges(created_by={o})`).",
+                                s = short(size),
+                                o = self.fresh_name("o")
                             ),
                         ));
                     }
@@ -2605,13 +2623,14 @@ impl<K: Kernel> Ev<'_, K> {
                             format!(
                                 "Apply `{fname}` to the concave edges first, in one \
                                  statement: keep the concave edges of your selection, \
-                                 `a = (<your selection> & {p}.edges(concave=true)).{fname}({s})`. \
+                                 `{a} = (<your selection> & {p}.edges(concave=true)).{fname}({s})`. \
                                  Then apply `{fname}` to the convex edges in a second \
-                                 statement: make the same selection on `a` and keep its convex \
-                                 edges, `(<the same selection on a> - a.edges(created_by=a) & \
-                                 a.edges(convex=true)).{fname}({s})`.",
+                                 statement: make the same selection on `{a}` and keep its convex \
+                                 edges, `(<the same selection on {a}> - {a}.edges(created_by={a}) & \
+                                 {a}.edges(convex=true)).{fname}({s})`.",
                                 p = self.var_of(&part).unwrap_or("part"),
-                                s = short(size)
+                                s = short(size),
+                                a = self.fresh_name("a")
                             ),
                         ));
                     }
@@ -5045,11 +5064,12 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             String::new()
         };
+        let o = self.fresh_name("o");
         let order = if round.stmt == self.stmt {
             format!(
                 "Split `{}`: apply `{fname}` to those edges on {input}, in a statement of \
-                 their own (e.g. `o = (<those edges>).{fname}({s})`, selected with \
-                 `created_by=` and range keys); then the first `{}` on `o`.",
+                 their own (e.g. `{o} = (<those edges>).{fname}({s})`, selected with \
+                 `created_by=` and range keys); then the first `{}` on `{o}`.",
                 round.stmt,
                 round.fname,
                 s = short(size)
@@ -5057,8 +5077,8 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             format!(
                 "Round those edges before {maker}: apply `{fname}` to them on {input} (e.g. \
-                 `o = (<those edges>).{fname}({s})`, selected with `created_by=` and range \
-                 keys), then {maker} on `o` instead.",
+                 `{o} = (<those edges>).{fname}({s})`, selected with `created_by=` and range \
+                 keys), then {maker} on `{o}` instead.",
                 s = short(size)
             )
         };
@@ -5279,10 +5299,11 @@ impl<K: Kernel> Ev<'_, K> {
             format!(
                 "{way} `{fname}` before that wall exists: build the part without it (e.g. cut \
                  the pocket without the island or boss inside it, `win` without its `- \
-                 circle(...)`), apply `{fname}` to these edges there (`o = \
-                 (<edges>).{fname}({s})`), then add the wall's solid back (`o + \
+                 circle(...)`), apply `{fname}` to these edges there (`{o} = \
+                 (<edges>).{fname}({s})`), then add the wall's solid back (`{o} + \
                  cylinder(...)`); the {feature} then ends inside the added solid.",
-                s = short(size)
+                s = short(size),
+                o = self.fresh_name("o")
             ),
         ))
     }
