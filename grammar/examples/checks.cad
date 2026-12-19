@@ -5,3 +5,6 @@ result = plate - cylinder(5, 12).move(40, 25, 0)
 material(result, "steel")
 expect(result, volume=47057.5, mass=367.05, bbox=[80, 50, 12])
 result.expect(area=11339.9, tol=0.01)
+# Dimension checks: hole centre to the left edge, plate thickness.
+expect(distance(result.face(type="cylinder"), result.face("<X")), 40)
+expect(distance(result.face(">Z"), result.face("<Z")), 12)

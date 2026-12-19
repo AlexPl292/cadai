@@ -236,6 +236,17 @@ pub struct SubShape {
     pub bbox: BBox,
 }
 
+/// The part of a shape that a distance query measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DistPart {
+    /// The whole shape.
+    Whole,
+    /// The face with this index into [`Kernel::faces`].
+    Face(usize),
+    /// The edge with this index into [`Kernel::edges`].
+    Edge(usize),
+}
+
 /// A sketch plane. Local 2D point `[u, v]` is `origin + u·x_dir + v·(normal × x_dir)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Plane {
@@ -729,6 +740,19 @@ pub trait Kernel {
     /// (low by at most ~1e-5 of the edge size). For a planar face this is the farthest point
     /// of the face.
     fn farthest_distance(&self, shape: &Self::Shape, point: [f64; 3]) -> Result<f64, KernelError>;
+
+    /// Minimum distance between the part `a_part` of `a` and the part `b_part` of `b`
+    /// (0 when they touch or overlap).
+    fn min_distance(
+        &self,
+        a: &Self::Shape,
+        a_part: DistPart,
+        b: &Self::Shape,
+        b_part: DistPart,
+    ) -> Result<f64, KernelError>;
+
+    /// A vertex at `point`.
+    fn make_vertex(&self, point: [f64; 3]) -> Result<Self::Shape, KernelError>;
 
     /// Solid swept by the planar face `profile` along the open path that starts at `start`
     /// and follows `path`. The profile keeps its angle to the path (corrected Frenet frame,
@@ -1763,6 +1787,20 @@ impl Kernel for OcctKernel {
         let op = format!("farthest_distance(point {point:?})");
         check_finite(&op, "point", &point)?;
         ffi::bridge::farthest_distance(shape.inner(), point).map_err(|e| occt_err(op, e, ""))
+    }
+
+    fn min_distance(
+        &self,
+        _a: &OcctShape,
+        _a_part: DistPart,
+        _b: &OcctShape,
+        _b_part: DistPart,
+    ) -> Result<f64, KernelError> {
+        todo!("T149 min_distance")
+    }
+
+    fn make_vertex(&self, _point: [f64; 3]) -> Result<OcctShape, KernelError> {
+        todo!("T149 make_vertex")
     }
 
     fn sweep(

@@ -2041,6 +2041,9 @@ impl<K: Kernel> Ev<'_, K> {
         if crate::parser::BARE_STATEMENTS.contains(&lower.as_str()) {
             return Err(checks::not_a_value(name, pos));
         }
+        if lower == "distance" {
+            return self.distance(recv, args, pos);
+        }
         if let Some(&(fname, entity, one)) = SELECTORS.iter().find(|(n, _, _)| *n == lower) {
             return self.select(fname, entity, one, recv, args, pos);
         }

@@ -9,9 +9,9 @@
 use std::path::Path;
 
 use crate::{
-    BooleanOp, BooleanRetry, Concavity, EdgeEnd, EdgeGap, EdgeJoin, EndLedge, EndWall, Kernel,
-    KernelError, Mesh, Metrics, PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SideWidth,
-    SubShape, TangentContact, TangentJunction,
+    BooleanOp, BooleanRetry, Concavity, DistPart, EdgeEnd, EdgeGap, EdgeJoin, EndLedge, EndWall,
+    Kernel, KernelError, Mesh, Metrics, PathSegment, Plane, ProfileOp, Segment, ShellObstacle,
+    SideWidth, SubShape, TangentContact, TangentJunction,
 };
 
 /// The operation that returns a wrong result, and the wrong result.
@@ -397,6 +397,20 @@ impl<K: Kernel> Kernel for Faulty<K> {
 
     fn farthest_distance(&self, shape: &Self::Shape, point: [f64; 3]) -> Result<f64, KernelError> {
         self.inner.farthest_distance(shape, point)
+    }
+
+    fn min_distance(
+        &self,
+        a: &Self::Shape,
+        a_part: DistPart,
+        b: &Self::Shape,
+        b_part: DistPart,
+    ) -> Result<f64, KernelError> {
+        self.inner.min_distance(a, a_part, b, b_part)
+    }
+
+    fn make_vertex(&self, point: [f64; 3]) -> Result<Self::Shape, KernelError> {
+        self.inner.make_vertex(point)
     }
 
     fn sweep(

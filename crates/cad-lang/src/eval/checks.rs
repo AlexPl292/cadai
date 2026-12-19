@@ -146,6 +146,9 @@ impl<K: Kernel> Ev<'_, K> {
         let Some((target, tpos)) = positional.next() else {
             return Err(err(at, "`expect` needs the part to check.", usage));
         };
+        if let Value::Num(_) = target {
+            todo!("T149 number form of expect")
+        }
         let Value::Shape(shape) = target else {
             return Err(err(
                 tpos,
@@ -253,6 +256,19 @@ impl<K: Kernel> Ev<'_, K> {
                 tol,
             }),
         })
+    }
+}
+
+impl<K: Kernel> Ev<'_, K> {
+    /// `distance(a, b)` or `a.distance(b)`: the distance a drawing dimension means between two
+    /// shapes, single faces or edges, or points.
+    pub(super) fn distance(
+        &self,
+        _recv: Option<(Value<K::Shape>, Pos)>,
+        _args: &[Arg],
+        _pos: Pos,
+    ) -> Result<Value<K::Shape>, LangError> {
+        todo!("T149 distance")
     }
 }
 

@@ -1,7 +1,7 @@
 ---
 id: T149
 title: Dimension checks in expect - distance between selected features
-status: ready
+status: in-progress
 priority: 2
 depends: [T135]
 ---
@@ -24,7 +24,41 @@ one dimension between two features. Add that, so one eval checks the drawing's k
   pass and fail report lines, positions, errors.
 
 ## Research
-(empty)
+Existing: `expect` (T135) in `crates/cad-lang/src/eval/checks.rs` takes a shape only; a
+`Check` has `quantity`, `measured`, `expected`, relative `tol`. Selections hold face/edge
+indices plus a `SubShape` per item (kind, centre, normal, axis, origin). Empty selections are
+already an error of the selector (`no faces match`), before any `distance`.
+
+Chosen approach:
+- Kernel: `min_distance(a, a_part, b, b_part)` with `DistPart::{Whole, Face(i), Edge(i)}`
+  (`BRepExtrema_DistShapeShape`, face/edge by the same index maps as `faces()`/`edges()`),
+  and `make_vertex(point)` for points. No vertex selection exists in the language: a vertex is
+  a point `[x, y, z]`.
+- Language: `distance(a, b)` (also `a.distance(b)`) returns a number. Each argument is a shape,
+  a selection of exactly one face or edge, or a point `[x, y, z]`. Rules (a drawing dimension):
+  1. two planar faces with parallel normals → their plane distance;
+  2. a hole/boss (cylinder face or circle edge) measures from its axis when the other argument
+     is parallel to that axis: another non-coaxial parallel axis (hole spacing) or a planar face
+     whose normal is perpendicular to the axis (centre to edge);
+  3. anything else → minimum distance (coaxial cylinders: the radial gap = wall).
+  Rules 1–2 use the `SubShape` data (analytic, no kernel call).
+- `expect(value, expected, tol=0.001)`: first positional a number → number form. Same `Check`
+  and the same report lines; quantity `distance` when the value is a `distance(...)` call,
+  else `value`. Shape keywords (`volume=` ...) on a number are an error.
+- Errors: a selection with several items (ambiguous: count + `face(...)`/filter hint), a wrong
+  argument type, a missing argument, a non-number or missing expected value.
+
+Rejected:
+- Minimum distance only: a hole spacing of 30 with r 4 holes reads 22; the agent must subtract
+  radii, the drawing gives centre distances.
+- Minimum over all items of a multi-item selection: hides a wrong selection; criteria ask for
+  an ambiguity error.
+- A vertex selector: new selector surface for one use; a point covers it.
+- Absolute `tol` for the number form: the shape form is relative; one rule for both.
+
+Edge cases: point-point; touching faces (0; expected 0 uses the 1e-9 floor); perpendicular
+planar faces (not parallel → minimum distance); coaxial cylinders; `distance` of a profile or
+plane (type error).
 
 ## Result
 (empty)
