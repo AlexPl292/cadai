@@ -1306,4 +1306,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor, confirmed: a fillet face counted as a hole axis (2 instead of 0 to its tangent face). Review check 81a85d9 red first; fix: an axis only when the centre of mass lies on it (full turn).
 - Gate green twice (before the review and after the fix), 25/25 evals; GBNF pytest 24/24.
 - Slip: one empty `cat >> /dev/null` heredoc in a Bash call; no file edited.
-- No workflow change: no waste from the workflow itself.
+- Workflow change: the skill (phase 3) now says a test program must output a shape; the missing rule cost the test-fix commit.
