@@ -26,6 +26,7 @@ Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it nam
 - Sketch on the face you cut into: `plane=part.face(">Z")`.
 - A cut that splits the part in two is an error too. Make it shallower or move it.
 - `a - b` that removes nothing evaluates, with a `warning:` line naming the tool and its bbox; so does `a + b` when `b` lies inside `a` ("adds nothing").
+- A boolean that fails or gives a wrong solid is retried (fuzzy, glue, split seams); a `warning:` line names the retry. A fuzzy retry treats faces closer than its value as touching: make such faces coincide exactly.
 
 ## The kernel returns a wrong solid
 

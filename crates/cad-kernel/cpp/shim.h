@@ -47,6 +47,11 @@ std::unique_ptr<Shape> mirror(const Shape &s, double ox, double oy, double oz,
 // op: 0 = union, 1 = difference, 2 = intersection.
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op);
+// boolean_op run with a fuzzy value (0: off), in glue mode (BOPAlgo_GlueShift),
+// or with every closed face of both operands split along its seam first.
+std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
+                                     std::uint8_t op, double fuzzy, bool glue,
+                                     bool split_seams);
 
 std::size_t solid_count(const Shape &s);
 RawMetrics metrics(const Shape &s);

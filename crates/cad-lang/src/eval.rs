@@ -6,8 +6,9 @@ use std::rc::Rc;
 use cad_core::observe::num;
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
-    deadline, Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError,
-    PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SubShape, TangentContact,
+    deadline, BooleanOp, BooleanRetry, Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall,
+    Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SubShape,
+    TangentContact,
 };
 
 use crate::hull::{self, Disk, Hull, HullError};
@@ -240,6 +241,15 @@ const UNION_HINT: &str = "Move one operand so that the two share a face (overlap
 /// Relative tolerance of the volume checks on boolean results; above the ~1e-4 error of
 /// OCCT's volume integration on spline faces.
 const VOLUME_TOL: f64 = 1e-3;
+
+/// Fuzzy values of the boolean retry ladder, relative to the model size (the diagonal of
+/// the operands' common bbox), smallest first.
+const FUZZY_STEPS: [(f64, &str); 4] = [
+    (1e-7, "1e-7"),
+    (1e-6, "1e-6"),
+    (1e-5, "1e-5"),
+    (1e-4, "1e-4"),
+];
 
 /// Relative volume change below which a step had no effect.
 const NO_EFFECT: f64 = 1e-9;
@@ -1618,17 +1628,12 @@ impl<K: Kernel> Ev<'_, K> {
                 self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
             }
             (BinOp::Sub | BinOp::And, Value::Shape(x), Value::Shape(y)) => {
-                let (name, r, hint) = match op {
-                    BinOp::Sub => ("difference", self.k.difference(x, y), CUT_HINT),
-                    _ => ("intersection", self.k.intersection(x, y), INTERSECT_HINT),
+                let name = if op == BinOp::Sub {
+                    "difference"
+                } else {
+                    "intersection"
                 };
-                let what = format!("`{sym}` ({name})");
-                let r = r.map_err(|e| kernel_err(pos, &what, e))?;
-                if op == BinOp::Sub {
-                    return self.difference_result(pos, &what, x, y, r);
-                }
-                self.check_intersection(pos, &what, x, y, &r)?;
-                self.not_split(pos, &what, x, r, hint)
+                self.cut_or_common(pos, &format!("`{sym}` ({name})"), op == BinOp::Sub, x, y)
             }
             (BinOp::Mul | BinOp::Div, Value::Shape(_), _)
             | (BinOp::Mul | BinOp::Div, _, Value::Shape(_)) => Err(err(
@@ -2429,17 +2434,7 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Difference | Op::Intersection => {
                 let (x, y) = (a.shape(0)?, a.shape(1)?);
                 let what = format!("`{fname}`");
-                let (r, hint) = if op == Op::Difference {
-                    (k.difference(&x, &y), CUT_HINT)
-                } else {
-                    (k.intersection(&x, &y), INTERSECT_HINT)
-                };
-                let r = r.map_err(|e| kernel_err(a.call, &what, e))?;
-                if op == Op::Difference {
-                    return self.difference_result(a.call, &what, &x, &y, r);
-                }
-                self.check_intersection(a.call, &what, &x, &y, &r)?;
-                self.not_split(a.call, &what, &x, r, hint)
+                self.cut_or_common(a.call, &what, op == Op::Difference, &x, &y)
             }
             Op::Fillet | Op::Chamfer => {
                 let part = a.shape(0)?;
@@ -4060,11 +4055,11 @@ impl<K: Kernel> Ev<'_, K> {
         let mut acc = Rc::clone(shape);
         for i in 1..count {
             let copy = place(shape, i).map_err(|e| kernel_err(a.call, &what, e))?;
-            let joined = self
-                .k
-                .union(&acc, &copy)
-                .map_err(|e| kernel_err(a.call, &what, e))?;
-            self.check_union(a.call, &what, &acc, &copy, &joined, false)?;
+            let joined =
+                self.boolean_ladder(a.call, &what, BooleanOp::Union, &acc, &copy, |j| {
+                    self.check_union(a.call, &what, &acc, &copy, &j, false)?;
+                    Ok(j)
+                })?;
             acc = Rc::new(joined);
         }
         Ok(Value::Shape(acc))
@@ -4096,11 +4091,11 @@ impl<K: Kernel> Ev<'_, K> {
                 None => Rc::clone(s),
                 Some(prev) => {
                     let what = format!("`{fname}`");
-                    let joined = self
-                        .k
-                        .union(&prev, s)
-                        .map_err(|e| kernel_err(*pos, &what, e))?;
-                    self.check_union(*pos, &what, &prev, s, &joined, false)?;
+                    let joined =
+                        self.boolean_ladder(*pos, &what, BooleanOp::Union, &prev, s, |j| {
+                            self.check_union(*pos, &what, &prev, s, &j, false)?;
+                            Ok(j)
+                        })?;
                     Rc::new(joined)
                 }
             });
@@ -4127,8 +4122,23 @@ impl<K: Kernel> Ev<'_, K> {
         b: &K::Shape,
         hint: &str,
     ) -> Result<Value<K::Shape>, LangError> {
+        let fused = self.boolean_ladder(pos, what, BooleanOp::Union, a, b, |fused| {
+            self.connected_union(pos, what, a, b, fused, hint)
+        })?;
+        Ok(Value::Shape(Rc::new(fused)))
+    }
+
+    /// `fused` = `a ∪ b` if it passes the checks of [`Self::fuse_connected`].
+    fn connected_union(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        fused: K::Shape,
+        hint: &str,
+    ) -> Result<K::Shape, LangError> {
         let k = self.k;
-        let fused = k.union(a, b).map_err(|e| kernel_err(pos, what, e))?;
         let solids = |s: &K::Shape| {
             k.metrics(s)
                 .map(|m| m.solids)
@@ -4165,7 +4175,118 @@ impl<K: Kernel> Ev<'_, K> {
                 hint,
             ));
         }
-        Ok(Value::Shape(Rc::new(fused)))
+        Ok(fused)
+    }
+
+    /// `op` of `a` and `b`, passed to `accept`, which checks the result. If the plain run
+    /// fails or `accept` rejects its result, the retries run in order: fuzzy values of
+    /// [`FUZZY_STEPS`] times the model size, glue mode, split seams. The first retry that
+    /// `accept` takes wins, with a warning that names it; if none does, the error of the
+    /// plain run is returned. Warnings of rejected runs are dropped.
+    fn boolean_ladder<T>(
+        &self,
+        pos: Pos,
+        what: &str,
+        op: BooleanOp,
+        a: &K::Shape,
+        b: &K::Shape,
+        accept: impl Fn(K::Shape) -> Result<T, LangError>,
+    ) -> Result<T, LangError> {
+        let k = self.k;
+        let mark = self.warnings.borrow().len();
+        let plain = match op {
+            BooleanOp::Union => k.union(a, b),
+            BooleanOp::Difference => k.difference(a, b),
+            BooleanOp::Intersection => k.intersection(a, b),
+        };
+        let first = match plain {
+            Ok(r) => match accept(r) {
+                Ok(v) => return Ok(v),
+                Err(e) => e,
+            },
+            // A spent time window stops every retry at once.
+            Err(e) if e.is_deadline() => return Err(kernel_err(pos, what, e)),
+            Err(e) => kernel_err(pos, what, e),
+        };
+        self.warnings.borrow_mut().truncate(mark);
+        let size = self.model_size(a, b);
+        let fuzzy = FUZZY_STEPS
+            .iter()
+            .filter(|_| size > 0.0)
+            .map(|&(rel, label)| {
+                let d = rel * size;
+                (
+                    BooleanRetry::Fuzzy(d),
+                    format!(
+                        "fuzzy value {} ({label} of the model size {})",
+                        num(d),
+                        num(size)
+                    ),
+                    format!(
+                        "Faces closer than {} were treated as touching, so the result may \
+                         differ from the exact shapes by up to that distance. If the operands \
+                         must touch exactly, give the faces the same coordinates; if they must \
+                         not touch, move them apart.",
+                        num(d)
+                    ),
+                )
+            });
+        let exact = "The result is exact; no change is needed. If the operands were not meant \
+                     to share faces, check their positions.";
+        let others = [
+            (
+                BooleanRetry::Glue,
+                "glue mode (for operands that share faces)".to_string(),
+                exact.to_string(),
+            ),
+            (
+                BooleanRetry::SplitSeams,
+                "the seams of closed faces split first".to_string(),
+                exact.to_string(),
+            ),
+        ];
+        for (retry, label, hint) in fuzzy.chain(others) {
+            let r = match k.boolean_retry(op, a, b, retry) {
+                Ok(r) => r,
+                Err(e) if e.is_deadline() => break,
+                Err(_) => continue,
+            };
+            match accept(r) {
+                Ok(v) => {
+                    self.warnings.borrow_mut().push(err(
+                        pos,
+                        format!(
+                            "{what} in `{}` needed a retry: the plain boolean failed or gave a \
+                             wrong result; the run with {label} passed the checks.",
+                            self.stmt
+                        ),
+                        hint,
+                    ));
+                    return Ok(v);
+                }
+                Err(_) => self.warnings.borrow_mut().truncate(mark),
+            }
+        }
+        Err(first)
+    }
+
+    /// Diagonal of the common bounding box of `a` and `b`; 0 if it cannot be measured.
+    fn model_size(&self, a: &K::Shape, b: &K::Shape) -> f64 {
+        let (Ok(ma), Ok(mb)) = (self.k.metrics(a), self.k.metrics(b)) else {
+            return 0.0;
+        };
+        let d2: f64 = (0..3)
+            .map(|i| {
+                let lo = ma.bbox.min[i].min(mb.bbox.min[i]);
+                let hi = ma.bbox.max[i].max(mb.bbox.max[i]);
+                (hi - lo).powi(2)
+            })
+            .sum();
+        if d2.is_finite() {
+            d2.sqrt()
+        } else {
+            0.0
+        }
     }
 
     /// `part − tool`; an error if that removes nothing (`hint`) or splits the part
@@ -4179,24 +4300,22 @@ impl<K: Kernel> Ev<'_, K> {
         hint: &str,
         split_hint: &str,
     ) -> Result<Value<K::Shape>, LangError> {
-        let k = self.k;
         let what = format!("`{}`", a.b.names[0]);
-        let cut = k
-            .difference(part, tool)
-            .map_err(|e| kernel_err(a.call, &what, e))?;
-        if self.check_cut(a.call, &what, part, tool, &cut)? {
-            return Err(err(
-                a.call,
-                format!(
-                    "{what} in `{}` removes nothing from {}: {tool_desc} does not overlap the \
-                     part.",
-                    self.stmt,
-                    self.name_of(part)
-                ),
-                hint,
-            ));
-        }
-        self.not_split(a.call, &what, part, cut, split_hint)
+        self.boolean_ladder(a.call, &what, BooleanOp::Difference, part, tool, |cut| {
+            if self.check_cut(a.call, &what, part, tool, &cut)? {
+                return Err(err(
+                    a.call,
+                    format!(
+                        "{what} in `{}` removes nothing from {}: {tool_desc} does not overlap \
+                         the part.",
+                        self.stmt,
+                        self.name_of(part)
+                    ),
+                    hint,
+                ));
+            }
+            self.not_split(a.call, &what, part, cut, split_hint)
+        })
     }
 
     /// `result` of a cut on `part`; an error if it has more solids than `part`, i.e. the cut
@@ -4466,6 +4585,27 @@ impl<K: Kernel> Ev<'_, K> {
             ),
             BOOLEAN_FAULT_HINT,
         ))
+    }
+
+    /// `a − b` (`cut`) or `a ∩ b`, written as an operator or a call (`what`), run through
+    /// the retry ladder and checked.
+    fn cut_or_common(
+        &self,
+        pos: Pos,
+        what: &str,
+        cut: bool,
+        a: &Rc<K::Shape>,
+        b: &Rc<K::Shape>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        if cut {
+            return self.boolean_ladder(pos, what, BooleanOp::Difference, a, b, |r| {
+                self.difference_result(pos, what, a, b, r)
+            });
+        }
+        self.boolean_ladder(pos, what, BooleanOp::Intersection, a, b, |r| {
+            self.check_intersection(pos, what, a, b, &r)?;
+            self.not_split(pos, what, a, r, INTERSECT_HINT)
+        })
     }
 
     /// `r` of a cut `a − b` written as `-` or `difference`: checked, and a warning if it

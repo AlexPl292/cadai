@@ -694,22 +694,45 @@ TopTools_MapOfShape curved_face_edges(BRepAlgoAPI_BooleanOperation &algo,
 
 namespace {
 
+// How a boolean runs: the plain run has fuzzy 0, no glue, no forced seam split.
+struct BooleanOptions {
+  // Faces, edges and vertices closer than this count as coincident (0: off).
+  double fuzzy = 0.0;
+  // BOPAlgo_GlueShift: for operands that share faces.
+  bool glue = false;
+  // Every closed face of both operands is split along its seam first.
+  bool split_seams = false;
+};
+
 std::unique_ptr<BRepAlgoAPI_BooleanOperation>
-run_boolean(const TopoDS_Shape &a, const TopoDS_Shape &b, std::uint8_t op) {
+run_boolean(const TopoDS_Shape &a, const TopoDS_Shape &b, std::uint8_t op,
+            const BooleanOptions &options = BooleanOptions()) {
   std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo;
   switch (op) {
   case 0:
-    algo = std::make_unique<BRepAlgoAPI_Fuse>(a, b);
+    algo = std::make_unique<BRepAlgoAPI_Fuse>();
     break;
   case 1:
-    algo = std::make_unique<BRepAlgoAPI_Cut>(a, b);
+    algo = std::make_unique<BRepAlgoAPI_Cut>();
     break;
   case 2:
-    algo = std::make_unique<BRepAlgoAPI_Common>(a, b);
+    algo = std::make_unique<BRepAlgoAPI_Common>();
     break;
   default:
     throw std::runtime_error("unknown boolean op code");
   }
+  TopTools_ListOfShape arguments, tools;
+  arguments.Append(a);
+  tools.Append(b);
+  algo->SetArguments(arguments);
+  algo->SetTools(tools);
+  if (options.fuzzy > 0.0) {
+    algo->SetFuzzyValue(options.fuzzy);
+  }
+  if (options.glue) {
+    algo->SetGlue(BOPAlgo_GlueShift);
+  }
+  algo->Build();
   if (algo->HasErrors() || !algo->IsDone()) {
     std::ostringstream out;
     algo->DumpErrors(out);
@@ -752,22 +775,30 @@ namespace {
 double precise_volume_default(const TopoDS_Shape &shape);
 
 std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
-                                      std::uint8_t op) {
+                                      std::uint8_t op,
+                                      const BooleanOptions &options = {}) {
   {
-    std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo =
-        run_boolean(a_in.shape, b_in.shape, op);
     // General Fuse gives an invalid result when a seam lies on a face that
     // coincides with a face of the other operand (a boss on an outline that
-    // follows the boss circle). Without seams the same boolean is valid.
+    // follows the boss circle). Without seams the same boolean is valid. With
+    // `split_seams` the operands are split before the first run.
     Shape a_split, b_split;
     const Shape *a = &a_in;
     const Shape *b = &b_in;
-    if (!BRepCheck_Analyzer(algo->Shape()).IsValid()) {
+    auto split = [&] {
       a_split = split_closed_faces(a_in);
       b_split = split_closed_faces(b_in);
       a = &a_split;
       b = &b_split;
-      algo = run_boolean(a->shape, b->shape, op);
+    };
+    if (options.split_seams) {
+      split();
+    }
+    std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo =
+        run_boolean(a->shape, b->shape, op, options);
+    if (!options.split_seams && !BRepCheck_Analyzer(algo->Shape()).IsValid()) {
+      split();
+      algo = run_boolean(a->shape, b->shape, op, options);
     }
     // Merge faces and edges that lie on the same surface/curve, as build123d
     // does after every boolean (BRepAlgoAPI_BuilderAlgo::SimplifyResult).
@@ -878,6 +909,17 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op) {
   return guarded_op(boolean_name(op), [&] { return boolean_shapes(a, b, op); });
+}
+
+std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
+                                     std::uint8_t op, double fuzzy, bool glue,
+                                     bool split_seams) {
+  BooleanOptions options;
+  options.fuzzy = fuzzy;
+  options.glue = glue;
+  options.split_seams = split_seams;
+  return guarded_op(boolean_name(op),
+                    [&] { return boolean_shapes(a, b, op, options); });
 }
 
 std::size_t solid_count(const Shape &s) {

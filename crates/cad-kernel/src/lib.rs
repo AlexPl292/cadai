@@ -935,14 +935,38 @@ impl OcctKernel {
     /// Runs a boolean op; an invalid result or a result without a solid is an error.
     fn boolean(
         &self,
-        name: &str,
-        code: u8,
+        kind: BooleanOp,
         a: &OcctShape,
         b: &OcctShape,
-        empty_hint: &str,
+        retry: Option<BooleanRetry>,
     ) -> Result<OcctShape, KernelError> {
+        let (name, code, empty_hint) = match kind {
+            BooleanOp::Union => ("union", BOOL_UNION, "both operands are empty."),
+            BooleanOp::Difference => (
+                "difference",
+                BOOL_DIFFERENCE,
+                "the tool removes all of the first shape. Check the sizes and positions.",
+            ),
+            BooleanOp::Intersection => (
+                "intersection",
+                BOOL_INTERSECTION,
+                "the shapes do not overlap. Compare their bounding boxes (metrics).",
+            ),
+        };
         let op = name.to_string();
-        let shape = match ffi::bridge::boolean_op(a.inner(), b.inner(), code) {
+        let built = match retry {
+            None => ffi::bridge::boolean_op(a.inner(), b.inner(), code),
+            Some(BooleanRetry::Fuzzy(d)) => {
+                ffi::bridge::boolean_retry(a.inner(), b.inner(), code, d, false, false)
+            }
+            Some(BooleanRetry::Glue) => {
+                ffi::bridge::boolean_retry(a.inner(), b.inner(), code, 0.0, true, false)
+            }
+            Some(BooleanRetry::SplitSeams) => {
+                ffi::bridge::boolean_retry(a.inner(), b.inner(), code, 0.0, false, true)
+            }
+        };
+        let shape = match built {
             Ok(ptr) => self.checked_or(op.clone(), ptr, INVALID_BOOLEAN)?,
             Err(e) => {
                 return Err(occt_err(
@@ -1134,37 +1158,25 @@ impl Kernel for OcctKernel {
     }
 
     fn union(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
-        self.boolean("union", BOOL_UNION, a, b, "both operands are empty.")
+        self.boolean(BooleanOp::Union, a, b, None)
     }
 
     fn difference(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
-        self.boolean(
-            "difference",
-            BOOL_DIFFERENCE,
-            a,
-            b,
-            "the tool removes all of the first shape. Check the sizes and positions.",
-        )
+        self.boolean(BooleanOp::Difference, a, b, None)
     }
 
     fn intersection(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
-        self.boolean(
-            "intersection",
-            BOOL_INTERSECTION,
-            a,
-            b,
-            "the shapes do not overlap. Compare their bounding boxes (metrics).",
-        )
+        self.boolean(BooleanOp::Intersection, a, b, None)
     }
 
     fn boolean_retry(
         &self,
-        _op: BooleanOp,
-        _a: &OcctShape,
-        _b: &OcctShape,
-        _retry: BooleanRetry,
+        op: BooleanOp,
+        a: &OcctShape,
+        b: &OcctShape,
+        retry: BooleanRetry,
     ) -> Result<OcctShape, KernelError> {
-        todo!("T139")
+        self.boolean(op, a, b, Some(retry))
     }
 
     fn metrics(&self, shape: &OcctShape) -> Result<Metrics, KernelError> {

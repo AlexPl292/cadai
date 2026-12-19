@@ -116,6 +116,17 @@ pub(crate) mod bridge {
         /// `op`: 0 = union, 1 = difference, 2 = intersection.
         fn boolean_op(a: &Shape, b: &Shape, op: u8) -> Result<UniquePtr<Shape>>;
 
+        /// `boolean_op` with a fuzzy value (0: off), in glue mode, or with every closed
+        /// face of both operands split along its seam first.
+        fn boolean_retry(
+            a: &Shape,
+            b: &Shape,
+            op: u8,
+            fuzzy: f64,
+            glue: bool,
+            split_seams: bool,
+        ) -> Result<UniquePtr<Shape>>;
+
         fn solid_count(s: &Shape) -> Result<usize>;
         fn metrics(s: &Shape) -> Result<RawMetrics>;
         fn volume(s: &Shape) -> Result<f64>;
