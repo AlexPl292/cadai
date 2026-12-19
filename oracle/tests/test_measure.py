@@ -152,6 +152,62 @@ def test_blend_rib_area_finishes_and_is_precise():
     assert m["area"] == pytest.approx(6543.449177011235, rel=1e-6)
 
 
+def _noisy_faces(tmp_path):
+    # T121 fixture: the 10 slowest faces (8 offset, 1 B-spline, 1 offset of a B-spline
+    # row) of the T113 R5 cover shell, from cadai's STEP export:
+    #   cad export r5.cad r5.step   (r5.cad = `cover(5)` of crates/cad-lang/tests/slow_shell.rs)
+    #   build123d: export_step(Compound([import_step("r5.step").faces()[i] for i in
+    #     (13, 30, 39, 43, 44, 45, 50, 51, 52, 54)]), "noisy.step"); gzip -9
+    import gzip
+
+    from build123d import import_step
+
+    step = tmp_path / "noisy.step"
+    step.write_bytes(gzip.decompress((FIXTURES / "cover_r5_noisy_faces.step.gz").read_bytes()))
+    return import_step(step)
+
+
+def test_offset_faces_area_in_time(tmp_path):
+    # T121: the area of faces whose integrands are only noise on some edges finishes in
+    # 10 s (task criterion).
+    import time
+
+    sys.path.insert(0, str(ORACLE))
+    from measure import precise_area
+
+    shape = _noisy_faces(tmp_path)
+    start = time.monotonic()
+    precise_area(shape)
+    took = time.monotonic() - start
+    assert took <= 10.0, f"precise_area took {took:.1f} s on the noisy faces"
+
+
+def test_offset_faces_area_converges(tmp_path, monkeypatch):
+    # T121: no expected value. The area at the default work budget equals the area at a
+    # 10× budget within 1e-10 relative (task criterion); a face that spends its budget on
+    # noise leaves its real edges at a coarse estimate.
+    sys.path.insert(0, str(ORACLE))
+    import measure
+
+    shape = _noisy_faces(tmp_path)
+    default = measure.precise_area(shape)
+    monkeypatch.setattr(measure, "_FACE_BUDGET", 10 * measure._FACE_BUDGET)
+    assert measure.precise_area(shape) == pytest.approx(default, rel=1e-10, abs=0)
+
+
+def test_offset_faces_area_matches_occt_gauss_kronrod(tmp_path):
+    # T121 cross-check that no real edge is skipped. Expected: OCP
+    # BRepGProp.SurfaceProperties_s(shape, props, 1e-9, True) on the fixture,
+    # 844.1446052988001; its own convergence: eps 1e-8 gives 844.1445622090581 (5.1e-8).
+    # Tolerance 1e-6 relative.
+    sys.path.insert(0, str(ORACLE))
+    from measure import precise_area
+
+    assert precise_area(_noisy_faces(tmp_path)) == pytest.approx(
+        844.1446052988001, rel=1e-6
+    )
+
+
 def test_script_exception_is_reported():
     proc = run(FIXTURES / "raises.py")
     assert proc.returncode != 0

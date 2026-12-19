@@ -1,7 +1,7 @@
 ---
 id: T121
 title: Oracle area does not spend its budget on noise-only edges
-status: ready
+status: in-progress
 priority: 5
 depends: []
 ---
