@@ -1,7 +1,7 @@
 ---
 id: T127
 title: A closed rim fillet that fails at a shallow kink names the kink and the way out
-status: ready
+status: in-progress
 priority: 2
 depends: []
 ---
