@@ -1123,3 +1123,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings. Gate green, 25/25 evals; grammar check 23/23.
 - Slip: one Bash command held a `sed -i` (denied); redone without it, no file touched by sed.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 Plan T125-T126
+- No task ready (4 blocked: T044-T047, none reopens). No new bench results since the T123 plan; the 2002 P1 failure in `modelmania-2026-12-19-0342` is triaged (agent mistake).
+- Dry run of ModelMania 2018 Phase 2 (never modelled) in `/tmp/mm2018p2` (not committed): slot centre 32, U pockets on the outer arm faces with 5 walls, R2 everywhere. Pocket reading approximate (I placed the pocket top near the hub myself), so no volume is compared.
+- Fillet chain: the T124 concave-first hint → tangent contact → hint "arm edges first" → tangent contact again (now "hub edges before the arm edges"). The Phase 1 order (arm edges without cut/hub/pocket tags, then concave, then convex) got further. The hints ping-pong; I did not make a task for that yet: re-check after T125, since one of the failures is T125's defect.
+- Defect → T125 (prio 1): the pocket rims fail together, and each works alone. Generic reproducer: a mirror-symmetric arch with side pockets. The rim on the side where the profile arc ends fails, the other side works, and reversing the arc swaps the sides. Oracle OCP 8.0.1 returns that rim with an edge tolerance of 5.11 (other side 1e-4), so it is a parametrisation fault that the T122 repair does not catch. Expected volumes from the good side + mirror symmetry.
+- Hint defect → T126 (prio 3): the tangent-contact hint always names its example `o`; with an earlier fillet named `o` it says "then `o` on `o` instead".
+- Slips (mine): a pocket ceiling 0.1 from the arc and a pocket through the hub (my geometry, not engine); one Edit before Read.
