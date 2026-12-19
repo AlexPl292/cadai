@@ -1,5 +1,6 @@
 //! Geometry kernel: the `Kernel` trait and its OCCT implementation.
 
+use std::cell::OnceCell;
 use std::fmt;
 use std::path::Path;
 
@@ -693,10 +694,25 @@ pub struct Mesh {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OcctKernel;
 
-/// A shape owned by the OCCT kernel. Never null.
-pub struct OcctShape(cxx::UniquePtr<ffi::bridge::Shape>);
+/// A shape owned by the OCCT kernel. Never null. The shape never changes after it is
+/// built, so its measured properties are computed once and kept: a statement may ask
+/// for them several times (result check, split check, summary), and on spline-heavy
+/// parts one volume integration takes seconds.
+pub struct OcctShape {
+    ptr: cxx::UniquePtr<ffi::bridge::Shape>,
+    metrics: OnceCell<Metrics>,
+    volume: OnceCell<f64>,
+}
 
 impl OcctShape {
+    fn new(ptr: cxx::UniquePtr<ffi::bridge::Shape>) -> Self {
+        Self {
+            ptr,
+            metrics: OnceCell::new(),
+            volume: OnceCell::new(),
+        }
+    }
+
     /// Surface area as in `metrics`, with `budget` Gauss-Kronrod rules per face instead of
     /// the default. Test hook for the path where the work budget runs out.
     #[doc(hidden)]
@@ -706,7 +722,7 @@ impl OcctShape {
     }
 
     fn inner(&self) -> &ffi::bridge::Shape {
-        self.0
+        self.ptr
             .as_ref()
             .expect("OcctShape is constructed only from a non-null pointer")
     }
@@ -744,7 +760,7 @@ impl OcctKernel {
                 message: "OCCT returned no shape".into(),
             });
         }
-        let shape = OcctShape(ptr);
+        let shape = OcctShape::new(ptr);
         let valid = self.is_valid(&shape).map_err(|e| KernelError {
             op: op.clone(),
             message: format!("validity check of the result failed: {}", e.message),
@@ -996,9 +1012,12 @@ impl Kernel for OcctKernel {
     }
 
     fn metrics(&self, shape: &OcctShape) -> Result<Metrics, KernelError> {
+        if let Some(m) = shape.metrics.get() {
+            return Ok(*m);
+        }
         let m =
             ffi::bridge::metrics(shape.inner()).map_err(|e| occt_err("metrics".into(), e, ""))?;
-        Ok(Metrics {
+        let m = Metrics {
             valid: m.valid,
             volume: m.volume,
             area: m.area,
@@ -1019,11 +1038,19 @@ impl Kernel for OcctKernel {
                 spline: m.spline,
                 other: m.other,
             },
-        })
+        };
+        let _ = shape.metrics.set(m);
+        let _ = shape.volume.set(m.volume);
+        Ok(m)
     }
 
     fn volume(&self, shape: &OcctShape) -> Result<f64, KernelError> {
-        ffi::bridge::volume(shape.inner()).map_err(|e| occt_err("volume".into(), e, ""))
+        if let Some(v) = shape.volume.get() {
+            return Ok(*v);
+        }
+        let v = ffi::bridge::volume(shape.inner()).map_err(|e| occt_err("volume".into(), e, ""))?;
+        let _ = shape.volume.set(v);
+        Ok(v)
     }
 
     fn is_valid(&self, shape: &OcctShape) -> Result<bool, KernelError> {
@@ -1033,7 +1060,7 @@ impl Kernel for OcctKernel {
     fn tagged(&self, shape: &OcctShape, tag: &str) -> Result<OcctShape, KernelError> {
         let op = format!("tagged({tag:?})");
         match ffi::bridge::tagged(shape.inner(), tag) {
-            Ok(ptr) if !ptr.is_null() => Ok(OcctShape(ptr)),
+            Ok(ptr) if !ptr.is_null() => Ok(OcctShape::new(ptr)),
             Ok(_) => Err(KernelError {
                 op,
                 message: "OCCT returned no shape".into(),
@@ -2110,7 +2137,7 @@ impl OcctKernel {
             Ok(ptr) => {
                 let valid = !ptr.is_null() && ffi::bridge::is_valid(&ptr).unwrap_or(false);
                 if valid {
-                    Ok(OcctShape(ptr))
+                    Ok(OcctShape::new(ptr))
                 } else {
                     Err(fail(format!(
                         "the result fails BRepCheck_Analyzer (invalid topology or geometry). \

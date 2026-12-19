@@ -97,7 +97,9 @@
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <BndLib_Add2dCurve.hxx>
 #include <Bnd_Box.hxx>
+#include <Bnd_Box2d.hxx>
 #include <GProp_GProps.hxx>
 #include <OSD.hxx>
 #include <Standard_ErrorHandler.hxx>
@@ -692,16 +694,6 @@ std::size_t solid_count(const Shape &s) {
 
 namespace {
 
-// Volume by adaptive Gauss-Kronrod integration to a relative error of 1e-9. The
-// default fixed-order integration is exact for analytic faces but off by ~1e-4
-// on faces bounded by B-splines.
-double precise_volume(const TopoDS_Shape &shape) {
-  GProp_GProps props;
-  BRepGProp::VolumePropertiesGK(shape, props, 1e-9, Standard_False,
-                                Standard_True);
-  return props.Mass();
-}
-
 // Gauss-Kronrod 7-15 nodes and weights (the same rule as oracle/measure.py).
 constexpr double kXgk[7] = {
     0.991455371120812639206854697526329, 0.949107912342758524526189684047851,
@@ -761,22 +753,29 @@ Gk15 charged_gk15(const Fn &f, double a, double b, long &budget) {
 }
 
 // `budget`: the rules the face may still use; shared by all its integrals.
+// `floor`: the absolute error allowed per unit of the parameter. A piece
+// stops at the relative target or at its share of the floor, whichever is
+// larger: an integrand that is only noise (an edge along which v does not
+// change) has no relative accuracy to reach.
 double adaptive(const Fn &f, double a, double b, const Gk15 &est, double rel,
-                int depth, long &budget) {
-  if (std::abs(est.kronrod - est.gauss) <= rel * est.abs_kronrod ||
-      depth >= kMaxDepth || budget <= 0) {
+                double floor, int depth, long &budget) {
+  const double target =
+      std::max(rel * est.abs_kronrod, floor * std::abs(b - a));
+  if (std::abs(est.kronrod - est.gauss) <= target || depth >= kMaxDepth ||
+      budget <= 0) {
     return est.kronrod;
   }
   const double m = 0.5 * (a + b);
   const Gk15 left = charged_gk15(f, a, m, budget);
   const Gk15 right = charged_gk15(f, m, b, budget);
-  return adaptive(f, a, m, left, rel, depth + 1, budget) +
-         adaptive(f, m, b, right, rel, depth + 1, budget);
+  return adaptive(f, a, m, left, rel, floor, depth + 1, budget) +
+         adaptive(f, m, b, right, rel, floor, depth + 1, budget);
 }
 
 // ∫f from a to b, split at the `breaks` inside the range, each piece adaptive.
 double integrate(const Fn &f, double a, double b,
-                 const std::vector<double> &breaks, double rel, long &budget) {
+                 const std::vector<double> &breaks, double rel, long &budget,
+                 double floor = 0.0) {
   const double lo = std::min(a, b), hi = std::max(a, b);
   std::vector<double> points{lo};
   for (double x : breaks) {
@@ -790,10 +789,29 @@ double integrate(const Fn &f, double a, double b,
     const double p = points[i], q = points[i + 1];
     if (q > p) {
       const Gk15 est = charged_gk15(f, p, q, budget);
-      total += adaptive(f, p, q, est, rel, 0, budget);
+      total += adaptive(f, p, q, est, rel, floor, 0, budget);
     }
   }
   return b >= a ? total : -total;
+}
+
+// An edge whose pcurve spans at most this fraction of the face's v range
+// adds at most about that fraction of the area: Green's integral ∮ F dv is
+// skipped there. The inner integral F is noisy on such edges (they lie on the
+// face boundary, often where the surface collapses), and the noise would
+// spend the face's budget on a term that is zero.
+constexpr double kFlatEdge = 1e-10;
+
+// v extent of the pcurve's bounding box (for splines, of its poles).
+double v_extent(const BRepAdaptor_Curve2d &curve) {
+  Bnd_Box2d box;
+  BndLib_Add2dCurve::Add(curve, 0.0, box);
+  if (box.IsVoid()) {
+    return std::numeric_limits<double>::infinity();
+  }
+  double x0, y0, x1, y1;
+  box.Get(x0, y0, x1, y1);
+  return y1 - y0;
 }
 
 template <typename Adaptor, typename Count, typename Fill>
@@ -804,38 +822,46 @@ std::vector<double> c2_breaks(const Adaptor &adaptor, Count count, Fill fill) {
   return std::vector<double>(arr.begin(), arr.end());
 }
 
-// Area of one face: Green's theorem in UV, ∮ F(u, v) dv with
-// F(u, v) = ∫ |S_u × S_v| du from the face's smallest u. Both integrals are
+// Mean of |S_u × S_v| on a 5 × 5 grid of the face's UV box.
+double mean_jacobian(const BRepAdaptor_Surface &surf, double umin, double umax,
+                     double vmin, double vmax) {
+  double sum = 0.0;
+  for (int i = 0; i < 5; ++i) {
+    for (int j = 0; j < 5; ++j) {
+      gp_Pnt p;
+      gp_Vec du, dv;
+      surf.D1(umin + (umax - umin) * (i + 0.5) / 5.0,
+              vmin + (vmax - vmin) * (j + 0.5) / 5.0, p, du, dv);
+      sum += du.Crossed(dv).Magnitude();
+    }
+  }
+  return sum / 25.0;
+}
+
+// ∬ f(u, v) du dv over the UV region of `face` (oriented FORWARD): Green's
+// theorem, ∮ F(u, v) dv with F(u, v) = ∫ f du from the face's smallest u.
+// Positive when the wires run counterclockwise in UV. Both integrals are
 // adaptive Gauss-Kronrod, split at the C2 breaks of the pcurve and of the
-// surface in u. OCCT's own SurfaceProperties uses a fixed-order rule that does
-// not converge on extrusions of B-splines.
-double face_area_precise(const TopoDS_Face &input, long face_budget) {
-  const TopoDS_Face face = TopoDS::Face(input.Oriented(TopAbs_FORWARD));
-  const BRepAdaptor_Surface surf(face);
+// surface in u. `u_free`: f(u, v) = c(v), so F = (u − umin)·c(v) needs no
+// inner integral. `scale`: a typical |f| on the face. Both integrals may err
+// by their relative target times this scale (per unit of u, and per edge
+// times the UV box), so an integrand that is only noise (an edge along which
+// v does not change, a row where the surface collapses to a point) stops at
+// once instead of spending the budget.
+double green(const TopoDS_Face &face, const BRepAdaptor_Surface &surf,
+             const std::function<double(double, double)> &f, bool u_free,
+             double scale, long &budget) {
   double umin, umax, vmin, vmax;
   BRepTools::UVBounds(face, umin, umax, vmin, vmax);
-  auto g = [&surf](double u, double v) {
-    gp_Pnt p;
-    gp_Vec du, dv;
-    surf.D1(u, v, p, du, dv);
-    return du.Crossed(dv).Magnitude();
-  };
+  const double box_scale = scale * (umax - umin) * (vmax - vmin);
+  const double inner_floor = kInnerRel * scale;
 
-  long budget = face_budget;
   std::function<double(double, double)> big_f;
-  // F has no inner-integral noise on the u-free surfaces below.
+  // F has no inner-integral noise when f is u-free.
   double outer_rel = kInnerRel;
-  switch (surf.GetType()) {
-  // On these surfaces |S_u × S_v| does not depend on u.
-  case GeomAbs_Plane:
-  case GeomAbs_Cylinder:
-  case GeomAbs_Cone:
-  case GeomAbs_Sphere:
-  case GeomAbs_Torus:
-  case GeomAbs_SurfaceOfRevolution:
-    big_f = [&g, umin](double u, double v) { return (u - umin) * g(u, v); };
-    break;
-  default: {
+  if (u_free) {
+    big_f = [&f, umin](double u, double v) { return (u - umin) * f(u, v); };
+  } else {
     std::vector<double> breaks =
         c2_breaks(surf, &BRepAdaptor_Surface::NbUIntervals,
                   &BRepAdaptor_Surface::UIntervals);
@@ -853,12 +879,11 @@ double face_area_precise(const TopoDS_Face &input, long face_budget) {
       }
       breaks.assign(all.begin(), all.end());
     }
-    big_f = [&g, umin, breaks, &budget](double u, double v) {
-      return integrate([&g, v](double s) { return g(s, v); }, umin, u, breaks,
-                       kInnerRel, budget);
+    big_f = [&f, umin, breaks, inner_floor, &budget](double u, double v) {
+      return integrate([&f, v](double s) { return f(s, v); }, umin, u, breaks,
+                       kInnerRel, budget, inner_floor);
     };
     outer_rel = kOuterRel;
-  }
   }
 
   double total = 0.0;
@@ -873,20 +898,112 @@ double face_area_precise(const TopoDS_Face &input, long face_budget) {
         curve.Line().Direction().Y() == 0.0) {
       continue; // dv = 0 along the whole edge
     }
+    if (v_extent(curve) <= kFlatEdge * (vmax - vmin)) {
+      continue; // dv ≈ 0 along the whole edge: a constant-v spline
+    }
     auto h = [&curve, &big_f](double t) {
       gp_Pnt2d p;
       gp_Vec2d d;
       curve.D1(t, p, d);
       return big_f(p.X(), p.Y()) * d.Y();
     };
+    const double t0 = curve.FirstParameter(), t1 = curve.LastParameter();
+    const double length = std::abs(t1 - t0);
+    const double floor = length > 0.0 ? outer_rel * box_scale / length : 0.0;
     const double value =
-        integrate(h, curve.FirstParameter(), curve.LastParameter(),
+        integrate(h, t0, t1,
                   c2_breaks(curve, &BRepAdaptor_Curve2d::NbIntervals,
                             &BRepAdaptor_Curve2d::Intervals),
-                  outer_rel, budget);
+                  outer_rel, budget, floor);
     total += edge.Orientation() == TopAbs_REVERSED ? -value : value;
   }
-  return std::abs(total);
+  return total;
+}
+
+// True on surfaces where |S_u × S_v| does not depend on u.
+bool jacobian_u_free(const BRepAdaptor_Surface &surf) {
+  switch (surf.GetType()) {
+  case GeomAbs_Plane:
+  case GeomAbs_Cylinder:
+  case GeomAbs_Cone:
+  case GeomAbs_Sphere:
+  case GeomAbs_Torus:
+  case GeomAbs_SurfaceOfRevolution:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Area of one face: ∬ |S_u × S_v| du dv. OCCT's own SurfaceProperties uses a
+// fixed-order rule that does not converge on extrusions of B-splines.
+double face_area_precise(const TopoDS_Face &input, long face_budget) {
+  const TopoDS_Face face = TopoDS::Face(input.Oriented(TopAbs_FORWARD));
+  const BRepAdaptor_Surface surf(face);
+  double umin, umax, vmin, vmax;
+  BRepTools::UVBounds(face, umin, umax, vmin, vmax);
+  auto g = [&surf](double u, double v) {
+    gp_Pnt p;
+    gp_Vec du, dv;
+    surf.D1(u, v, p, du, dv);
+    return du.Crossed(dv).Magnitude();
+  };
+  long budget = face_budget;
+  return std::abs(green(face, surf, g, jacobian_u_free(surf),
+                        mean_jacobian(surf, umin, umax, vmin, vmax), budget));
+}
+
+// Signed volume that one face adds: the flux of (r − c)/3 through it,
+// ∬ (S − c)·(S_u × S_v)/3 du dv, with the face's outward normal (the cone
+// from `c` over the face). `radius`: half the bounding-box diagonal, the
+// scale of |r − c|.
+double face_volume_precise(const TopoDS_Face &input, const gp_Pnt &c,
+                           double radius, long face_budget) {
+  const TopoDS_Face face = TopoDS::Face(input.Oriented(TopAbs_FORWARD));
+  const BRepAdaptor_Surface surf(face);
+  double umin, umax, vmin, vmax;
+  BRepTools::UVBounds(face, umin, umax, vmin, vmax);
+  auto f = [&surf, c](double u, double v) {
+    gp_Pnt p;
+    gp_Vec du, dv;
+    surf.D1(u, v, p, du, dv);
+    return gp_Vec(c, p).Dot(du.Crossed(dv)) / 3.0;
+  };
+  auto one = [](double, double) { return 1.0; };
+  long budget = face_budget;
+  // The sign of the UV region's orientation.
+  const double uv_area = green(face, surf, one, true, 1.0, budget);
+  const double flux =
+      green(face, surf, f, false,
+            radius * mean_jacobian(surf, umin, umax, vmin, vmax), budget);
+  const double signed_flux = uv_area < 0.0 ? -flux : flux;
+  return input.Orientation() == TopAbs_REVERSED ? -signed_flux : signed_flux;
+}
+
+// Volume by the divergence theorem: the sum of the faces' fluxes of
+// (r − c)/3, c the middle of the bounding box, each by the same
+// Gauss-Kronrod Green's integral as the area. OCCT's VolumePropertiesGK
+// spends seconds on offset faces where its integrand is only noise. The
+// symmetric field keeps the result close to independent of c where the faces
+// of a B-rep meet only within tolerance (a field along z alone moved a
+// filleted part by 5e-7 when c moved by 7).
+double precise_volume(const TopoDS_Shape &shape,
+                      long face_budget = kFaceBudget) {
+  Bnd_Box bbox;
+  BRepBndLib::Add(shape, bbox);
+  if (bbox.IsVoid()) {
+    return 0.0;
+  }
+  double x0, y0, z0, x1, y1, z1;
+  bbox.Get(x0, y0, z0, x1, y1, z1);
+  const gp_Pnt centre(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1));
+  const double radius = 0.5 * gp_Pnt(x0, y0, z0).Distance(gp_Pnt(x1, y1, z1));
+  double total = 0.0;
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    total += face_volume_precise(TopoDS::Face(ex.Current()), centre, radius,
+                                 face_budget);
+  }
+  return total;
 }
 
 double precise_area(const TopoDS_Shape &shape, long face_budget = kFaceBudget) {
