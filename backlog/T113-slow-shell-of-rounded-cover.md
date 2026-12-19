@@ -1,7 +1,7 @@
 ---
 id: T113
 title: A shell of a rounded drafted cover returns within 10 s
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -37,7 +37,37 @@ part = r6.shell(r6.faces("<Z") + r6.faces(">Y"), 3)
   `shell_without_small_rounds`, `shell_by_cavity`, the validity checks) before choosing a fix.
 
 ## Research
-Filled in phase 2.
+- Measured (release, timers in the shim, `sample`): the shell itself is fast. `MakeThickSolid`
+  at 1e-6 works at once: 0.06 s, hollow check 0.17 s; no retry or fallback runs. All other
+  time is `metrics` on the result, which runs 3 times (shell result check, `not_split`,
+  the summary), plus `volume`.
+- Area (`face_area_precise`): offset faces (and one B-spline face) spend the whole
+  200000-rule budget, 2–4 s each. Two causes, both noise with no relative accuracy to reach:
+  (1) an edge whose pcurve is a constant-v B-spline (pole box v extent 1e-10 of a 48-wide
+  v range): Green's ∮F dv is 1e-15 there, but the inner integrals along it (on the boundary
+  row of the offset surface) never meet 1e-12 relative; (2) noise in the inner and outer
+  integrands where the true values are tiny. After the budget runs out, the real edges get
+  one rule: one face is 109.86219 instead of 109.86342 (1.1e-5), area at 10× budget differs
+  by 5.2e-8 overall (R5).
+- Volume (`VolumePropertiesGK`, eps 1e-9): 4.2 s on the R5 result, 2 s of it on two offset
+  faces (eps 1e-7: 0.1 s). Not changed: R5 is in time without it, and a looser eps changes
+  the volume precision of every part.
+- Chosen: (a) skip an edge whose pcurve's v extent (bounding box of the poles) is at most
+  1e-10 of the face's v range (the twin of the existing skip of horizontal lines); (b) an
+  absolute floor next to the relative target: inner 1e-12 × mean |S_u × S_v| per unit u,
+  outer 1e-10 (1e-12 on analytic faces) × the face's UV-box area per edge; the scale is a
+  5 × 5 sample of |S_u × S_v|; (c) `OcctShape` keeps its metrics and volume once computed
+  (the shape never changes after it is built).
+- Each alone is not enough: (a) alone left R5 at 52 s; (a)+(c) without (b): 4 faces still
+  spend the budget (R5 12 s); (a)+(b)+(c): R8 2.9 s, R5 7.9 s (release; debug the same,
+  the time is in OCCT).
+- Rejected: a smaller face budget (hides the noise, keeps the coarse estimates); a looser
+  volume eps (see above); a cheaper solid count in `not_split` only (the summary still
+  measures, the cache covers both).
+- Area convergence check: the default-budget area must equal the 10×-budget area (1e-10).
+  R8 passes it on the base (no inaccurate face), so the check uses R5.
+- Not changed: `oracle/measure.py` has the same area algorithm (T067) and may spend its
+  budget on such faces too; it is not used by these checks.
 
 ## Result
 Filled when closing.
