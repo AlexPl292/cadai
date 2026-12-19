@@ -1140,3 +1140,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Way out found: round the profile kink with `fillet2d` first. Both rims then round in one call (cadai 49415.6, oracle 49415.6264). Follow-up T127 (prio 2): the error names the kink and gives that way out, and drops today's wrong "leave edges out" hint. This is a split of T125's goal (1st split).
 - Slip: one Bash `sed -i` on a scratch script (denied); redone with the edit tool.
 - No workflow change: the plan's dry run found the defect, and the research found its limits fast. The block comes from OCCT internals, not from the workflow.
+
+## 2026-12-19 T127 A closed rim fillet that fails at a shallow kink names the kink and the way out — done
+- Selection: T127 (priority 2; T126 priority 3). Gate not rerun first: no code change since the green T124 close.
+- Research: the kink angle equals the taper (arc centre (0, 40), vertical tangent at ±24). New kernel query `edge_bends`; the diagnosis takes unselected convex edges of 5°–20° where two selected edges meet.
+- Checks 51600c6: 3 tests (`rim_kink_fillet.rs`); the error test red first (old "leave out / smaller radius" text); the way-out and no-false-alarm tests pass on the base by design.
+- Review: 1 major, confirmed: the error also named the +x kinks, though the +x rim rounds alone. Review check aba2330, red first; fix: a kink counts only if its connected rim fails as one fillet.
+- Gate green twice (before and after the review fix), 25/25 evals.
+- Slip: one Bash call held an empty heredoc to `python3` (no file edited); not repeated.
+- No workflow change: no waste from the workflow itself.

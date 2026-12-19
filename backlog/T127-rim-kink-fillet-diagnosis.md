@@ -1,7 +1,7 @@
 ---
 id: T127
 title: A closed rim fillet that fails at a shallow kink names the kink and the way out
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -46,5 +46,37 @@ result = rim.fillet(2)
 - Every existing fillet diagnosis check stays green.
 
 ## Research
-Filled in phase 2. Start from the T125 research (loose BSpline edges between the
-fillet's cylinder and torus at the kink vertices; fails at 7°, 10°, 15°).
+- Geometry: the arc through (24, 40), (0, 64), (−24, 40) has centre (0, 40), radius 24,
+  so its tangent at (±24, 40) is vertical: the kink equals the taper angle (7°).
+- Today's path: the error reaches the last branch of the fillet diagnosis ("these fail
+  with radius 2 ... leave the failing edges out ... smaller radius"). The −x arc edges
+  fail alone; the +x arc edges fail alone but work with their neighbours.
+- Approach: new kernel query `edge_bends` (angle between the outward face normals at the
+  middle of each edge). After the per-edge probes, for a fillet: an unselected convex
+  edge with a bend of 5°–20° whose end is shared by two selected edges, one of them
+  failing (or any, if no edge fails alone), is a shallow kink. The range comes from
+  T125: 0–4° and 25° work, 7°, 10°, 15° fail. The hint gives the profile corner in plane
+  coordinates when the kink edge runs along an axis (Y → XZ (x, z), Z → XY (x, y),
+  X → YZ (y, z), the build123d plane axes cadai uses), else a placeholder.
+- Placed after the per-edge probes: the earlier diagnoses (overlap, narrow side wall,
+  round end walls) catch other causes first. It runs before the ledge check and the
+  generic "these fail" error.
+- A kink counts only if the connected selected edges through it (its rim) fail as one
+  fillet (review finding: the +x rim rounds alone, so its kinks are no cause).
+- Rejected: detect from the rim being closed (the open part of the rim fails too);
+  per-vertex bend (the kink edge of an extrusion has a constant bend; the middle is
+  enough for this check).
+
+## Result
+- Kernel: `Kernel::edge_bends` (angle between the outward face normals at the middle of
+  each edge; shim `edge_bends`).
+- Lang: fillet diagnosis `shallow_kinks` + `shallow_kink_error`. Reproducer message:
+  "... cross a shallow convex kink of the part ... (kink 7° at (-24, -6, 40), 7° at
+  (-24, 6, 40)). The rounds on the two sides of such a kink cannot meet at that corner,
+  so no radius helps." Hint: `<profile>.fillet2d(5, at=[[-24, 40]])` (XZ plane
+  coordinates) or a `fillet` of the kink edges before the cut.
+- Checks: `crates/cad-lang/tests/rim_kink_fillet.rs` (4 tests). Way-out volume within
+  1e-4 of the oracle 49415.62642962391; 0° and 25° still valid.
+- Known limits: the 5°–20° band comes from one reproducer (T125); the fillet2d radius in
+  the hint is 2.5 × the rim radius (works here, not proven in general); corner
+  coordinates only when the kink edge runs along X, Y or Z.
