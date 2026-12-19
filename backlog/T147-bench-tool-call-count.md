@@ -1,7 +1,7 @@
 ---
 id: T147
 title: Bench rows count tool calls, so the turns metric compares recovery cost
-status: ready
+status: in-progress
 priority: 2
 depends: []
 ---
@@ -24,7 +24,34 @@ tool calls. So the turns ratio in `bench/results/advantage.md` is always 1.00 an
 - Fixtures only, no live session (rule 9).
 
 ## Research
-(empty)
+- The published bench sessions are Codex, not Claude: `scripts/autopilot.sh` runs the bench
+  with `BENCH_AGENT=codex`. `turns: 1` comes from `codex_usage`: one `exec` = one
+  `turn.completed`. Claude's `num_turns` does count turns (recorded autopilot log iter37:
+  `num_turns` 100 = 99 main-agent `tool_use` blocks + 1).
+- Usage totals (recorded sessions, not committed: `.autopilot/logs/*.claude.log`,
+  `~/.codex/sessions/.../rollout-*.jsonl`):
+  - Claude `result.usage` is the session total of the main agent: iter37 input 142 / cache
+    creation 141403 / cache read 7277892 = exact sums over the 70 main-agent messages (last
+    message alone: 152130 cache read). Subagent messages (`parent_tool_use_id` set) are left
+    out; `modelUsage` includes them. Same for iter35. No fix needed.
+  - Codex `turn.completed.usage` is the turn total: bench row slot_plate cadai (2026-12-19-0342)
+    input 92677 / output 393 = the rollout's final `total_token_usage` (last call alone: 20255 /
+    44). So ~300 output tokens per session is real (short sessions, no reasoning tokens).
+- Codex item types in the bench's Codex build (recorded autopilot log iter23): each model call
+  is a `tool_call` item (`exec`, code mode); the `command_execution` / `file_change` items it
+  runs are separate items. Upstream `exec --json` has no `tool_call` items: there
+  `command_execution`, `file_change`, `mcp_tool_call`, `web_search` are the calls.
+- Chosen counting:
+  - Claude: `tool_use` blocks in assistant events of the main agent (`parent_tool_use_id`
+    null), same scope as `result.usage`.
+  - Codex: distinct item ids over `item.started`/`item.completed`. A session with `tool_call`
+    items counts `tool_call` + `collab_tool_call` (+ `mcp_tool_call`, `web_search`); a session
+    without counts `command_execution` + `file_change` + `mcp_tool_call` + `web_search` +
+    `collab_tool_call`. A started item that never completes (killed command) still counts.
+- Rejected: counting all action items in code mode (one `exec` call that runs `pwd` and views
+  an image would count 2); counting Claude subagent calls (their tokens are not in the row).
+- Advantage report: new cost metric `tool_calls` after `turns`; null when a side lacks it.
+  `turns` stays (removing it changes published report shapes for no gain).
 
 ## Result
 (empty)

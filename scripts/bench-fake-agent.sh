@@ -60,4 +60,6 @@ case "$BENCH_SUITE" in
   modelmania) write phase1 10 && write phase2 20 ;;
 esac
 printf '%s\n' '{"type":"turn.started"}' \
+  '{"type":"item.completed","item":{"id":"item_0","type":"command_execution","status":"completed"}}' \
+  '{"type":"item.completed","item":{"id":"item_1","type":"file_change","status":"completed"}}' \
   '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'

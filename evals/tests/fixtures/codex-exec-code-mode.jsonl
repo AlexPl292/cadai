@@ -1,0 +1,23 @@
+{"type":"thread.started","thread_id":"t2"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I read the prompt.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc 'cat prompt.md'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc 'cat prompt.md'","aggregated_output":"Build a cube.","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_3","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_4","type":"file_change","changes":[{"path":"model.cad","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_4","type":"file_change","changes":[{"path":"model.cad","kind":"add"}],"status":"completed"}}
+{"type":"item.started","item":{"id":"item_5","type":"command_execution","command":"/bin/zsh -lc 'cad eval model.cad'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"command_execution","command":"/bin/zsh -lc 'cad eval model.cad'","aggregated_output":"ok","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_6","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"t2","receiver_thread_ids":["t3"],"prompt":null,"agents_states":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_6","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"t2","receiver_thread_ids":["t3"],"prompt":null,"agents_states":{},"status":"completed"}}
+{"type":"item.started","item":{"id":"item_7","type":"sub_agent_activity","kind":"started"}}
+{"type":"item.completed","item":{"id":"item_7","type":"sub_agent_activity","kind":"completed"}}
+{"type":"item.started","item":{"id":"item_8","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_9","type":"command_execution","command":"/bin/zsh -lc 'pwd'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_9","type":"command_execution","command":"/bin/zsh -lc 'pwd'","aggregated_output":"/work","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_8","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_10","type":"agent_message","text":"Done.","phase":"final"}}
+{"type":"turn.completed","usage":{"input_tokens":92677,"cached_input_tokens":72410,"output_tokens":393}}

@@ -83,12 +83,13 @@ fn fixture(name: &str) -> PathBuf {
     dir
 }
 
+/// The fixture runs predate T147: no row has `tool_calls`, so its sums and ratios are null.
 fn side(passed: u64, scored: u64, costs: [Option<u64>; 5]) -> Value {
     let [input, output, tokens, turns, wall] = costs;
     json!({
         "passed": passed, "scored": scored,
         "input_tokens": input, "output_tokens": output, "tokens": tokens,
-        "turns": turns, "wall_ms": wall,
+        "turns": turns, "tool_calls": null, "wall_ms": wall,
     })
 }
 
@@ -96,7 +97,7 @@ fn ratio(success: Option<f64>, costs: [Option<f64>; 5]) -> Value {
     let [input, output, tokens, turns, wall] = costs;
     json!({
         "success": success, "input_tokens": input, "output_tokens": output, "tokens": tokens,
-        "turns": turns, "wall_ms": wall,
+        "turns": turns, "tool_calls": null, "wall_ms": wall,
     })
 }
 
@@ -318,6 +319,80 @@ fn unsolved_units_are_not_listed_as_best() {
     assert!(hard < easy, "{md}");
     // The success ratio itself stays undefined (0 / 0).
     assert_eq!(json["units"][1]["ratio"]["success"], Value::Null);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn tool_calls_compare_like_the_other_costs() {
+    // T147. Tasks: cube 4 vs 8 tool calls, bolt 6 vs none (an older row: not compared).
+    // ModelMania 2001: 3 vs 12; 2002: a usage error on the cadai side (turns 0, tool_calls
+    // null): not compared.
+    let dir = dir("tool-calls");
+    let with = |mut row: Value, calls: Option<u64>| {
+        if let Some(calls) = calls {
+            row["tool_calls"] = json!(calls);
+        }
+        row
+    };
+    let rows = json!([
+        with(task("cube", "cadai", true, [100, 10, 1, 10]), Some(4)),
+        with(task("cube", "build123d", true, [100, 10, 1, 10]), Some(8)),
+        with(task("bolt", "cadai", true, [100, 10, 1, 10]), Some(6)),
+        with(task("bolt", "build123d", true, [100, 10, 1, 10]), None),
+    ]);
+    fs::write(dir.join("2026-01-01.json"), rows.to_string()).unwrap();
+    let report_of = |tokens: u64, turns: u64, calls: Value| {
+        json!({"tokens": tokens, "input_tokens": tokens, "output_tokens": 0, "turns": turns,
+               "tool_calls": calls, "error": null, "phase1": null, "phase2": null})
+    };
+    let year = |report: Value| json!({"passed": [true, null], "wall_ms": 10, "report": report});
+    let mania = json!({
+        "cadai": {"summary": "", "years": {
+            "2001": year(report_of(100, 1, json!(3))),
+            "2002": year(report_of(0, 0, Value::Null)),
+        }},
+        "build123d": {"summary": "", "years": {
+            "2001": year(report_of(100, 1, json!(12))),
+            "2002": year(report_of(100, 1, json!(5))),
+        }},
+    });
+    fs::write(dir.join("modelmania-2026-01-01.json"), mania.to_string()).unwrap();
+    let (json, md) = report(&dir).unwrap();
+    let group = |name: &str| {
+        json["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["group"] == name)
+            .unwrap_or_else(|| panic!("{name} missing: {json}"))
+            .clone()
+    };
+    let tasks = group("tasks");
+    assert_eq!(tasks["cadai"]["tool_calls"], 4, "{tasks}");
+    assert_eq!(tasks["build123d"]["tool_calls"], 8, "{tasks}");
+    assert_eq!(tasks["ratio"]["tool_calls"], 0.5, "{tasks}");
+    let mania = group("modelmania");
+    assert_eq!(mania["cadai"]["tool_calls"], 3, "{mania}");
+    assert_eq!(mania["build123d"]["tool_calls"], 12, "{mania}");
+    assert_eq!(mania["ratio"]["tool_calls"], 0.25, "{mania}");
+    // All: (4 + 3) / (8 + 12).
+    assert_eq!(group("all")["ratio"]["tool_calls"], 7.0 / 20.0);
+    let bolt = json["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["unit"] == "bolt")
+        .unwrap();
+    assert_eq!(bolt["ratio"]["tool_calls"], Value::Null, "{bolt}");
+    // Markdown: a "tool calls" column after "turns"; the tasks row shows 0.50 there.
+    assert!(
+        md.contains("| tokens | turns | tool calls | wall |"),
+        "{md}"
+    );
+    assert!(
+        md.contains("| tasks | 2 | 2/2 | 2/2 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0.50 | 1.00 |"),
+        "{md}"
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 

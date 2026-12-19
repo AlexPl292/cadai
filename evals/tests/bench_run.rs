@@ -156,6 +156,8 @@ fn full_run_publishes_and_commits_results_only() {
         assert_eq!(row["turns"], 1);
         assert_eq!(row["input_tokens"], 100);
         assert_eq!(row["output_tokens"], 20);
+        // T147: the fake session runs one command and one file change.
+        assert_eq!(row["tool_calls"], 2);
         assert!(row["wall_ms"].is_u64());
         assert!(row["error"].is_null(), "{row}");
         // Isolation: the fake agent writes the job directory and its file list into the source.
@@ -183,6 +185,7 @@ fn full_run_publishes_and_commits_results_only() {
         // T130: the input/output split for the advantage report.
         assert_eq!(report["input_tokens"], 100);
         assert_eq!(report["output_tokens"], 20);
+        assert_eq!(report["tool_calls"], 2);
         for (phase, mass) in [("phase1", 1.0), ("phase2", 2.0)] {
             assert_eq!(report[phase]["valid"], true);
             let measured = report[phase]["mass_g"].as_f64().unwrap();
@@ -279,6 +282,8 @@ fn timeout_kills_the_agent_and_records_the_failure() {
             assert_eq!(row[flag], false, "{row}");
         }
         assert!(row["error"].as_str().unwrap().contains("timeout"), "{row}");
+        // T147: no usage recorded, so no tool call count.
+        assert_eq!(row.get("tool_calls"), Some(&Value::Null), "{row}");
     }
     let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
     for backend in ["cadai", "build123d"] {
@@ -286,6 +291,11 @@ fn timeout_kills_the_agent_and_records_the_failure() {
         assert_eq!(year["passed"], json!([false, false]), "{year}");
         let error = year["report"]["error"].as_str().unwrap_or_default();
         assert!(error.contains("timeout"), "{year}");
+        assert_eq!(
+            year["report"].get("tool_calls"),
+            Some(&Value::Null),
+            "{year}"
+        );
     }
     assert_eq!(
         git(&root, &["log", "-1", "--format=%s"]).trim(),
@@ -422,6 +432,7 @@ fn speaker_mount_is_scored_from_its_stl_outputs() {
         let error = row["error"].as_str().unwrap_or_default();
         assert!(!error.contains("invalid or missing volume"), "{error}");
         assert_eq!(row["turns"], 1);
+        assert_eq!(row["tool_calls"], 2);
     }
     fs::remove_dir_all(root).unwrap();
 }

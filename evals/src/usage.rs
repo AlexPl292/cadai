@@ -1,6 +1,7 @@
 #[derive(Debug, Default)]
 pub struct Usage {
     pub turns: usize,
+    pub tool_calls: usize,
     pub input: u64,
     pub output: u64,
 }

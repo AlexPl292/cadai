@@ -76,6 +76,7 @@ pub fn claude_usage(events: &str) -> Result<Usage, String> {
             turns: event["num_turns"]
                 .as_u64()
                 .ok_or_else(|| error("expected num_turns"))? as usize,
+            tool_calls: 0,
             input: need("input_tokens")?
                 + count("cache_creation_input_tokens").unwrap_or(0)
                 + count("cache_read_input_tokens").unwrap_or(0),

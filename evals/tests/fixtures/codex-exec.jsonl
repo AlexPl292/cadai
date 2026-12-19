@@ -1,0 +1,17 @@
+{"type":"thread.started","thread_id":"t1"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I read the prompt."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat prompt.md'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat prompt.md'","aggregated_output":"Build a cube.","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"reasoning","text":"A box is enough."}}
+{"type":"item.started","item":{"id":"item_3","type":"file_change","changes":[{"path":"model.cad","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"file_change","changes":[{"path":"model.cad","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"web_search","query":"build123d Box align"}}
+{"type":"turn.completed","usage":{"input_tokens":5000,"cached_input_tokens":3000,"output_tokens":200}}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_5","type":"mcp_tool_call","server":"cad","tool":"eval","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"mcp_tool_call","server":"cad","tool":"eval","status":"completed"}}
+{"type":"item.started","item":{"id":"item_6","type":"command_execution","command":"/bin/zsh -lc 'cad eval model.cad'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_7","type":"todo_list","items":[{"text":"build","completed":true}]}}
+{"type":"item.completed","item":{"id":"item_8","type":"agent_message","text":"Done."}}
+{"type":"turn.completed","usage":{"input_tokens":6000,"cached_input_tokens":5000,"output_tokens":100}}
