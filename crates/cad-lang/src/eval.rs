@@ -2513,7 +2513,33 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ));
                 }
-                let slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
+                let mut slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
+                if !slivers.is_empty() && small_fails() {
+                    // A sliver is the cause only if the selected edges along it fail alone,
+                    // with the size and with a tenth of it (a narrow profile round across a
+                    // shallow kink is often rounded over fine).
+                    let feature_fails = |idx: &[usize], s: f64| {
+                        if op == Op::Fillet {
+                            k.fillet(&part, idx, s, &self.stmt).is_err()
+                        } else {
+                            k.chamfer(&part, idx, s, &self.stmt).is_err()
+                        }
+                    };
+                    let mut tried: Vec<(Vec<usize>, bool)> = Vec::new();
+                    slivers.retain(|s| {
+                        if s.along.len() == sharp.indices.len() {
+                            return true;
+                        }
+                        if let Some((_, fails)) = tried.iter().find(|(a, _)| *a == s.along) {
+                            return *fails;
+                        }
+                        let fails = !s.along.is_empty()
+                            && feature_fails(&s.along, size)
+                            && feature_fails(&s.along, size / 10.0);
+                        tried.push((s.along.clone(), fails));
+                        fails
+                    });
+                }
                 if !slivers.is_empty() && small_fails() {
                     // The latest earlier round that made one of the slivers.
                     let round = self.rounds.borrow().iter().rev().find_map(|r| {
@@ -6767,6 +6793,9 @@ struct Sliver {
     width: f64,
     /// Tags of the features that made the face.
     tags: Vec<String>,
+    /// The edges of `selected` (see [`slivers_on_chains`]) whose tangent chains run along
+    /// the face.
+    along: Vec<usize>,
 }
 
 /// Faces of `part` narrower than `max_width` (see [`Sliver::width`]) that border one of the
@@ -6781,7 +6810,7 @@ fn slivers_on_chains<K: Kernel>(
     let (Ok(faces), Ok(edges)) = (k.faces(part), k.edges(part)) else {
         return Vec::new();
     };
-    let (chain, _, _) = tangent_chain(k, part, selected);
+    let (chain, ends, tol) = tangent_chain(k, part, selected);
     let mut out = Vec::new();
     for (i, face) in faces.iter().enumerate() {
         let Ok(bounds) = k.face_edges(part, i) else {
@@ -6800,12 +6829,23 @@ fn slivers_on_chains<K: Kernel>(
         }
         let width = 2.0 * face.size / perimeter;
         if width < max_width {
+            let on_face: Vec<usize> = bounds
+                .iter()
+                .copied()
+                .filter(|e| chain.contains(e))
+                .collect();
+            let reach = chain_from(&ends, tol, &on_face);
             out.push(Sliver {
                 kind: face.kind,
                 center: face.center,
                 area: face.size,
                 width,
                 tags: face.tags.clone(),
+                along: selected
+                    .iter()
+                    .copied()
+                    .filter(|e| reach.contains(e))
+                    .collect(),
             });
         }
     }
