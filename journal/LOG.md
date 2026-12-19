@@ -1192,3 +1192,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: green before the review and after the fix. One run in between failed in `skills.rs` (`getcwd` error) because it ran in parallel with the reviewer's gate; the test passes alone, and the rerun alone was green.
 - Workflow change: the skill now says not to run a gate while the reviewer runs (cost here: one red run and a 20-minute reviewer gate).
 - Slip: one Edit left a placeholder line in `eval.rs` for a moment while I moved a block; removed before any build.
+
+## 2026-12-19 T130 Advantage report: paired cadai vs build123d metrics — done
+- Selection: T130 (priority 1, lowest id among the ready priority-1 tasks T130/T131/T137). Gate not rerun first: no code change since the green T129 close.
+- Checks 9afc51c: 5 tests (`advantage.rs`, fixture with known sums and ratios) + `bench_run.rs` extended (committed files, ModelMania input/output split); all red first (stub `todo!`, old file list).
+- test-fix dd9ffa7: the limit-run check in `bench_run.rs` asserts the exact committed file list of each run. Proof it is wrong under T130: the criterion makes `bench.sh` regenerate `advantage.{json,md}` after every run and commit them with `bench/results/`, so those two files must be in the list. Only expected files were added; no value loosened.
+- Built: `advantage` bin, `bench.sh` regeneration, ModelMania `input_tokens`/`output_tokens`, Plan step reads `advantage.md` first, `bench/README.md`.
+- Today's report: success equal (40/46 each); input tokens ×1.19 on tasks, tokens ×1.27 on ModelMania; worst units 2002 P1, 2023, 2025, and 4 simple tasks at ×1.5 input.
+- Review: 3 minor. Confirmed and fixed: units no backend solves sorted last (looked best); review check 5eb0589, red first. Not changed: same year-phase with two tiers gives two rows (the tier column tells them apart). Journal proof for the test-fix: this entry.
+- Follow-up T147 (prio 2): turns are always 1 (Claude `num_turns`), so the turns ratio says nothing; count tool calls.
+- Gate green twice (before the review and after the fix), 25/25 evals; no gate ran during the review.
+- No workflow change beyond the task's own Plan-step edit: no waste from the workflow itself.

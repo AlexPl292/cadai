@@ -1,7 +1,7 @@
 ---
 id: T130
 title: Advantage report - paired cadai vs build123d metrics per task
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -67,4 +67,14 @@ Rejected:
 - Splitting session costs over phases: invents numbers.
 
 ## Result
-(empty)
+- `advantage` bin + `cad_evals::advantage`: pairs per run, units per task / ModelMania
+  year-phase with tier, groups `tasks`, `modelmania`, per tier, `all`; sums per side and
+  cadai / build123d ratios; Markdown lists units worst first (a unit no backend solves sorts as
+  a success tie). Missing backend → `skipped`; empty dir → error naming the expected files.
+- `scripts/bench.sh` regenerates it after each run (`BENCH_ADVANTAGE`); ModelMania reports
+  publish `input_tokens`/`output_tokens`. Plan step in `next-task` reads it first.
+- Today's data (4 runs, 42 pairs): success equal (40/46 each); input tokens 1.19 (tasks),
+  tokens 1.27 (ModelMania); wall 0.90 tasks, 1.08 ModelMania. Worst units: 2002 P1 (agent
+  mistake, triaged), 2023 (2.7× tokens), 2025 (1.75×), task inputs ~1.5× on 4 simple parts.
+- Limits: turns are always 1 (Claude `num_turns`), so the turns ratio carries nothing → T147.
+  Old ModelMania files have no input/output split and no tier (`untiered` group).
