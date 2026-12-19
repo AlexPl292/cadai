@@ -1244,3 +1244,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fix), 25/25 evals; GBNF pytest 24/24.
 - Slips: two empty heredocs in Bash calls (`python3 -`, `cat > /dev/null`); no file edited by either.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T136 README: what cadai is, how it works, honest comparison — done
+- Selection: T136 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T135 close.
+- Checks 075e86e: `readme.rs` (10 tests: sections, FAQ, image source, ```cad blocks evaluate, `cad` commands exist, links, sourced benchmark numbers, comparison table, text rules); all red first on the old developer README.
+- Built: user README, example `docs/img/bracket.{cad,png}`, developer setup moved to `docs/development.md`. Humanizer (blader/humanizer, MIT) rules applied by hand, not vendored. The owner's Obsidian note is outside the repo; the criteria carry its rules.
+- Review: 3 minor. Fixed: ModelMania line overclaimed "every year ... official mass" (now: years with a reference mass, official or community); the shown observation had no check (review check 8f07d33, green by design: it guards the current output). Kept: number match is per file, not per row → T150.
+- Gate green twice (before the review and after the fixes), 25/25 evals.
+- Follow-ups: T150 (prio 2) the next bench run regenerates `advantage.json` and can turn the README number check red with no code change; T151 (prio 4) LICENSE file.
+- No workflow change: no waste from the workflow itself.

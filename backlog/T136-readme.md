@@ -1,7 +1,7 @@
 ---
 id: T136
 title: README - what cadai is, how it works, honest comparison
-status: in-progress
+status: done
 priority: 2
 depends: [T130]
 ---
@@ -72,4 +72,15 @@ No promotion yet (no posts on Reddit or elsewhere); only the README.
   hand-written README honest instead.
 
 ## Result
-(empty)
+- `README.md` rewritten for users: one-line answer, example bracket (`docs/img/bracket.cad`) with
+  its preview PNG and real observation, quick start (build, `cad eval`/`export`/`skills`, MCP
+  for Claude Code and Codex), architecture and agent properties, comparison table (5 tools, 6
+  topics), "Where cadai is not better", benchmark table from `advantage.json` (runs 2026-12-18
+  and 2026-12-19), FAQ, status, license. Developer setup moved to `docs/development.md`.
+- Checks: `crates/cad-cli/tests/readme.rs`, 11 tests (10 red first, 1 review check).
+- Numbers: tasks 28/30 both, input ×1.19; ModelMania 24/30 both, input ×1.41; all 52/60, input
+  ×1.32, output ×1.01. Code tokens 0.55 of build123d, 0.84 of CadQuery (T132).
+- Known limits: a bench run that changes `advantage.json` makes the number check red until the
+  README is updated (→ T150); a number matches anywhere in the cited sources, not in its own row
+  (→ T150); no `LICENSE` file (→ T151); "each section answers in its first sentence" is checked
+  by hand only.
