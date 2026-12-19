@@ -14,11 +14,15 @@ fn parts_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("parts")
 }
 
-/// `line` without a trailing `#` comment. A `#` inside a string literal stays.
+/// `line` without a trailing `#` comment. A `#` inside a string literal stays; a backslash
+/// escapes the next character inside a string.
 fn strip_comment(line: &str) -> &str {
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     for (i, c) in line.char_indices() {
         match quote {
+            Some(_) if escaped => escaped = false,
+            Some(_) if c == '\\' => escaped = true,
             Some(q) if c == q => quote = None,
             Some(_) => {}
             None if c == '"' || c == '\'' => quote = Some(c),
