@@ -1286,3 +1286,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review; the reviewer's gate green on the final tree; the fix after it was comment-only (fmt, clippy, advantage tests rerun).
 - Slip: one empty `cat > /dev/null` heredoc in a Bash call; no file edited.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T148 Bench sessions keep a per-call trace — done
+- Selection: T148 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T147 close.
+- Research: Claude streams have per-message usage (cumulative trace value ends at the `result` total, 4858 on the fixture). Codex `exec --json` has usage per turn only → `input_tokens: null`; the rollout has per-call `token_count` → T153.
+- Checks de4a2aa: `trace.rs` (9) + bench_run (trace file, merge of two suite runs, extended file lists; fake agent now emits a real command). All red first (`todo!`, missing file).
+- Built: `evals/src/trace.rs`, `trace-<date>.json` publication in `bench_run`, `trace_report` bin, `bench/README.md` notes.
+- Review: 1 major, 2 minor, all confirmed. Review checks e120280 (red first): a rerun after a failed run duplicated sessions (now replaced by suite/unit/backend); `cad --timeout 60 eval` gave `cad 60` and unknown words reached the trace (now known subcommands only, else `?`); id-less Claude messages shared one id.
+- Gate green twice (before the review and after the fixes), 25/25 evals.
+- Follow-up: T153 (prio 3) Codex per-call tokens from the rollout. T152 came from a parallel session during this iteration.
+- No workflow change: no waste from the workflow itself.

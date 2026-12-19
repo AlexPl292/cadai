@@ -1,7 +1,7 @@
 ---
 id: T148
 title: Bench sessions keep a per-turn token trace, so token spend can be attributed
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -65,4 +65,16 @@ reached the live sessions).
   in the result files (rows stay small; the advantage report does not need it).
 
 ## Result
-(empty)
+- `evals/src/trace.rs`: `command_kind`, `claude_trace`, `codex_trace`, `summary`, `markdown`.
+- `bench_run` writes `bench/results/trace-<date>.json` (`{"sessions": [{suite, unit, backend,
+  calls, error}]}`) after each run; a later run of the same date appends, and a rerun of a
+  session replaces its earlier entry. Call = `kind`, `input_chars`, `output_chars`,
+  `input_tokens`. No command text, prompt or source (bench test checks it).
+- `cad` kinds: known subcommands only (`eval`, `export`, `help`, `inspect`, `mcp`, `skills
+  list|show`, `spec`); `--timeout <s>` skipped, `--help`/`-h` = `cad help`; other words → `?`.
+- `trace_report <files>` prints per-backend sessions, calls, evals (`cad eval`,
+  `bench-python`), doc chars (`cad spec|help|skills`), other output chars, input chars.
+- Checks: `evals/tests/trace.rs` (11), `bench_run.rs` (full run, merge, rerun, file lists).
+- Limits: Codex calls have `input_tokens: null` (no per-call usage in `exec --json`) → T153.
+  Docs read with `cat` of a skill file count as `cat`, not docs. A session lost by a `task_row`
+  error (job dir creation) has no trace entry.
