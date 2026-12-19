@@ -267,7 +267,8 @@ fn other_bare_statements_still_need_a_name() {
 #[test]
 fn unknown_material_lists_the_known_names() {
     let e = fails(&format!("{CUBE}material(result, \"unobtainium\")\n"));
-    assert_eq!((e.line, e.col), (2, 1), "{e}");
+    // A positional argument at its first token (parser convention).
+    assert_eq!((e.line, e.col), (2, 18), "{e}");
     mentions(&e.to_string(), &["unobtainium", "steel", "density="]);
 }
 
