@@ -1131,3 +1131,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Defect → T125 (prio 1): the pocket rims fail together, and each works alone. Generic reproducer: a mirror-symmetric arch with side pockets. The rim on the side where the profile arc ends fails, the other side works, and reversing the arc swaps the sides. Oracle OCP 8.0.1 returns that rim with an edge tolerance of 5.11 (other side 1e-4), so it is a parametrisation fault that the T122 repair does not catch. Expected volumes from the good side + mirror symmetry.
 - Hint defect → T126 (prio 3): the tangent-contact hint always names its example `o`; with an earlier fillet named `o` it says "then `o` on `o` instead".
 - Slips (mine): a pocket ceiling 0.1 from the arc and a pocket through the hub (my geometry, not engine); one Edit before Read.
+
+## 2026-12-19 T125 A pocket rim fillet across a shallow arc kink — blocked
+- Selection: T125 from the plan in this session (priority 1). Gate not rerun: no code change since the green T124 close.
+- Research (OCP 8.0.1, cadai STEP): not a pcurve fault. The cylinder/torus stripes of the round meet at the wrong place at the kink vertex (−24, ±6, 40). The junction edge ends 5.4 below the kink, and its 3D curve is wrong (both pcurves 3.3 off), so the T122 repair rightly refuses it.
+- The fault depends on the kink angle: 0–4° and 25° work, 7° and 10° fail on one side, 15° on both. Edge order, the 3 ChFi3d shapes, `SetParams` (angular tolerance up to 0.3), mirror/rotation before the fillet, `ShapeFix_Shape`, `UnifySameDomain`, a split arc, a rotated cylinder seam: no change.
+- Blocked before checks (no approach found inside the iteration). Next to try (in the task): ChFi3d debug build, an own corner patch, or a fillet by morphological opening.
+- Way out found: round the profile kink with `fillet2d` first. Both rims then round in one call (cadai 49415.6, oracle 49415.6264). Follow-up T127 (prio 2): the error names the kink and gives that way out, and drops today's wrong "leave edges out" hint. This is a split of T125's goal (1st split).
+- Slip: one Bash `sed -i` on a scratch script (denied); redone with the edit tool.
+- No workflow change: the plan's dry run found the defect, and the research found its limits fast. The block comes from OCCT internals, not from the workflow.

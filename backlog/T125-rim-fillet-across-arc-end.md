@@ -1,7 +1,7 @@
 ---
 id: T125
 title: A pocket rim fillet that crosses the end of an arc face gives a solid
-status: ready
+status: blocked
 priority: 1
 depends: []
 ---
@@ -62,3 +62,42 @@ Found in the Plan dry run (2026-12-19), not yet researched in depth.
 - Rejected in the plan: round disjoint edge groups one after another. In the reproducer
   the −x rim fails after the +x rim too (same two arc edges). In the 2018 model the
   sequential order happened to work, so the defect is in the −x rim itself.
+
+Iteration research (2026-12-19, all in OCP 8.0.1 on cadai's STEP of `p`; scripts in
+`/tmp/t125`, not committed):
+- The loose edges are not a wrong pcurve (T122). They are the two BSpline edges where
+  the fillet's cylinder (along the tapered-plane rim edge) meets its torus (along the
+  arc rim edge), near the kink vertices (−24, ±6, 40). On +x that edge runs across
+  the rim at z ≈ 40 (torus area 16.6, cylinder 66.3). On −x it runs from (−24, 8, 40)
+  to (−21.317, 6, 34.562): the torus reaches 5.4 below the kink (area 55.2, cylinder
+  30.0). Both pcurves are 3.3–3.4 off the 3D curve, so the 3D curve is wrong too.
+  The stripe intersection at the kink is wrong, so `repair_loose_pcurves` correctly
+  refuses it (no face agrees with the curve).
+- The fault depends on the kink angle between the tapered plane and the arc face:
+  taper 0°, 2°, 4°, 25° work on both sides; 7° and 10° fail on one side; 15° fails
+  on both sides.
+- No effect (same tolerance 5.1133, same volume): the edge order given to
+  `MakeFillet` (6 rotations); `ChFi3d_Rational`/`QuasiAngular`/`Polynomial`;
+  `SetParams` (angular tolerance 1e-3 … 0.3, tighter 3D/2D tolerances); mirror in
+  X/Y/Z or a 90° rotation before the fillet and back after it (the fault is
+  topological, not positional); `ShapeFix_Shape`; `UnifySameDomain`; the arc split
+  into two arcs. In cadai, the arc built as a real cylinder (`cylinder ∩ box`) with the
+  seam rotated 0/30/90/180/270° still fails on −x. The arc written the other way
+  moves the failure to +x.
+- Way out for a model: round the profile kink first
+  (`outer.fillet2d(5, at=[[24, 40], [-24, 40]])`). Then both rims round in one call:
+  cadai valid, 49415.6; oracle 49415.62642962391 (+x 49496.0035, −x 49496.3893: the
+  oracle's two mirror sides differ by 7.8e-6 relative).
+
+## Result
+Blocked. The cause is in OCCT's ChFi3d corner computation, where two stripes of one
+closed rim meet at a 7–15° convex kink. No API setting, edge order, transform or
+healing step tried changes it, and the repair of T122 cannot fix it (the 3D curve is
+wrong). Next to try:
+(1) Build OCCT with debug output for `ChFi3d_Builder::PerformIntersectionAtEnd` /
+`PerformOneCorner` and find where the −x corner takes the wrong solution.
+(2) A cadai fallback that rebuilds the corner itself: fillet the rim without the two
+kink corners (split the stripes there), then fill each corner with a ball patch.
+(3) Fillet by morphological opening near the rim (offset −r, then +r, kept only next to
+the selected edges).
+The follow-up T127 makes the failure name the kink and give the `fillet2d` way out.
