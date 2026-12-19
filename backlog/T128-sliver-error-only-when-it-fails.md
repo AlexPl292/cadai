@@ -1,7 +1,7 @@
 ---
 id: T128
 title: The sliver-face fillet error names a narrow face only when its edges fail
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -55,7 +55,28 @@ Today: "the selected edges run along a sliver face (cylinder, area 15.1814, widt
   by an earlier fillet) still give their sliver errors, unchanged.
 
 ## Research
-Filled in phase 2.
+- The sliver branch of the fillet/chamfer diagnosis (`eval.rs`, after the contact and flush
+  junction checks) fires when any face along a selected tangent chain is narrower than
+  size / 2 and the whole selection fails with size / 10. It never tries the edges along
+  the sliver alone.
+- Chosen: each sliver keeps the selected edges whose tangent chains reach its face
+  (`Sliver::along`, `chain_from` on the face's chain edges). The sliver is reported only
+  if those edges fail alone with the size and with a tenth of it (same rule as the whole
+  selection). When they are the whole selection, no extra try is needed. Results are
+  cached per edge set (4 mirror slivers in the reproducer share 2 sets).
+- Rejected: skip slivers made by `fillet2d` (tag check): a grazing cut wall can also
+  leave a narrow strip of a profile round, which is the T096 case; the failure test is
+  general. Rejected: raise the width bound: the 0.6 face is narrow by any measure.
+- Edge cases: chamfer uses the same path (the try calls `chamfer`). A sliver whose edges
+  work alone falls through to the next diagnoses (here the concave/convex split).
 
 ## Result
-Filled when closing.
+- `Sliver::along`: the selected edges in the tangent chains through the face. The sliver
+  error fires only if they fail alone with the size and with size / 10 (cached per edge
+  set; no extra try when they are the whole selection). Fillet and chamfer.
+- Reproducer: the error is now the concave/convex split diagnosis; the edges along the
+  narrow faces round alone (guard). Existing sliver checks (`sliver_fillet.rs`,
+  `sliver_from_fillet.rs`) unchanged and green. Gate green, 25/25 evals.
+- Known limit: when the tangent chains through the narrow face continue into concave
+  edges (yoke with side pockets, ModelMania 2018 P2), the edge set fails for the split and
+  the sliver is still blamed → T129 (1st split of this goal).

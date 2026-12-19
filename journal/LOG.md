@@ -1165,3 +1165,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Kink round R5: "R2 on every edge" in one call fails with a sliver error that blames the 0.6-wide kink round and says "move the cut wall". Wrong: the outline edges across that face round alone, and so do the rims; the real fault is the concave/convex split at the hub. Following the hints from there (outline edges first, then concave, then convex) gives a valid part in 3 statements. → T128 (prio 1), 12-line reproducer from the T124 yoke.
 - Kink round R2: the outline chain fails where it ends at the hub (R1.9 works). The hint already says so and gives a way out; no task.
 - The earlier "hints ping-pong" note (T125 plan) does not come back once the kink is rounded.
+
+## 2026-12-19 T128 The sliver-face fillet error names a narrow face only when its edges fail — done
+- Selection: T128 from the plan in this session (priority 1, the only ready task).
+- Checks 558fb54: 3 tests (`sliver_cause.rs`); 2 red first (sliver blamed), the guard green on the base by design.
+- Built: `Sliver::along` (selected edges in the tangent chains through the face); the sliver error needs them to fail alone with the size and size / 10.
+- Review: no findings. Gate green, 25/25 evals.
+- Limit found after the gate: on the full 2018 P2 model (side pockets) the chains through the narrow face run into concave hub edges, fail for the split, and the sliver is still blamed. The convex edges along it round together. → T129 (prio 1), 1st split of this goal, reproducer verified.
+- No workflow change: no waste from the workflow itself.
