@@ -9,9 +9,9 @@
 use std::path::Path;
 
 use crate::{
-    Concavity, EdgeEnd, EdgeGap, EdgeJoin, EndLedge, EndWall, Kernel, KernelError, Mesh, Metrics,
-    PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SideWidth, SubShape, TangentContact,
-    TangentJunction,
+    BooleanOp, BooleanRetry, Concavity, EdgeEnd, EdgeGap, EdgeJoin, EndLedge, EndWall, Kernel,
+    KernelError, Mesh, Metrics, PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SideWidth,
+    SubShape, TangentContact, TangentJunction,
 };
 
 /// The operation that returns a wrong result, and the wrong result.
@@ -37,6 +37,16 @@ pub enum Fault {
     OffsetProfileKeepsInput,
     /// `extrude` returns a copy of its profile (a face: no solid, zero volume).
     ExtrudeKeepsProfile,
+    /// Plain `union(a, b)` returns a copy of `a`; every `boolean_retry` is right.
+    PlainUnionKeepsFirst,
+    /// Plain `difference(a, b)` fails with a kernel error; every `boolean_retry` is right.
+    PlainDifferenceFails,
+    /// Plain `intersection(a, b)` returns a copy of `a`; every `boolean_retry` is right.
+    PlainIntersectionKeepsFirst,
+    /// Every boolean fails with a kernel error, except a `boolean_retry` in glue mode.
+    BooleansFailUnlessGlue,
+    /// Every boolean fails with a kernel error, except a `boolean_retry` with split seams.
+    BooleansFailUnlessSplitSeams,
 }
 
 /// `inner` with the operation of `fault` returning a wrong shape.
@@ -52,6 +62,28 @@ impl<K: Kernel> Faulty<K> {
 
     fn is(&self, fault: Fault) -> bool {
         self.fault == fault
+    }
+
+    /// The kernel error of an injected failure of `op`.
+    fn failed(op: &str) -> KernelError {
+        KernelError {
+            op: op.to_string(),
+            message: "boolean algorithm failed (injected fault)".to_string(),
+        }
+    }
+
+    /// An injected failure of every boolean, unless the run is the retry the fault allows.
+    fn booleans_fail(&self, op: &str, retry: Option<BooleanRetry>) -> Result<(), KernelError> {
+        let allowed = match self.fault {
+            Fault::BooleansFailUnlessGlue => Some(BooleanRetry::Glue),
+            Fault::BooleansFailUnlessSplitSeams => Some(BooleanRetry::SplitSeams),
+            _ => return Ok(()),
+        };
+        if retry == allowed {
+            Ok(())
+        } else {
+            Err(Self::failed(op))
+        }
     }
 }
 
@@ -103,13 +135,18 @@ impl<K: Kernel> Kernel for Faulty<K> {
     }
 
     fn union(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError> {
-        if self.is(Fault::UnionKeepsFirst) {
+        self.booleans_fail("union", None)?;
+        if self.is(Fault::UnionKeepsFirst) || self.is(Fault::PlainUnionKeepsFirst) {
             return self.copy(a);
         }
         self.inner.union(a, b)
     }
 
     fn difference(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError> {
+        self.booleans_fail("difference", None)?;
+        if self.is(Fault::PlainDifferenceFails) {
+            return Err(Self::failed("difference"));
+        }
         if self.is(Fault::DifferenceKeepsFirst) {
             return self.copy(a);
         }
@@ -120,10 +157,39 @@ impl<K: Kernel> Kernel for Faulty<K> {
     }
 
     fn intersection(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError> {
-        if self.is(Fault::IntersectionKeepsFirst) {
+        self.booleans_fail("intersection", None)?;
+        if self.is(Fault::IntersectionKeepsFirst) || self.is(Fault::PlainIntersectionKeepsFirst) {
             return self.copy(a);
         }
         self.inner.intersection(a, b)
+    }
+
+    /// The faults of the plain call that are not `Plain…` apply to every retry too.
+    fn boolean_retry(
+        &self,
+        op: BooleanOp,
+        a: &Self::Shape,
+        b: &Self::Shape,
+        retry: BooleanRetry,
+    ) -> Result<Self::Shape, KernelError> {
+        let name = match op {
+            BooleanOp::Union => "union",
+            BooleanOp::Difference => "difference",
+            BooleanOp::Intersection => "intersection",
+        };
+        self.booleans_fail(name, Some(retry))?;
+        let keeps_first = match op {
+            BooleanOp::Union => self.is(Fault::UnionKeepsFirst),
+            BooleanOp::Difference => self.is(Fault::DifferenceKeepsFirst),
+            BooleanOp::Intersection => self.is(Fault::IntersectionKeepsFirst),
+        };
+        if keeps_first {
+            return self.copy(a);
+        }
+        if op == BooleanOp::Difference && self.is(Fault::DifferenceAdds) {
+            return self.inner.boolean_retry(BooleanOp::Union, a, b, retry);
+        }
+        self.inner.boolean_retry(op, a, b, retry)
     }
 
     fn metrics(&self, shape: &Self::Shape) -> Result<Metrics, KernelError> {

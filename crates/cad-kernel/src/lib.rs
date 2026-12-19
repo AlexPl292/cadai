@@ -254,6 +254,25 @@ pub enum ProfileOp {
     Intersection,
 }
 
+/// A boolean of two solids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BooleanOp {
+    Union,
+    Difference,
+    Intersection,
+}
+
+/// A changed run of a solid boolean, for operands whose faces nearly coincide or touch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BooleanRetry {
+    /// Faces, edges and vertices closer than this distance count as coincident.
+    Fuzzy(f64),
+    /// Glue mode (`BOPAlgo_GlueShift`) for operands that share faces.
+    Glue,
+    /// Every closed face of both operands is split along its seam and the opposite line first.
+    SplitSeams,
+}
+
 /// One piece of a profile path, in plane coordinates. Each piece starts where the previous
 /// one ends.
 #[derive(Debug, Clone, PartialEq)]
@@ -488,6 +507,16 @@ pub trait Kernel {
 
     /// `a ∩ b`. An empty result is an error.
     fn intersection(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
+
+    /// `op` of `a` and `b` run with `retry`; the result has the same checks as `union`,
+    /// `difference` and `intersection`.
+    fn boolean_retry(
+        &self,
+        op: BooleanOp,
+        a: &Self::Shape,
+        b: &Self::Shape,
+        retry: BooleanRetry,
+    ) -> Result<Self::Shape, KernelError>;
 
     /// Volume, area, bounding box, topology counts and validity.
     fn metrics(&self, shape: &Self::Shape) -> Result<Metrics, KernelError>;
@@ -1126,6 +1155,16 @@ impl Kernel for OcctKernel {
             b,
             "the shapes do not overlap. Compare their bounding boxes (metrics).",
         )
+    }
+
+    fn boolean_retry(
+        &self,
+        _op: BooleanOp,
+        _a: &OcctShape,
+        _b: &OcctShape,
+        _retry: BooleanRetry,
+    ) -> Result<OcctShape, KernelError> {
+        todo!("T139")
     }
 
     fn metrics(&self, shape: &OcctShape) -> Result<Metrics, KernelError> {

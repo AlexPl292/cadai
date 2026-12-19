@@ -1,7 +1,7 @@
 ---
 id: T139
 title: Boolean retry ladder - fuzzy value, glue, seam rotation
-status: ready
+status: in-progress
 priority: 2
 depends: [T137]
 ---
@@ -21,7 +21,40 @@ this automatically: when a boolean fails or fails the T137 invariants, retry wit
   green; time of the golden evals does not grow measurably (the ladder runs only on failure).
 
 ## Research
-(empty)
+Cited reproducers in cadai's OCCT 7.9.3 (`cad eval`): CQ #1183 (sphere − thin box) splits the
+sphere (correct error, the box is 0.5 wide); CQ #2020 (crescent of two spheres) gives the right
+volume 414.69 (the CQ bug is its `clean`); CQ #949 (two tori) touch along a circle, a correct
+"edge contact" error; b123d #1390 needs a loft of many sections (file attachment), not rebuilt.
+OCCT 7.9.3 also handles coaxial cylinders 1e-6 apart in radius, near-equal spheres, a tool
+1e-6 wider than the part. What does fail in cadai: operands meant to touch with a gap of
+1e-6..1e-5 (a face offset, or a turn of 1e-5°): plain union gives 2 solids (T021 error). In the
+oracle (build123d `fuse(tol=)`), the 1e-6 gap joins from fuzzy 1e-6, the 1e-5 gap from 1e-5;
+volume 2000 (+2e-5, the closed gap). No real case of a plain failure that glue or the seam split
+repairs was found: those steps are checked with injected faults (`Faulty`, as T137).
+
+Chosen:
+- Kernel: `boolean_retry(op, a, b, retry)` with `BooleanRetry::{Fuzzy(d), Glue, SplitSeams}`;
+  same result checks as the plain call (valid, a solid). Glue is `BOPAlgo_GlueShift`;
+  SplitSeams splits every closed face of both operands first (the T072 code, forced).
+- Evaluator: every solid boolean that has T137 checks (`+`, `-`, `&`, `union`, `difference`,
+  `intersection`, pad/revolution/sweep/loft add and cut, mirror keep, pattern, group, feature
+  cuts) runs through one ladder: plain; on any failure of the plain step (kernel error, T137
+  invariant, T021/T022 connectivity) the retries run in order: fuzzy 1e-7, 1e-6, 1e-5, 1e-4
+  times the diagonal of the operands' common bbox, glue, seam split. The first retry whose
+  result passes all the same checks wins; else the plain error is returned unchanged.
+- Report: a warning (the T137 channel, shown in the session observation) names the step, the
+  fuzzy distance, and the plain failure: the result is approximate, the agent should know.
+- No retry when the plain error is a time-window stop (a spent window fails every retry
+  at once anyway).
+- Zero cost on success: the ladder starts only after a failure.
+
+Rejected: retries inside the kernel's `boolean_op` (the kernel does not know the T137 and
+connectivity checks, which live in the evaluator); a fuzzy value as a language argument (the
+agent must not tune tolerances); rotating the tool's seam by an angle (changes the geometry of
+a tool that is not a solid of revolution about that axis; the seam split has the same effect).
+
+Edge cases: a real gap (5 mm) stays the plain error; warnings pushed by a failed step are
+dropped; persistent `Faulty` faults apply to retries too, so the T137 checks stay errors.
 
 ## Result
 (empty)
