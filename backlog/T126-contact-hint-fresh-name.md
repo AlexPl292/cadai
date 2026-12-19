@@ -33,7 +33,13 @@ Hints in `eval.rs` that write a fixed example name for a new statement:
 - tangent contact, "Split ..." (`o`, `then the first ... on \`o\``);
 - sliver made by an earlier round, "Swap the order" (`o`, `on \`o\``, `o.edges(created_by=o)`);
 - mixed concave/convex loop (T124, `a`, `the same selection on a`, `a.edges(...)`);
-- round ending against a wall, "before that wall exists" (`o`, `o + cylinder(...)`).
+- round ending against a wall, "before that wall exists" (`o`, `o + cylinder(...)`);
+- shell after rounds that end at sharp edges (T113, `c`, "make `<stmt>` round `c`
+  instead", `- c.edges(created_by=c)`). Not `o`/`a`, but the same defect: with the round
+  statement named `c` it read "make `c` round `c` instead". Included.
+
+Not included: examples that only show the syntax and do not continue a program
+(`v = [3, 4]`, `w = 10`, `p = XY.offset(5)`, parser `a = p + q`).
 
 Approach: `Ev::fresh_name(base)` returns `base` if no variable in `env`, not the name of
 the statement being evaluated and not a constant (`pi`, ...); else `base2`, `base3`, ...

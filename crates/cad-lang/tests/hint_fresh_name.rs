@@ -223,3 +223,47 @@ fn wall_hint_with_o_free_is_unchanged() {
         "the base text: {e}"
     );
 }
+
+/// T113 cover: a shell after rounds that end at sharp corner edges (`shell_round_ends.rs`).
+fn shell_after_rounds(name: &str) -> LangError {
+    err(&format!(
+        "plan = rect(100, 80).move(-50, -80, 0) & circle(60, at=[0, -20])\n\
+         inner = rect(56, 60).move(-28, -60, 0) & circle(40, at=[0, -20])\n\
+         b0 = extrude(plan, 60)\n\
+         b1 = b0.draft(b0.faces() - b0.faces(\"+Z\") - b0.faces(\"-Z\") - b0.faces(\">Y\"), 12, XY)\n\
+         band = b1 & sphere(130).move(0, 0, -95)\n\
+         p0 = extrude(inner, 60)\n\
+         p1 = p0.draft(p0.faces() - p0.faces(\"+Z\") - p0.faces(\"-Z\") - p0.faces(\">Y\"), 12, XY)\n\
+         plateau = p1 & sphere(140).move(0, 0, -95)\n\
+         base = band + plateau\n\
+         {name} = base.fillet(base.edges(min_z=4, min_length=12, max_y=-1) - base.edges(type=\"other\"), 5)\n\
+         part = {name}.shell({name}.faces(\"<Z\") + {name}.faces(\">Y\"), 3)\n"
+    ))
+}
+
+#[test]
+fn shell_hint_after_rounds_named_c_uses_c2() {
+    let e = shell_after_rounds("c");
+    assert!(
+        e.hint.contains("base.fillet(base.edges(type=\"other\"), "),
+        "the diagnosis fires: {e}"
+    );
+    assert!(!e.hint.contains("`c = "), "no example named `c`: {e}");
+    assert!(
+        e.hint.contains("`c2 = base.fillet(")
+            && e.hint.contains("round `c2` instead")
+            && e.hint.contains("`- c2.edges(created_by=c2)`"),
+        "the example and the text after it use `c2`: {e}"
+    );
+}
+
+#[test]
+fn shell_hint_with_c_free_is_unchanged() {
+    let e = shell_after_rounds("r6");
+    assert!(
+        e.hint.contains("`c = base.fillet(")
+            && e.hint.contains("make `r6` round `c` instead")
+            && e.hint.contains("`- c.edges(created_by=c)`"),
+        "the base text: {e}"
+    );
+}
