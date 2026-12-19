@@ -1,7 +1,7 @@
 ---
 id: T126
 title: The tangent-contact fillet hint names a variable that is not in use
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -28,4 +28,18 @@ agent. Seen in the dry run of ModelMania 2018 Phase 2, where the first staged fi
   writes `a = `).
 
 ## Research
-Filled in phase 2.
+Hints in `eval.rs` that write a fixed example name for a new statement:
+- tangent contact, "Round those edges before ..." (`o`, `on \`o\` instead`);
+- tangent contact, "Split ..." (`o`, `then the first ... on \`o\``);
+- sliver made by an earlier round, "Swap the order" (`o`, `on \`o\``, `o.edges(created_by=o)`);
+- mixed concave/convex loop (T124, `a`, `the same selection on a`, `a.edges(...)`);
+- round ending against a wall, "before that wall exists" (`o`, `o + cylinder(...)`).
+
+Approach: `Ev::fresh_name(base)` returns `base` if no variable in `env`, not the name of
+the statement being evaluated and not a constant (`pi`, ...); else `base2`, `base3`, ...
+Every hint above takes its name from it and uses it in all its places. "In use at that
+statement" = the variables bound so far plus the current statement's own name (a later
+statement may still rebind a name; that is the agent's next edit, not a clash).
+
+Rejected: a long descriptive name (`rounded`) — it can also clash and changes every hint
+text that the regression guards pin.
