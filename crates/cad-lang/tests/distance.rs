@@ -274,3 +274,19 @@ fn shape_keywords_on_a_number_are_errors() {
     assert_eq!((e.line, e.col), (3, 28), "{e}");
     mentions(&e.to_string(), &["volume", "tol"]);
 }
+
+// ---- review checks ------------------------------------------------------------------------
+
+/// A fillet is a partial cylinder, not a hole: it touches the face it is tangent to.
+/// Provenance: the r 2 fillet of the vertical edge at (40, 0) is tangent to the face x = 40,
+/// so their minimum distance is 0 (its axis is 2 from that face).
+#[test]
+fn a_fillet_face_is_not_measured_from_its_axis() {
+    let p = "b = box(40, 40, 10)\nr = b.fillet(b.edges(\"|Z\"), 2)\n";
+    let d = measured(
+        p,
+        "r.face(type=\"cylinder\", min_x=35, max_y=10)",
+        "r.face(\">X\")",
+    );
+    assert!(d.abs() < 1e-6, "got {d}, want 0");
+}
