@@ -59,14 +59,24 @@ pub fn measure_cad(path: &Path) -> Result<Value, String> {
 
 /// Aggregate usage from one Claude Code `--output-format stream-json` session: the final
 /// `result` event. Input counts fresh, cache-creation and cache-read tokens.
+///
+/// The `result` usage is the main agent's session total; it leaves out subagent messages
+/// (`parent_tool_use_id` set). Tool calls have the same scope: the main agent's `tool_use`
+/// blocks.
 pub fn claude_usage(events: &str) -> Result<Usage, String> {
-    let mut usage = None;
+    let mut usage: Option<Usage> = None;
+    let mut calls = 0;
     for (index, line) in events.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
         let error = |reason: &str| format!("Claude line {}: {reason}", index + 1);
         let event: Value = serde_json::from_str(line).map_err(|e| error(&e.to_string()))?;
+        if event["type"] == "assistant" && event["parent_tool_use_id"].is_null() {
+            calls += event["message"]["content"].as_array().map_or(0, |blocks| {
+                blocks.iter().filter(|b| b["type"] == "tool_use").count()
+            });
+        }
         if event["type"] != "result" {
             continue;
         }
@@ -76,14 +86,16 @@ pub fn claude_usage(events: &str) -> Result<Usage, String> {
             turns: event["num_turns"]
                 .as_u64()
                 .ok_or_else(|| error("expected num_turns"))? as usize,
-            tool_calls: 0,
+            tool_calls: 0, // counted over all events below
             input: need("input_tokens")?
                 + count("cache_creation_input_tokens").unwrap_or(0)
                 + count("cache_read_input_tokens").unwrap_or(0),
             output: need("output_tokens")?,
         });
     }
-    usage.ok_or_else(|| "Claude EOF: expected a result event with usage".into())
+    let mut usage = usage.ok_or("Claude EOF: expected a result event with usage")?;
+    usage.tool_calls = calls;
+    Ok(usage)
 }
 
 /// Host settings of one benchmark run.
@@ -466,12 +478,13 @@ impl Config {
         let mut row = json!({
             "task": job.task, "backend": backend,
             "valid": false, "volume": false, "bbox": false, "face_types": false,
-            "turns": null, "input_tokens": null, "output_tokens": null,
+            "turns": null, "tool_calls": null, "input_tokens": null, "output_tokens": null,
             "wall_ms": session.wall.as_millis() as u64, "source": null, "error": null,
         });
         match self.usage(&session.events) {
             Ok(u) => {
                 row["turns"] = json!(u.turns);
+                row["tool_calls"] = json!(u.tool_calls);
                 row["input_tokens"] = json!(u.input);
                 row["output_tokens"] = json!(u.output);
             }
@@ -524,13 +537,14 @@ impl Config {
             "task": job.task, "backend": job.backend.name(),
             "valid": false, "volume": false, "bbox": false, "orientation": false,
             "face_types": null, "outputs": null,
-            "turns": null, "input_tokens": null, "output_tokens": null,
+            "turns": null, "tool_calls": null, "input_tokens": null, "output_tokens": null,
             "wall_ms": session.wall.as_millis() as u64,
             "source": fs::read_to_string(dir.work().join(file)).ok(), "error": null,
         });
         match self.usage(&session.events) {
             Ok(u) => {
                 row["turns"] = json!(u.turns);
+                row["tool_calls"] = json!(u.tool_calls);
                 row["input_tokens"] = json!(u.input);
                 row["output_tokens"] = json!(u.output);
             }
@@ -627,26 +641,28 @@ impl Config {
         ))
     }
 
-    /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tokens`, `error`.
-    /// An unscored phase (no official answer) is not measured and is `null`.
+    /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tool_calls`,
+    /// `tokens`, `error`. An unscored phase (no official answer) is not measured and is `null`.
     fn mania_session(&self, row: &Value, backend: &str, dir: &JobDir) -> Value {
         let session = self.session("modelmania", backend, dir, &[]);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
-        let (turns, tokens, split) = match self.usage(&session.events) {
+        let (turns, tokens, split, tool_calls) = match self.usage(&session.events) {
             Ok(u) => (
                 u.turns as u64,
                 u.input + u.output,
                 Some((u.input, u.output)),
+                Some(u.tool_calls),
             ),
             Err(e) => {
                 errors.push(format!("usage: {e}"));
-                (0, 0, None)
+                (0, 0, None, None)
             }
         };
         let density = mass_per_mm3(row);
         let ext = if backend == "cadai" { "cad" } else { "py" };
         let mut report = json!({
-            "turns": turns, "tokens": tokens, "wall_ms": session.wall.as_millis() as u64,
+            "turns": turns, "tool_calls": tool_calls, "tokens": tokens,
+            "wall_ms": session.wall.as_millis() as u64,
             "input_tokens": split.map(|s| s.0), "output_tokens": split.map(|s| s.1),
         });
         for phase in mania_inputs::PHASES {

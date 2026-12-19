@@ -16,6 +16,7 @@ Live runs: `scripts/bench.sh [--suite tasks|modelmania|all] [--limit N]` (autopi
   A phase scores its mass answer, or its volume answer if it has no mass (years without material). Each year row has `tier` per phase (`official` | `community` | `null`); `summary_by_tier` counts each tier apart.
 - `--limit N` caps the sessions; limited runs rotate through the units (one task or year, both backends) with `results/cursor.json`, so one file holds only that run's units. Read several recent files for full coverage.
 - `BENCH_AGENT=claude|codex|fake`; tests use `fake` (`scripts/bench-fake-agent.sh`).
+- Session cost fields (task rows and ModelMania reports): `input_tokens`, `output_tokens` (session totals), `turns` (Claude `num_turns`; Codex `exec` turns, always 1) and `tool_calls` (null without usage). `tool_calls` counts the agent's calls: Claude main-agent `tool_use` blocks (subagents are out, like their tokens); Codex `tool_call` items, or `command_execution`/`file_change` items when the build has no `tool_call` item, plus MCP, web search and collab calls.
 - After each run, `bench.sh` regenerates `results/advantage.md` and `results/advantage.json`: cadai vs build123d over all published runs, only units that both backends ran in the same run, per task/year-phase and per group (tasks, ModelMania by tier), with cadai / build123d ratios. By hand: `cargo run -q -p cad-evals --bin advantage -- bench/results`.
 
 Datasets:

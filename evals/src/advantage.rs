@@ -2,8 +2,8 @@
 //!
 //! A pair is one unit (a task, or a ModelMania year) that both backends ran in the same result
 //! file. A unit with one backend only is listed as skipped and never compared. Session costs
-//! (tokens, turns, wall time) belong to the session pair; success counts per task or per
-//! scored ModelMania phase. Ratios are cadai / build123d.
+//! (tokens, turns, tool calls, wall time) belong to the session pair; success counts per task
+//! or per scored ModelMania phase. Ratios are cadai / build123d.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -14,16 +14,17 @@ use serde_json::{json, Map, Value};
 use crate::bench::row_passed;
 
 const BACKENDS: [&str; 2] = ["cadai", "build123d"];
-const COSTS: [&str; 5] = [
+const COSTS: [&str; 6] = [
     "input_tokens",
     "output_tokens",
     "tokens",
     "turns",
+    "tool_calls",
     "wall_ms",
 ];
 
 /// Session costs of one backend, in `COSTS` order; `None` when the run did not record it.
-type Costs = [Option<u64>; 5];
+type Costs = [Option<u64>; COSTS.len()];
 
 /// A scored unit inside a pair: a task, or one ModelMania phase.
 struct Scored {
@@ -44,7 +45,7 @@ struct Tally {
     passed: [u64; 2],
     scored: [u64; 2],
     /// Per cost metric: sums over the pairs where both sides have it.
-    sums: [Option<[u64; 2]>; 5],
+    sums: [Option<[u64; 2]>; COSTS.len()],
 }
 
 impl Tally {
@@ -126,6 +127,7 @@ fn task_costs(row: &Value) -> Costs {
         get("output_tokens"),
         tokens,
         get("turns"),
+        get("tool_calls"),
         get("wall_ms"),
     ]
 }
@@ -140,6 +142,7 @@ fn mania_costs(year: &Value) -> Costs {
         get("output_tokens"),
         get("tokens"),
         get("turns"),
+        get("tool_calls"),
         year["wall_ms"].as_u64(),
     ]
 }
@@ -283,7 +286,7 @@ fn md_row(name: &str, tier: Option<&str>, tally: &Tally) -> String {
     format!("| {} |\n", cells.join(" | "))
 }
 
-const MD_HEAD: &str = "| pairs | success cadai | success build123d | success ratio | input tokens | output tokens | tokens | turns | wall |\n";
+const MD_HEAD: &str = "| pairs | success cadai | success build123d | success ratio | input tokens | output tokens | tokens | turns | tool calls | wall |\n";
 
 /// Reads every `<stamp>.json` and `modelmania-<stamp>.json` in `dir` and returns the report
 /// as JSON (`advantage.json`) and Markdown (`advantage.md`).
@@ -399,14 +402,14 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
     );
     md.push_str("## Totals\n\n| group ");
     md.push_str(MD_HEAD);
-    md.push_str(&"|---".repeat(10));
+    md.push_str(&"|---".repeat(5 + COSTS.len()));
     md.push_str("|\n");
     for (group, tally) in &ordered_groups {
         md.push_str(&md_row(group, None, tally));
     }
     md.push_str("\n## Units, worst for cadai first\n\n| unit | tier ");
     md.push_str(MD_HEAD);
-    md.push_str(&"|---".repeat(11));
+    md.push_str(&"|---".repeat(6 + COSTS.len()));
     md.push_str("|\n");
     let mut worst: Vec<(String, Option<&str>, &Tally)> = units
         .iter()
