@@ -69,6 +69,15 @@ fn fixture(name: &str) -> PathBuf {
         .status()
         .unwrap();
     write("notes.txt", "tracked\n");
+    // T150: every run rewrites the README benchmark block and commits it with the results.
+    write(
+        "README.md",
+        &format!(
+            "# fixture\n\n{}\nold\n{}\n",
+            cad_evals::advantage::README_BEGIN,
+            cad_evals::advantage::README_END
+        ),
+    );
     git(&root, &["init", "-q"]);
     git(&root, &["config", "user.email", "bench@example.com"]);
     git(&root, &["config", "user.name", "bench"]);
@@ -123,7 +132,7 @@ fn full_run_publishes_and_commits_results_only() {
     assert_eq!(
         git(&root, &["show", "--name-only", "--format=", "HEAD"]),
         format!(
-            "bench/results/{DATE}.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/modelmania-{DATE}.json\nbench/results/trace-{DATE}.json\n"
+            "README.md\nbench/results/{DATE}.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/modelmania-{DATE}.json\nbench/results/trace-{DATE}.json\n"
         )
     );
     // T148: one trace per session, in run order (tasks, then ModelMania years).
@@ -382,7 +391,7 @@ fn limit_rotates_pairs_and_publishes_each_run() {
     // T130: every run also regenerates the advantage report.
     assert_eq!(
         files(),
-        "bench/results/2099-01-01.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/trace-2099-01-01.json\n"
+        "README.md\nbench/results/2099-01-01.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/trace-2099-01-01.json\n"
     );
     assert_eq!(
         read(root.join("bench/results/2099-01-01.json"))
@@ -397,7 +406,7 @@ fn limit_rotates_pairs_and_publishes_each_run() {
     );
     assert_eq!(
         files(),
-        "bench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/modelmania-2099-01-02.json\nbench/results/trace-2099-01-02.json\n"
+        "README.md\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/modelmania-2099-01-02.json\nbench/results/trace-2099-01-02.json\n"
     );
     let mania = read(root.join("bench/results/modelmania-2099-01-02.json"));
     assert_eq!(mania["build123d"]["summary"], "phase1 1/1, phase2 1/1");
