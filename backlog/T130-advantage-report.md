@@ -1,7 +1,7 @@
 ---
 id: T130
 title: Advantage report - paired cadai vs build123d metrics per task
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
@@ -26,7 +26,45 @@ time, but nothing compares them per task across runs.
 - No live agent session in the iteration (rule 9): fixtures only.
 
 ## Research
-(empty)
+Input data (`bench/results/`, as published by `bench_run`):
+- Task files `<stamp>.json` (stamp `YYYY-MM-DD` or `YYYY-MM-DD-HHMM`): a list of rows
+  `{task, backend, valid, volume, bbox, face_types|orientation, turns, input_tokens,
+  output_tokens, wall_ms, error}`. Pass = all score flags true (speaker mount: `orientation`
+  instead of `face_types`, as `row_passed` in `bench.rs`). Usage error → null usage fields.
+- ModelMania files `modelmania-<stamp>.json`: `{cadai|build123d: {years: {<year>: {passed:
+  [p1, p2], tier: [t1, t2], wall_ms, report: {tokens, turns}}}}}`. `null` phase = unscored.
+  Only the total `tokens` (input + output); older files (2026-12-18) have no `tier`. A usage
+  error gives `turns: 0, tokens: 0`.
+- Other files (`cursor.json`, the report itself) are ignored.
+
+Chosen design:
+- A pair = one unit (task, or ModelMania year) with both backends in the same file. A unit with
+  one backend only is listed under `skipped`, never compared.
+- Units: a task; a ModelMania year-phase (scored on both sides) with its tier. Session costs
+  (tokens, turns, wall) belong to the year; each phase row shows the costs of its year's
+  sessions, and group totals count every session pair once.
+- Groups: `tasks`, `modelmania`, `modelmania official`, `modelmania community`,
+  `modelmania untiered` (files before tiers), `all`. Only groups with pairs are listed.
+- Per side: `passed`/`scored` and sums of `input_tokens`, `output_tokens`, `tokens`, `turns`,
+  `wall_ms`. A cost metric sums only the pairs where both sides have it (old ModelMania files
+  have no input/output split → those columns cover fewer pairs; `null` when no pair has it).
+- Ratio = cadai / build123d (success: rate ratio; costs: sum ratio); `null` when the
+  build123d value is 0 or missing.
+- `advantage.md` lists the units worst first: success ratio ascending, then token ratio
+  descending, then name.
+- ModelMania reports also publish `input_tokens`/`output_tokens` from now on (the split is
+  already in `Usage`), so new runs fill the input/output columns.
+- Entry point: `advantage` bin in `cad-evals` (`cargo run -q -p cad-evals --bin advantage --
+  bench/results`), logic in `cad_evals::advantage`. `scripts/bench.sh` runs it after each run
+  (`BENCH_ADVANTAGE`, default next to `BENCH_BIN`), stdout stays the bench summary.
+- Empty dir / no result files: error naming the dir and the expected file names.
+- The existing bench_run test that lists the committed files gains `advantage.json` and
+  `advantage.md` (a new criterion, not a loosened one).
+
+Rejected:
+- A `bench_run advantage` subcommand only: harder to find for the Plan step.
+- Tier from the current manifest for old files: the manifest can differ from the run.
+- Splitting session costs over phases: invents numbers.
 
 ## Result
 (empty)

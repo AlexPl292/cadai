@@ -122,8 +122,21 @@ fn full_run_publishes_and_commits_results_only() {
     );
     assert_eq!(
         git(&root, &["show", "--name-only", "--format=", "HEAD"]),
-        format!("bench/results/{DATE}.json\nbench/results/modelmania-{DATE}.json\n")
+        format!(
+            "bench/results/{DATE}.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/modelmania-{DATE}.json\n"
+        )
     );
+    // T130: the regenerated report pairs the cube task and the 2099 year of this run.
+    let advantage = read(root.join("bench/results/advantage.json"));
+    assert_eq!(advantage["runs"], json!([DATE]));
+    assert_eq!(advantage["skipped"], json!([]));
+    let units: Vec<&str> = advantage["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["unit"].as_str().unwrap())
+        .collect();
+    assert_eq!(units, ["2099 phase1", "2099 phase2", "cube"]);
     assert_eq!(
         git(&root, &["diff", "--cached", "--name-only"]),
         "notes.txt\n"
@@ -167,6 +180,9 @@ fn full_run_publishes_and_commits_results_only() {
         let report = &year["report"];
         assert_eq!(report["turns"], 1);
         assert_eq!(report["tokens"], 120);
+        // T130: the input/output split for the advantage report.
+        assert_eq!(report["input_tokens"], 100);
+        assert_eq!(report["output_tokens"], 20);
         for (phase, mass) in [("phase1", 1.0), ("phase2", 2.0)] {
             assert_eq!(report[phase]["valid"], true);
             let measured = report[phase]["mass_g"].as_f64().unwrap();

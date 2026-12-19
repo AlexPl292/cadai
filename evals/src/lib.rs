@@ -8,6 +8,7 @@ use std::path::Path;
 use cad_kernel::{BBox, FaceTypeCounts, Kernel, Metrics, OcctKernel};
 use serde_json::Value;
 
+pub mod advantage;
 pub mod bench;
 pub mod mania_inputs;
 pub mod speaker_mount;
