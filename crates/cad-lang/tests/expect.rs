@@ -321,3 +321,14 @@ fn observation_with_mass_and_expectations_fits_the_budget() {
     let tokens = obs.chars().count().div_ceil(4);
     assert!(tokens <= 100, "{tokens} tokens:\n{obs}");
 }
+
+// ---- review checks ------------------------------------------------------------------------
+
+#[test]
+fn an_error_inside_an_expect_argument_names_no_empty_statement() {
+    let e = fails(&format!(
+        "{CUBE}expect(result.fillet(result.edges(), 20), volume=1000)\n"
+    ));
+    assert_eq!(e.line, 2, "{e}");
+    assert!(!e.to_string().contains("``"), "empty statement name: {e}");
+}
