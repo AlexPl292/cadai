@@ -1,7 +1,7 @@
 ---
 id: T122
 title: A fillet whose only fault is a mis-parametrised edge curve gives a solid
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
@@ -35,8 +35,8 @@ The outer band arc (R ≈ 56.84) is internally tangent to the R20 boss; the inne
   vertex tolerance is at most 1e-3 (the broken edge is repaired, not only accepted).
 - Its volume matches an independent value within 1e-6 relative. Provenance: the filleted
   top of a vertical prism has, at height z in [10 − r, 10], the cross-section of the plan
-  profile offset inward by d(z) = r − sqrt(r² − (z − 10 + r)²) (rounded at the reflex
-  corners, sharp at the convex ones), so V = area · (10 − r) + ∫ A(−d(z)) dz. Compute
+  profile offset inward by d(z) = r − sqrt(r² − (z − 10 + r)²) (corners mitred: see
+  Research), so V = area · (10 − r) + ∫ A(−d(z)) dz. Compute
   A(δ) with an independent 2D offset (build123d `offset` of the plan face, or an analytic
   formula), integrate by a converged quadrature, and write the script in `oracle/`.
 - Every existing check of the "faces do not close up" guard stays green: a result whose
@@ -58,5 +58,35 @@ Found in the Plan dry run of ModelMania 2003 (2026-12-19), not yet researched in
   (`BRep_Builder::Range`), `ShapeFix_Edge::FixSameParameter`, `ShapeFix_Shape` with reset
   tolerances, or rebuild the edge from its pcurve on the top face.
 - The band alone (no boss) fillets fine at r = 1 (9147.94); the boss union is needed.
+
+Iteration research (2026-12-19):
+- Cause: the loose edge's 3D curve and its pcurve on the top plane agree (range is
+  right). Its pcurve on the fillet torus is wrong: a `Geom2d_Line` at v = π/2 that runs
+  +u from u = 0.8804, where the face's wire needs it to run from u = −0.0489 to 0.8804
+  (the reverse end; 42.87 off in 3D). The tolerance 42.87 is that pcurve's deviation.
+- Repair (prototyped in OCP 8.0.1, r = 1 and 3): for each face of a loose edge, sample
+  the pcurve against the 3D curve; where it is off, project the 3D curve on the surface
+  (`GeomProjLib::Curve2d`), shift it by whole periods so its ends meet the UV ends of
+  the face's other edges at the shared vertices (the raw projection is one u-period
+  off, and the face is then invalid), replace it, reset the edge and vertex tolerances,
+  `SameParameter`, `UpdateTolerances`. Result valid, tolerance ≤ 4.2e-7, volume
+  unchanged.
+- Conditions: the 3D curve must agree with at least one face (the curve is trusted),
+  the edge must not be a seam (two pcurves on one face), and the edge and its vertices
+  must be new (not shared with the input shape, whose tolerances would change). Else the
+  old guard error stays.
+- Rejected: `ShapeFix_Edge::FixRemovePCurve`/`FixAddPCurve` (return false, nothing
+  done); `BRep_Builder::UpdateVertex` to lower a tolerance (it only raises); a global
+  tolerance reset of the whole result (touches shared input sub-shapes).
+- Oracle: build123d `offset` fails on this plan (the tangent contact at T). Analytic
+  instead: every offset piece is a line or a concentric arc, area by Green's theorem.
+  The task's first model (rounded at the reflex corner Q, a rolling-ball blend) gives
+  20248.7520 / 19786.5288: 5e-6 / 1.5e-4 off OCCT, growing as r³. A fillet of edges
+  only does not round Q: the vertical edge there is not filleted, so the two rim tubes
+  end at their intersection (mitred, as at the convex corners). Mitred model:
+  20248.6470193551 (r = 1), 19783.4937886429 (r = 3); OCCT raw 20248.6486 / 19783.4935
+  (7.9e-8 / 1.5e-8). Script `crates/cad-lang/tests/oracle/fillet_band_boss.py`
+  (`--round` prints the rounded variant).
+- API: `Kernel::max_tolerance` (the check needs the largest edge/vertex tolerance).
 
 ## Result

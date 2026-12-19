@@ -398,6 +398,10 @@ pub trait Kernel {
     /// `true` if the shape passes the kernel's topology and geometry check.
     fn is_valid(&self, shape: &Self::Shape) -> Result<bool, KernelError>;
 
+    /// Largest tolerance of an edge or a vertex of the shape: how far its edges may be off
+    /// their faces and its vertices off their edges.
+    fn max_tolerance(&self, shape: &Self::Shape) -> Result<f64, KernelError>;
+
     /// Copy of `shape` whose every face and edge also carries `tag`.
     fn tagged(&self, shape: &Self::Shape, tag: &str) -> Result<Self::Shape, KernelError>;
 
@@ -1055,6 +1059,10 @@ impl Kernel for OcctKernel {
 
     fn is_valid(&self, shape: &OcctShape) -> Result<bool, KernelError> {
         ffi::bridge::is_valid(shape.inner()).map_err(|e| occt_err("is_valid".into(), e, ""))
+    }
+
+    fn max_tolerance(&self, _shape: &OcctShape) -> Result<f64, KernelError> {
+        todo!()
     }
 
     fn tagged(&self, shape: &OcctShape, tag: &str) -> Result<OcctShape, KernelError> {
