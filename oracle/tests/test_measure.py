@@ -196,15 +196,18 @@ def test_offset_faces_area_converges(tmp_path, monkeypatch):
 
 
 def test_offset_faces_area_matches_occt_gauss_kronrod(tmp_path):
-    # T121 cross-check that no real edge is skipped. Expected: OCP
-    # BRepGProp.SurfaceProperties_s(shape, props, 1e-9, True) on the fixture,
-    # 844.1446052988001; its own convergence: eps 1e-8 gives 844.1445622090581 (5.1e-8).
-    # Tolerance 1e-6 relative.
+    # T121 cross-check that no real edge is skipped (the smallest face is 2e-3 of the
+    # total). Expected: OCP BRepGProp.SurfaceProperties_s(shape, props, 1e-12, True) on
+    # the fixture, 844.146483988814. OCCT's GK does not converge on these offset faces:
+    # eps 1e-9 / 1e-10 / 1e-11 / 1e-12 give 844.1446052988001 / 844.1455922661024 /
+    # 844.1455933449768 / 844.146483988814 (2.3e-6 spread), and BRepMesh triangle areas at
+    # deflection 1.5625e-5 give 844.143942930257. Tolerance 1e-5 relative: above that
+    # spread, far below one face.
     sys.path.insert(0, str(ORACLE))
     from measure import precise_area
 
     assert precise_area(_noisy_faces(tmp_path)) == pytest.approx(
-        844.1446052988001, rel=1e-6
+        844.146483988814, rel=1e-5
     )
 
 
