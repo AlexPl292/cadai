@@ -1158,3 +1158,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings. Gate green, 25/25 evals (gate run before the review, not in parallel).
 - Slip: one empty `cat >> /dev/null` heredoc in a Bash call (no file edited).
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 Plan T128
+- No task ready (5 blocked: T044-T047, T125; none reopens). No new bench results since the T123 plan. Gate not rerun (green at the T126 close, no code change since).
+- Dry run of ModelMania 2018 Phase 2 again, now with the T127 way out (`fillet2d` at the 7° profile kinks), in `/tmp/mm2018p3` (not committed).
+- Kink round R5: "R2 on every edge" in one call fails with a sliver error that blames the 0.6-wide kink round and says "move the cut wall". Wrong: the outline edges across that face round alone, and so do the rims; the real fault is the concave/convex split at the hub. Following the hints from there (outline edges first, then concave, then convex) gives a valid part in 3 statements. → T128 (prio 1), 12-line reproducer from the T124 yoke.
+- Kink round R2: the outline chain fails where it ends at the hub (R1.9 works). The hint already says so and gives a way out; no task.
+- The earlier "hints ping-pong" note (T125 plan) does not come back once the kink is rounded.
