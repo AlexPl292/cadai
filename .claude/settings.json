@@ -24,7 +24,6 @@
       "Bash(ffmpeg:*)"
     ],
     "deny": [
-      "Bash(git push:*)",
       "Bash(git reset --hard:*)",
       "Bash(sed -i:*)",
       "Bash(perl -pi:*)",

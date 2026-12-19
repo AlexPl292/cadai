@@ -191,6 +191,12 @@ integrate() { # $1 = worker, $2 = task, $3 = log prefix
   return 1
 }
 
+# Publishes master to origin. A failed push is logged and retried after the next merge.
+push_master() {
+  [[ "${PUSH:-1}" == 1 ]] && git remote get-url origin >/dev/null 2>&1 || return 0
+  git push -q origin master >>"$LOG_DIR/push.log" 2>&1 || say "push failed, see $LOG_DIR/push.log"
+}
+
 maybe_bench() {
   local n
   n=$(cat "$STATE/integrated")
@@ -202,6 +208,7 @@ maybe_bench() {
   BENCH_DATE="$(date +%F-%H%M)" BENCH_AGENT="$BENCH_AGENT" \
     scripts/bench.sh --suite all --limit "$BENCH_LIMIT" >"$blog" 2>&1
   say "benchmark exit=$? $(tail -1 "$blog")"
+  push_master
 }
 
 worker() { # $1 = worker number
@@ -246,6 +253,7 @@ worker() { # $1 = worker number
         stall=0
         echo $(($(cat "$STATE/integrated") + 1)) >"$STATE/integrated"
         say "w$k: $task on master: $(git log -1 --format='%h %s')"
+        push_master
         maybe_bench
       else
         keep_failed "$k" "$task"

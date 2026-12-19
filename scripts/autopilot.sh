@@ -75,6 +75,10 @@ while ((i < MAX_ITER)); do
 
   after=$(git rev-parse HEAD 2>/dev/null || echo none)
   echo "[$(date +%T)] $used exit=$status head=$(git log -1 --format='%h %s')"
+  # Publish master; a failed push is logged and retried after the next iteration.
+  if [[ "${PUSH:-1}" == 1 ]] && git remote get-url origin >/dev/null 2>&1; then
+    git push -q origin master >>"$LOG_DIR/push.log" 2>&1 || echo "[$(date +%T)] push failed, see $LOG_DIR/push.log"
+  fi
 
   # Live benchmark runs belong to the outer loop (constitution rule 9).
   if ((BENCH_EVERY > 0 && i % BENCH_EVERY == 0)) && [[ -x scripts/bench.sh ]] \
