@@ -619,6 +619,40 @@ fn countersunk_bracket_runs_in_pairs() {
 }
 
 #[test]
+fn hose_adapter_runs_in_pairs() {
+    // T155: the real task and its oracle measurement (kept in the task directory: cadai has no
+    // golden model of a thread) in the fixture repo. The fake agent's 10 mm cube is a valid
+    // solid, but matches nothing in the adapter reference (34.6 × 30 × 45, B-spline flanks).
+    let root = fixture("hose");
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for file in ["prompt.md", "reference.json", "expected.json", "oracle.py"] {
+        let file = format!("bench/tasks/hose_adapter_m24/{file}");
+        let target = root.join(&file);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(real.join(&file), target).unwrap();
+    }
+    fs::write(root.join("bench/tasks/order.txt"), "hose_adapter_m24\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "hose"]);
+
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 0/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, backend) in rows.iter().zip(["cadai", "build123d"]) {
+        assert_eq!(row["task"], "hose_adapter_m24");
+        assert_eq!(row["backend"], backend);
+        assert_eq!(row["valid"], true, "{row}");
+        for flag in ["volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], false, "{flag}: {row}");
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn snapfit_box_runs_in_pairs() {
     // T154: the real two-part task and its oracle measurements in the fixture repo. The fake
     // agent's 10 mm cubes are valid solids, but match neither the box (54.8 × 30.8 × 25) nor

@@ -23,6 +23,8 @@ fn resolve_solid_references() {
         // T009 analytic primitives or independent build123d output by part name.
         let source = match name {
             "stock" | "pin" => root.join(name).join("reference.json"),
+            // T155: no cadai golden model of a thread yet, so the oracle lives with the task.
+            "hose_adapter_m24" => root.join(name).join("expected.json"),
             _ => root
                 .join("../../evals/parts")
                 .join(name)
@@ -70,7 +72,7 @@ fn benchmark_progression_and_primitive_formulas() {
         "stock pin",
         "chamfered_block plate_with_holes rounded_block filleted_plate flanged_bushing",
         "shelled_box slot_plate l_bracket pipe_elbow stepped_shaft",
-        "face_sketch_block hole_plate l_bracket_countersunk snapfit_box",
+        "face_sketch_block hole_plate l_bracket_countersunk snapfit_box hose_adapter_m24",
         "speaker-wall-mount",
     ];
     let mut last = 0;
@@ -102,6 +104,10 @@ fn benchmark_progression_and_primitive_formulas() {
                     format!("../../../evals/parts/snapfit_{file}/expected.json")
                 );
             }
+            continue;
+        }
+        if name == "hose_adapter_m24" {
+            assert_eq!(r["oracle"], "expected.json");
             continue;
         }
         if tier != 0 {
