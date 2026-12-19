@@ -25,6 +25,14 @@ Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it nam
 - A pocket cuts against the plane normal. A profile on `XY` at z = 0 under a box cuts into air below it.
 - Sketch on the face you cut into: `plane=part.face(">Z")`.
 - A cut that splits the part in two is an error too. Make it shallower or move it.
+- `a - b` that removes nothing evaluates, with a `warning:` line naming the tool and its bbox; so does `a + b` when `b` lies inside `a` ("adds nothing").
+
+## The kernel returns a wrong solid
+
+`+` (union) in `r` gives a wrong solid: the kernel returned volume 8000, but ... must have volume ...
+
+- cadai checks every boolean and feature by volume: a union must keep both operands, a cut must remove only the tool, an intersection is never larger than an operand, a fillet, chamfer, shell, draft or `offset2d` must change the part, and no shape may be empty.
+- This is a kernel fault, not your mistake. Move or resize one operand slightly, or build the part in another order.
 
 ## Fillet or chamfer fails
 

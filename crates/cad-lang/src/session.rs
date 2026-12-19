@@ -76,11 +76,17 @@ impl<'k, K: Kernel> Session<'k, K> {
         let faces = self.kernel.faces(result).map_err(measure_err)?;
         let order: Vec<String> = program.statements.iter().map(|s| s.name.clone()).collect();
         let snapshot = Snapshot::new(&model.result_name, metrics, &faces, &order);
-        Ok(self.commit(Rc::new(State {
+        let warnings: String = model
+            .warnings
+            .iter()
+            .map(|w| format!("\nwarning: {w}"))
+            .collect();
+        let text = self.commit(Rc::new(State {
             source: src.to_string(),
             model,
             snapshot,
-        })))
+        }));
+        Ok(text + &warnings)
     }
 
     /// Returns to the model before the last commit and returns its observation against the

@@ -3,6 +3,7 @@
 use std::f64::consts::TAU;
 use std::rc::Rc;
 
+use cad_core::observe::num;
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
     Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError, PathSegment, Plane,
@@ -233,6 +234,18 @@ const UNION_HINT: &str = "Move one operand so that the two share a face (overlap
                           result so far. For a tool of separate solids (holes at different \
                           places), use `group([a, b, c])` (or a pattern), or cut them one by \
                           one: `part - a - b`.";
+
+/// Relative tolerance of the volume checks on boolean results; above the ~1e-4 error of
+/// OCCT's volume integration on spline faces.
+const VOLUME_TOL: f64 = 1e-3;
+
+/// Relative volume change below which a step had no effect.
+const NO_EFFECT: f64 = 1e-9;
+
+const BOOLEAN_FAULT_HINT: &str = "This is a kernel fault, not a modeling mistake. Move or \
+                                  resize one operand slightly (coincident faces and tangent \
+                                  contacts often cause it), or build the part in another \
+                                  order.";
 
 const CUT_HINT: &str = "The cut leaves pieces that do not share a face. Check the second \
                         operand's size and position (`.move(...)` offsets against the part's \
@@ -1105,6 +1118,8 @@ struct Ev<'k, K: Kernel> {
     stmt: String,
     /// The fillet and chamfer statements evaluated so far, in order.
     rounds: std::cell::RefCell<Vec<Round<K::Shape>>>,
+    /// Steps without effect found so far ([`Model::warnings`]).
+    warnings: std::cell::RefCell<Vec<LangError>>,
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
@@ -1128,6 +1143,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         env: Vec::new(),
         stmt: String::new(),
         rounds: std::cell::RefCell::new(Vec::new()),
+        warnings: std::cell::RefCell::new(Vec::new()),
     };
     for stmt in &program.statements {
         ev.stmt.clone_from(&stmt.name);
@@ -1142,6 +1158,9 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             ));
         }
         let v = ev.eval(&stmt.value)?;
+        if let Value::Shape(s) = &v {
+            ev.not_empty(stmt.value.pos, s)?;
+        }
         match ev.env.iter_mut().find(|(n, _)| *n == stmt.name) {
             Some(slot) => slot.1 = v,
             None => ev.env.push((stmt.name.clone(), v)),
@@ -1195,7 +1214,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         parts,
         selections,
         result_name,
-        warnings: Vec::new(),
+        warnings: ev.warnings.into_inner(),
     })
 }
 
@@ -1227,17 +1246,7 @@ impl<K: Kernel> Ev<'_, K> {
 
     /// "`name`" of the variables that hold `shape`, or "an unnamed shape".
     fn name_of(&self, shape: &Rc<K::Shape>) -> String {
-        let names: Vec<String> = self
-            .env
-            .iter()
-            .filter(|(_, v)| matches!(v, Value::Shape(s) if Rc::ptr_eq(s, shape)))
-            .map(|(n, _)| format!("`{n}`"))
-            .collect();
-        if names.is_empty() {
-            "an unnamed shape".to_string()
-        } else {
-            names.join(" / ")
-        }
+        self.name_of_shape(shape)
     }
 
     /// Why a shell of `part` with the `open` faces failed, if `part` comes from a chain of
@@ -1562,6 +1571,10 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 let what = format!("`{sym}` ({name})");
                 let r = r.map_err(|e| kernel_err(pos, &what, e))?;
+                if op == BinOp::Sub {
+                    return self.difference_result(pos, &what, x, y, r);
+                }
+                self.check_intersection(pos, &what, x, y, &r)?;
                 self.not_split(pos, &what, x, r, hint)
             }
             (BinOp::Mul | BinOp::Div, Value::Shape(_), _)
@@ -2366,6 +2379,10 @@ impl<K: Kernel> Ev<'_, K> {
                     (k.intersection(&x, &y), INTERSECT_HINT)
                 };
                 let r = r.map_err(|e| kernel_err(a.call, &what, e))?;
+                if op == Op::Difference {
+                    return self.difference_result(a.call, &what, &x, &y, r);
+                }
+                self.check_intersection(a.call, &what, &x, &y, &r)?;
                 self.not_split(a.call, &what, &x, r, hint)
             }
             Op::Fillet | Op::Chamfer => {
@@ -2403,6 +2420,7 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 let e = match edge_feature(&sharp.indices) {
                     Ok(s) => {
+                        self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
                         // The tag marks only the round's faces when the part had none yet
                         // (a primitive of the same statement carries it too).
                         let own_tag = k
@@ -3188,17 +3206,35 @@ impl<K: Kernel> Ev<'_, K> {
                         }
                     },
                 };
-                k.offset_profile(&face, d, round)
-                    .map(|s| Value::Profile(Rc::new(s), pl))
-                    .map_err(|e| {
-                        err(
-                            a.call,
-                            format!("`{fname}` by {given} in `{}` failed: {e}", self.stmt),
-                            "Read the message for what failed. A positive distance grows the \
+                let grown = k.offset_profile(&face, d, round).map_err(|e| {
+                    err(
+                        a.call,
+                        format!("`{fname}` by {given} in `{}` failed: {e}", self.stmt),
+                        "Read the message for what failed. A positive distance grows the \
                              profile and shrinks its holes; a negative one shrinks the profile \
                              (keep it below half the narrowest width) and grows its holes.",
-                        )
-                    })
+                    )
+                })?;
+                let area = |s: &K::Shape| {
+                    k.metrics(s)
+                        .map(|m| m.area)
+                        .map_err(|e| kernel_err(a.call, &format!("`{fname}`"), e))
+                };
+                let (before, after) = (area(&face)?, area(&grown)?);
+                if (after - before).abs() <= NO_EFFECT * before.max(1.0) {
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "`{fname}` by {given} in `{}` returned the profile unchanged (same \
+                             area {}): the kernel reported success but did nothing.",
+                            self.stmt,
+                            num(after)
+                        ),
+                        "Change the distance slightly or simplify the profile, then evaluate \
+                         again.",
+                    ));
+                }
+                Ok(Value::Profile(Rc::new(grown), pl))
             }
             Op::Extrude | Op::Pad => {
                 let (base, prof_i) = if op == Op::Pad {
@@ -3454,6 +3490,7 @@ impl<K: Kernel> Ev<'_, K> {
                              `part.faces(\">Z\").shell(2)`. Nothing was changed.",
                     )
                 })?;
+                self.changed(a.call, "`shell`", &part, &walls)?;
                 self.not_split(
                     a.call,
                     "`shell`",
@@ -3524,6 +3561,7 @@ impl<K: Kernel> Ev<'_, K> {
                              `part.faces(\"#Z\").draft(5, XY)`. Nothing was changed.",
                         )
                     })?;
+                self.changed(a.call, "`draft`", &part, &drafted)?;
                 Ok(Value::Shape(Rc::new(drafted)))
             }
             Op::FullRound => self.full_round(a),
@@ -3970,6 +4008,7 @@ impl<K: Kernel> Ev<'_, K> {
                 .k
                 .union(&acc, &copy)
                 .map_err(|e| kernel_err(a.call, &what, e))?;
+            self.check_union(a.call, &what, &acc, &copy, &joined, false)?;
             acc = Rc::new(joined);
         }
         Ok(Value::Shape(acc))
@@ -4000,10 +4039,12 @@ impl<K: Kernel> Ev<'_, K> {
             acc = Some(match acc {
                 None => Rc::clone(s),
                 Some(prev) => {
+                    let what = format!("`{fname}`");
                     let joined = self
                         .k
                         .union(&prev, s)
-                        .map_err(|e| kernel_err(*pos, &format!("`{fname}`"), e))?;
+                        .map_err(|e| kernel_err(*pos, &what, e))?;
+                    self.check_union(*pos, &what, &prev, s, &joined, false)?;
                     Rc::new(joined)
                 }
             });
@@ -4055,6 +4096,7 @@ impl<K: Kernel> Ev<'_, K> {
                  `(bolt + head).pattern_circular(6)`.",
             ));
         }
+        self.check_union(pos, what, a, b, &fused, true)?;
         if n > na.max(nb) {
             return Err(err(
                 pos,
@@ -4086,9 +4128,7 @@ impl<K: Kernel> Ev<'_, K> {
         let cut = k
             .difference(part, tool)
             .map_err(|e| kernel_err(a.call, &what, e))?;
-        let volume = |s: &K::Shape| k.volume(s).map_err(|e| kernel_err(a.call, &what, e));
-        let (before, after) = (volume(part)?, volume(&cut)?);
-        if before - after <= 1e-9 * before.abs().max(1.0) {
+        if self.check_cut(a.call, &what, part, tool, &cut)? {
             return Err(err(
                 a.call,
                 format!(
@@ -4133,6 +4173,303 @@ impl<K: Kernel> Ev<'_, K> {
             ));
         }
         Ok(Value::Shape(Rc::new(result)))
+    }
+
+    /// "`name`" of the variables that hold `shape`, or "an unnamed shape".
+    fn name_of_shape(&self, shape: &K::Shape) -> String {
+        let names: Vec<String> = self
+            .env
+            .iter()
+            .filter(|(_, v)| matches!(v, Value::Shape(s) if std::ptr::eq(&**s, shape)))
+            .map(|(n, _)| format!("`{n}`"))
+            .collect();
+        if names.is_empty() {
+            "an unnamed shape".to_string()
+        } else {
+            names.join(" / ")
+        }
+    }
+
+    fn volume_at(&self, pos: Pos, what: &str, s: &K::Shape) -> Result<f64, LangError> {
+        self.k.volume(s).map_err(|e| kernel_err(pos, what, e))
+    }
+
+    /// Bounding box of `s` as "x 0..10, y 0..2, z 0..2", or "" if it cannot be measured.
+    fn bbox_text(&self, s: &K::Shape) -> String {
+        self.k.metrics(s).map_or(String::new(), |m| {
+            let b = m.bbox;
+            format!(
+                "x {}..{}, y {}..{}, z {}..{}",
+                short(b.min[0]),
+                short(b.max[0]),
+                short(b.min[1]),
+                short(b.max[1]),
+                short(b.min[2]),
+                short(b.max[2])
+            )
+        })
+    }
+
+    /// Volume of `a ∩ b`: 0 if their boxes do not overlap with a positive depth or the
+    /// intersection is empty; `None` if the kernel cannot tell.
+    fn overlap_volume(&self, a: &K::Shape, b: &K::Shape) -> Option<f64> {
+        let (ma, mb) = (self.k.metrics(a).ok()?, self.k.metrics(b).ok()?);
+        let apart = (0..3).any(|i| {
+            let depth = ma.bbox.max[i].min(mb.bbox.max[i]) - ma.bbox.min[i].max(mb.bbox.min[i]);
+            let size = (ma.bbox.max[i] - ma.bbox.min[i]).max(mb.bbox.max[i] - mb.bbox.min[i]);
+            depth <= 1e-9 * size.max(1.0)
+        });
+        if apart {
+            return Some(0.0);
+        }
+        match self.k.intersection(a, b) {
+            Ok(s) => self.k.volume(&s).ok(),
+            Err(e) if e.message.contains("the result is empty") => Some(0.0),
+            Err(_) => None,
+        }
+    }
+
+    /// Error if the shape value of a statement has no volume: an empty or open result, or
+    /// an inverted solid.
+    fn not_empty(&self, pos: Pos, s: &K::Shape) -> Result<(), LangError> {
+        let v = self.volume_at(pos, &format!("`{}`", self.stmt), s)?;
+        if v > 0.0 && v.is_finite() {
+            return Ok(());
+        }
+        Err(err(
+            pos,
+            format!(
+                "`{}` is an empty shape: its volume is {}, so it holds no solid material. The \
+                 kernel reported success, but the result is wrong.",
+                self.stmt,
+                num(v)
+            ),
+            "Change the last operation of this statement: check its sizes and positions, or \
+             build the part in another order. A valid solid always has a positive volume.",
+        ))
+    }
+
+    /// Checks the union `r` of `a` and `b`: an error if its volume is not V(a) + V(b) −
+    /// V(a ∩ b) (the kernel lost or invented material). With `warn`, a union whose smaller
+    /// operand lies inside the other is a warning: it adds nothing.
+    fn check_union(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        r: &K::Shape,
+        warn: bool,
+    ) -> Result<(), LangError> {
+        let vol = |s: &K::Shape| self.volume_at(pos, what, s);
+        let (va, vb, vr) = (vol(a)?, vol(b)?, vol(r)?);
+        let tol = VOLUME_TOL * (va + vb);
+        let (big, small, vmax, vmin) = if va >= vb {
+            (a, b, va, vb)
+        } else {
+            (b, a, vb, va)
+        };
+        let wrong = |expected: String| {
+            err(
+                pos,
+                format!(
+                    "{what} in `{}` gives a wrong solid: the kernel returned volume {}, but the \
+                     union of {} (volume {}) and {} (volume {}) must have volume {expected}. \
+                     The result is valid but material is lost or added.",
+                    self.stmt,
+                    num(vr),
+                    self.name_of_shape(a),
+                    num(va),
+                    self.name_of_shape(b),
+                    num(vb)
+                ),
+                BOOLEAN_FAULT_HINT,
+            )
+        };
+        if vr > va + vb + tol {
+            return Err(wrong(format!("at most {}", num(va + vb))));
+        }
+        if vr - vmax > VOLUME_TOL * vmin {
+            return Ok(());
+        }
+        let Some(common) = self.overlap_volume(a, b) else {
+            if vr < vmax - tol {
+                return Err(wrong(format!("at least {}", num(vmax))));
+            }
+            return Ok(());
+        };
+        // Relative to the smaller operand: in a pattern or group the larger one is the sum
+        // of many copies, and one lost copy must still show.
+        let expected = va + vb - common;
+        if (vr - expected).abs() > VOLUME_TOL * vmin + 1e-6 * vmax {
+            return Err(wrong(format!("V(a) + V(b) − V(a ∩ b) = {}", num(expected))));
+        }
+        let unchanged = (vr - vmax).abs() <= 1e-6 * vmax.max(1.0);
+        if warn && unchanged && vmin - common <= VOLUME_TOL * vmin {
+            self.warnings.borrow_mut().push(err(
+                pos,
+                format!(
+                    "{what} in `{}` adds nothing: {} lies inside {}, so the part is unchanged.",
+                    self.stmt,
+                    self.name_of_shape(small),
+                    self.name_of_shape(big)
+                ),
+                format!(
+                    "Delete this union if it is not needed, or move or resize {} so that it \
+                     sticks out of {} (its bbox {}; the part's bbox {}).",
+                    self.name_of_shape(small),
+                    self.name_of_shape(big),
+                    self.bbox_text(small),
+                    self.bbox_text(big)
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the cut `r = a − b`: an error if it added material, removed more than the
+    /// tool's volume, or removed nothing although the tool overlaps `a`. `Ok(true)` if it
+    /// removed nothing because the tool does not overlap `a`.
+    fn check_cut(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        r: &K::Shape,
+    ) -> Result<bool, LangError> {
+        let vol = |s: &K::Shape| self.volume_at(pos, what, s);
+        let (va, vb, vr) = (vol(a)?, vol(b)?, vol(r)?);
+        let tol = VOLUME_TOL * va;
+        let wrong = |why: String| {
+            err(
+                pos,
+                format!(
+                    "{what} in `{}` gives a wrong solid: {why} The result is valid but wrong.",
+                    self.stmt
+                ),
+                BOOLEAN_FAULT_HINT,
+            )
+        };
+        if vr > va + tol {
+            return Err(wrong(format!(
+                "the volume grew from {} to {}; a cut only removes material.",
+                num(va),
+                num(vr)
+            )));
+        }
+        if va - vr > vb + tol {
+            return Err(wrong(format!(
+                "it removed volume {} from {}, more than the whole tool {} (volume {}).",
+                num(va - vr),
+                self.name_of_shape(a),
+                self.name_of_shape(b),
+                num(vb)
+            )));
+        }
+        if va - vr > NO_EFFECT * va.max(1.0) {
+            return Ok(false);
+        }
+        match self.overlap_volume(a, b) {
+            Some(common) if common > NO_EFFECT * va.max(1.0) => Err(wrong(format!(
+                "it removed nothing from {}, although the tool {} overlaps it by volume {}.",
+                self.name_of_shape(a),
+                self.name_of_shape(b),
+                num(common)
+            ))),
+            _ => Ok(true),
+        }
+    }
+
+    /// Checks the intersection `r` of `a` and `b`: an error if it is larger than an operand.
+    fn check_intersection(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        r: &K::Shape,
+    ) -> Result<(), LangError> {
+        let vol = |s: &K::Shape| self.volume_at(pos, what, s);
+        let (va, vb, vr) = (vol(a)?, vol(b)?, vol(r)?);
+        if vr <= va.min(vb) + VOLUME_TOL * va.max(vb) {
+            return Ok(());
+        }
+        Err(err(
+            pos,
+            format!(
+                "{what} in `{}` gives a wrong solid: the kernel returned volume {}, more than \
+                 {} (volume {}) or {} (volume {}). An intersection is never larger than an \
+                 operand.",
+                self.stmt,
+                num(vr),
+                self.name_of_shape(a),
+                num(va),
+                self.name_of_shape(b),
+                num(vb)
+            ),
+            BOOLEAN_FAULT_HINT,
+        ))
+    }
+
+    /// `r` of a cut `a − b` written as `-` or `difference`: checked, and a warning if it
+    /// removed nothing.
+    fn difference_result(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &Rc<K::Shape>,
+        b: &Rc<K::Shape>,
+        r: K::Shape,
+    ) -> Result<Value<K::Shape>, LangError> {
+        if self.check_cut(pos, what, a, b, &r)? {
+            let part = self.name_of(a);
+            let tool = self.name_of(b);
+            self.warnings.borrow_mut().push(err(
+                pos,
+                format!(
+                    "{what} in `{}` removed nothing from {part}: the tool {tool} (bbox {}) does \
+                     not overlap it.",
+                    self.stmt,
+                    self.bbox_text(b)
+                ),
+                format!(
+                    "Move the tool onto the part (the part's bbox {}): check its `.move(...)` \
+                     offsets against the sizes. Delete the cut if it is not needed.",
+                    self.bbox_text(a)
+                ),
+            ));
+        }
+        self.not_split(pos, what, a, r, CUT_HINT)
+    }
+
+    /// Error if a finishing feature returned its input: same face count and volume.
+    fn changed(
+        &self,
+        pos: Pos,
+        what: &str,
+        before: &K::Shape,
+        after: &K::Shape,
+    ) -> Result<(), LangError> {
+        let m = |s: &K::Shape| self.k.metrics(s).map_err(|e| kernel_err(pos, what, e));
+        let (mb, ma) = (m(before)?, m(after)?);
+        let moved = |x: f64, y: f64| (x - y).abs() > NO_EFFECT * x.abs().max(1.0);
+        if mb.faces != ma.faces || moved(mb.volume, ma.volume) || moved(mb.area, ma.area) {
+            return Ok(());
+        }
+        Err(err(
+            pos,
+            format!(
+                "{what} in `{}` returned the part unchanged (same {} faces, same volume {}, \
+                 same area {}): the kernel reported success but did nothing.",
+                self.stmt,
+                ma.faces,
+                num(ma.volume),
+                num(ma.area)
+            ),
+            "Change the size slightly or select fewer items, then evaluate again; a kernel \
+             that skips a feature silently often succeeds with other values.",
+        ))
     }
 
     /// `sweep`, `sweep_add` and `sweep_cut`.
