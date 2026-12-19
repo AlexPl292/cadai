@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
-    ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError, PathSegment, Plane, ProfileOp,
-    Segment, ShellObstacle, SubShape, TangentContact,
+    Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError, PathSegment, Plane,
+    ProfileOp, Segment, ShellObstacle, SubShape, TangentContact,
 };
 
 use crate::hull::{self, Disk, Hull, HullError};
@@ -1055,13 +1055,16 @@ const SELECTOR_KEYWORDS: &[&str] = &[
     "max_y",
     "min_z",
     "max_z",
+    "concave",
+    "convex",
 ];
 
 fn selector_usage(fname: &str) -> String {
     format!(
         "Usage: `part.{fname}(\">Z\", \"%CIRCLE\", type=\"circle\", created_by=bore, \
          radius=3, min_radius=, max_radius=, min_length= / min_area=, max_length= / \
-         max_area=, min_x=, max_x=, min_y=, max_y=, min_z=, max_z=)`; all filters must hold."
+         max_area=, min_x=, max_x=, min_y=, max_y=, min_z=, max_z=, concave=true / \
+         convex=true (edges))`; all filters must hold."
     )
 }
 
@@ -1196,6 +1199,15 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
 }
 
 impl<K: Kernel> Ev<'_, K> {
+    /// Name of the last variable that holds `shape`.
+    fn var_of(&self, shape: &Rc<K::Shape>) -> Option<&str> {
+        self.env
+            .iter()
+            .rev()
+            .find(|(_, v)| matches!(v, Value::Shape(s) if Rc::ptr_eq(s, shape)))
+            .map(|(n, _)| n.as_str())
+    }
+
     /// "`name`" of the variables that hold `shape`, or "an unnamed shape".
     fn name_of(&self, shape: &Rc<K::Shape>) -> String {
         let names: Vec<String> = self
@@ -1833,7 +1845,56 @@ impl<K: Kernel> Ev<'_, K> {
                         }
                     }
                 }
-                "concave" | "convex" => todo!("T124: select edges by convexity"),
+                "concave" | "convex" => {
+                    let other = if key == "concave" {
+                        "convex"
+                    } else {
+                        "concave"
+                    };
+                    if entity == Entity::Face {
+                        return Err(err(
+                            a.pos,
+                            format!(
+                                "`{key}=` selects edges by their corner; faces have no \
+                                 convexity, so `{fname}` does not take it."
+                            ),
+                            format!(
+                                "Select the edges instead, e.g. `part.edges({key}=true)`, or \
+                                 the faces by direction or type, e.g. `part.faces(\">Z\")`."
+                            ),
+                        ));
+                    }
+                    match self.eval(&a.value)? {
+                        Value::Bool(true) => {}
+                        Value::Bool(false) => {
+                            return Err(err(
+                                a.pos,
+                                format!("`{key}=false` is not a filter of `{fname}`."),
+                                format!(
+                                    "Use `{other}=true` for the {other} edges. Edges that are \
+                                     smooth (tangent) are neither concave nor convex, so \
+                                     \"not {key}\" is not the same as `{other}=true`; for it \
+                                     write `part.edges() - part.edges({key}=true)`."
+                                ),
+                            ))
+                        }
+                        v => {
+                            return Err(err(
+                                a.pos,
+                                format!(
+                                    "argument `{key}` of `{fname}` must be true, got {}.",
+                                    v.type_name()
+                                ),
+                                format!("Write it like `{key}=true`."),
+                            ))
+                        }
+                    }
+                    Filter::Convexity(if key == "concave" {
+                        Concavity::Concave
+                    } else {
+                        Concavity::Convex
+                    })
+                }
                 _ => {
                     let hint = match suggest(kw, SELECTOR_KEYWORDS.iter().copied()) {
                         Some(s) => format!("Did you mean `{s}`? {}", usage()),
@@ -1860,10 +1921,20 @@ impl<K: Kernel> Ev<'_, K> {
             Entity::Edge => self.k.edges(&shape),
         }
         .map_err(|e| kernel_err(pos, &format!("`{fname}`"), e))?;
-        let picked = if one {
-            select::select_one(entity, &all, &steps)
+        let convexity = if steps
+            .iter()
+            .any(|s| matches!(s.filter, Filter::Convexity(_)))
+        {
+            self.k
+                .edge_concavity(&shape)
+                .map_err(|e| kernel_err(pos, &format!("`{fname}`"), e))?
         } else {
-            select::select(entity, &all, &steps)
+            Vec::new()
+        };
+        let picked = if one {
+            select::select_one(entity, &all, &steps, &convexity)
+        } else {
+            select::select(entity, &all, &steps, &convexity)
         };
         picked
             .map(|s| Value::Selection(Rc::new(s), Rc::clone(&shape)))
@@ -2532,12 +2603,14 @@ impl<K: Kernel> Ev<'_, K> {
                                 describe_items(&pick(&convex), MAX_EDGE_PROBES, true)
                             ),
                             format!(
-                                "Apply `{fname}` to the concave edges first: your selection \
-                                 minus the convex edges, in one statement, e.g. `a = (sel - \
-                                 part.edges(created_by=cut)).{fname}({s})` when the convex \
-                                 edges are the ones the cut made. Then apply `{fname}` to the \
-                                 convex edges of `a` in a second statement, e.g. \
-                                 `a.edges(created_by=hub) & a.edges(created_by=cut)`.",
+                                "Apply `{fname}` to the concave edges first, in one \
+                                 statement: keep the concave edges of your selection, \
+                                 `a = (<your selection> & {p}.edges(concave=true)).{fname}({s})`. \
+                                 Then apply `{fname}` to the convex edges in a second \
+                                 statement: make the same selection on `a` and keep its convex \
+                                 edges, `(<the same selection on a> - a.edges(created_by=a) & \
+                                 a.edges(convex=true)).{fname}({s})`.",
+                                p = self.var_of(&part).unwrap_or("part"),
                                 s = short(size)
                             ),
                         ));

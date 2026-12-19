@@ -104,7 +104,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      A fillet result whose faces do not close up (an edge off its faces by more than a
      quarter of the radius, e.g. one fillet over convex web edges and the concave junction
      with a boss the web meets at a small angle) is an error, not a solid: fillet the
-     concave junction edges first, in their own statement. If that earlier round leaves a
+     concave junction edges first, in their own statement:
+     (sel & part.edges(concave=true)).fillet(r). If that earlier round leaves a
      sliver face (faces that meet at a shallow angle), the next fillet fails on it; the error
      names the statement that made it: swap the order, convex edges first.
    Planes (local y = normal × x_dir, as build123d):
@@ -291,6 +292,7 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        words top bottom right left back front = ">Z" "<Z" ">X" "<X" ">Y" "<Y".
      keys: type="circle", created_by=bore (faces/edges that come from the primitives of
        statement `bore`, through later booleans and moves), radius, min_radius, max_radius,
-       min_length, max_length (edges), min_area, max_area (faces), min_x ... max_z (centre).
+       min_length, max_length (edges), min_area, max_area (faces), min_x ... max_z (centre),
+       concave=true / convex=true (edges at an inner / outer corner; smooth edges are neither).
      Geometry types: plane, cylinder, cone, sphere, torus, line, circle, ellipse, spline.
    Constants: pi, X, Y, Z (unit vectors), XY, XZ, YZ (planes), true, false (also True, False). *)

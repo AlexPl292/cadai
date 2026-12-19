@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use cad_kernel::{GeomKind, SubShape};
+use cad_kernel::{Concavity, GeomKind, SubShape};
 
 /// What a selector picks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +51,9 @@ pub enum Filter {
     Size { min: f64, max: f64 },
     /// Centre coordinate `axis` (0 = x, 1 = y, 2 = z) in `[min, max]`.
     Position { axis: usize, min: f64, max: f64 },
+    /// Sharp edges with this corner kind (`concave=true`, `convex=true`). Smooth edges and
+    /// edges with one face have neither kind.
+    Convexity(Concavity),
 }
 
 /// A filter with the text the user wrote for it (used in error messages).
@@ -245,8 +248,12 @@ fn orientation(item: &SubShape) -> Option<[f64; 3]> {
     item.normal.or(item.direction)
 }
 
-fn keep(filter: &Filter, item: &SubShape) -> bool {
+/// `true` if item `i` of `all` passes `filter`. `convexity` holds the corner kind of every
+/// edge of `all` (see [`select`]).
+fn keep(filter: &Filter, i: usize, all: &[SubShape], convexity: &[Option<Concavity>]) -> bool {
+    let item = &all[i];
     match filter {
+        Filter::Convexity(want) => convexity.get(i).copied().flatten() == Some(*want),
         Filter::Extreme(_) => true,
         Filter::Normal(d) => item.normal.is_some_and(|n| dot(n, *d) >= 1.0 - ANGLE_TOL),
         Filter::Parallel(d) => {
@@ -330,8 +337,15 @@ fn describe(entity: Entity, item: &SubShape) -> String {
 
 /// Applies `steps` to `all` (every face or every edge of one shape). Extreme filters run
 /// after all other filters. An empty result is an error that says which step removed the
-/// last item and what was there.
-pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Selection, SelectError> {
+/// last item and what was there. `convexity` holds the corner kind of every edge of `all`
+/// (`Kernel::edge_concavity`); it is needed only for [`Filter::Convexity`] steps and may be
+/// empty otherwise.
+pub fn select(
+    entity: Entity,
+    all: &[SubShape],
+    steps: &[Step],
+    convexity: &[Option<Concavity>],
+) -> Result<Selection, SelectError> {
     let noun = entity.plural();
     if entity == Entity::Edge {
         if let Some(s) = steps.iter().find(|s| matches!(s.filter, Filter::Normal(_))) {
@@ -368,7 +382,10 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
         let before = current.clone();
         current = match step.filter {
             Filter::Extreme(d) => extreme(current, all, d),
-            ref f => current.into_iter().filter(|&i| keep(f, &all[i])).collect(),
+            ref f => current
+                .into_iter()
+                .filter(|&i| keep(f, i, all, convexity))
+                .collect(),
         };
         if let (Entity::Face, Filter::Perpendicular(d)) = (entity, &step.filter) {
             let walls: Vec<usize> = before
@@ -413,6 +430,16 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
                     }
                 }
             }
+            if let Filter::Convexity(want) = &step.filter {
+                let (word, corner) = match want {
+                    Concavity::Concave => ("concave", "inner"),
+                    Concavity::Convex => ("convex", "outer"),
+                };
+                message.push_str(&format!(
+                    " There are no {word} edges ({corner} corners) among them; smooth \
+                     (tangent) edges are neither concave nor convex."
+                ));
+            }
             let mut hint = format!(
                 "Remove or relax `{}`, or select from another part.",
                 step.label
@@ -421,7 +448,11 @@ pub fn select(entity: Entity, all: &[SubShape], steps: &[Step]) -> Result<Select
             let dropping_step = round_drops.iter().find_map(|(k0, walls)| {
                 walls
                     .iter()
-                    .any(|&i| ordered[k0 + 1..=k].iter().all(|s| keep(&s.filter, &all[i])))
+                    .any(|&i| {
+                        ordered[k0 + 1..=k]
+                            .iter()
+                            .all(|s| keep(&s.filter, i, all, convexity))
+                    })
                     .then_some(ordered[*k0])
             });
             if let Some(hash_step) = dropping_step {
@@ -448,8 +479,9 @@ pub fn select_one(
     entity: Entity,
     all: &[SubShape],
     steps: &[Step],
+    convexity: &[Option<Concavity>],
 ) -> Result<Selection, SelectError> {
-    let s = select(entity, all, steps)?;
+    let s = select(entity, all, steps, convexity)?;
     if s.items.len() == 1 {
         return Ok(s);
     }
