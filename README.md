@@ -171,4 +171,4 @@ Early and moving fast. See the next section.
 
 ## License
 
-LGPL-2.1-only, declared in [Cargo.toml](Cargo.toml).
+LGPL-2.1-only: full text in [LICENSE](LICENSE), declared in [Cargo.toml](Cargo.toml).
