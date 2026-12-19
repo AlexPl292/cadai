@@ -210,3 +210,45 @@ fn spec_unknown_topic_lists_the_topics() {
     }
     assert!(!err.contains("panicked"), "{err}");
 }
+
+/// Review check: a function listed on a section header line (`Numbers: sqrt(x), ...`)
+/// gets that section, not the first section that mentions it.
+#[test]
+fn review_spec_topic_of_a_header_function_is_its_section() {
+    for name in ["cos", "max", "sqrt"] {
+        let o = cad(&["spec", name]);
+        assert!(o.status.success(), "cad spec {name}: {}", text(&o.stderr));
+        let part = text(&o.stdout);
+        assert!(
+            part.trim_start().starts_with("Numbers:"),
+            "cad spec {name}:\n{part}"
+        );
+    }
+}
+
+/// Review check: an alias in brackets (`box(...) [cube, cuboid]`) finds the section of the
+/// function it names.
+#[test]
+fn review_spec_topic_by_alias() {
+    for (alias, word) in [
+        ("cube", "box("),
+        ("translate", "move("),
+        ("cyl", "cylinder("),
+    ] {
+        let o = cad(&["spec", alias]);
+        assert!(o.status.success(), "cad spec {alias}: {}", text(&o.stderr));
+        let part = text(&o.stdout);
+        assert!(
+            part.contains(word),
+            "cad spec {alias} lacks {word}:\n{part}"
+        );
+    }
+}
+
+/// Review check: an empty topic does not print an arbitrary section.
+#[test]
+fn review_spec_empty_topic_is_an_error() {
+    let o = cad(&["spec", ""]);
+    assert!(!o.status.success(), "empty topic: {}", text(&o.stdout));
+    assert!(!text(&o.stderr).contains("panicked"));
+}

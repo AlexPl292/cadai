@@ -301,6 +301,21 @@ fn spec_topic_matches_the_cli() {
     contains(&text, &["nosuchtopic", "selectors", "sweep"]);
 }
 
+/// Review check: `topic` together with `skill` is not dropped in silence.
+#[test]
+fn review_spec_topic_with_skill_is_not_ignored() {
+    let mut s = Server::initialized();
+    let skill = s.ok("spec", json!({"skill": "cadai-modeling"}));
+    let (_, text, _) = s.call(
+        "spec",
+        json!({"skill": "cadai-modeling", "topic": "fillet"}),
+    );
+    assert!(
+        text != skill,
+        "topic=fillet with skill returned SKILL.md unchanged"
+    );
+}
+
 #[test]
 fn protocol_errors_keep_the_server_running() {
     let mut s = Server::initialized();
