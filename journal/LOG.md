@@ -1266,3 +1266,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fixes), 25/25 evals; no gate ran during the review.
 - Slip: one empty `cat > /dev/null` heredoc in a Bash call; no file edited.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T139 Boolean retry ladder - fuzzy, glue, split seams — done
+- Selection: T139 (priority 2, lowest id among the ready priority-2 tasks; T137 done). Gate not rerun first: no code change since the green T138 close.
+- Research: the cited issues (CQ #1183, #949, #2020) give correct results or correct errors in cadai's OCCT 7.9.3. Real failures found: unions across a 1e-6/1e-5 gap or a 1e-5° turn (2 solids). The oracle's `fuse(tol=)` joins them at 1e-6/1e-5. No real glue or seam case: injected faults (`Faulty`).
+- Checks bf562e7: `boolean_ladder.rs` (15). 12 red first (plain error); 3 regression guards green on the base by design (a real 5 mm gap, plain successes, a persistent fault).
+- Built: kernel `boolean_retry`, shim `BooleanOptions` (fuzzy, glue, forced seam split), evaluator `boolean_ladder` around every checked solid boolean; the winning step is a `warning:` line. Skill docs: one line each in SKILL.md and errors.md.
+- No golden model or example triggers a retry; 25/25 evals.
+- Review: 3 minor, no fix. A deadline in `accept` still returns the time-window error (the retries break and the plain error is that message); only a check is missing. Fuzzy scale with the model size is by design. The weak pattern assertion is guarded by the volume. Limits are in the task Result.
+- Gate green (before the review; the reviewer's gate ran on the final tree).
+- No workflow change: no waste from the workflow itself.

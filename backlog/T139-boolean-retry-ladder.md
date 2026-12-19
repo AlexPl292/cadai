@@ -1,7 +1,7 @@
 ---
 id: T139
 title: Boolean retry ladder - fuzzy value, glue, seam rotation
-status: in-progress
+status: done
 priority: 2
 depends: [T137]
 ---
@@ -57,4 +57,18 @@ Edge cases: a real gap (5 mm) stays the plain error; warnings pushed by a failed
 dropped; persistent `Faulty` faults apply to retries too, so the T137 checks stay errors.
 
 ## Result
-(empty)
+- Kernel: `boolean_retry(op, a, b, BooleanRetry::{Fuzzy(d), Glue, SplitSeams})`, same
+  result checks as the plain call; the shim builds the BOP with `SetFuzzyValue`/`SetGlue`
+  and splits closed faces first for `SplitSeams`.
+- Evaluator: `boolean_ladder` around every checked solid boolean (`+ - &`, `union`,
+  `difference`, `intersection`, pad/revolve/sweep/loft add and cut, mirror keep, pocket,
+  groove, pattern, group). Order: plain, fuzzy 1e-7/1e-6/1e-5/1e-4 × the diagonal of the
+  operands' common bbox, glue, split seams. The winner is reported as a `warning:` line with
+  the step and the fuzzy distance; if none passes, the plain error stays.
+- Real cases repaired: unions across a 1e-6 / 1e-5 gap and a 1e-5° turn (2 solids before;
+  now 1 solid, volume 2000). Glue and seam steps are covered by injected faults only.
+- Checks: `boolean_ladder.rs`, 15 tests (12 red first, 3 regression guards). No golden model
+  or grammar example triggers a retry; 25/25 evals, ~0.69 s per release run.
+- Known limits: the fuzzy step scales with the model size, so a 1000 mm assembly with a
+  real 0.1 mm gap gets joined (with a warning), and later pattern copies get larger values.
+  No check covers "no retry after a time-window stop". Glue/seam have no real reproducer.
