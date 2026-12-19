@@ -69,6 +69,10 @@ rust::Vec<std::uint8_t> edge_joins(const Shape &s);
 // Concavity of each edge of the sub_shapes edge list between its two faces:
 // 1 convex, 2 concave, 0 other (seam, smooth, one face, or no answer).
 rust::Vec<std::uint8_t> edge_concavity(const Shape &s);
+// Angle in degrees between the outward normals of the two faces of each edge of the
+// sub_shapes edge list, at the middle of the edge; -1 for an edge without two faces
+// or without normals there.
+rust::Vec<double> edge_bends(const Shape &s);
 // Vertices where two different faces touch with the same outward normal (within
 // 1e-3 rad) and no edge at the vertex joins them smoothly (G1): a cylinder whose
 // side touches a plane face only at that vertex, or a sharp edge whose angle

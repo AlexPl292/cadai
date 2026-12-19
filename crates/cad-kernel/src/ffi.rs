@@ -135,6 +135,10 @@ pub(crate) mod bridge {
         /// Per edge of the `sub_shapes` edge list: 1 convex, 2 concave, 0 other (seam,
         /// smooth, free or unknown).
         fn edge_concavity(s: &Shape) -> Result<Vec<u8>>;
+        /// Per edge of the `sub_shapes` edge list: the angle in degrees between the
+        /// outward normals of its two faces at the middle of the edge; −1 for an edge
+        /// without two faces or without normals there.
+        fn edge_bends(s: &Shape) -> Result<Vec<f64>>;
         /// Vertices where two faces touch with the same normal without a smooth edge
         /// between them there: [x, y, z, nx, ny, nz, kind_a, radius_a, kind_b, radius_b,
         /// face_a, face_b] per vertex. n = the shared outward normal; kind 0 other, 1 plane,

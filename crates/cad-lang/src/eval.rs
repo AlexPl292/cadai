@@ -2719,6 +2719,35 @@ impl<K: Kernel> Ev<'_, K> {
                         describe_items(&pick(&with_neighbours), MAX_EDGE_PROBES, true)
                     )
                 };
+                if op == Op::Fillet {
+                    // A kink is a cause only if the connected selected edges through it
+                    // (its rim) fail on their own.
+                    let mut kinks = shallow_kinks(k, &part, &sharp);
+                    if !kinks.is_empty() {
+                        let group = sharp
+                            .indices
+                            .iter()
+                            .map(|&i| k.edge_ends(&part, i).map(|[a, b]| [a.point, b.point]))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(|ends| connected_groups(&ends))
+                            .unwrap_or_else(|_| (0..sharp.indices.len()).collect());
+                        let mut group_fails = std::collections::HashMap::new();
+                        kinks.retain(|q| {
+                            q.at.iter().any(|&i| {
+                                *group_fails.entry(group[i]).or_insert_with(|| {
+                                    let idx: Vec<usize> = (0..sharp.indices.len())
+                                        .filter(|&j| group[j] == group[i])
+                                        .map(|j| sharp.indices[j])
+                                        .collect();
+                                    edge_feature(&idx).is_err()
+                                })
+                            })
+                        });
+                    }
+                    if !kinks.is_empty() {
+                        return Err(self.shallow_kink_error(a.call, &sharp, &kinks, size));
+                    }
+                }
                 if alone.is_empty() {
                     let works = if with_neighbours.is_empty() {
                         "works alone"
@@ -5351,6 +5380,78 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// Error for a fillet of `sharp` whose edges cross the shallow convex `kinks` of the
+    /// part (see [`shallow_kinks`]).
+    fn shallow_kink_error(
+        &self,
+        pos: Pos,
+        sharp: &Selection,
+        kinks: &[ShallowKink],
+        radius: f64,
+    ) -> LangError {
+        let mut list: Vec<String> = kinks
+            .iter()
+            .take(4)
+            .map(|q| {
+                format!(
+                    "{}° at ({}, {}, {})",
+                    short(q.bend),
+                    short(q.point[0]),
+                    short(q.point[1]),
+                    short(q.point[2])
+                )
+            })
+            .collect();
+        if kinks.len() > 4 {
+            list.push(format!("{} more", kinks.len() - 4));
+        }
+        let mut corners: Vec<(&str, [f64; 2])> = Vec::new();
+        for (plane, c) in kinks.iter().filter_map(kink_corner) {
+            let seen = corners
+                .iter()
+                .any(|(p, d)| *p == plane && (0..2).all(|j| (d[j] - c[j]).abs() <= 1e-6));
+            if !seen {
+                corners.push((plane, c));
+            }
+        }
+        let round = short(2.5 * radius);
+        let profile = if corners.is_empty() {
+            format!(
+                "`<profile>.fillet2d({round}, at=[<corner>])` at the profile corner that the \
+                 extrusion turned into the kink edge"
+            )
+        } else {
+            let mut planes: Vec<&str> = corners.iter().map(|(p, _)| *p).collect();
+            planes.dedup();
+            let at = corners
+                .iter()
+                .map(|(_, c)| format!("[{}, {}]", short(c[0]), short(c[1])))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "`<profile>.fillet2d({round}, at=[{at}])` (corners in {} plane coordinates)",
+                planes.join("/")
+            )
+        };
+        err(
+            pos,
+            format!(
+                "`fillet` in `{}` failed on {}: the selected edges cross a shallow convex \
+                 kink of the part, where two faces meet at a small angle (kink {}). The \
+                 rounds on the two sides of such a kink cannot meet at that corner, so no \
+                 radius helps.",
+                self.stmt,
+                describe_selection(sharp),
+                list.join(", ")
+            ),
+            format!(
+                "Round that kink of the part first, with a radius larger than this one: in \
+                 the 2D profile, {profile}, or with a `fillet` of the kink edges before the \
+                 cut that makes these edges. Then `fillet` these edges again."
+            ),
+        )
+    }
+
     /// Error for a fillet of `sharp` when some of its edges have a face beside them narrower
     /// than `radius` across the edge (a hub wall that ends 3 above a web, R4 junction round):
     /// the round must touch that face `radius` away from the edge and runs off its far edge.
@@ -6018,6 +6119,86 @@ const MAX_EDGE_PROBES: usize = 200;
 /// At most this many narrow edge pairs (narrowest first) are tried as the cause of a failed
 /// fillet, each with up to three fillets.
 const MAX_GAP_PROBES: usize = 8;
+
+/// Bend range, in degrees, of a convex kink where OCCT cannot join the rounds of a rim
+/// that crosses it: 7°, 10° and 15° fail, 4° and 25° work (T125).
+const SHALLOW_KINK_DEG: std::ops::RangeInclusive<f64> = 5.0..=20.0;
+
+/// A shallow convex kink of a part where two selected edges meet, found by
+/// [`shallow_kinks`].
+struct ShallowKink {
+    /// Where the selected edges cross the kink edge.
+    point: [f64; 3],
+    /// Angle between the outward normals of the two faces at the kink edge, in degrees.
+    bend: f64,
+    /// Unit direction of the kink edge at `point`.
+    dir: [f64; 3],
+    /// Positions in the selection of the edges that end at `point`.
+    at: Vec<usize>,
+}
+
+/// The ends of unselected convex edges with a bend in [`SHALLOW_KINK_DEG`] where two
+/// selected edges meet. A rim round on both sides of such a kink may fail to close up
+/// there. Empty when the kernel cannot tell.
+fn shallow_kinks<K: Kernel>(k: &K, part: &K::Shape, sharp: &Selection) -> Vec<ShallowKink> {
+    let (Ok(bends), Ok(kinds)) = (k.edge_bends(part), k.edge_concavity(part)) else {
+        return Vec::new();
+    };
+    let ends = |e: usize| k.edge_ends(part, e).ok();
+    let Some(selected): Option<Vec<[cad_kernel::EdgeEnd; 2]>> =
+        sharp.indices.iter().map(|&e| ends(e)).collect()
+    else {
+        return Vec::new();
+    };
+    let scale = selected
+        .iter()
+        .flatten()
+        .flat_map(|end| end.point)
+        .fold(1.0_f64, |m, c| m.max(c.abs()));
+    let tol = 1e-6 * scale;
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    let mut kinks: Vec<ShallowKink> = Vec::new();
+    for (e, bend) in bends.iter().enumerate() {
+        let Some(bend) = *bend else { continue };
+        if sharp.indices.contains(&e)
+            || !SHALLOW_KINK_DEG.contains(&bend)
+            || kinds.get(e).copied().flatten() != Some(cad_kernel::Concavity::Convex)
+        {
+            continue;
+        }
+        for end in ends(e).into_iter().flatten() {
+            let at: Vec<usize> = (0..selected.len())
+                .filter(|&i| selected[i].iter().any(|s| near(&s.point, &end.point)))
+                .collect();
+            if at.len() >= 2 && !kinks.iter().any(|q| near(&q.point, &end.point)) {
+                kinks.push(ShallowKink {
+                    point: end.point,
+                    bend,
+                    dir: end.tangent,
+                    at,
+                });
+            }
+        }
+    }
+    kinks
+}
+
+/// The plane coordinates of a kink edge that runs along a coordinate axis, on the standard
+/// plane across it (`XY` for Z, `XZ` for Y, `YZ` for X): the profile corner that the
+/// extrusion turned into that edge.
+fn kink_corner(kink: &ShallowKink) -> Option<(&'static str, [f64; 2])> {
+    let [x, y, z] = kink.point;
+    let along = |j: usize| kink.dir[j].abs() >= 1.0 - 1e-9;
+    if along(2) {
+        Some(("XY", [x, y]))
+    } else if along(1) {
+        Some(("XZ", [x, z]))
+    } else if along(0) {
+        Some(("YZ", [y, z]))
+    } else {
+        None
+    }
+}
 
 /// Concave and convex edges of a selection that meet, as found by [`mixed_convexity`].
 struct MixedConvexity {

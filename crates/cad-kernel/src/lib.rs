@@ -424,6 +424,11 @@ pub trait Kernel {
     /// without an answer.
     fn edge_concavity(&self, shape: &Self::Shape) -> Result<Vec<Option<Concavity>>, KernelError>;
 
+    /// The angle in degrees between the outward normals of each edge's two faces at the
+    /// middle of the edge (0 for a smooth edge, 90 for a box edge), in the order of
+    /// [`Kernel::edges`]; `None` for edges without two faces or without normals there.
+    fn edge_bends(&self, shape: &Self::Shape) -> Result<Vec<Option<f64>>, KernelError>;
+
     /// Vertices where two faces touch with the same normal and no smooth edge joins them
     /// there (a cylinder tangent to a plane face at one point). Fillets and offsets cannot
     /// run through such a point. With `by_normals`, an edge whose faces' normals agree within
@@ -1121,6 +1126,12 @@ impl Kernel for OcctKernel {
                 _ => None,
             })
             .collect())
+    }
+
+    fn edge_bends(&self, shape: &OcctShape) -> Result<Vec<Option<f64>>, KernelError> {
+        let raw = ffi::bridge::edge_bends(shape.inner())
+            .map_err(|e| occt_err("edge_bends".into(), e, ""))?;
+        Ok(raw.into_iter().map(|b| (b >= 0.0).then_some(b)).collect())
     }
 
     fn tangent_contacts(

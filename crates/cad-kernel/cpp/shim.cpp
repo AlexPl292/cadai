@@ -1432,6 +1432,37 @@ rust::Vec<std::uint8_t> edge_concavity(const Shape &s) {
   });
 }
 
+rust::Vec<double> edge_bends(const Shape &s) {
+  return guarded([&] {
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                        faces_of_edge);
+    rust::Vec<double> out;
+    for (const TopoDS_Edge &edge : listed_edges(s.shape)) {
+      double bend = -1.0;
+      const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
+      if (fs != nullptr && fs->Extent() == 2 && !BRep_Tool::Degenerated(edge)) {
+        try {
+          double first = 0.0;
+          double last = 0.0;
+          BRep_Tool::Range(edge, first, last);
+          const double t = 0.5 * (first + last);
+          gp_Dir n1;
+          gp_Dir n2;
+          if (normal_on_edge(edge, TopoDS::Face(fs->First()), t, n1) &&
+              normal_on_edge(edge, TopoDS::Face(fs->Last()), t, n2)) {
+            bend = n1.Angle(n2) * 180.0 / M_PI;
+          }
+        } catch (const Standard_Failure &) {
+          // No normals at the middle: no answer for this edge.
+        }
+      }
+      out.push_back(bend);
+    }
+    return out;
+  });
+}
+
 rust::Vec<double> tangent_contacts(const Shape &s, bool by_normals) {
   return guarded([&] {
     TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
