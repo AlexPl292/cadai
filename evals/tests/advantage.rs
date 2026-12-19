@@ -301,6 +301,27 @@ fn bin_writes_both_files() {
 }
 
 #[test]
+fn unsolved_units_are_not_listed_as_best() {
+    // Review finding: a unit that neither backend solves is not a cadai win. Here `hard`
+    // (0/1 vs 0/1, cadai 2× the tokens) must come before `easy` (1/1 vs 1/1, equal tokens).
+    let dir = dir("unsolved");
+    let rows = json!([
+        task("easy", "cadai", true, [100, 0, 1, 10]),
+        task("easy", "build123d", true, [100, 0, 1, 10]),
+        task("hard", "cadai", false, [200, 0, 1, 10]),
+        task("hard", "build123d", false, [100, 0, 1, 10]),
+    ]);
+    fs::write(dir.join("2026-01-01.json"), rows.to_string()).unwrap();
+    let (json, md) = report(&dir).unwrap();
+    let hard = md.find("| tasks hard ").expect("hard row");
+    let easy = md.find("| tasks easy ").expect("easy row");
+    assert!(hard < easy, "{md}");
+    // The success ratio itself stays undefined (0 / 0).
+    assert_eq!(json["units"][1]["ratio"]["success"], Value::Null);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn empty_dir_is_a_clear_error() {
     let dir = dir("empty");
     fs::write(dir.join("cursor.json"), "{}").unwrap();
