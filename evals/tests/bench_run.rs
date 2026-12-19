@@ -419,6 +419,25 @@ fn limit_rotates_pairs_and_publishes_each_run() {
 }
 
 #[test]
+fn hand_edit_of_the_readme_stays_out_of_the_results_commit() {
+    // T150 review: a run must not commit an uncommitted README edit as bench results.
+    let root = fixture("readme-edit");
+    let readme = root.join("README.md");
+    let edited = fs::read_to_string(&readme).unwrap() + "\nhand edit\n";
+    fs::write(&readme, &edited).unwrap();
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    let files = git(&root, &["show", "--name-only", "--format=", "HEAD"]);
+    assert!(files.contains("bench/results/advantage.json"), "{files}");
+    assert!(!files.contains("README.md"), "{files}");
+    assert!(
+        fs::read_to_string(&readme).unwrap().contains("hand edit"),
+        "the hand edit is lost"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn rerun_does_not_count_a_session_twice() {
     // Review: a failed run can leave a trace without its result file; the rerun of the same
     // date runs the same sessions again. The trace keeps one entry per (suite, unit, backend).

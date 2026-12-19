@@ -286,3 +286,15 @@ fn bin_reports_bad_arguments_and_missing_markers() {
     assert_eq!(fs::read_to_string(&readme).unwrap(), "# t\nno block\n");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn check_names_a_missing_final_newline() {
+    // T150 review: a block whose end marker is the last line without a newline gave an error
+    // with an empty diff.
+    let dir = fixture("eof");
+    let (json, _) = report(&dir).unwrap();
+    let readme = format!("# t\n\n{}", fixture_block().trim_end_matches('\n'));
+    let err = check_readme(&readme, &json).expect_err("a block without its final newline");
+    assert!(err.contains("newline"), "the error names the cause: {err}");
+    fs::remove_dir_all(dir).unwrap();
+}
