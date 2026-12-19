@@ -6,7 +6,7 @@
 //! `skill://<name>/<file>`) and by the `spec` tool.
 //!
 //! Tools: `eval`, `history` (undo, checkpoint, restore), `inspect`, `export` (files and inline
-//! PNG preview), `spec` (language reference, or a product skill with `skill` and `file`). A tool that fails returns `isError: true` with the message; a request
+//! PNG preview), `spec` (language reference, one section of it with `topic`, or a product skill with `skill` and `file`). A tool that fails returns `isError: true` with the message; a request
 //! the server cannot serve (unknown method or tool, bad arguments, bad JSON) gets a JSON-RPC
 //! error. The server keeps running after every error.
 
@@ -261,8 +261,12 @@ impl<'k> Server<'k> {
             "spec" => {
                 let skill = string_arg(args, "skill", name)?;
                 let file = string_arg(args, "file", name)?;
+                let topic = string_arg(args, "topic", name)?;
                 Ok(text(match (skill, file) {
-                    (None, None) => Ok(crate::SPEC.to_string()),
+                    (None, None) => match topic {
+                        Some(t) => crate::spec_topic(&t),
+                        None => Ok(crate::SPEC.to_string()),
+                    },
                     (None, Some(f)) => Err(format!(
                         "`file` `{f}` needs a `skill`. Hint: skills: {}.",
                         crate::skills::list()
@@ -270,6 +274,10 @@ impl<'k> Server<'k> {
                             .map(|s| format!("`{}`", s.name))
                             .collect::<Vec<_>>()
                             .join(", ")
+                    )),
+                    (Some(s), _) if topic.is_some() => Err(format!(
+                        "`topic` reads the language reference, `skill` reads skill `{s}`. \
+                         Hint: send only one of them."
                     )),
                     (Some(s), f) => crate::skills::file(&s, f.as_deref().unwrap_or("SKILL.md"))
                         .map(str::to_string),
@@ -313,9 +321,10 @@ impl<'k> Server<'k> {
 
 /// Server instructions: the workflow and the skills, read with `spec` and `skill=<name>`.
 fn instructions() -> String {
-    let mut s = "cadai builds exact solid parts from a text model. Call `spec` once for the \
-        language, then `eval` the whole model; every eval replaces the model and returns what \
-        changed. Skills (read with `spec` and `skill=<name>`; `file=<path>` for a file a skill \
+    let mut s = "cadai builds exact solid parts from a text model. Read the cadai-modeling \
+        skill first (`spec` with `skill=cadai-modeling`); `spec` with `topic=<function>` gives \
+        the reference of one function. Then `eval` the whole model; every eval replaces the \
+        model and returns what changed. Skills (read with `spec` and `skill=<name>`; `file=<path>` for a file a skill \
         links):\n"
         .to_string();
     for k in crate::skills::list() {
@@ -432,7 +441,7 @@ fn tools() -> Value {
             "description": "Evaluate a whole .cad model (it replaces the current one). Returns \
                 the observation: validity, volume, bbox, faces, edges, features, and what \
                 changed. On error the model stays as it was; the error has line, col and a \
-                hint. Call `spec` first for the language.",
+                hint. Read the cadai-modeling skill first (`spec` with `skill`).",
             "inputSchema": {
                 "type": "object",
                 "properties": {"source": {"type": "string", "description": "The model source."}},
@@ -478,13 +487,15 @@ fn tools() -> Value {
         },
         {
             "name": "spec",
-            "description": "Without arguments: the .cad language reference (grammar, \
-                built-ins, selectors). With `skill`: that skill's SKILL.md, a step-by-step \
-                guide (skills are listed in the server instructions); add `file` for a file \
-                the skill links.",
+            "description": "Without arguments: the whole .cad language reference (grammar, \
+                built-ins, selectors). With `topic`: one section of it (a function name like \
+                `fillet`, or a section like `selectors`). With `skill`: that skill's SKILL.md, \
+                a step-by-step guide (skills are listed in the server instructions); add \
+                `file` for a file the skill links.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "topic": {"type": "string", "description": "Function or section of the reference, e.g. fillet, selectors."},
                     "skill": {"type": "string", "description": "Skill name, e.g. cadai-modeling."},
                     "file": {"type": "string", "description": "File of the skill, relative to it; default SKILL.md."},
                 },

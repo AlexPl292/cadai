@@ -13,6 +13,94 @@ use cad_lang::Session;
 /// The language reference.
 pub const SPEC: &str = include_str!("../../../grammar/cad.ebnf");
 
+/// Sections of the built-ins part of [`SPEC`]: (topic, text). A section starts at a line
+/// indented by 3 spaces with a capital letter (`   Shapes:`); its topic is the header up to ` (` or `:`, in lower
+/// case with `-` for spaces (`edge-features`). The grammar before the built-ins is `grammar`.
+pub fn spec_sections() -> Vec<(String, &'static str)> {
+    let start = SPEC.find("(* Built-ins").unwrap_or(SPEC.len());
+    let mut sections = Vec::new();
+    let mut begin: Option<(String, usize)> = None;
+    let mut pos = start;
+    for line in SPEC[start..].split_inclusive('\n') {
+        let header = line
+            .strip_prefix("   ")
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_uppercase()));
+        if let Some(h) = header {
+            match begin.take() {
+                Some((topic, b)) => sections.push((topic, &SPEC[b..pos])),
+                None => sections.push(("grammar".to_string(), &SPEC[..pos])),
+            }
+            let name = h.split([':', '(']).next().unwrap_or(h).trim();
+            begin = Some((name.to_lowercase().replace(' ', "-"), pos));
+        }
+        pos += line.len();
+    }
+    if let Some((topic, b)) = begin {
+        sections.push((topic, SPEC[b..].trim_end_matches([' ', '*', ')', '\n'])));
+    }
+    sections
+}
+
+/// The section of [`SPEC`] for `topic`, in this order: a section name; the section that
+/// defines the function `topic(` (first a line that starts with it, then an item of a comma
+/// list like `Numbers: sqrt(x), abs(x)`); the section that lists `topic` as an alias
+/// (`box(...)   [cube, cuboid]`); the first section that mentions `topic(`.
+pub fn spec_topic(topic: &str) -> Result<String, String> {
+    let sections = spec_sections();
+    let key = topic.trim().to_lowercase();
+    let line_end = |text: &str| format!("{}\n", text.trim_end_matches('\n'));
+    if let Some((_, text)) = sections.iter().find(|(t, _)| *t == key) {
+        return Ok(line_end(text));
+    }
+    let call = format!("{key}(");
+    let word_at = |text: &str, i: usize| {
+        text[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'))
+    };
+    let starts = |text: &str| text.lines().any(|l| l.trim_start().starts_with(&call));
+    let lists = |text: &str| {
+        text.lines().any(|l| {
+            let l = l.trim_start();
+            let list = l.split_once(": ").map_or(l, |(_, r)| r);
+            list.split(", ")
+                .any(|item| item.trim_start().starts_with(&call))
+        })
+    };
+    let aliases = |text: &str| {
+        text.split("  [").skip(1).any(|rest| {
+            rest.split_once(']').is_some_and(|(list, _)| {
+                list.split(", ")
+                    .any(|a| a.trim().eq_ignore_ascii_case(&key))
+            })
+        })
+    };
+    let mentions = |text: &str| text.match_indices(&call).any(|(i, _)| word_at(text, i));
+    let built_ins = || sections.iter().skip(1);
+    let found = if key.is_empty() {
+        None
+    } else {
+        built_ins()
+            .find(|(_, t)| starts(t))
+            .or_else(|| built_ins().find(|(_, t)| lists(t)))
+            .or_else(|| built_ins().find(|(_, t)| aliases(t)))
+            .or_else(|| built_ins().find(|(_, t)| mentions(t)))
+    };
+    match found {
+        Some((_, text)) => Ok(line_end(text)),
+        None => Err(format!(
+            "no reference topic `{topic}`. Hint: run `cad spec <topic>` with a built-in \
+             function name (`fillet`, `extrude`) or one of: {}.",
+            sections
+                .iter()
+                .map(|(t, _)| format!("`{t}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 /// Command-line help.
 pub const USAGE: &str = "\
 usage: cad <command> [args]
@@ -22,7 +110,8 @@ commands:
   export <file.cad> <out> [--view V]  write the result part; format from the extension:
                                       .step/.stp, .stl, .glb, .png (V: front, top, right,
                                       iso, sheet; default iso)
-  spec                                print the language reference
+  spec [topic]                        print the language reference, or one section of it
+                                      (a function name like fillet, or a section like selectors)
   skills list                         list the skills: how to model with cadai, step by step
   skills show <name> [file]           print a skill (SKILL.md, or one of its files)
   mcp                                 run the MCP server on stdin/stdout";
@@ -208,6 +297,7 @@ pub fn run(args: &[String]) -> i32 {
             print!("{SPEC}");
             Ok(())
         }
+        ["spec", topic] => spec_topic(topic).map(|t| print!("{t}")),
         ["skills", "list"] => {
             print!("{}", skills::listing());
             Ok(())
