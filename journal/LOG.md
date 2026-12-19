@@ -1327,3 +1327,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor (the test-fix proof belongs in the journal). Fixed by this entry.
 - Gate green before the review (the reviewer's gate also green); 26/26 evals.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T154 Bench task: snap-fit box and lid (ModelRift T2) — done
+- Selection: T154 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T152 close.
+- Research: fixed every open dimension (posts, pilots, USB-C height, lip, wedge beads in rectangular grooves, vents); 0.2 clearance on every lid-to-box side. Box bbox = blog 54.8 × 30.8 × 25.0 exactly.
+- Checks 5c0ff13: `snapfit_reference.rs` (4), bench_run (4: real task pair, all parts pass, one wrong part, missing part file), benchmark/jobs updates, oracle `test_snapfit.py` (7, fit). Red: `load_parts` `todo!`, harness ignored parts, golden suite without models.
+- Built 5a54878: `load_parts`, `BENCH_PARTS` in `bench-agent.sh`, `parts_row` (per-part flags, AND), `add_usage` extracted; cadai models for both parts matched the oracle on the first eval.
+- Review: 1 minor, kept: the oracle fit test is not in the gate (same as `test_measure.py`; the skill runs the oracle pytest when `oracle/` changes).
+- Gate green before the review (the reviewer's gate also green); 28/28 evals; oracle pytest 27/27.
+- Slip: one empty `cat > /tmp/...` heredoc in a Bash call; no repo file edited.
+- No workflow change: no waste from the workflow itself.

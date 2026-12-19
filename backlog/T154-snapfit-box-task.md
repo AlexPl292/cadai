@@ -1,7 +1,7 @@
 ---
 id: T154
 title: Bench task - snap-fit box and lid for a 50 × 26 mm PCB
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -48,4 +48,15 @@ certified-clean export with non-manifold edges. Our bench has no two-part task. 
   pin the position and the features).
 
 ## Result
-(empty)
+- Bench task `bench/tasks/snapfit_box` (box + lid, assembled position), in `order.txt` after
+  `l_bracket_countersunk`; 17 tasks, 34 jobs.
+- Multi-part harness: `load_parts`, `BENCH_PARTS` → one model file per part, per-part scoring,
+  row flags = AND, `parts` list in the row, `source` joins the files. Fake agent writes each part.
+- Oracle: box 10801.82 + 114.76π = 11162.349 mm³ (PLANE 33, CYLINDER 8), lid 3694.92 mm³
+  (PLANE 44), both = formula to 1e-15; box bbox = blog 54.8 × 30.8 × 25.0 (no difference).
+  Fit (`oracle/tests/test_snapfit.py`): no overlap, 0.2 clearance in ±X/±Y, plate on the rim.
+- Silent errors: a missing post (88.1 mm³) or vent slot (80 mm³) fails the volume score.
+- Golden evals `snapfit_box`, `snapfit_lid`: cadai models (6 and 5 statements) match on the
+  first eval.
+- Limits: the host does not check the fit of the agent's own two parts (the per-part bbox and
+  volume pin them); the oracle fit test runs in the oracle pytest, not in the gate.
