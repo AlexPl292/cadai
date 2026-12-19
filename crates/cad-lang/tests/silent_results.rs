@@ -243,3 +243,35 @@ fn a_shape_without_volume_is_an_error() {
     assert_at(&e, 1, 10);
     assert_mentions(&e, &["empty"]);
 }
+
+// --- Review checks ---
+// - A box 10³ drafted 5° at its +X face about the plane z = 5 (the face's middle) keeps its
+//   volume (the section area is linear in z and odd about z = 5) and its 6 faces; the
+//   tilted face's area is 100 / cos 5° ≠ 100, so the part did change.
+// - group of a box 100³ (10⁶) and a box 2³ (8) at x 200: a faulty union that keeps the big
+//   box loses 8, far above the volume noise of two boxes.
+// - A box 2³ at z 8.001..10.001 on a box 10³ sticks out by 2·2·0.001 = 0.004 (0.05 % of
+//   its own volume): the part changes, so no "adds nothing" warning.
+
+#[test]
+fn draft_about_the_middle_of_a_face_is_not_called_unchanged() {
+    let m = ok("result = box(10, 10, 10).faces(\">X\").draft(5, XY.offset(5))");
+    assert!((volume(&m) - 1000.0).abs() < 1e-3, "{}", volume(&m));
+}
+
+#[test]
+fn group_union_that_drops_a_small_member_is_an_error() {
+    let e = faulty(
+        Fault::UnionKeepsFirst,
+        "result = group([box(100, 100, 100), box(2, 2, 2).move(200, 0, 0)])",
+    );
+    assert_at(&e, 1, 37);
+    assert_mentions(&e, &["volume"]);
+}
+
+#[test]
+fn union_that_sticks_out_a_little_gives_no_warning() {
+    let m = ok("a = box(10, 10, 10)\nb = box(2, 2, 2).move(4, 4, 8.001)\nresult = a + b");
+    assert!((volume(&m) - 1000.004).abs() < 1e-6, "{}", volume(&m));
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+}
