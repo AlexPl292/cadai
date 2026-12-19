@@ -1350,3 +1350,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-up: T141 criterion added (cadai golden model for the adapter, move its oracle).
 - Slip: one scratch Python one-off rewrote a `/tmp` experiment file; no repo file edited that way.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T133 Local OCCT build with a patch queue — done
+- Selection: T133 (priority 3, lowest id among ready priority-3 tasks; no priority 1–2 task ready). Gate not rerun first: no code change since the green T155 close.
+- Setup: installed `cmake` and `ninja` with Homebrew (build tools, not in the repo).
+- Research: tag V7_9_3 tarball sha256 = Homebrew's formula. Only cadai's 18 toolkits + deps (TKDESTEP pulls TKXCAF → TKService/TKV3d; no OpenGL, Draw, Tcl). Apple `patch` lacks GNU options → `git apply` in a stage dir outside the repo. Default `@rpath` ids broke `cad` (dyld "Library not loaded") → absolute `CMAKE_INSTALL_NAME_DIR`. First build 207 s wall, ≈ 670 MB.
+- Decision: the local build only with explicit `CADAI_OCCT=local`; an existing install dir does not switch the gate.
+- Checks e9f5b74: `occt_build.rs` (5): version 7.9.3 (formula + tag), compiled source follows env, marker and library path per source, `install/PATCHES` = queue, README content. All red first (`todo!`, no README).
+- Built 238d877: `build-occt.sh`, patch 0001 (`CADAI_OCCT_Patched`), `build.rs` selection, `occt::{source, info}` (`dlsym`, `dladdr`), README.
+- Gate green with Homebrew and with `CADAI_OCCT=local` (28/28 evals each).
+- Review: 2 minor, both confirmed and fixed. An empty patch queue crashed the script after the full build (bash 3.2 `set -u` on an empty array): now it stops before the build with a clear message, checked by hand (no shell-test harness; the change is outside the gate). The README told users to edit `src/`, which each run resets: now it says to use a scratch copy.
+- Unblocks T134 (ChFi3d fix) and T146 (OCCT 8 evaluation).
+- No workflow change: no waste from the workflow itself.

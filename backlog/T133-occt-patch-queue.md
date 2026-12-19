@@ -1,7 +1,7 @@
 ---
 id: T133
 title: Local OCCT build with a patch queue
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -52,4 +52,14 @@ allowed. All work stays local (no push, no GitHub fork needed).
   new symbol leaves all stock code untouched).
 
 ## Result
-(empty)
+- `scripts/build-occt.sh`: pinned OCCT 7.9.3 (tag + sha256), patch queue applied with
+  `git apply`, only cadai's toolkits + deps, install in `third_party/occt/install`
+  (absolute install names, `install/PATCHES`). First build 207 s, ≈ 670 MB; no-op rerun 15 s.
+- `CADAI_OCCT=local` selects it in `cad-kernel/build.rs`; else `OCCT_PREFIX`, else Homebrew.
+- `cad_kernel::occt::{source, info}`: compiled choice, run-time version, patch marker
+  (`CADAI_OCCT_Patched` via `dlsym`), TKernel path (`dladdr`). 5 checks in `occt_build.rs`.
+- Patch 0001 adds the marker. README: version, license, rebuild, how to add a patch.
+- Gate green with Homebrew and with `CADAI_OCCT=local` (28/28 evals each).
+- Limits: macOS/Homebrew paths only (freetype, tbb from `brew --prefix`; `sysctl` for
+  jobs with an `nproc` fallback). The local-only checks return early on the Homebrew build;
+  only a run with `CADAI_OCCT=local` exercises them. Moving the repo needs a rebuild.
