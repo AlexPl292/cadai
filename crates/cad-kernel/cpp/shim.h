@@ -277,4 +277,7 @@ void test_null_handle_deref();
 // True when OSD::SetSignal installed OCCT's signal handlers in this process.
 bool signal_handlers_installed();
 
+// Linked OCCT: complete version, "1"/"0" for the cadai patch marker, TKernel library path.
+rust::Vec<rust::String> occt_info();
+
 } // namespace cadai

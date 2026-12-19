@@ -1,0 +1,30 @@
+Adds CADAI_OCCT_Patched(): a marker that tells a patched cadai build from a stock OCCT.
+
+diff -ru a/src/Standard/Standard_VersionInfo.cxx b/src/Standard/Standard_VersionInfo.cxx
+--- a/src/Standard/Standard_VersionInfo.cxx
++++ b/src/Standard/Standard_VersionInfo.cxx
+@@ -53,3 +53,10 @@
+ {
+   return OCC_VERSION_STRING_EXT;
+ }
++
++//=================================================================================================
++
++const char* CADAI_OCCT_Patched()
++{
++  return "cadai";
++}
+diff -ru a/src/Standard/Standard_VersionInfo.hxx b/src/Standard/Standard_VersionInfo.hxx
+--- a/src/Standard/Standard_VersionInfo.hxx
++++ b/src/Standard/Standard_VersionInfo.hxx
+@@ -41,6 +41,10 @@
+   //! same as OCCT_Version_String_Complete().
+   Standard_EXPORT const char* OCCT_Version_String_Extended();
+
++  //! Marker of the cadai patch queue: present only in a build with cadai's patches.
++  //! Returns "cadai".
++  Standard_EXPORT const char* CADAI_OCCT_Patched();
++
+ #ifdef __cplusplus
+ }
+ #endif

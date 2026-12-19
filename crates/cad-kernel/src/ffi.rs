@@ -302,6 +302,9 @@ pub(crate) mod bridge {
 
         fn test_null_handle_deref() -> Result<()>;
         fn signal_handlers_installed() -> bool;
+
+        /// Linked OCCT: [complete version, "1" if patched else "0", TKernel library path].
+        fn occt_info() -> Vec<String>;
     }
 }
 

@@ -14,10 +14,15 @@ pub struct Info {
 
 /// The OCCT build chosen at compile time: `local`, `prefix` or `homebrew`.
 pub fn source() -> &'static str {
-    todo!()
+    env!("CADAI_OCCT_SOURCE")
 }
 
 /// Reads the version, the patch marker and the library path from the loaded OCCT.
 pub fn info() -> Info {
-    todo!()
+    let raw = crate::ffi::bridge::occt_info();
+    Info {
+        version: raw[0].clone(),
+        patched: raw[1] == "1",
+        library: raw[2].clone(),
+    }
 }

@@ -81,6 +81,8 @@
 #include <gp_Circ2d.hxx>
 #include <exception>
 #include <optional>
+#include <Standard_VersionInfo.hxx>
+#include <dlfcn.h>
 #include <BRepTools_History.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
@@ -5206,6 +5208,21 @@ void test_inject_hang(rust::Str op) { injected_hang = std::string(op); }
 
 bool signal_handlers_installed() {
   return OSD::SignalMode() == OSD_SignalMode_Set;
+}
+
+rust::Vec<rust::String> occt_info() {
+  rust::Vec<rust::String> out;
+  // Read at run time from the loaded library, not from the headers cadai compiled with.
+  out.push_back(rust::String(OCCT_Version_String_Complete()));
+  // The marker exists only in a build with cadai's patch queue; look it up without
+  // linking to it, so the shim also loads against stock OCCT.
+  out.push_back(rust::String(dlsym(RTLD_DEFAULT, "CADAI_OCCT_Patched") ? "1" : "0"));
+  Dl_info dl{};
+  const bool found =
+      dladdr(reinterpret_cast<const void *>(&OCCT_Version_String_Complete), &dl) != 0 &&
+      dl.dli_fname != nullptr;
+  out.push_back(rust::String(found ? dl.dli_fname : ""));
+  return out;
 }
 
 void export_step(const Shape &s, rust::Str path) {

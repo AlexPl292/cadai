@@ -26,7 +26,30 @@ allowed. All work stays local (no push, no GitHub fork needed).
   split (rule 7) and keep the Homebrew path working.
 
 ## Research
-(empty)
+- Source: `Open-Cascade-SAS/OCCT` tag `V7_9_3`; the tarball sha256 equals Homebrew's formula
+  (`5ecf094e…7d57`). Homebrew builds with TBB, freetype, rapidjson, exceptions on.
+- Toolkit selection: all `BUILD_MODULE_*` off, `BUILD_ADDITIONAL_TOOLKITS` = the 18 toolkits
+  of `build.rs`; OCCT's CMake adds their full dependencies. TKDESTEP pulls TKXCAF → TKVCAF,
+  TKV3d, TKService (freetype), TKHLR, TKCAF/TKLCAF/TKCDF; so Visualization is partly
+  built, but no OpenGL, Draw or Tcl/Tk. TBB on, as in Homebrew, to keep parallel BOP behavior.
+- Patching: Apple `patch` (BSD 2.0) lacks GNU options; `git apply` in a stage dir outside
+  the repo (inside it, paths resolve against the repo root). The patched tree is synced
+  into `src/` with `rsync -rc`, so unchanged files keep their mtime → incremental rebuilds.
+- Install names: OCCT's default is `@rpath/...`; cadai binaries outside `cad-kernel` have no
+  rpath to the install (dyld "Library not loaded"). `CMAKE_INSTALL_NAME_DIR` gives absolute
+  ids, as Homebrew's are.
+- Selection: explicit `CADAI_OCCT=local` only (decided: an existing install dir must not
+  switch the gate silently). Unknown values and a missing install are build errors with
+  the fix in the message. `build.rs` exports `CADAI_OCCT_SOURCE`.
+- Marker: patch 0001 adds `CADAI_OCCT_Patched()`; the shim finds it with `dlsym` (no link
+  dependency, so the shim still loads on stock OCCT). Version comes from the loaded
+  library at run time (`OCCT_Version_String_Complete`), library path from `dladdr`.
+- Cost (18-core Apple Silicon): first build 207 s wall, 2061 s user; disk ≈ 670 MB
+  (download 46 MB, src 293 MB, build 242 MB, install 88 MB). No-op rerun 15 s. Fits one
+  iteration, no split.
+- Rejected: a git submodule / fork (owner wants local only, 300 MB of history); OCCT's
+  `OCC_VERSION_DEVELOPMENT` as marker (it changes the version macros in every header; a
+  new symbol leaves all stock code untouched).
 
 ## Result
 (empty)

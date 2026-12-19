@@ -1,9 +1,14 @@
 //! Compiles the C++ shim and links OCCT.
 //!
-//! OCCT location: `OCCT_PREFIX` (a directory with `include/opencascade` and `lib`),
-//! else the Homebrew prefixes `/opt/homebrew/opt/opencascade` and `/usr/local/opt/opencascade`.
+//! OCCT location, first match:
+//! - `CADAI_OCCT=local`: the patched build of `scripts/build-occt.sh` in
+//!   `third_party/occt/install` (see `third_party/occt/README.md`);
+//! - `OCCT_PREFIX` (a directory with `include/opencascade` and `lib`);
+//! - the Homebrew prefixes `/opt/homebrew/opt/opencascade` and `/usr/local/opt/opencascade`.
+//!
+//! The choice is exported as `CADAI_OCCT_SOURCE` (`local`, `prefix`, `homebrew`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const OCCT_LIBS: &[&str] = &[
     "TKernel",
@@ -26,18 +31,57 @@ const OCCT_LIBS: &[&str] = &[
     "TKDESTEP",
 ];
 
-fn occt_prefix() -> PathBuf {
+fn has_occt(prefix: &Path) -> bool {
+    prefix.join("include/opencascade/Standard.hxx").exists()
+}
+
+/// The OCCT install to build against and its source name.
+fn occt_prefix() -> (PathBuf, &'static str) {
+    println!("cargo:rerun-if-env-changed=CADAI_OCCT");
     println!("cargo:rerun-if-env-changed=OCCT_PREFIX");
-    let candidates: Vec<PathBuf> = match std::env::var_os("OCCT_PREFIX") {
-        Some(p) => vec![PathBuf::from(p)],
-        None => vec![
-            "/opt/homebrew/opt/opencascade".into(),
-            "/usr/local/opt/opencascade".into(),
-        ],
-    };
+    match std::env::var("CADAI_OCCT").as_deref() {
+        Ok("local") => {
+            let install =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/occt/install");
+            // Relink when the local build is reinstalled.
+            println!(
+                "cargo:rerun-if-changed={}",
+                install.join("PATCHES").display()
+            );
+            if !has_occt(&install) {
+                panic!(
+                    "CADAI_OCCT=local, but {} holds no OCCT install. Run scripts/build-occt.sh \
+                     first, or unset CADAI_OCCT to use Homebrew's OCCT.",
+                    install.display()
+                );
+            }
+            let install = install.canonicalize().expect("canonical install path");
+            return (install, "local");
+        }
+        Ok("") | Ok("homebrew") | Err(_) => {}
+        Ok(other) => panic!(
+            "CADAI_OCCT={other:?} is not a known OCCT build. Use CADAI_OCCT=local for the \
+             patched build of scripts/build-occt.sh, or unset it for Homebrew's OCCT."
+        ),
+    }
+    if let Some(p) = std::env::var_os("OCCT_PREFIX") {
+        let p = PathBuf::from(p);
+        if has_occt(&p) {
+            return (p, "prefix");
+        }
+        panic!(
+            "OCCT_PREFIX={} holds no include/opencascade/Standard.hxx. Point it to an OCCT \
+             install, or unset it.",
+            p.display()
+        );
+    }
+    let candidates: Vec<PathBuf> = vec![
+        "/opt/homebrew/opt/opencascade".into(),
+        "/usr/local/opt/opencascade".into(),
+    ];
     for c in &candidates {
-        if c.join("include/opencascade/Standard.hxx").exists() {
-            return c.clone();
+        if has_occt(c) {
+            return (c.clone(), "homebrew");
         }
     }
     panic!(
@@ -47,7 +91,8 @@ fn occt_prefix() -> PathBuf {
 }
 
 fn main() {
-    let prefix = occt_prefix();
+    let (prefix, source) = occt_prefix();
+    println!("cargo:rustc-env=CADAI_OCCT_SOURCE={source}");
     let include = prefix.join("include/opencascade");
     let lib = prefix.join("lib");
 
