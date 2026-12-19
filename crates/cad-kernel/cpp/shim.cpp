@@ -12,7 +12,9 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
+#include <optional>
 #include <sstream>
+#include <type_traits>
 #include <stdexcept>
 #include <string>
 
@@ -284,6 +286,168 @@ template <typename F> void with_deadline(double seconds, F f) {
   stop();
   if (fired) {
     throw DeadlineHit{};
+  }
+}
+
+using Clock = std::chrono::steady_clock;
+
+// The time window of this thread (deadline::Scope on the Rust side). While it is
+// open, every long operation runs under a watchdog that stops it at the end of
+// the window.
+struct Window {
+  bool open = false;
+  Clock::time_point start;
+  Clock::time_point end;
+  double limit_s = 0.0;
+  // The message of the first operation stopped in this window, until taken.
+  std::string hit;
+};
+thread_local Window window;
+// Depth of timed() calls on this thread: a nested long operation runs under
+// the watchdog of the outer one.
+thread_local int timed_depth = 0;
+// The operation whose next call spins inside its guard (testing::inject_hang).
+thread_local std::string injected_hang;
+
+// Marks a deadline error for the Rust side (KernelError::is_deadline).
+constexpr const char *DEADLINE_MARK = "the kernel did not finish `";
+
+double seconds_between(Clock::time_point a, Clock::time_point b) {
+  return std::chrono::duration<double>(b - a).count();
+}
+
+std::string seconds_text(double s) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.3g", s);
+  return buf;
+}
+
+// What to try when `op` runs too long.
+const char *way_out(const std::string &op) {
+  if (op == "union" || op == "difference" || op == "intersection") {
+    return "operands that touch along a face, an edge or a round seam often "
+           "cause this; move or resize one operand by a small amount (e.g. "
+           "0.01) so that they overlap clearly or stay clearly apart.";
+  }
+  if (op == "fillet" || op == "chamfer") {
+    return "a smaller size, fewer edges per call (round the long chains "
+           "first), or round before the booleans that make complex edges.";
+  }
+  if (op == "shell") {
+    return "a thinner wall, shell before fillets, or open another face.";
+  }
+  if (op == "offset2d" || op == "fillet2d" || op == "profile boolean") {
+    return "a simpler profile (fewer, longer segments) or a smaller distance "
+           "or radius.";
+  }
+  if (op == "sweep") {
+    return "a gentler path (larger bend radii, fewer pieces) or a smaller "
+           "profile.";
+  }
+  if (op == "loft") {
+    return "fewer sections, each a planar profile with the same number of "
+           "edges.";
+  }
+  if (op == "mesh") {
+    return "a coarser tolerance or a simpler part.";
+  }
+  if (op == "STEP export" || op == "STEP import") {
+    return "a simpler part (fewer faces, no splines with many poles).";
+  }
+  return "a simpler profile (fewer segments, no tiny arcs or splines).";
+}
+
+// The error of `op` stopped at the end of the window; the first one of the
+// window is kept for deadline_take_hit.
+UserError window_error(const std::string &op, double op_s, const char *way) {
+  const double total = seconds_between(window.start, Clock::now());
+  std::string msg = std::string(DEADLINE_MARK) + op +
+                    "` within the time limit of " +
+                    seconds_text(window.limit_s) +
+                    " s of this run (stopped after " +
+                    seconds_text(total) + " s; `" + op + "` ran " +
+                    seconds_text(op_s) + " s). Way out: " + way +
+                    " To allow more time: `--timeout <seconds>` on the `cad` "
+                    "command, or the MCP `eval` argument `timeout`.";
+  if (window.hit.empty()) {
+    window.hit = msg;
+  }
+  return UserError(msg);
+}
+
+[[noreturn]] void spin_forever() {
+  volatile unsigned long n = 0;
+  for (;;) {
+    n = n + 1;
+  }
+}
+
+// Runs the long operation `op` (`f`) under the watchdog of the window: past the
+// end of the window it is stopped and a UserError names `op`, the limit, the
+// elapsed time and a way out. A window already spent stops `op` before it
+// starts. Without a window, or inside another timed(), `f` just runs.
+template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
+  using R = decltype(f());
+  const bool spin = !injected_hang.empty() && injected_hang == op;
+  if (timed_depth > 0 || !window.open) {
+    if (spin && window.open) {
+      spin_forever();
+    }
+    return f();
+  }
+  if (spin) {
+    injected_hang.clear();
+  }
+  const Clock::time_point start = Clock::now();
+  const double remaining = seconds_between(start, window.end);
+  if (remaining <= 0.0) {
+    throw window_error(op, 0.0, way_out(op));
+  }
+  struct Depth {
+    Depth() { ++timed_depth; }
+    ~Depth() { --timed_depth; }
+  } depth;
+  try {
+    if constexpr (std::is_void_v<R>) {
+      with_deadline(remaining, [&] {
+        if (spin) {
+          spin_forever();
+        }
+        f();
+      });
+      return;
+    } else {
+      std::optional<R> out;
+      with_deadline(remaining, [&] {
+        if (spin) {
+          spin_forever();
+        }
+        out.emplace(f());
+      });
+      return std::move(*out);
+    }
+  } catch (const DeadlineHit &) {
+    throw window_error(op, seconds_between(start, Clock::now()), way_out(op));
+  }
+}
+
+// guarded() of the long operation `op`, under the watchdog of the window. The
+// watchdog's catch scope is the innermost one around `f`, so a stop lands
+// there, with SIGUSR2 blocked before any cleanup. A lock that `f` needs is
+// taken before this call, so a jump out of `f` never leaves it held.
+template <typename F>
+auto guarded_op(const std::string &op, F f) -> decltype(f()) {
+  return guarded([&] { return timed(op, f); });
+}
+
+const char *boolean_name(std::uint8_t op) {
+  switch (op) {
+  case 0:
+    return "union";
+  case 1:
+    return "difference";
+  default:
+    return "intersection";
   }
 }
 
@@ -713,7 +877,7 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
 
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op) {
-  return guarded([&] { return boolean_shapes(a, b, op); });
+  return guarded_op(boolean_name(op), [&] { return boolean_shapes(a, b, op); });
 }
 
 std::size_t solid_count(const Shape &s) {
@@ -3024,12 +3188,13 @@ double shape_max_tolerance(const Shape &s) {
 std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag) {
-  return guarded([&]() -> std::unique_ptr<Shape> {
-    // OCCT's fillet and chamfer code keeps state between calls that is not
-    // thread-local: two at once in one process can give different results on a
-    // close case. One at a time keeps the result the same as in a single thread.
-    static std::mutex edge_feature_mutex;
-    const std::lock_guard<std::mutex> lock(edge_feature_mutex);
+  // OCCT's fillet and chamfer code keeps state between calls that is not
+  // thread-local: two at once in one process can give different results on a
+  // close case. One at a time keeps the result the same as in a single thread.
+  static std::mutex edge_feature_mutex;
+  const std::lock_guard<std::mutex> lock(edge_feature_mutex);
+  return guarded_op(chamfer ? "chamfer" : "fillet",
+                    [&]() -> std::unique_ptr<Shape> {
     const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
     std::vector<TopoDS_Edge> picked;
     for (std::size_t index : edges) {
@@ -3279,7 +3444,7 @@ std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index) {
 
 std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
                                       bool round) {
-  return guarded([&]() -> std::unique_ptr<Shape> {
+  return guarded_op("offset2d", [&]() -> std::unique_ptr<Shape> {
     if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
       throw UserError("the shape is not a profile (a planar face).");
     }
@@ -3511,7 +3676,7 @@ std::string point_text(const gp_Pnt &p) {
 
 std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
                                        std::uint8_t op) {
-  return guarded([&]() -> std::unique_ptr<Shape> {
+  return guarded_op("profile boolean", [&]() -> std::unique_ptr<Shape> {
     std::vector<TopoDS_Face> ra = profile_regions(a);
     std::vector<TopoDS_Face> rb = profile_regions(b);
     const gp_Dir na = face_normal(ra[0]);
@@ -3677,7 +3842,7 @@ static std::string corner_fillet_failure(const TopoDS_Face &region,
 
 std::unique_ptr<Shape> fillet_profile(const Shape &profile, double radius,
                                       rust::Slice<const std::size_t> corners) {
-  return guarded([&]() -> std::unique_ptr<Shape> {
+  return guarded_op("fillet2d", [&]() -> std::unique_ptr<Shape> {
     const TopoDS_Face face = planar_face(profile);
     const std::vector<TopoDS_Vertex> all = corners_of(face);
     for (std::size_t i : corners) {
@@ -3752,7 +3917,7 @@ std::unique_ptr<Shape> fillet_profile(const Shape &profile, double radius,
 
 std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
                                double dz) {
-  return guarded([&] {
+  return guarded_op("extrude", [&] {
     const bool region_kind =
         !profile.shape.IsNull() &&
         (profile.shape.ShapeType() == TopAbs_FACE ||
@@ -3779,7 +3944,7 @@ std::unique_ptr<Shape> extrude(const Shape &profile, double dx, double dy,
 std::unique_ptr<Shape> revolve(const Shape &profile,
                                std::array<double, 3> origin,
                                std::array<double, 3> axis, double angle_rad) {
-  return guarded([&] {
+  return guarded_op("revolve", [&] {
     if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
       throw UserError("the shape is not a profile (a planar face); revolve "
                       "takes a profile such as rect, circle or polygon.");
@@ -3869,7 +4034,7 @@ double farthest_distance(const Shape &s, std::array<double, 3> point) {
 std::unique_ptr<Shape> sweep(const Shape &profile,
                              std::array<double, 3> start,
                              rust::Slice<const RawPathSegment> path) {
-  return guarded([&] {
+  return guarded_op("sweep", [&] {
     if (profile.shape.IsNull() || profile.shape.ShapeType() != TopAbs_FACE) {
       throw UserError("the shape is not a profile (a planar face); sweep "
                       "takes a profile such as rect, circle or polygon.");
@@ -3994,7 +4159,7 @@ void loft_push(LoftSections &l, const Shape &profile) {
 }
 
 std::unique_ptr<Shape> loft_build(const LoftSections &l) {
-  return guarded([&] {
+  return guarded_op("loft", [&] {
     if (l.wires.size() < 2) {
       throw UserError("a loft needs at least two sections.");
     }
@@ -4493,7 +4658,7 @@ std::unique_ptr<Shape> shell_by_cavity(const Shape &s,
 std::unique_ptr<Shape> shell(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double thickness, rust::Str tag) {
-  return guarded([&]() -> std::unique_ptr<Shape> {
+  return guarded_op("shell", [&]() -> std::unique_ptr<Shape> {
     TopTools_IndexedMapOfShape all;
     TopExp::MapShapes(s.shape, TopAbs_FACE, all);
     TopTools_ListOfShape open;
@@ -4780,23 +4945,52 @@ std::unique_ptr<Shape> draft(const Shape &s,
             "crosses the face, or draft before fillets and chamfers.");
       }
     }
+    char deg[32];
+    std::snprintf(deg, sizeof deg, "%g", std::abs(angle_rad) * 180.0 / M_PI);
+    const std::string a(deg);
+    const std::string cones =
+        "build the drafted walls as solids and add or cut them. With base "
+        "radius r on the neutral plane and height h, a round wall drafted "
+        "inwards is `cone(r, r - h * tan(" + a + "), h)` and a round hole wall "
+        "`cone(r, r + h * tan(" + a + "), h)`; cut the hole cones from the "
+        "wall cones.";
+    // The draft's own limit, or the end of the window if that comes first.
+    const Clock::time_point start = Clock::now();
+    double limit = DRAFT_DEADLINE_S;
+    bool by_window = false;
+    if (window.open && timed_depth == 0) {
+      const double remaining = seconds_between(start, window.end);
+      if (remaining <= 0.0) {
+        throw window_error("draft", 0.0, cones.c_str());
+      }
+      if (remaining < limit) {
+        limit = remaining;
+        by_window = true;
+      }
+    }
+    const bool spin = injected_hang == "draft";
+    if (spin) {
+      injected_hang.clear();
+    }
     try {
-      with_deadline(DRAFT_DEADLINE_S, [&] { mk.Build(); });
+      with_deadline(limit, [&] {
+        if (spin) {
+          spin_forever();
+        }
+        mk.Build();
+      });
     } catch (const DeadlineHit &) {
-      char limit[32];
-      std::snprintf(limit, sizeof limit, "%g", DRAFT_DEADLINE_S);
-      char deg[32];
-      std::snprintf(deg, sizeof deg, "%g", std::abs(angle_rad) * 180.0 / M_PI);
-      const std::string a(deg);
+      if (by_window) {
+        throw window_error("draft", seconds_between(start, Clock::now()),
+                           cones.c_str());
+      }
+      // Not DEADLINE_MARK: a longer window does not lift this limit.
       throw UserError(
-          std::string("OCCT did not finish the draft in ") + limit +
-          " s: its intersection of the tilted faces can take many minutes (a "
-          "kernel defect, seen with round walls that meet at a sharp corner). "
-          "Way out: build the drafted walls as solids and add or cut them. "
-          "With base radius r on the neutral plane and height h, a round wall "
-          "drafted inwards is `cone(r, r - h * tan(" + a + "), h)` and a round "
-          "hole wall `cone(r, r + h * tan(" + a + "), h)`; cut the hole cones "
-          "from the wall cones.");
+          std::string("OCCT did not finish `draft` within its own limit of ") +
+          seconds_text(DRAFT_DEADLINE_S) +
+          " s: OCCT's intersection of the tilted faces can take many minutes "
+          "(a kernel defect, seen with round walls that meet at a sharp "
+          "corner). Way out: " + cones);
     }
     if (!mk.IsDone()) {
       throw UserError(
@@ -4891,13 +5085,37 @@ void test_null_handle_deref() {
   });
 }
 
+void deadline_open(double seconds) {
+  window.open = true;
+  window.start = Clock::now();
+  window.end = window.start + std::chrono::duration_cast<Clock::duration>(
+                                  std::chrono::duration<double>(seconds));
+  window.limit_s = seconds;
+  window.hit.clear();
+}
+
+void deadline_close() {
+  window = Window();
+  injected_hang.clear();
+}
+
+bool deadline_is_open() { return window.open; }
+
+rust::String deadline_take_hit() {
+  std::string hit;
+  hit.swap(window.hit);
+  return rust::String(hit);
+}
+
+void test_inject_hang(rust::Str op) { injected_hang = std::string(op); }
+
 bool signal_handlers_installed() {
   return OSD::SignalMode() == OSD_SignalMode_Set;
 }
 
 void export_step(const Shape &s, rust::Str path) {
   const std::lock_guard<std::mutex> lock(step_mutex());
-  guarded([&] {
+  guarded_op("STEP export", [&] {
     silence_messages();
     STEPControl_Writer writer;
     if (writer.Transfer(s.shape, STEPControl_AsIs) != IFSelect_RetDone) {
@@ -4913,7 +5131,7 @@ void export_step(const Shape &s, rust::Str path) {
 
 std::unique_ptr<Shape> import_step(rust::Str path) {
   const std::lock_guard<std::mutex> lock(step_mutex());
-  return guarded([&] {
+  return guarded_op("STEP import", [&] {
     silence_messages();
     STEPControl_Reader reader;
     const std::string p(path);
@@ -4933,12 +5151,20 @@ std::unique_ptr<Shape> import_step(rust::Str path) {
         count(shape, TopAbs_VERTEX) == count(solids(1), TopAbs_VERTEX)) {
       shape = solids(1);
     }
+    // A file that holds one face (read as a shell or compound around it)
+    // becomes that face.
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    if (solids.Extent() == 0 && faces.Extent() == 1 &&
+        count(shape, TopAbs_VERTEX) == count(faces(1), TopAbs_VERTEX)) {
+      shape = faces(1);
+    }
     return std::make_unique<Shape>(Shape{shape, TagMap()});
   });
 }
 
 RawMesh mesh(const Shape &s, double tolerance) {
-  return guarded([&] {
+  return guarded_op("mesh", [&] {
     // Mesh a copy: triangulations attach to faces, which other shapes may
     // share.
     BRepBuilderAPI_Copy copy(s.shape, Standard_True, Standard_False);

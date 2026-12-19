@@ -4,8 +4,10 @@ pub mod mcp;
 pub mod skills;
 
 use std::path::Path;
+use std::time::Duration;
 
 use cad_core::observe::{fixed, num};
+use cad_kernel::deadline;
 use cad_kernel::preview::{encode_png, render, Layout, View};
 use cad_kernel::{export, Kernel, KernelError, Mesh, OcctKernel, SubShape};
 use cad_lang::Session;
@@ -103,7 +105,8 @@ pub fn spec_topic(topic: &str) -> Result<String, String> {
 
 /// Command-line help.
 pub const USAGE: &str = "\
-usage: cad <command> [args]
+usage: cad <command> [args] [--timeout <seconds>]
+--timeout: time limit of the kernel work of one command (default 60); for mcp, of one tool call
 commands:
   eval <file.cad>                     evaluate a model, print its observation
   inspect <file.cad>                  list the faces and edges of the result part with tags
@@ -268,8 +271,25 @@ fn item(prefix: char, i: usize, s: &SubShape, size: &str, scale: f64) -> String 
 /// Runs the `cad` command line with `args` (without the program name). Returns the exit code:
 /// 0 success, 1 the model or the output failed, 2 a usage error.
 pub fn run(args: &[String]) -> i32 {
-    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let limit = match a.iter().position(|&x| x == "--timeout") {
+        None => deadline::DEFAULT_LIMIT,
+        Some(i) => {
+            let Some(value) = a.get(i + 1) else {
+                return usage("`--timeout` needs a number of seconds");
+            };
+            match parse_timeout(value) {
+                Ok(d) => {
+                    a.drain(i..i + 2);
+                    d
+                }
+                Err(e) => return usage(&e),
+            }
+        }
+    };
     let kernel = OcctKernel;
+    // `mcp` gives each tool call its own window.
+    let _window = (a.first() != Some(&"mcp")).then(|| deadline::Scope::start(limit));
     let result = match a.as_slice() {
         ["eval", file] => load(&kernel, file).map(|(_, obs)| println!("{obs}")),
         ["inspect", file] => load(&kernel, file).and_then(|(s, _)| {
@@ -313,7 +333,7 @@ pub fn run(args: &[String]) -> i32 {
         ["mcp"] => {
             let stdin = std::io::stdin().lock();
             let stdout = std::io::stdout().lock();
-            mcp::serve(stdin, stdout).map_err(|e| format!("MCP server I/O error: {e}"))
+            mcp::serve(stdin, stdout, limit).map_err(|e| format!("MCP server I/O error: {e}"))
         }
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
@@ -328,6 +348,16 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("cad: {e}");
             1
         }
+    }
+}
+
+/// A time limit in seconds: a finite number above 0.
+pub(crate) fn parse_timeout(text: &str) -> Result<Duration, String> {
+    match text.parse::<f64>() {
+        Ok(s) if s.is_finite() && s > 0.0 && s < 1e9 => Ok(Duration::from_secs_f64(s)),
+        _ => Err(format!(
+            "`--timeout` (`timeout`) must be a number of seconds above 0, got `{text}`"
+        )),
     }
 }
 

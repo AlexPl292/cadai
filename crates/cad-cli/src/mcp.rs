@@ -12,8 +12,10 @@
 
 use std::io::{BufRead, Write};
 use std::path::Path;
+use std::time::Duration;
 
 use base64::Engine;
+use cad_kernel::deadline::Scope;
 use cad_kernel::OcctKernel;
 use cad_lang::Session;
 use serde_json::{json, Value};
@@ -34,11 +36,13 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
 /// Serves MCP requests from `input` until end of input; writes responses to `output`.
-pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
+/// `limit` is the time window of one tool call unless `eval` sets its own `timeout`.
+pub fn serve(input: impl BufRead, mut output: impl Write, limit: Duration) -> std::io::Result<()> {
     let kernel = OcctKernel;
     let mut server = Server {
         session: Session::new(&kernel),
         kernel: &kernel,
+        limit,
     };
     for line in input.lines() {
         let line = line?;
@@ -56,6 +60,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<()>
 struct Server<'k> {
     kernel: &'k OcctKernel,
     session: Session<'k, OcctKernel>,
+    limit: Duration,
 }
 
 /// A JSON-RPC error: code and message.
@@ -219,6 +224,11 @@ impl<'k> Server<'k> {
     /// Runs tool `name`. The outer error is a protocol error; the inner one is a tool error.
     fn call(&mut self, name: &str, args: &Value) -> Result<Result<Vec<Output>, String>, RpcError> {
         let text = |r: Result<String, String>| r.map(|t| vec![Output::Text(t)]);
+        let limit = match name {
+            "eval" => timeout_arg(args, name)?.unwrap_or(self.limit),
+            _ => self.limit,
+        };
+        let _window = Scope::start(limit);
         match name {
             "eval" => {
                 let src =
@@ -419,6 +429,16 @@ fn string_arg(args: &Value, arg: &str, tool: &str) -> Result<Option<String>, Rpc
     }
 }
 
+/// The optional `timeout` argument in seconds: a finite number above 0.
+fn timeout_arg(args: &Value, tool: &str) -> Result<Option<Duration>, RpcError> {
+    match args.get("timeout") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => crate::parse_timeout(&v.to_string())
+            .map(Some)
+            .map_err(|e| (INVALID_PARAMS, format!("tool `{tool}`: argument {e}"))),
+    }
+}
+
 fn content_json(out: Output) -> Value {
     match out {
         Output::Text(t) => json!({"type": "text", "text": t}),
@@ -444,7 +464,10 @@ fn tools() -> Value {
                 hint. Read the cadai-modeling skill first (`spec` with `skill`).",
             "inputSchema": {
                 "type": "object",
-                "properties": {"source": {"type": "string", "description": "The model source."}},
+                "properties": {
+                    "source": {"type": "string", "description": "The model source."},
+                    "timeout": {"type": "number", "description": "Time limit in seconds (default 60)."},
+                },
                 "required": ["source"],
             },
         },

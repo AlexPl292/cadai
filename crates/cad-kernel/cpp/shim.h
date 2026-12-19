@@ -248,6 +248,17 @@ std::unique_ptr<Shape> import_step(rust::Str path);
 // triangles wind outward. The caller checks the tolerance.
 RawMesh mesh(const Shape &s, double tolerance);
 
+// The time window of this thread: long operations stop `seconds` after
+// deadline_open. deadline_close ends it and drops its recorded hit.
+void deadline_open(double seconds);
+void deadline_close();
+bool deadline_is_open();
+// The message of the first operation stopped in the window ("" if none); the
+// next call returns "".
+rust::String deadline_take_hit();
+// Test hook: the next call of the long operation `op` spins inside its guard.
+void test_inject_hang(rust::Str op);
+
 // Test hook: calls a virtual method through a null handle inside guarded().
 void test_null_handle_deref();
 // True when OSD::SetSignal installed OCCT's signal handlers in this process.

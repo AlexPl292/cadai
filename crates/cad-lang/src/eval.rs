@@ -6,8 +6,8 @@ use std::rc::Rc;
 use cad_core::observe::num;
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
-    Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError, PathSegment, Plane,
-    ProfileOp, Segment, ShellObstacle, SubShape, TangentContact,
+    deadline, Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall, Kernel, KernelError,
+    PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SubShape, TangentContact,
 };
 
 use crate::hull::{self, Disk, Hull, HullError};
@@ -1147,6 +1147,8 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         rounds: std::cell::RefCell::new(Vec::new()),
         warnings: std::cell::RefCell::new(Vec::new()),
     };
+    // The time window of this evaluation; a caller's window (`--timeout`) wins.
+    let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
     let mut checks: Vec<Check> = Vec::new();
     let mut mass_checks: Vec<checks::MassCheck> = Vec::new();
     // Density in g/cm³ and the position of its `material` statement.
@@ -1158,7 +1160,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
                 ExprKind::Call { name, .. } | ExprKind::Method { name, .. } => name.to_lowercase(),
                 _ => String::new(),
             };
-            match ev.bare(&stmt.value)? {
+            match stopped_in(ev.bare(&stmt.value), stmt.value.pos)? {
                 checks::Bare::Expect { checks: c, mass } => {
                     checks.extend(c);
                     mass_checks.extend(mass);
@@ -1188,7 +1190,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
                 "Choose another name.",
             ));
         }
-        let v = ev.eval(&stmt.value)?;
+        let v = stopped_in(ev.eval(&stmt.value), stmt.value.pos)?;
         if let Value::Shape(s) = &v {
             ev.not_empty(stmt.value.pos, s)?;
         }
@@ -7509,8 +7511,30 @@ fn short(v: f64) -> String {
     }
 }
 
+/// The outcome of one statement at `pos`, checked against the time window: a long kernel
+/// operation stopped in it fails the statement even if a fallback hid that error. An error
+/// keeps its position and gets the stop as its message.
+fn stopped_in<T>(out: Result<T, LangError>, pos: Pos) -> Result<T, LangError> {
+    let Some(hit) = deadline::take_hit() else {
+        return out;
+    };
+    let mut e = match out {
+        Ok(_) => err(pos, String::new(), String::new()),
+        Err(e) if e.message.contains(&hit.message) => return Err(e),
+        Err(e) => e,
+    };
+    e.message = hit.message;
+    e.hint = DEADLINE_HINT.to_string();
+    Err(e)
+}
+
+const DEADLINE_HINT: &str = "Follow the way out in the message, or raise the time limit.";
+
 /// A kernel error reported at the source position of the operation that caused it.
 fn kernel_err(pos: Pos, what: &str, e: KernelError) -> LangError {
+    if e.is_deadline() {
+        return err(pos, format!("{what} failed: {}", e.message), DEADLINE_HINT);
+    }
     err(
         pos,
         format!("{what} failed: {e}"),

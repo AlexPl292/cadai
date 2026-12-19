@@ -272,6 +272,12 @@ pub(crate) mod bridge {
         fn import_step(path: &str) -> Result<UniquePtr<Shape>>;
         fn mesh(s: &Shape, tolerance: f64) -> Result<RawMesh>;
 
+        fn deadline_open(seconds: f64);
+        fn deadline_close();
+        fn deadline_is_open() -> bool;
+        fn deadline_take_hit() -> String;
+        fn test_inject_hang(op: &str);
+
         fn test_null_handle_deref() -> Result<()>;
         fn signal_handlers_installed() -> bool;
     }

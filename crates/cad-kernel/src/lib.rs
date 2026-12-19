@@ -31,8 +31,11 @@ pub mod testing {
     /// its deadline guard, as a kernel loop would. `op` is a name of
     /// [`crate::deadline::OPS`].
     pub fn inject_hang(op: &str) {
-        let _ = op;
-        todo!()
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        crate::ffi::bridge::test_inject_hang(op);
     }
 }
 
@@ -44,6 +47,7 @@ pub mod testing {
 /// the limit and the elapsed time, and gives a way out; [`KernelError::is_deadline`] is true
 /// for it. Once the window is spent, every further long operation in it fails at once.
 pub mod deadline {
+    use std::marker::PhantomData;
     use std::time::Duration;
 
     use crate::KernelError;
@@ -75,33 +79,50 @@ pub mod deadline {
     /// A time window on this thread; it ends when the value is dropped. A scope started
     /// while another one is active on the thread changes nothing: the outer window wins.
     pub struct Scope {
-        _owner: bool,
+        owner: bool,
+        /// The window belongs to this thread: a `Scope` is neither `Send` nor `Sync`.
+        _thread: PhantomData<*const ()>,
     }
 
     impl Scope {
         /// Starts a window of `limit` from now, unless one is already active.
         pub fn start(limit: Duration) -> Scope {
-            let _ = limit;
-            todo!()
+            let owner = !crate::ffi::bridge::deadline_is_open();
+            if owner {
+                crate::ffi::bridge::deadline_open(limit.as_secs_f64());
+            }
+            Scope {
+                owner,
+                _thread: PhantomData,
+            }
         }
     }
 
     impl Drop for Scope {
         fn drop(&mut self) {
-            todo!()
+            if self.owner {
+                crate::ffi::bridge::deadline_close();
+            }
         }
     }
 
     /// The first deadline error of the active window, if one happened; it is returned once.
     pub fn take_hit() -> Option<KernelError> {
-        todo!()
+        let hit = crate::ffi::bridge::deadline_take_hit();
+        (!hit.is_empty()).then(|| KernelError {
+            op: "time limit".to_string(),
+            message: hit,
+        })
     }
+
+    /// The start of every deadline message.
+    pub(crate) const MARK: &str = "the kernel did not finish `";
 }
 
 impl KernelError {
     /// True when the operation was stopped by the time limit of [`deadline`].
     pub fn is_deadline(&self) -> bool {
-        todo!()
+        self.message.starts_with(deadline::MARK)
     }
 }
 
@@ -817,6 +838,14 @@ impl OcctShape {
 }
 
 fn occt_err(op: String, e: cxx::Exception, hint: &str) -> KernelError {
+    if let Some(message) = e.what().strip_prefix("USER_ERROR: ") {
+        if message.starts_with(deadline::MARK) {
+            return KernelError {
+                op,
+                message: message.to_string(),
+            };
+        }
+    }
     let mut message = format!("OCCT raised {}.", e.what());
     if !hint.is_empty() {
         message.push(' ');
