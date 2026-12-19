@@ -1,0 +1,9 @@
+# Snap-fit box: outer 54.8 x 30.8 x 25 centred in XY, walls and floor 2, open top.
+# Posts d5 z 2..7 at (+-21.5, +-9.5) with d1.6 pilots 4 deep; USB-C 9.5 x 3.5 in the -X wall;
+# snap grooves x -5.2..5.2, z 20.8..22.2, 0.5 deep in both long walls.
+shell = box(54.8, 30.8, 25).move(-27.4, -15.4, 0) - box(50.8, 26.8, 23).move(-25.4, -13.4, 2)
+posts = cylinder(2.5, 5).move(-21.5, -9.5, 2).pattern_linear(X, 2, 43).pattern_linear(Y, 2, 19)
+pilots = cylinder(0.8, 4).move(-21.5, -9.5, 3).pattern_linear(X, 2, 43).pattern_linear(Y, 2, 19)
+usb = box(2, 9.5, 3.5).move(-27.4, -4.75, 8.5)
+groove = box(10.4, 0.5, 1.4).move(-5.2, 13.4, 20.8)
+result = shell + posts - pilots - usb - groove.pattern_linear(Y, 2, -27.3)

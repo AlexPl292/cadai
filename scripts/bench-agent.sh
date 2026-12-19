@@ -2,7 +2,8 @@
 # Starts one benchmark agent session in the current directory (the job dir).
 # Called by bench_run with BENCH_AGENT (claude|codex|fake), BENCH_SUITE (tasks|modelmania)
 # and BENCH_BACKEND (cadai|build123d); BENCH_OUTPUTS (space-separated STL names) for tasks
-# with several STL outputs. stdout is the session event stream.
+# with several STL outputs; BENCH_PARTS (space-separated model file stems) for tasks with one
+# model file per part. stdout is the session event stream.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 
@@ -24,7 +25,11 @@ esac
 
 case "$BENCH_SUITE" in
   tasks)
-    if [[ -n "${BENCH_OUTPUTS:-}" ]]; then
+    if [[ -n "${BENCH_PARTS:-}" ]]; then
+      files=""
+      for part in $BENCH_PARTS; do files="${files:+$files, }$part.$ext"; done
+      task="Read prompt.md in this directory and build those parts. Save each part as its own model file in this directory, with exactly these names: $files (one file per part, named after the part). Each file is a complete model that binds its one part to \`result\`."
+    elif [[ -n "${BENCH_OUTPUTS:-}" ]]; then
       task="Read prompt.md in this directory and build those parts. Save the model source as model.$ext and export each part as a separate STL file in this directory, with exactly these names: ${BENCH_OUTPUTS// /, }. Each STL file holds one closed solid."
     else
       task="Read prompt.md in this directory and build that part. Save the final model as model.$ext in this directory."

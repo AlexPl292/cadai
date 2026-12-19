@@ -239,13 +239,14 @@ fn run_limited(
 }
 
 impl Config {
-    /// `outputs`: STL files the task asks for (`BENCH_OUTPUTS`, space-separated); empty for a
-    /// single-model task. Appends the session's trace (`unit`: task name or year) to `traces`.
+    /// `outputs`: STL files the task asks for (`BENCH_OUTPUTS`, space-separated); `parts`: the
+    /// model file stems of a multi-part task (`BENCH_PARTS`). Both are empty for a single-model
+    /// task. Appends the session's trace (`unit`: task name or year) to `traces`.
     fn session(
         &self,
         (suite, unit, backend): (&str, &str, &str),
         job: &JobDir,
-        outputs: &[String],
+        (outputs, parts): (&[String], &[String]),
         traces: &mut Vec<Value>,
     ) -> Session {
         let mut command = Command::new(&self.agent_cmd);
@@ -254,9 +255,13 @@ impl Config {
             .env("BENCH_AGENT", &self.agent)
             .env("BENCH_SUITE", suite)
             .env("BENCH_BACKEND", backend)
-            .env_remove("BENCH_OUTPUTS");
+            .env_remove("BENCH_OUTPUTS")
+            .env_remove("BENCH_PARTS");
         if !outputs.is_empty() {
             command.env("BENCH_OUTPUTS", outputs.join(" "));
+        }
+        if !parts.is_empty() {
+            command.env("BENCH_PARTS", parts.join(" "));
         }
         let out = job.base.join("events.jsonl");
         let start = Instant::now();
@@ -526,10 +531,15 @@ impl Config {
         let reference = corpus.join(&job.task).join("reference.json");
         if job.task == speaker_mount::TASK {
             let outputs = speaker_mount::outputs(&reference)?;
-            let session = self.session(unit, &dir, &outputs, traces);
+            let session = self.session(unit, &dir, (&outputs, &[]), traces);
             return Ok(self.mount_row(job, &dir, file, &reference, session));
         }
-        let session = self.session(unit, &dir, &[], traces);
+        if let Some(parts) = crate::load_parts(&reference)? {
+            let names: Vec<String> = parts.iter().map(|(n, _)| n.clone()).collect();
+            let session = self.session(unit, &dir, (&[], &names), traces);
+            return Ok(self.parts_row(job, &dir, &parts, session));
+        }
+        let session = self.session(unit, &dir, (&[], &[]), traces);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let mut row = json!({
             "task": job.task, "backend": backend,
@@ -537,15 +547,7 @@ impl Config {
             "turns": null, "tool_calls": null, "input_tokens": null, "output_tokens": null,
             "wall_ms": session.wall.as_millis() as u64, "source": null, "error": null,
         });
-        match self.usage(&session.events) {
-            Ok(u) => {
-                row["turns"] = json!(u.turns);
-                row["tool_calls"] = json!(u.tool_calls);
-                row["input_tokens"] = json!(u.input);
-                row["output_tokens"] = json!(u.output);
-            }
-            Err(e) => errors.push(format!("usage: {e}")),
-        }
+        self.add_usage(&mut row, &session.events, &mut errors);
         if !session.timed_out {
             match self.measure(&dir, file) {
                 Ok((valid, measured, source)) => {
@@ -578,6 +580,90 @@ impl Config {
         Ok(row)
     }
 
+    /// Sets the session cost fields of a task row, or records why the usage is missing.
+    fn add_usage(&self, row: &mut Value, events: &str, errors: &mut Vec<String>) {
+        match self.usage(events) {
+            Ok(u) => {
+                row["turns"] = json!(u.turns);
+                row["tool_calls"] = json!(u.tool_calls);
+                row["input_tokens"] = json!(u.input);
+                row["output_tokens"] = json!(u.output);
+            }
+            Err(e) => errors.push(format!("usage: {e}")),
+        }
+    }
+
+    /// The row of a multi-part task: each part's model file (`<name>.cad` or `<name>.py`)
+    /// scored against its own reference. A row flag is true when it is true for every part;
+    /// `parts` keeps the flags per part, and `source` joins the part files under a
+    /// `# <file>` line each.
+    fn parts_row(
+        &self,
+        job: &crate::Job,
+        dir: &JobDir,
+        parts: &[(String, SolidMeasurement)],
+        session: Session,
+    ) -> Value {
+        const FLAGS: [&str; 4] = ["valid", "volume", "bbox", "face_types"];
+        let backend = job.backend.name();
+        let ext = if backend == "cadai" { "cad" } else { "py" };
+        let mut errors: Vec<String> = session.error.iter().cloned().collect();
+        let mut row = json!({
+            "task": job.task, "backend": backend,
+            "valid": false, "volume": false, "bbox": false, "face_types": false, "parts": [],
+            "turns": null, "tool_calls": null, "input_tokens": null, "output_tokens": null,
+            "wall_ms": session.wall.as_millis() as u64, "source": null, "error": null,
+        });
+        self.add_usage(&mut row, &session.events, &mut errors);
+        let mut sources = Vec::new();
+        let mut scored = Vec::new();
+        for (name, reference) in parts {
+            let file = format!("{name}.{ext}");
+            let mut part = json!({
+                "name": name, "valid": false, "volume": false, "bbox": false, "face_types": false,
+            });
+            if !session.timed_out {
+                let measured = self.measure(dir, &file);
+                let source = match &measured {
+                    Ok((_, _, source)) => Some(source.clone()),
+                    Err((_, source)) => source.clone(),
+                };
+                if let Some(source) = source {
+                    sources.push(format!("# {file}\n{source}"));
+                }
+                match measured {
+                    Ok((valid, measured, _)) => {
+                        match score_solid(valid, &normalized(&measured), &normalized(reference)) {
+                            Ok(s) => {
+                                for (key, value) in
+                                    FLAGS
+                                        .into_iter()
+                                        .zip([s.valid, s.volume, s.bbox, s.face_types])
+                                {
+                                    part[key] = json!(value);
+                                }
+                            }
+                            Err(e) => errors.push(format!("score {file}: {e}")),
+                        }
+                    }
+                    Err((e, _)) => errors.push(e),
+                }
+            }
+            scored.push(part);
+        }
+        for key in FLAGS {
+            row[key] = json!(scored.iter().all(|p| p[key] == true));
+        }
+        row["parts"] = json!(scored);
+        if !sources.is_empty() {
+            row["source"] = json!(sources.join("\n"));
+        }
+        if !errors.is_empty() {
+            row["error"] = json!(errors.join("; "));
+        }
+        row
+    }
+
     /// The speaker-wall-mount row: the six STL outputs scored by `speaker_mount::check`.
     /// `face_types` is null (STL has no B-Rep faces); `orientation` covers pz, normal and angle.
     fn mount_row(
@@ -597,15 +683,7 @@ impl Config {
             "wall_ms": session.wall.as_millis() as u64,
             "source": fs::read_to_string(dir.work().join(file)).ok(), "error": null,
         });
-        match self.usage(&session.events) {
-            Ok(u) => {
-                row["turns"] = json!(u.turns);
-                row["tool_calls"] = json!(u.tool_calls);
-                row["input_tokens"] = json!(u.input);
-                row["output_tokens"] = json!(u.output);
-            }
-            Err(e) => errors.push(format!("usage: {e}")),
-        }
+        self.add_usage(&mut row, &session.events, &mut errors);
         if !session.timed_out {
             match speaker_mount::check(reference, &dir.work()) {
                 Ok(score) => {
@@ -708,7 +786,7 @@ impl Config {
         traces: &mut Vec<Value>,
     ) -> Value {
         let unit = year.to_string();
-        let session = self.session(("modelmania", &unit, backend), dir, &[], traces);
+        let session = self.session(("modelmania", &unit, backend), dir, (&[], &[]), traces);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let (turns, tokens, split, tool_calls) = match self.usage(&session.events) {
             Ok(u) => (

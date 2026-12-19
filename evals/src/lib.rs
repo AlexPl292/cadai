@@ -170,8 +170,41 @@ pub fn load_reference(path: &Path) -> Result<SolidMeasurement, String> {
 /// A part name is the stem of the model file the agent saves (`box` → `box.cad`).
 #[allow(clippy::type_complexity)]
 pub fn load_parts(path: &Path) -> Result<Option<Vec<(String, SolidMeasurement)>>, String> {
-    let _ = path;
-    todo!("T154: multi-part references")
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let data: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let Some(list) = data.get("parts") else {
+        return Ok(None);
+    };
+    let error = |what: String| format!("{}: {what}", path.display());
+    let list = list
+        .as_array()
+        .filter(|l| !l.is_empty())
+        .ok_or_else(|| error("expected `parts` as a nonempty list of {name, oracle}".into()))?;
+    let mut parts: Vec<(String, SolidMeasurement)> = Vec::new();
+    for (i, part) in list.iter().enumerate() {
+        let name = part["name"]
+            .as_str()
+            .ok_or_else(|| error(format!("parts[{i}]: expected a string `name`")))?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(error(format!(
+                "parts[{i}]: expected a name of letters, digits, underscores or hyphens, got {name:?}"
+            )));
+        }
+        if parts.iter().any(|(n, _)| n == name) {
+            return Err(error(format!("parts[{i}]: duplicate part name {name:?}")));
+        }
+        let oracle = part["oracle"]
+            .as_str()
+            .ok_or_else(|| error(format!("parts[{i}] {name:?}: expected an `oracle` path")))?;
+        let measured = load_reference(&path.with_file_name(oracle))?;
+        parts.push((name.to_owned(), measured));
+    }
+    Ok(Some(parts))
 }
 
 #[derive(Clone)]
