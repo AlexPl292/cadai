@@ -3,13 +3,13 @@
 //! Format (one item per line):
 //! ```text
 //! part `result`: valid, 1 solid
-//! volume 47057.5 (was 48000) area 11339.9 (was 11120)
+//! volume 47057.5 (was 48000) area 11339.9 (was 11120) mass 367.049 g (was 374.4 g) (7.8 g/cm3)
 //! bbox x 0..80 y 0..50 z 0..12
 //! faces 7 (was 6) (plane 6, cylinder 1; was plane 6), edges 15 (was 12)
 //! features: plate 6, hole 1
 //! added: hole
 //! ```
-//! Numbers have 6 significant digits. A changed value shows its previous value; an unchanged
+//! `mass` shows only with a density. Numbers have 6 significant digits. A changed value shows its previous value; an unchanged
 //! part reads `no change`.
 
 use cad_kernel::{Metrics, SubShape};
@@ -28,6 +28,8 @@ pub struct Snapshot {
     /// Feature (statement) name and the number of faces it tagged, in program order.
     /// Features that tag no face are left out.
     pub features: Vec<(String, usize)>,
+    /// Density in g/cm³; with it the observation shows the mass in g (volume in mm³).
+    pub density: Option<f64>,
 }
 
 impl Snapshot {
@@ -48,7 +50,14 @@ impl Snapshot {
             part: part.to_string(),
             metrics,
             features,
+            density: None,
         }
+    }
+
+    /// The same snapshot with a density in g/cm³.
+    pub fn with_density(mut self, density: Option<f64>) -> Self {
+        self.density = density;
+        self
     }
 }
 
@@ -88,8 +97,19 @@ pub fn observe(prev: Option<&Snapshot>, next: &Snapshot) -> String {
         (false, false) if was.types.is_empty() => format!(" ({}; was none)", now.types),
         (false, false) => format!(" ({}; was {})", now.types, was.types),
     };
+    let mass = if now.mass.is_empty() {
+        String::new()
+    } else if was.mass.is_empty() {
+        format!(" mass {} ({})", now.mass, now.density)
+    } else {
+        format!(
+            " mass {} ({})",
+            changed(&now.mass, &was.mass),
+            changed(&now.density, &was.density)
+        )
+    };
     let mut out = format!(
-        "{header}\nvolume {volume} area {area}\nbbox {bbox}\nfaces {faces}{types}, edges {edges}\n{}",
+        "{header}\nvolume {volume} area {area}{mass}\nbbox {bbox}\nfaces {faces}{types}, edges {edges}\n{}",
         feature_line(next, Some(prev))
     );
 
@@ -133,6 +153,10 @@ struct Lines {
     types: String,
     edges: String,
     features: String,
+    /// Mass in g, empty without a density.
+    mass: String,
+    /// Density in g/cm³, empty without one.
+    density: String,
 }
 
 impl Lines {
@@ -183,6 +207,12 @@ impl Lines {
             types,
             edges: m.edges.to_string(),
             features,
+            mass: s.density.map_or(String::new(), |d| {
+                format!("{} g", num(m.volume * d / 1000.0))
+            }),
+            density: s
+                .density
+                .map_or(String::new(), |d| format!("{} g/cm3", num(d))),
         }
     }
 
@@ -192,8 +222,13 @@ impl Lines {
         } else {
             format!(" ({})", self.types)
         };
+        let mass = if self.mass.is_empty() {
+            String::new()
+        } else {
+            format!(" mass {} ({})", self.mass, self.density)
+        };
         format!(
-            "part `{}`: {}\nvolume {} area {}\nbbox {}\nfaces {}{types}, edges {}\n{}",
+            "part `{}`: {}\nvolume {} area {}{mass}\nbbox {}\nfaces {}{types}, edges {}\n{}",
             self.part,
             self.status,
             self.volume,

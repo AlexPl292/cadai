@@ -3,10 +3,10 @@
 use std::fmt;
 use std::rc::Rc;
 
-use cad_core::observe::{observe, Snapshot};
+use cad_core::observe::{num, observe, Snapshot};
 use cad_kernel::{Kernel, KernelError};
 
-use crate::{LangError, Model};
+use crate::{Check, LangError, Model};
 
 /// A session operation that cannot run (nothing to undo, unknown checkpoint, ...).
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +24,41 @@ impl fmt::Display for SessionError {
 }
 
 impl std::error::Error for SessionError {}
+
+/// Report lines of the `expect` checks, each after a line feed: one `expect ok: ...` line
+/// that names the passed quantities, then one `expect FAILED ...` line per failed check.
+fn check_lines(checks: &[Check]) -> String {
+    let mut ok: Vec<&str> = Vec::new();
+    for c in checks.iter().filter(|c| c.passed()) {
+        let q = c.quantity.split(' ').next().unwrap_or(&c.quantity);
+        if !ok.contains(&q) {
+            ok.push(q);
+        }
+    }
+    let mut out = String::new();
+    if !ok.is_empty() {
+        out.push_str(&format!("\nexpect ok: {}", ok.join(", ")));
+    }
+    for c in checks.iter().filter(|c| !c.passed()) {
+        let diff = c.measured - c.expected;
+        let percent = if c.expected == 0.0 {
+            String::new()
+        } else {
+            format!(", {:+.2} %", 100.0 * diff / c.expected.abs())
+        };
+        out.push_str(&format!(
+            "\nexpect FAILED line {}, col {}: {} {}, expected {} (diff {}{percent}; tol {} %)",
+            c.pos.line,
+            c.pos.col,
+            c.quantity,
+            num(c.measured),
+            num(c.expected),
+            num(diff),
+            num(100.0 * c.tol)
+        ));
+    }
+    out
+}
 
 /// One committed evaluation.
 struct State<S> {
@@ -79,7 +114,9 @@ impl<'k, K: Kernel> Session<'k, K> {
             .iter()
             .filter_map(|s| s.name.clone())
             .collect();
-        let snapshot = Snapshot::new(&model.result_name, metrics, &faces, &order);
+        let snapshot =
+            Snapshot::new(&model.result_name, metrics, &faces, &order).with_density(model.density);
+        let checks = check_lines(&model.checks);
         let warnings: String = model
             .warnings
             .iter()
@@ -90,7 +127,7 @@ impl<'k, K: Kernel> Session<'k, K> {
             model,
             snapshot,
         }));
-        Ok(text + &warnings)
+        Ok(text + &checks + &warnings)
     }
 
     /// Returns to the model before the last commit and returns its observation against the

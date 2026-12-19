@@ -4,7 +4,8 @@
 # line rules (expr ...) and the bracket rules (bexpr ...).
 
 root       ::= nl* (statement (nl+ statement)*)? nl*
-statement  ::= ws name ws "=" ws expr ws comment?
+statement  ::= ws (name ws "=" ws expr | check) ws comment?
+check      ::= (name ".")? ("expect" | "material") call
 
 expr       ::= sum (ws "&" ws sum)*
 sum        ::= term (ws [-+] ws term)*

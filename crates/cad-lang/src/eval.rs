@@ -12,7 +12,9 @@ use cad_kernel::{
 
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::path3::{self, PathError};
-use crate::{Arg, BinOp, Expr, ExprKind, LangError, Model, Pos, Program};
+use crate::{Arg, BinOp, Check, Expr, ExprKind, LangError, Model, Pos, Program};
+
+mod checks;
 
 /// A `spline(...)` item of a polyline.
 struct SplineItem {
@@ -1145,8 +1147,39 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         rounds: std::cell::RefCell::new(Vec::new()),
         warnings: std::cell::RefCell::new(Vec::new()),
     };
+    let mut checks: Vec<Check> = Vec::new();
+    let mut mass_checks: Vec<checks::MassCheck> = Vec::new();
+    // Density in g/cm³ and the position of its `material` statement.
+    let mut density: Option<(f64, Pos)> = None;
     for stmt in &program.statements {
-        let Some(name) = &stmt.name else { todo!() };
+        let Some(name) = &stmt.name else {
+            // Errors and tags inside the arguments name the statement by its function.
+            ev.stmt = match &stmt.value.kind {
+                ExprKind::Call { name, .. } | ExprKind::Method { name, .. } => name.to_lowercase(),
+                _ => String::new(),
+            };
+            match ev.bare(&stmt.value)? {
+                checks::Bare::Expect { checks: c, mass } => {
+                    checks.extend(c);
+                    mass_checks.extend(mass);
+                }
+                checks::Bare::Material(d) => {
+                    if let Some((_, first)) = density {
+                        return Err(err(
+                            stmt.value.pos,
+                            format!(
+                                "a second `material`: the density is already set at line {}.",
+                                first.line
+                            ),
+                            "A model is one part with one material; keep one `material` \
+                             statement.",
+                        ));
+                    }
+                    density = Some((d, stmt.value.pos));
+                }
+            }
+            continue;
+        };
         ev.stmt.clone_from(name);
         if CONSTANTS.contains(&name.as_str()) {
             return Err(err(
@@ -1164,6 +1197,24 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             None => ev.env.push((name.clone(), v)),
         }
     }
+    for m in mass_checks {
+        let Some((d, _)) = density else {
+            return Err(err(
+                m.pos,
+                "`expect(mass=...)` needs a density, but the model has no `material`.",
+                "Add a line `material(result, \"steel\")` (or `material(result, \
+                 density=7.85)`, g/cm3); mass in g = volume mm³ × density / 1000.",
+            ));
+        };
+        checks.push(Check {
+            pos: m.pos,
+            quantity: "mass".to_string(),
+            measured: m.volume * d / 1000.0,
+            expected: m.expected,
+            tol: m.tol,
+        });
+    }
+    checks.sort_by_key(|c| (c.pos.line, c.pos.col));
     let is_shape = |name: &str| {
         ev.env
             .iter()
@@ -1213,8 +1264,8 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         selections,
         result_name,
         warnings: ev.warnings.into_inner(),
-        checks: Vec::new(),
-        density: None,
+        checks,
+        density: density.map(|(d, _)| d),
     })
 }
 
@@ -1980,6 +2031,9 @@ impl<K: Kernel> Ev<'_, K> {
         pos: Pos,
     ) -> Result<Value<K::Shape>, LangError> {
         let lower = name.to_lowercase();
+        if crate::parser::BARE_STATEMENTS.contains(&lower.as_str()) {
+            return Err(checks::not_a_value(name, pos));
+        }
         if let Some(&(fname, entity, one)) = SELECTORS.iter().find(|(n, _, _)| *n == lower) {
             return self.select(fname, entity, one, recv, args, pos);
         }

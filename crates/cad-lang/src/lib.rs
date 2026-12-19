@@ -6,7 +6,6 @@ use std::fmt;
 use std::rc::Rc;
 
 pub use cad_core::select::Selection;
-
 use cad_kernel::Kernel;
 
 mod eval;
@@ -157,7 +156,7 @@ pub struct Check {
 impl Check {
     /// The measured value is within the tolerance of the expected value.
     pub fn passed(&self) -> bool {
-        todo!()
+        (self.measured - self.expected).abs() <= self.tol * self.expected.abs() + 1e-9
     }
 }
 

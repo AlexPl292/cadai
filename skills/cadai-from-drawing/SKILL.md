@@ -9,9 +9,10 @@ license: LGPL-2.1-only
 Use with `cadai-modeling` (loop, language, selectors).
 
 1. Read first: views and projection (third angle: top view above the front view), units, material, `TYP`, `n X`, `EQ SP`. List the features with sizes before the first line. A missing size: derive it from others, else the simplest value that fits; note the choice in a comment.
+   Write the checks first, from the drawing: `material(result, "AISI 1020")` and `expect(result, bbox=[overall sizes], mass=given mass)`; every eval then reports them.
 2. Inch drawings: `u = 25.4` and every size as `2 * u`; the volume is then in mm³.
 3. Origin where the drawing measures from. Axes once, in a comment: front view = X right, Z up; top view = X right, Y back. Round parts: half profile on `XZ`, `revolve`.
 4. Model in machining order, driving sizes as variables with the drawing's names; `created_by=` selectors so a size change keeps the fillets.
 5. Check: `bbox` against the overall sizes; `--view sheet` preview against each view; count holes and fillets; `cad inspect` radii against every `Ø` and `R`.
-6. Mass in g = volume mm³ × density g/cm³ / 1000.
+6. Mass: with `material(...)` the observation shows `mass ... g` (volume mm³ × density g/cm³ / 1000); other materials: `material(result, density=7.85)`.
 7. A design change (Phase 2): copy to a new file, change the variables, add or remove whole statements; never stack a second body on the old one. The volume change must match the edit.

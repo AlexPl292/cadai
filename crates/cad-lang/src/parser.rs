@@ -9,6 +9,10 @@ use crate::{Arg, BinOp, Expr, ExprKind, LangError, Pos, Program, Stmt};
 /// overflow the stack.
 const MAX_DEPTH: usize = 100;
 
+/// Functions that form a statement without `name =`: they check or describe the model and
+/// have no value.
+pub(crate) const BARE_STATEMENTS: &[&str] = &["expect", "material"];
+
 /// An expression with the depth of its tree.
 type Parsed = Result<(Expr, usize), LangError>;
 
@@ -128,6 +132,33 @@ impl Parser {
                 ))
             }
         };
+        if let Some(check) = self.bare_call() {
+            let (value, _) = self.expr()?;
+            let whole = matches!(
+                &value.kind,
+                ExprKind::Call { name, .. } | ExprKind::Method { name, .. }
+                    if name.to_lowercase() == check
+            );
+            if !whole {
+                return Err(LangError {
+                    line: value.pos.line,
+                    col: value.pos.col,
+                    message: format!(
+                        "`{check}(...)` is a statement on its own line; it has no value to \
+                         combine."
+                    ),
+                    hint: format!(
+                        "Write the `{check}(...)` call alone on its line, e.g. \
+                         `expect(result, volume=1000)`."
+                    ),
+                });
+            }
+            return Ok(Stmt {
+                name: None,
+                pos,
+                value,
+            });
+        }
         if self.toks.get(self.i + 1).map(|(t, _)| t) != Some(&Tok::Sym('=')) {
             return Err(LangError {
                 line: pos.line,
@@ -145,6 +176,26 @@ impl Parser {
             pos,
             value,
         })
+    }
+
+    /// The statement function (`expect` or `material`) of a bare statement that starts at the
+    /// current token: `expect(` or `name.expect(`.
+    fn bare_call(&self) -> Option<&'static str> {
+        let tok = |k: usize| self.toks.get(self.i + k).map(|(t, _)| t);
+        let check = |k: usize| match tok(k) {
+            Some(Tok::Ident(n)) => {
+                let lower = n.to_lowercase();
+                BARE_STATEMENTS.iter().copied().find(|s| *s == lower)
+            }
+            _ => None,
+        };
+        if tok(1) == Some(&Tok::Sym('(')) {
+            return check(0);
+        }
+        if tok(1) == Some(&Tok::Sym('.')) && tok(3) == Some(&Tok::Sym('(')) {
+            return check(2);
+        }
+        None
     }
 
     fn too_deep(pos: Pos) -> LangError {
