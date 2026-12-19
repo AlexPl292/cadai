@@ -1,7 +1,7 @@
 ---
 id: T147
 title: Bench rows count tool calls, so the turns metric compares recovery cost
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -54,4 +54,14 @@ tool calls. So the turns ratio in `bench/results/advantage.md` is always 1.00 an
   `turns` stays (removing it changes published report shapes for no gain).
 
 ## Result
-(empty)
+- `Usage::tool_calls` from `claude_usage` and `codex_usage`; task rows, the mount row and
+  ModelMania reports publish `tool_calls` (null without usage). `advantage` has a `tool_calls`
+  cost metric and a "tool calls" column after "turns".
+- Usage finding: Claude `result.usage` and Codex `turn.completed.usage` are session totals; no
+  sum fix (Research). Claude totals leave subagents out; the call count has the same scope.
+- Checks: `tool_calls.rs` (3, fixtures in `evals/tests/fixtures/`), `bench_run.rs` (rows,
+  timeout null), `advantage.rs` (sums, ratios, null for older rows, Markdown column).
+- Known limits: Claude server-side tools (`server_tool_use`, e.g. web search) are not counted,
+  Codex `web_search` is (a pair always uses one agent, so ratios stay fair). Codex items outside
+  a turn would still count (not seen in recorded sessions). Committed `advantage.*` keeps the
+  old format until the next bench run regenerates it.

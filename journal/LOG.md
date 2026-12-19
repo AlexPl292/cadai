@@ -1276,3 +1276,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor, no fix. A deadline in `accept` still returns the time-window error (the retries break and the plain error is that message); only a check is missing. Fuzzy scale with the model size is by design. The weak pattern assertion is guarded by the volume. Limits are in the task Result.
 - Gate green (before the review; the reviewer's gate ran on the final tree).
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T147 Bench rows count tool calls — done
+- Selection: T147 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T139 close.
+- Research: the published sessions are Codex (`BENCH_AGENT=codex`), so `turns: 1` is one `exec` turn, not Claude `num_turns`. Recorded sessions show both usage sources are session totals (Claude iter37: result = sum over 70 main-agent messages; Codex slot_plate: row = rollout `total_token_usage`). No sum fix. The bench's Codex build wraps calls in `tool_call` items with nested command/file items.
+- Checks b5e1316: `tool_calls.rs` (3) on fixtures shaped like the recorded logs; `bench_run.rs` rows (fake agent now emits 2 tool items) and timeout null; `advantage.rs` new test + `tool_calls: null` in the existing exact-JSON helpers. All red first.
+- Built bf1a407: counts in `claude_usage`/`codex_usage`, `tool_calls` in rows and reports, `advantage` metric and column, `bench/README.md` field notes.
+- Review: 4 minor. Fixed: a doc line over 100 chars. Kept as limits (task Result): Claude `server_tool_use` not counted, Codex items outside a turn counted. Result filled at close.
+- Gate green before the review; the reviewer's gate green on the final tree; the fix after it was comment-only (fmt, clippy, advantage tests rerun).
+- Slip: one empty `cat > /dev/null` heredoc in a Bash call; no file edited.
+- No workflow change: no waste from the workflow itself.
