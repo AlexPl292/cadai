@@ -79,6 +79,24 @@ fn cover_with_r5_corners_returns_in_time() {
     }
 }
 
+/// Review check: the gate runs tests in parallel, so a 10 s limit needs headroom. The R5
+/// cover (the slowest) must finish in half of it.
+#[test]
+fn cover_with_r5_corners_returns_with_headroom() {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let out = eval(&OcctKernel, &cover(5))
+            .map_err(|e| e.to_string())
+            .and_then(|m| OcctKernel.metrics(m.result()).map_err(|e| e.to_string()));
+        let _ = tx.send(out);
+    });
+    let out = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the R5 cover did not return in 5 s");
+    let m = out.unwrap_or_else(|e| panic!("the R5 cover shells: {e}"));
+    assert!(m.valid && m.solids == 1);
+}
+
 #[test]
 fn cover_area_does_not_change_with_a_larger_budget() {
     // R5: its offset faces have edges along which v does not change (T113 Research).
