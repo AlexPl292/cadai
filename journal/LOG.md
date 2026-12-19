@@ -1362,3 +1362,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor, both confirmed and fixed. An empty patch queue crashed the script after the full build (bash 3.2 `set -u` on an empty array): now it stops before the build with a clear message, checked by hand (no shell-test harness; the change is outside the gate). The README told users to edit `src/`, which each run resets: now it says to use a scratch copy.
 - Unblocks T134 (ChFi3d fix) and T146 (OCCT 8 evaluation).
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-20 T151 LICENSE file at the repo root — done
+- Selection: T151 (priority 1, the only ready priority-1 task; T125 is blocked). Gate not rerun first: no code change since the green T133 close.
+- Research: the gnu.org LGPL v2.1 text (501 lines, sha256 `20e50fe7…5d95`). Rejected the OCCT copy in `third_party/`: an older revision (tabs, old FSF postal address).
+- Checks b9efb1d: `license.rs` (3): strings, sha256 of the gnu.org text, README `## License` link. All red first (no file, no link).
+- Built 99f8322: `LICENSE` (gnu.org text, byte-identical), README link.
+- Gate green before the review, 28/28 evals. Review: no findings (it refetched gnu.org: byte-identical).
+- Note: commit 189a49f (`workflow: parallel autopilot`) from another session landed during this iteration; not part of T151.
+- No workflow change: no waste from the workflow itself.

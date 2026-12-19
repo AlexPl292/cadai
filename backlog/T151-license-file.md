@@ -1,7 +1,7 @@
 ---
 id: T151
 title: LICENSE file at the repo root
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -25,4 +25,7 @@ The workspace declares `LGPL-2.1-only` in `Cargo.toml` and the skills, but the r
   README link and the file land in the same commit.
 
 ## Result
-(empty)
+- `LICENSE`: the gnu.org LGPL v2.1 text, byte-identical (sha256 pinned in
+  `crates/cad-cli/tests/license.rs`).
+- README `## License` links `LICENSE`.
+- Checks: 3 tests in `license.rs` (strings, hash, README link). Reviewer: no findings.
