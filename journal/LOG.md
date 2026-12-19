@@ -1106,3 +1106,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2003 model after the fix: back plane 1 face, the back outline R3 works; remaining "all R3" errors are geometric.
 - Gate green twice (after the implementation and after the review fix), 25/25 evals.
 - Workflow change: the skill says to run the gate with a timeout of at least 30 minutes; a background run with the 10-minute default was killed before the end and had to run again (~10 min lost).
+
+## 2026-12-19 Plan T124
+- No task ready (4 blocked: T044-T047, none reopens: no new source, no new bench data). No new bench results since the T123 plan.
+- Every scorable year had a dry run. T120 added community answers after most of them, so I re-scored the old `/tmp` models: 2014 P1 70214 vs 70177 (0.05 %), 2015 P1 16482.9 (exact), 2020 P1 23452.7 (exact), 2016 P1 ~30989 vs 30191 (+2.6 %, reading), 2017 P2 17786 vs 21060 (old model is a cup; the P2 drawing shows a mostly solid disc with 3 pockets: reading, not engine).
+- 2018 P1 "R2 everywhere" finished in `/tmp/mm2018/s3.cad` (not committed) by following the hints: arm edges first (T087 hint), then the hub/arm concave junction, then the rest: valid, 29382.5 vs community 29629 (−0.8 %, fillet set reading). 3 error round-trips.
+- Defect: the T086 hint example `(sel - part.edges(created_by=cut))` failed again with the same error, because convex arm edges (not made by the cut) were in the selection. The language cannot select by convexity, though the kernel classifies it → T124 (prio 2): `edges(concave=true|convex=true)`, hint uses it.
+- Rejected: automatic staging inside one `fillet` (contradicts the committed T086 criterion that the mixed selection fails with the split error; a behaviour change of that size needs an owner decision, not a test-fix).
