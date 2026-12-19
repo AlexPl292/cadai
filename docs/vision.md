@@ -47,6 +47,28 @@ Direction (T005 decides with evidence, the LLM benchmark validates later):
 - Visual feedback: PNG preview of the part.
 - Small MCP surface with progressive disclosure of the spec.
 
+## Competitive advantage over build123d (owner priority, 2026-12-19)
+
+build123d (Python over the same OCCT) is the baseline in every paired benchmark run. cadai exists
+only if an agent does better with it. As of 2026-12-19 it does not, measurably: success is about
+equal, and cadai sessions use 7–28 % MORE input tokens (ModelMania: 2.80 M vs 2.19 M).
+
+Advantage metrics (paired, same task, same agent model), in this order:
+1. Success rate on hard tasks (drawings, ambiguous prompts, kernel edge cases).
+2. Input + output tokens per solved task.
+3. Turns / tool calls / failed evals before success (recovery cost).
+4. Wall time.
+
+Levers (each is a backlog task; Plan prefers them over polish of rare error messages):
+- Cheap start: small skills and spec, loaded on demand; no token spent on what the model knows.
+- Dense, familiar language: build123d/CadQuery/Python vocabulary the model already knows, fewer
+  tokens per part than build123d Python.
+- Fewer turns: compact observation in every eval result (mass with density, volume, bbox,
+  dimensions an agent checks against a drawing), in-language expectations (`expect(...)`), errors
+  that name the fix.
+- Robust kernel: where OCCT fails (fillets, drafts), cadai succeeds: own fallbacks, and patches to
+  OCCT itself in a local patch queue (`third_party/occt`), where a fallback cannot help.
+
 ## Quality system
 
 - Unit tests in each crate.

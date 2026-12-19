@@ -1173,3 +1173,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings. Gate green, 25/25 evals.
 - Limit found after the gate: on the full 2018 P2 model (side pockets) the chains through the narrow face run into concave hub edges, fail for the split, and the sliver is still blamed. The convex edges along it round together. → T129 (prio 1), 1st split of this goal, reproducer verified.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 Owner direction: competitive advantage over build123d
+- Paired runs show no measurable advantage yet; cadai uses 7–28 % more input tokens. The owner makes beating build123d for agents the top priority. `docs/vision.md` has a new section "Competitive advantage over build123d" (metrics and levers).
+- New tasks: T130 advantage report (prio 1), T131 token budget (1), T132 language density / reuse a known language (2), T135 fewer turns: expect() and mass in the observation (2), T133 local OCCT build with a patch queue (3), T134 patch OCCT for the T125 fillet bug (4).
+- Plan prefers these levers over polish of rare error messages.
