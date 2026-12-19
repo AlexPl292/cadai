@@ -123,9 +123,55 @@ fn full_run_publishes_and_commits_results_only() {
     assert_eq!(
         git(&root, &["show", "--name-only", "--format=", "HEAD"]),
         format!(
-            "bench/results/{DATE}.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/modelmania-{DATE}.json\n"
+            "bench/results/{DATE}.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/modelmania-{DATE}.json\nbench/results/trace-{DATE}.json\n"
         )
     );
+    // T148: one trace per session, in run order (tasks, then ModelMania years).
+    let trace = read(root.join(format!("bench/results/trace-{DATE}.json")));
+    let sessions: Vec<(&str, &str, &str)> = trace["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            assert!(s["error"].is_null(), "{s}");
+            (
+                s["suite"].as_str().unwrap(),
+                s["unit"].as_str().unwrap(),
+                s["backend"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sessions,
+        [
+            ("tasks", "cube", "cadai"),
+            ("tasks", "cube", "build123d"),
+            ("modelmania", "2099", "cadai"),
+            ("modelmania", "2099", "build123d"),
+        ]
+    );
+    // The fake agent's calls: cadai reads the skill ("cad skills show cadai-modeling", 30
+    // chars; output "skill text", 10), build123d runs "bench-python model.py" (21; "ok", 2);
+    // both write one file. Codex logs have no per-call tokens.
+    let fake = |kind: &str, input: usize, output: usize| {
+        json!([
+            {"kind": kind, "input_chars": input, "output_chars": output, "input_tokens": null},
+            {"kind": "file_change", "input_chars": 0, "output_chars": 0, "input_tokens": null},
+        ])
+    };
+    for s in trace["sessions"].as_array().unwrap() {
+        let expected = if s["backend"] == "cadai" {
+            fake("cad skills show", 30, 10)
+        } else {
+            fake("bench-python", 21, 2)
+        };
+        assert_eq!(s["calls"], expected, "{s}");
+    }
+    // No command text, prompt or model source in the trace.
+    let text = fs::read_to_string(root.join(format!("bench/results/trace-{DATE}.json"))).unwrap();
+    for secret in ["cadai-modeling", "model.py", "Make a 10 mm", "box(", "Box("] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
     // T130: the regenerated report pairs the cube task and the 2099 year of this run.
     let advantage = read(root.join("bench/results/advantage.json"));
     assert_eq!(advantage["runs"], json!([DATE]));
@@ -336,7 +382,7 @@ fn limit_rotates_pairs_and_publishes_each_run() {
     // T130: every run also regenerates the advantage report.
     assert_eq!(
         files(),
-        "bench/results/2099-01-01.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\n"
+        "bench/results/2099-01-01.json\nbench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/trace-2099-01-01.json\n"
     );
     assert_eq!(
         read(root.join("bench/results/2099-01-01.json"))
@@ -351,7 +397,7 @@ fn limit_rotates_pairs_and_publishes_each_run() {
     );
     assert_eq!(
         files(),
-        "bench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/modelmania-2099-01-02.json\n"
+        "bench/results/advantage.json\nbench/results/advantage.md\nbench/results/cursor.json\nbench/results/modelmania-2099-01-02.json\nbench/results/trace-2099-01-02.json\n"
     );
     let mania = read(root.join("bench/results/modelmania-2099-01-02.json"));
     assert_eq!(mania["build123d"]["summary"], "phase1 1/1, phase2 1/1");
@@ -359,6 +405,34 @@ fn limit_rotates_pairs_and_publishes_each_run() {
     assert_eq!(
         run("2099-01-03"),
         "tasks cadai 1/1, build123d 1/1; modelmania phase1 0/0, phase2 0/0"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn trace_of_a_date_collects_both_suite_runs() {
+    // T148: result files are per suite, the trace is per date; a second suite run of the same
+    // date appends its sessions.
+    let root = fixture("trace-merge");
+    for suite in ["tasks", "modelmania"] {
+        let out = bench(&root, &["--suite", suite], &[]);
+        assert!(out.status.success(), "{out:?}");
+    }
+    let trace = read(root.join(format!("bench/results/trace-{DATE}.json")));
+    let units: Vec<String> = trace["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| format!("{} {} {}", s["suite"], s["unit"], s["backend"]))
+        .collect();
+    assert_eq!(
+        units,
+        [
+            r#""tasks" "cube" "cadai""#,
+            r#""tasks" "cube" "build123d""#,
+            r#""modelmania" "2099" "cadai""#,
+            r#""modelmania" "2099" "build123d""#,
+        ]
     );
     fs::remove_dir_all(root).unwrap();
 }

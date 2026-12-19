@@ -59,7 +59,12 @@ case "$BENCH_SUITE" in
     ;;
   modelmania) write phase1 10 && write phase2 20 ;;
 esac
+# One command (cadai: the skill read; build123d: a script run) and one file change.
+case "$BENCH_BACKEND" in
+  cadai) command="cad skills show cadai-modeling" output="skill text" ;;
+  *) command="bench-python model.py" output="ok" ;;
+esac
 printf '%s\n' '{"type":"turn.started"}' \
-  '{"type":"item.completed","item":{"id":"item_0","type":"command_execution","status":"completed"}}' \
+  "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc '$command'\",\"aggregated_output\":\"$output\",\"exit_code\":0,\"status\":\"completed\"}}" \
   '{"type":"item.completed","item":{"id":"item_1","type":"file_change","status":"completed"}}' \
   '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'
