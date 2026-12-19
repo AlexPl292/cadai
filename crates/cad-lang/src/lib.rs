@@ -129,6 +129,9 @@ pub struct Model<S> {
     pub selections: Vec<(String, Selection)>,
     /// Name of the output part: `result` if assigned, else the last assigned shape.
     pub result_name: String,
+    /// Steps that evaluated but had no effect (a cut that removes nothing, a union that adds
+    /// nothing), in program order.
+    pub warnings: Vec<LangError>,
 }
 
 impl<S> Model<S> {

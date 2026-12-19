@@ -1195,6 +1195,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         parts,
         selections,
         result_name,
+        warnings: Vec::new(),
     })
 }
 

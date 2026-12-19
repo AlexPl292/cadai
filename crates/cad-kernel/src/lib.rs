@@ -5,6 +5,8 @@ use std::fmt;
 use std::path::Path;
 
 pub mod export;
+#[doc(hidden)]
+pub mod fault;
 mod ffi;
 pub mod preview;
 
