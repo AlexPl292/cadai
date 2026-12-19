@@ -1296,3 +1296,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fixes), 25/25 evals.
 - Follow-up: T153 (prio 3) Codex per-call tokens from the rollout. T152 came from a parallel session during this iteration.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T149 Dimension checks: distance(a, b) and expect on a number — done
+- Selection: T149 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T148 close.
+- Research: drawings dimension hole centres, not hole walls. `distance` uses datums (parallel planes → plane distance; full hole/boss → axis) and falls back to the minimum distance (`BRepExtrema_DistShapeShape`). Points stand for vertices (no vertex selector).
+- Checks 3c68f3a: kernel `distance.rs` (6), lang `distance.rs` (20), cli `distance_docs.rs` (3), grammar example; all red first (`todo!`, missing docs).
+- test-fix 504b39d: two of my checks had no output shape. Proof: a program without a shape is an error ("the program defines no shape to output", `eval.rs`), independent of this task; the fix adds a shape, no expected value or tol changed.
+- Built: kernel `min_distance` / `make_vertex`, `distance(a, b)`, the number form of `expect` (quantity `distance` or `value`), EBNF reference, drawing skill line.
+- Review: 1 minor, confirmed: a fillet face counted as a hole axis (2 instead of 0 to its tangent face). Review check 81a85d9 red first; fix: an axis only when the centre of mass lies on it (full turn).
+- Gate green twice (before the review and after the fix), 25/25 evals; GBNF pytest 24/24.
+- Slip: one empty `cat >> /dev/null` heredoc in a Bash call; no file edited.
+- No workflow change: no waste from the workflow itself.

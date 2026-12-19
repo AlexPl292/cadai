@@ -1,7 +1,7 @@
 ---
 id: T149
 title: Dimension checks in expect - distance between selected features
-status: in-progress
+status: done
 priority: 2
 depends: [T135]
 ---
@@ -61,4 +61,26 @@ planar faces (not parallel → minimum distance); coaxial cylinders; `distance` 
 plane (type error).
 
 ## Result
-(empty)
+Built:
+- Kernel: `min_distance(a, DistPart, b, DistPart)` (`BRepExtrema_DistShapeShape`; face/edge
+  indices as in `faces()`/`edges()`), `make_vertex(point)`.
+- Language: `distance(a, b)` / `a.distance(b)` → a number. Arguments: part, one face or edge,
+  point `[x, y, z]`. Parallel planar faces → plane distance; full cylinder face / full circle
+  edge → from the axis (to a parallel non-coaxial axis, or a planar face parallel to the
+  axis); else minimum distance. A fillet or arc (centre of mass off its axis) is no axis.
+- `expect(value, expected, tol=0.001)` and `value.expect(expected)`: same `Check` and report
+  lines; quantity `distance` for a `distance(...)` call, else `value`.
+- Errors: several selected items (ambiguous, count + `face(...)` hint), wrong type, missing
+  argument, keyword on `distance`, missing / non-number expected value, shape keywords on a
+  number.
+- Docs: `cad spec distance` / `cad spec expect` (EBNF "Checks"), one example line in the
+  drawing skill, two lines in `grammar/examples/checks.cad`.
+
+Checks: `crates/cad-kernel/tests/distance.rs` (6), `crates/cad-lang/tests/distance.rs` (21),
+`crates/cad-cli/tests/distance_docs.rs` (3).
+
+Known limits:
+- A hole cut open by a later feature (a partial cylinder) is measured by its surface, not its
+  axis.
+- No vertex selector: a vertex is a point `[x, y, z]`.
+- Point to a hole axis is the minimum distance to the hole wall, not to the axis.
