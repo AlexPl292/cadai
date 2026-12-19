@@ -1105,4 +1105,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no major, 2 minor. Fixed: a throw of the integrator now rejects the try instead of failing the boolean (no review check: no input is known that makes it throw). Kept: up to 3 precise volumes when a merge really loses volume (documented in Result).
 - 2003 model after the fix: back plane 1 face, the back outline R3 works; remaining "all R3" errors are geometric.
 - Gate green twice (after the implementation and after the review fix), 25/25 evals.
-- No workflow change: no waste from the workflow itself.
+- Workflow change: the skill says to run the gate with a timeout of at least 30 minutes; a background run with the 10-minute default was killed before the end and had to run again (~10 min lost).
