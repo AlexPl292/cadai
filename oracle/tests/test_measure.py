@@ -211,6 +211,26 @@ def test_offset_faces_area_matches_occt_gauss_kronrod(tmp_path):
     )
 
 
+def test_interior_singularity_keeps_its_precision():
+    # T121 review: an integrable singularity inside an interval, not at a break, is no
+    # noise. Exact: ∫₀¹ √|x − x₀| dx = (2/3)(x₀^1.5 + (1 − x₀)^1.5). The base commit
+    # (58ce1d9) gives at most 7e-16 relative on such cases; the check allows 1e-12, the
+    # target of the inner integral.
+    import random
+
+    sys.path.insert(0, str(ORACLE))
+    from measure import _integrate
+
+    rng = random.Random(121)
+    for _ in range(20):
+        x0 = rng.random()
+        exact = 2.0 / 3.0 * (x0**1.5 + (1.0 - x0) ** 1.5)
+        value = _integrate(
+            lambda x: math.sqrt(abs(x - x0)), 0.0, 1.0, [], 1e-12, [200000]
+        )
+        assert value == pytest.approx(exact, rel=1e-12, abs=0), f"x0 = {x0!r}"
+
+
 def test_script_exception_is_reported():
     proc = run(FIXTURES / "raises.py")
     assert proc.returncode != 0
