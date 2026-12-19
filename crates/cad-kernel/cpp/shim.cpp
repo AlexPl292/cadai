@@ -583,6 +583,10 @@ Shape split_closed_faces(const Shape &s) {
 
 namespace {
 
+// Gauss-Kronrod volume with the default work budget (defined with the
+// integrator below).
+double precise_volume_default(const TopoDS_Shape &shape);
+
 std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
                                       std::uint8_t op) {
   {
@@ -643,15 +647,34 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
     };
     // A try counts only if it is valid and keeps the volume: on such faces
     // UnifySameDomain can also return a valid solid with a face missing (a
-    // change of percents). The fixed-order integration differs by up to
-    // ~1e-7 relative between split and merged faces of one surface, so the
-    // bound is 1e-5.
+    // change of percents). The bound is 1e-5. The fixed-order integration is
+    // fast and usually within ~1e-7 between split and merged faces of one
+    // surface, but on many split sphere pieces it is off by ~1e-3 (each way);
+    // so a try it rejects is measured again with the Gauss-Kronrod volume.
     auto volume = [](const TopoDS_Shape &s) {
       GProp_GProps props;
       BRepGProp::VolumeProperties(s, props);
       return props.Mass();
     };
     const double gf_volume = volume(algo->Shape());
+    double gf_precise = -1.0;
+    auto keeps_volume = [&](const TopoDS_Shape &s) {
+      auto close = [](double v, double ref) {
+        return std::abs(v - ref) <= 1e-5 * std::max(1.0, std::abs(ref));
+      };
+      if (close(volume(s), gf_volume)) {
+        return true;
+      }
+      // A throw of the integrator rejects the try; the unmerged result stays.
+      try {
+        if (gf_precise < 0.0) {
+          gf_precise = precise_volume_default(algo->Shape());
+        }
+        return close(precise_volume_default(s), gf_precise);
+      } catch (...) {
+        return false;
+      }
+    };
     // UnifySameDomain can also throw (e.g. "Courbes non jointives" when it
     // merges faces of a cone that two operands share): then the try fails.
     auto merged_or_none = [&](bool only_shared) -> Merged {
@@ -663,8 +686,7 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
     };
     auto valid = [&](const Merged &m) {
       return m.unify && BRepCheck_Analyzer(m.unify->Shape()).IsValid() &&
-             std::abs(volume(m.unify->Shape()) - gf_volume) <=
-                 1e-5 * std::max(1.0, std::abs(gf_volume));
+             keeps_volume(m.unify->Shape());
     };
     Merged chosen = merged_or_none(true);
     if (!valid(chosen)) {
@@ -1010,6 +1032,10 @@ double precise_volume(const TopoDS_Shape &shape,
                                  face_budget);
   }
   return total;
+}
+
+double precise_volume_default(const TopoDS_Shape &shape) {
+  return precise_volume(shape);
 }
 
 double precise_area(const TopoDS_Shape &shape, long face_budget = kFaceBudget) {
