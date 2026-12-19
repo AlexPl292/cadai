@@ -1233,3 +1233,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 4 minor, all confirmed. Wrong no-import ratio (0.66 → 0.70), overstated OpenSCAD count, CadQuery/OpenSCAD snippets missing from Research: fixed in the task file. Escaped quote in `strip_comment`: review check f956d09 red first, fixed 4a27464.
 - Gate green twice (before the review and after the fix), 25/25 evals.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T135 expect and material statements, mass in the observation — done
+- Selection: T135 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T132 close.
+- Split (1st of this goal): the distance check between selected features → T149 (needs a kernel distance query and a number form of `expect`).
+- Checks 3f9ab61: `expect.rs` (22) + `expect_docs.rs` (3) + `grammar/examples/checks.cad`; 24 red first (bare statements rejected), 2 regression guards green on the base by design. Values analytic (48000 − 300π, SOLIDWORKS densities).
+- test-fix 57e587b: my check expected the unknown-material error at the call (col 1). Proof: the value at fault is a positional argument, which the parser convention in the skill (phase 3) places at its first token, col 18 (counted with awk).
+- Built: bare `expect(...)` / `material(...)` statements (parser, EBNF, GBNF), `Model::checks` and `Model::density`, mass on the volume line, `expect ok` / `expect FAILED` lines, spec section "checks", both skills. Example observation with mass, 3 passes, 1 miss: ~75 tokens (budget 100).
+- Review: 4 minor. Fixed: an error inside an `expect` argument named an empty statement (review check c9f9600, red first). Kept as known limits (task Result): `expect`/`material` as variable names, no expect lines on undo/restore. Journal proof for the test-fix: this entry.
+- Gate green twice (before the review and after the fix), 25/25 evals; GBNF pytest 24/24.
+- Slips: two empty heredocs in Bash calls (`python3 -`, `cat > /dev/null`); no file edited by either.
+- No workflow change: no waste from the workflow itself.

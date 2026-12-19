@@ -1,7 +1,7 @@
 ---
 id: T135
 title: Fewer turns - self-check in the language and drawing-ready observation
-status: in-progress
+status: done
 priority: 2
 depends: [T130]
 ---
@@ -65,4 +65,24 @@ unknown keyword (suggest the nearest); empty `expect(part)`; non-shape target; b
 numbers; unknown material lists the known names; name and `density=` together.
 
 ## Result
-(empty)
+Built:
+- Bare statements `expect(...)` / `material(...)` (and `part.expect(...)`); parser, EBNF, GBNF,
+  `grammar/examples/checks.cad`. Used as a value: error "a statement on its own line".
+- `expect(part, volume=, area=, mass=, bbox=[dx, dy, dz], tol=0.001)` (relative tol) →
+  `Model::checks`; `mass=` resolved after the last statement with the model density.
+- `material(part, name)` / `material(part, density=, unit="g/cm3"|"kg/m3")`; table of 6
+  materials (SOLIDWORKS library values, PLA from the Ingeo data sheet) → `Model::density`.
+- Observation: `mass 367.049 g (7.8 g/cm3)` on the volume line, `expect ok: ...`, one
+  `expect FAILED line L, col C: ...` line per miss. Example with mass, 3 passes and 1 miss:
+  ~75 tokens (chars/4), budget 100.
+- `cad spec expect` / `cad spec material` (section "checks"); both skills tell the agent to
+  write the checks from the drawing first (+279 and +271 chars, inside the T131 budget).
+
+Checks: `crates/cad-lang/tests/expect.rs` (23), `crates/cad-cli/tests/expect_docs.rs` (3).
+
+Known limits:
+- Dimension checks between features: T149.
+- `undo` / `restore` observations do not repeat the expect lines (nor warnings).
+- `expect` and `material` can still be variable names (`expect = 3`); the bare call form
+  stays the statement.
+- In `expect ok:` a `mass` check is listed after the other quantities of its statement.
