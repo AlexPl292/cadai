@@ -1337,3 +1337,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review (the reviewer's gate also green); 28/28 evals; oracle pytest 27/27.
 - Slip: one empty `cat > /tmp/...` heredoc in a Bash call; no repo file edited.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T155 Bench task: M24×2 hose adapter (ModelRift T3) — done
+- Selection: T155 (priority 2, the only ready priority-2 task). Gate not rerun first: no code change since the green T154 close.
+- Research: fixed every dimension (ISO basic profile, flat thread ends, free start angle: volume and bbox do not depend on it). Formula: screw-invariant ridge = 12/P · 2π∫r·w(r)dr = 404.58 mm³; total 11756.18275 mm³.
+- Oracle: build123d Frenet sweep, 11756.18608 mm³ (2.8e-7 rel). The blog's silent failure reproduced: `Cylinder(r1, 12) + trimmed ridge` returns the core alone, valid=True. A long core fused before the trim keeps the ridge.
+- Decision: the oracle lives in `bench/tasks/hose_adapter_m24/` (the golden suite needs a cadai model; cadai has no helix until T141). The cadai rows fail honestly until then.
+- Checks 10ef8d2: `hose_reference.rs` (2), `hose_adapter_runs_in_pairs`, tier and job count (36). Red: no prompt, reference or order entry.
+- Built 313a49b: prompt, reference, order entry, bench README note.
+- Review: 2 minor, both confirmed, doc-only fixes: the README regenerate command printed only to stdout; volume and bbox cannot tell a helix from stacked rings or a left-hand thread (only the face types can).
+- Gate green before the review (the reviewer's gate also green); 28/28 evals. The fixes after it are doc-only.
+- Follow-up: T141 criterion added (cadai golden model for the adapter, move its oracle).
+- Slip: one scratch Python one-off rewrote a `/tmp` experiment file; no repo file edited that way.
+- No workflow change: no waste from the workflow itself.

@@ -20,6 +20,9 @@ one-line `thread("M6", length=...)` that always gives a valid solid is a direct 
   profile, document the formula and its source); internal thread in a nut; thread on a shaft
   with a chamfered end; errors for unknown specs. Golden part with a bolt and nut (oracle:
   build123d where it can build it, else formula only).
+- (from T155) A cadai golden model for `hose_adapter_m24`: move its oracle from
+  `bench/tasks/hose_adapter_m24/` to `evals/parts/` and point the reference there. Its flank
+  face types (B-spline in the oracle) must match, or document why they cannot.
 
 ## Research
 (empty)

@@ -1,7 +1,7 @@
 ---
 id: T155
 title: Bench task - M24×2 threaded hose adapter
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -49,8 +49,18 @@ build123d run it in pairs; the volume check catches a lost core.
   `evals/parts/` (the golden suite needs a cadai `model.cad`; cadai has no helix until T141).
   The cadai side of the bench fails honestly until then.
 - Limit: face types depend on the thread construction (a ruled or a swept thread gives other
-  flank types), so a correct agent thread can miss the face-type flag; volume and bbox are
-  the robust flags.
+  flank types), so a correct agent thread can miss the face-type flag. Volume and bbox catch a
+  lost thread or core, but not stacked rings or a left-hand thread (same section, same volume
+  per pitch); only the face-type flag sees those (ring flanks are cones).
 
 ## Result
-(empty)
+- Bench task `bench/tasks/hose_adapter_m24` (prompt, reference, task-local oracle), in
+  `order.txt` after `snapfit_box`; 18 tasks, 36 jobs.
+- Oracle 11756.18608 mm³ vs formula 11756.18275 (2.8e-7 rel; ridge 404.58 mm³); bbox
+  ±10√3 × ±15 × 0..45; faces BSPLINE 3, CONE 3, CYLINDER 10, PLANE 13.
+- Checks: `hose_reference.rs` (formula, bbox, lost core / lost ridge fail the volume score with
+  an unchanged bbox), `hose_adapter_runs_in_pairs` (fake agent), corpus tiers, job count.
+- Blog 10 323 mm³ vs ours 11 756 mm³: different (unpublished) dimensions.
+- The blog's silent union failure reproduces in build123d (see Research).
+- Limits: cadai rows fail until T141 (no helix); face types depend on the flank construction;
+  volume and bbox cannot tell a helix from stacked rings or a left-hand thread.
