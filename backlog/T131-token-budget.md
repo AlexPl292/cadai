@@ -1,7 +1,7 @@
 ---
 id: T131
 title: Token budget - cadai sessions cost no more than build123d
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
@@ -28,7 +28,46 @@ them. Target: cadai input tokens per solved task ≤ build123d (measured by the 
 - The skill integrity check (no benchmark answers in skills) stays green.
 
 ## Research
-(empty)
+Token proxy: chars / 4. The bench counts input tokens per API call (`input + cache_creation +
+cache_read`, `evals/src/bench.rs`), so text read at the start is paid again on every later turn.
+
+Sizes on the base 5794391 (chars → tokens):
+| item | chars | tokens |
+|---|---|---|
+| session prompt, tasks / modelmania (cadai) | 510 / 689 | 128 / 173 |
+| session prompt, tasks / modelmania (build123d) | 345 / 463 | 87 / 116 |
+| `cad skills show cadai-modeling` | 11050 | 2763 |
+| `cad skills show cadai-from-drawing` | 3750 | 938 |
+| `cad spec` / MCP `spec` | 23809 | 5953 |
+| `cad help` | 766 | 192 |
+| `cad eval` success, 25 eval parts | 141–189 | 35–47 |
+| `cad eval` errors (unknown fn, bad selector, failed fillet) | 298–688 | 75–172 |
+| `cad inspect`, 25 eval parts (on request) | 654–7812 | 164–1953 |
+
+- The cadai prompt sends the agent to the skill, `cad spec` and `cad help`: 9034 tokens
+  (tasks) and 10016 (modelmania) before the first line of model. build123d sessions read
+  nothing. Over 40 API calls that is ~360k input tokens, the order of the gap in the bench
+  (2003 P1: build123d 413k, cadai ×2.72).
+- Tool outputs are already terse (eval ≤ 50 tokens; errors ≤ 200). `inspect` is the detail on
+  request. No output change.
+- Session logs: bench sessions are not persisted (no `cadai-job-*` transcripts under any
+  Claude projects dir; `bench/results` holds only totals). So the "where did cadai spend"
+  list is the measurement above, not a per-turn trace. Follow-up: keep the stream-json of
+  each session in the job result (T148).
+
+Approach:
+- `cadai-modeling/SKILL.md` becomes a dense card (loop, language card, selectors); pitfalls of
+  fillets and advanced features move to `references/*.md`, loaded on demand. Existing checks
+  pin ~25 keywords in SKILL.md (`hull(`, `loft_add(`, "tangent junction", "sliver", a
+  `- Draft:` line with `type="cylinder"` ...); the card keeps them all, so no check changes.
+- `cadai-from-drawing` keeps only what the model does not know (axes mapping, units variable,
+  history edit rules).
+- `cad spec <topic>` (MCP `spec` `topic`): one section of the reference, by section name
+  (`selectors`, `edge-features`) or by function name (`fillet` → its section). Bare `cad spec`
+  stays the full reference (existing checks).
+- Prompt: read the skill; `cad spec <topic>` on demand; no bare `cad spec` / `cad help`.
+- Rejected: a new short reference file instead of sections (two sources drift); tiktoken in
+  the gate (Python dependency in a Rust gate; chars/4 is enough for a ratio budget).
 
 ## Result
 (empty)

@@ -281,6 +281,26 @@ fn spec_returns_the_language_reference() {
     );
 }
 
+/// T131: `spec` with `topic` serves the same section as `cad spec <topic>`.
+#[test]
+fn spec_topic_matches_the_cli() {
+    let mut s = Server::initialized();
+    for topic in ["sweep", "fillet"] {
+        let text = s.ok("spec", json!({"topic": topic}));
+        let cli = Command::new(env!("CARGO_BIN_EXE_cad"))
+            .args(["spec", topic])
+            .output()
+            .unwrap();
+        assert!(cli.status.success(), "cad spec {topic}");
+        assert!(
+            text.as_bytes() == cli.stdout,
+            "spec topic={topic} differs from the CLI:\n{text}"
+        );
+    }
+    let text = s.fails("spec", json!({"topic": "nosuchtopic"}));
+    contains(&text, &["nosuchtopic", "selectors", "sweep"]);
+}
+
 #[test]
 fn protocol_errors_keep_the_server_running() {
     let mut s = Server::initialized();
