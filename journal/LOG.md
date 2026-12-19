@@ -1307,3 +1307,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fix), 25/25 evals; GBNF pytest 24/24.
 - Slip: one empty `cat >> /dev/null` heredoc in a Bash call; no file edited.
 - Workflow change: the skill (phase 3) now says a test program must output a shape; the missing rule cost the test-fix commit.
+
+## 2026-12-19 T150 README benchmark numbers follow the report — done
+- Selection: gate red on a clean tree after bench commit feedeaf (`benchmark_numbers_have_a_source`: README "54 pairs" no longer in `advantage.json`). T150 (priority 2, lowest id among ready priority-2 tasks) is that fix.
+- Checks 75bc38f: `readme_block.rs` (9) + `bench_run.rs` commit lists with `README.md`; all red first (`todo!`, ignored `--readme`, README not committed).
+- Built 9937ac6: the `advantage` binary writes one README block (`<!-- bench:begin` … `<!-- bench:end -->`) from the report; `bench.sh` commits it with the results. Verdict lines follow the data (equal / cadai more / build123d more). The comparison section has no bench number outside the block, so no hand-written number can go stale. Existing T136 check unchanged and green.
+- Review: 3 minor, all confirmed. Review checks db02ad2 (red first): a README hand edit was committed as bench results (now skipped), a missing final newline gave an empty diff message. A static honesty bullet implied a token loss: reworded to the model prior.
+- Gate green twice (before the review and after the fixes), 25/25 evals.
+- Slip: one `cat >>` heredoc appended a test to `readme_block.rs` (the skill says edit tool only); the content is the intended check.
+- No workflow change: the slip is a known rule, not a workflow gap.

@@ -1,7 +1,7 @@
 ---
 id: T150
 title: README benchmark numbers stay true after a bench run
-status: in-progress
+status: done
 priority: 2
 depends: [T136]
 ---
@@ -47,4 +47,14 @@ the gate red with no code change. The README numbers must follow the report with
   missing markers (clear error naming the markers), turns (always 1 per session: omitted).
 
 ## Result
-(empty)
+- Built: `readme_block`, `splice_readme`, `check_readme`, `write_readme` in
+  `evals/src/advantage.rs`; `advantage <dir> --readme <path>`; `bench.sh` regenerates the block
+  and commits `README.md` with `bench/results/`. The README block holds the run date range, a
+  table (tasks, ModelMania, all) and two generated verdict lines; the comparison section links
+  to it and holds no bench number of its own.
+- Current block: 66 pairs, 70/78 for each backend ("no measured win yet"), input tokens 1.15.
+- Checks: `evals/tests/readme_block.rs` (10), `bench_run.rs` (README in both commit lists, a
+  hand edit stays out of the results commit).
+- Known limits: a README with uncommitted edits is skipped by `bench.sh` (block stays stale until
+  the next run on a clean tree, and the readme test then goes red); static honesty bullets are
+  editorial and not generated.
