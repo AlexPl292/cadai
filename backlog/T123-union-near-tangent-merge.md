@@ -1,7 +1,7 @@
 ---
 id: T123
 title: A union next to a 0.001 near-tangency still merges coplanar faces
-status: ready
+status: in-progress
 priority: 1
 depends: []
 ---
@@ -47,11 +47,28 @@ Today: `body` has 3 planar faces at z = 0 (normal −Z); the fillet fails on the
   checks): a merge that is invalid or changes the volume is still rejected.
 
 ## Research
-Found in the Plan dry run of ModelMania 2003 (2026-12-19), not yet researched in depth.
-- Which merge try fails (validity, volume, or a throw) is not known yet. Both tries run on
-  the whole result; a likely fix is a third try that merges only planar faces (or keeps
-  every edge of the faces near the near-tangency) before giving up.
-- Minimal cases that merge fine: a plain cylinder at 0.001 from the sphere equator with a
-  plate (1 face); a hull of 2 circles; the 3-circle hull without the plate.
+Found in the Plan dry run of ModelMania 2003 (2026-12-19).
+- Probe (debug print in `boolean_shapes`, removed): both merge tries are valid. They fail
+  only the volume guard, which uses `BRepGProp::VolumeProperties` (fixed order, no eps).
+  On the split sphere faces it is far off: at r = 11.999 the General Fuse result reads
+  148193.86, the merges 148318.62 (shared-edges try) and 148199.36 (all-curved-edges
+  try), while the true volume is 148064.44 (oracle). The 1e-5 bound is 1.48, so both are
+  rejected. cadai's own `precise_volume` (Gauss-Kronrod Green's integral, T113) gives
+  148064.460162298 for the fuse and both merges (equal within 1e-12). At r = 11.9 the
+  all-curved try passes by luck (0.55 off, bound 1.48).
+- Chosen: keep the cheap check; when it fails, compare with `precise_volume` before
+  rejecting a try. A face lost by the merge still changes the precise volume by percents,
+  so the guard keeps its purpose. The precise volume runs only when the cheap one
+  disagrees, so ordinary booleans keep their speed.
+- Rejected: always use `precise_volume` (cost on every boolean, 3 integrations of the
+  whole part); a third "planes only" merge try (would hide the same noise elsewhere, and
+  the shared-edge try is already right); a looser bound (constitution: no loosening to
+  get green, and 1e-3 would let a lost small face through).
+- Oracle: `crates/cad-lang/tests/oracle/union_near_tangent.py`, `measure.py` (OCCT GK
+  eps 1e-9). cadai's precise volume is 1.2e-7 / 1.4e-7 above it on the body (OCCT 7.9.3
+  vs 8.0.1 intersection curves); the bound is 1e-6.
+- Minimal cases that merge fine today: a plain cylinder at 0.001 from the sphere equator
+  with a plate; a hull of 2 circles; the 3-circle hull without the plate. The noise needs
+  enough split sphere faces.
 
 ## Result
