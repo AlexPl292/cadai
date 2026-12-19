@@ -2513,7 +2513,26 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ));
                 }
+                // Concave and convex selected edges that meet, when the concave ones work
+                // alone: one fillet cannot change from concave to convex.
+                let split = std::cell::OnceCell::new();
+                let split = || {
+                    split
+                        .get_or_init(|| {
+                            mixed_convexity(k, &part, &sharp).filter(|m| {
+                                let idx: Vec<usize> =
+                                    m.concave.iter().map(|&i| sharp.indices[i]).collect();
+                                edge_feature(&idx).is_ok()
+                            })
+                        })
+                        .as_ref()
+                };
                 let mut slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
+                if !slivers.is_empty() && split().is_some() {
+                    // A narrow face is often rounded over fine; the edges along it fail here
+                    // because their chains run into edges of the other convexity.
+                    slivers.clear();
+                }
                 if !slivers.is_empty() && small_fails() {
                     // A sliver is the cause only if the selected edges along it fail alone,
                     // with the size and with a tenth of it (a narrow profile round across a
@@ -2622,44 +2641,41 @@ impl<K: Kernel> Ev<'_, K> {
                     concave,
                     convex,
                     meets,
-                }) = mixed_convexity(k, &part, &sharp)
+                }) = split()
                 {
-                    let idx: Vec<usize> = concave.iter().map(|&i| sharp.indices[i]).collect();
-                    if edge_feature(&idx).is_ok() {
-                        let pick = |list: &[usize]| Selection {
-                            entity: sharp.entity,
-                            indices: list.iter().map(|&i| sharp.indices[i]).collect(),
-                            items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
-                        };
-                        return Err(err(
-                            a.call,
-                            format!(
-                                "`{fname}` in `{}` failed on {} edges: the selected edges run \
-                                 from concave edges (inner corners, e.g. a hub wall meeting an \
-                                 arm) into convex edges (outer corners, e.g. the hub wall ending \
-                                 at a cut), and one {fname} cannot change from concave to \
-                                 convex. They meet: {}. The concave edges work as one \
-                                 selection: {}. Then the convex edges (not tried yet): {}.",
-                                self.stmt,
-                                sharp.indices.len(),
-                                describe_points("junction", &meets),
-                                describe_items(&pick(&concave), MAX_EDGE_PROBES, true),
-                                describe_items(&pick(&convex), MAX_EDGE_PROBES, true)
-                            ),
-                            format!(
-                                "Apply `{fname}` to the concave edges first, in one \
-                                 statement: keep the concave edges of your selection, \
-                                 `{a} = (<your selection> & {p}.edges(concave=true)).{fname}({s})`. \
-                                 Then apply `{fname}` to the convex edges in a second \
-                                 statement: make the same selection on `{a}` and keep its convex \
-                                 edges, `(<the same selection on {a}> - {a}.edges(created_by={a}) & \
-                                 {a}.edges(convex=true)).{fname}({s})`.",
-                                p = self.var_of(&part).unwrap_or("part"),
-                                s = short(size),
-                                a = self.fresh_name("a")
-                            ),
-                        ));
-                    }
+                    let pick = |list: &[usize]| Selection {
+                        entity: sharp.entity,
+                        indices: list.iter().map(|&i| sharp.indices[i]).collect(),
+                        items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
+                    };
+                    return Err(err(
+                        a.call,
+                        format!(
+                            "`{fname}` in `{}` failed on {} edges: the selected edges run \
+                             from concave edges (inner corners, e.g. a hub wall meeting an \
+                             arm) into convex edges (outer corners, e.g. the hub wall ending \
+                             at a cut), and one {fname} cannot change from concave to \
+                             convex. They meet: {}. The concave edges work as one \
+                             selection: {}. Then the convex edges (not tried yet): {}.",
+                            self.stmt,
+                            sharp.indices.len(),
+                            describe_points("junction", meets),
+                            describe_items(&pick(concave), MAX_EDGE_PROBES, true),
+                            describe_items(&pick(convex), MAX_EDGE_PROBES, true)
+                        ),
+                        format!(
+                            "Apply `{fname}` to the concave edges first, in one \
+                             statement: keep the concave edges of your selection, \
+                             `{a} = (<your selection> & {p}.edges(concave=true)).{fname}({s})`. \
+                             Then apply `{fname}` to the convex edges in a second \
+                             statement: make the same selection on `{a}` and keep its convex \
+                             edges, `(<the same selection on {a}> - {a}.edges(created_by={a}) & \
+                             {a}.edges(convex=true)).{fname}({s})`.",
+                            p = self.var_of(&part).unwrap_or("part"),
+                            s = short(size),
+                            a = self.fresh_name("a")
+                        ),
+                    ));
                 }
                 if let Some(e) = self.narrow_side_wall(a.call, &part, &sharp, op, size) {
                     return Err(e);
