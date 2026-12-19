@@ -487,6 +487,39 @@ fn skills_are_discoverable_without_the_extension() {
     assert_eq!(r["error"]["code"], -32602, "{r}");
 }
 
+/// T138: `eval` takes a `timeout` in seconds, the time window of the evaluation.
+#[test]
+fn eval_timeout_sets_the_time_limit() {
+    let mut s = Server::initialized();
+    let r = s.request("tools/list", json!({}));
+    let tools = r["result"]["tools"].as_array().unwrap();
+    let eval = tools.iter().find(|t| t["name"] == "eval").unwrap();
+    assert_eq!(
+        eval["inputSchema"]["properties"]["timeout"]["type"], "number",
+        "{eval}"
+    );
+
+    // Line 3 runs the first long operation (a difference); a window of 1 µs is spent by then.
+    let src =
+        "plate = box(40, 20, 5)\nhole = cylinder(3, 5).move(20, 10, 0)\nresult = plate - hole\n";
+    let text = s.fails("eval", json!({"source": src, "timeout": 0.000001}));
+    contains(&text, &["line 3", "`difference`", "did not finish"]);
+    let text = s.ok("eval", json!({"source": src, "timeout": 30}));
+    contains(&text, &["volume"]);
+
+    for bad in [json!(-1), json!(0), json!("ten")] {
+        let r = s.request(
+            "tools/call",
+            json!({"name": "eval", "arguments": {"source": src, "timeout": bad}}),
+        );
+        assert_eq!(r["error"]["code"], -32602, "timeout {bad}: {r}");
+        assert!(
+            r["error"]["message"].as_str().unwrap().contains("timeout"),
+            "{r}"
+        );
+    }
+}
+
 #[test]
 fn end_of_input_stops_the_server() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_cad"))

@@ -26,6 +26,83 @@ pub mod testing {
     pub fn signal_handlers_installed() -> bool {
         crate::ffi::bridge::signal_handlers_installed()
     }
+
+    /// Makes the next call of the long kernel operation `op` on this thread spin inside
+    /// its deadline guard, as a kernel loop would. `op` is a name of
+    /// [`crate::deadline::OPS`].
+    pub fn inject_hang(op: &str) {
+        let _ = op;
+        todo!()
+    }
+}
+
+/// The time limit of the long kernel operations (booleans, fillet, chamfer, shell, offset,
+/// extrude, revolve, sweep, loft, draft, STEP export and import, meshing).
+///
+/// A [`Scope`] sets a time window on this thread. A long operation that is still running
+/// when the window ends is stopped and returns an `Err` whose message names the operation,
+/// the limit and the elapsed time, and gives a way out; [`KernelError::is_deadline`] is true
+/// for it. Once the window is spent, every further long operation in it fails at once.
+pub mod deadline {
+    use std::time::Duration;
+
+    use crate::KernelError;
+
+    /// The time window of one evaluation when the caller sets none.
+    pub const DEFAULT_LIMIT: Duration = Duration::from_secs(60);
+
+    /// The long operations under the limit, by the names that errors use.
+    pub const OPS: &[&str] = &[
+        "union",
+        "difference",
+        "intersection",
+        "fillet",
+        "chamfer",
+        "shell",
+        "offset2d",
+        "fillet2d",
+        "profile boolean",
+        "extrude",
+        "revolve",
+        "sweep",
+        "loft",
+        "draft",
+        "STEP export",
+        "STEP import",
+        "mesh",
+    ];
+
+    /// A time window on this thread; it ends when the value is dropped. A scope started
+    /// while another one is active on the thread changes nothing: the outer window wins.
+    pub struct Scope {
+        _owner: bool,
+    }
+
+    impl Scope {
+        /// Starts a window of `limit` from now, unless one is already active.
+        pub fn start(limit: Duration) -> Scope {
+            let _ = limit;
+            todo!()
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            todo!()
+        }
+    }
+
+    /// The first deadline error of the active window, if one happened; it is returned once.
+    pub fn take_hit() -> Option<KernelError> {
+        todo!()
+    }
+}
+
+impl KernelError {
+    /// True when the operation was stopped by the time limit of [`deadline`].
+    pub fn is_deadline(&self) -> bool {
+        todo!()
+    }
 }
 
 /// A failed kernel operation. The message is written for an LLM reader.
