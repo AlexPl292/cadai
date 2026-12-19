@@ -1,6 +1,6 @@
 # cadai vs build123d: paired bench results
 
-Runs: 2026-12-18, 2026-12-18-1554, 2026-12-18-2023, 2026-12-19-0342.
+Runs: 2026-12-18, 2026-12-18-1554, 2026-12-18-2023, 2026-12-19-0342, 2026-12-19-1101.
 
 A pair is one task or ModelMania year that both backends ran in the same run. Ratio = cadai / build123d: success above 1 and costs below 1 favour cadai. A cost ratio covers only the pairs where both sides recorded it (older ModelMania runs have no input/output split); `–` = no such pair. Sums are in `advantage.json`.
 
@@ -9,21 +9,29 @@ A pair is one task or ModelMania year that both backends ran in the same run. Ra
 | group | pairs | success cadai | success build123d | success ratio | input tokens | output tokens | tokens | turns | wall |
 |---|---|---|---|---|---|---|---|---|---|
 | tasks | 30 | 28/30 | 28/30 | 1.00 | 1.19 | 1.04 | 1.19 | 1.00 | 0.90 |
-| modelmania | 12 | 12/16 | 12/16 | 1.00 | – | – | 1.27 | 1.00 | 1.08 |
-| modelmania community | 2 | 1/2 | 2/2 | 0.50 | – | – | 1.06 | 1.00 | 0.85 |
+| modelmania | 24 | 24/30 | 24/30 | 1.00 | 1.41 | 1.00 | 1.33 | 1.00 | 1.03 |
+| modelmania official | 4 | 3/4 | 3/4 | 1.00 | 1.77 | 1.20 | 1.76 | 1.00 | 1.22 |
+| modelmania community | 10 | 10/12 | 11/12 | 0.91 | 1.31 | 0.93 | 1.24 | 1.00 | 0.89 |
 | modelmania untiered | 10 | 11/14 | 10/14 | 1.10 | – | – | 1.34 | 1.00 | 1.14 |
-| all | 42 | 40/46 | 40/46 | 1.00 | 1.19 | 1.04 | 1.24 | 1.00 | 1.03 |
+| all | 54 | 52/60 | 52/60 | 1.00 | 1.32 | 1.01 | 1.30 | 1.00 | 1.01 |
 
 ## Units, worst for cadai first
 
 | unit | tier | pairs | success cadai | success build123d | success ratio | input tokens | output tokens | tokens | turns | wall |
 |---|---|---|---|---|---|---|---|---|---|---|
+| modelmania 2009 phase1 | official | 1 | 0/1 | 1/1 | 0.00 | 1.64 | 1.13 | 1.64 | 1.00 | 0.91 |
 | modelmania 2002 phase1 | community | 1 | 0/1 | 1/1 | 0.00 | – | – | 0.94 | 1.00 | 0.76 |
+| modelmania 2003 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 2.72 | 1.63 | 2.71 | 1.00 | 1.68 |
 | modelmania 2023 phase1 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 2.70 | 1.00 | 1.68 |
 | modelmania 2023 phase2 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 2.70 | 1.00 | 1.68 |
+| modelmania 2015 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 2.61 | 1.96 | 2.60 | 1.00 | 1.97 |
+| modelmania 2013 phase1 | official | 1 | 1/1 | 1/1 | 1.00 | 2.13 | 1.17 | 2.12 | 1.00 | 1.27 |
 | modelmania 2009 phase1 |  | 1 | 0/1 | 0/1 | – | – | – | 1.81 | 1.00 | 1.26 |
 | modelmania 2025 phase1 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 1.75 | 1.00 | 1.63 |
 | modelmania 2025 phase2 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 1.75 | 1.00 | 1.63 |
+| modelmania 2011 phase1 | official | 1 | 1/1 | 1/1 | 1.00 | 1.62 | 1.12 | 1.62 | 1.00 | 1.32 |
+| modelmania 2004 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 1.58 | 0.82 | 1.57 | 1.00 | 0.92 |
+| modelmania 2004 phase2 | community | 1 | 0/1 | 0/1 | – | 1.58 | 0.82 | 1.57 | 1.00 | 0.92 |
 | tasks face_sketch_block |  | 2 | 2/2 | 2/2 | 1.00 | 1.51 | 1.09 | 1.51 | 1.00 | 0.99 |
 | tasks hole_plate |  | 2 | 2/2 | 2/2 | 1.00 | 1.51 | 0.94 | 1.51 | 1.00 | 0.96 |
 | tasks pipe_elbow |  | 2 | 2/2 | 2/2 | 1.00 | 1.50 | 1.16 | 1.50 | 1.00 | 1.05 |
@@ -37,15 +45,22 @@ A pair is one task or ModelMania year that both backends ran in the same run. Ra
 | tasks stepped_shaft |  | 2 | 2/2 | 2/2 | 1.00 | 1.18 | 1.06 | 1.18 | 1.00 | 0.86 |
 | tasks plate_with_holes |  | 2 | 2/2 | 2/2 | 1.00 | 1.16 | 1.27 | 1.16 | 1.00 | 0.97 |
 | tasks chamfered_block |  | 2 | 2/2 | 2/2 | 1.00 | 1.16 | 1.24 | 1.16 | 1.00 | 0.90 |
+| modelmania 2008 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 1.15 | 0.81 | 1.14 | 1.00 | 0.68 |
+| modelmania 2008 phase2 | community | 1 | 1/1 | 1/1 | 1.00 | 1.15 | 0.81 | 1.14 | 1.00 | 0.68 |
 | modelmania 2001 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | – | – | 1.11 | 1.00 | 0.90 |
 | tasks slot_plate |  | 2 | 2/2 | 2/2 | 1.00 | 1.07 | 0.95 | 1.07 | 1.00 | 0.73 |
 | tasks flanged_bushing |  | 2 | 2/2 | 2/2 | 1.00 | 1.04 | 0.90 | 1.03 | 1.00 | 0.81 |
 | tasks filleted_plate |  | 2 | 2/2 | 2/2 | 1.00 | 1.01 | 1.18 | 1.02 | 1.00 | 0.85 |
 | tasks stock |  | 2 | 2/2 | 2/2 | 1.00 | 1.01 | 1.01 | 1.01 | 1.00 | 1.02 |
+| modelmania 2014 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 1.00 | 0.78 | 0.99 | 1.00 | 0.68 |
+| modelmania 2007 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 0.90 | 0.65 | 0.89 | 1.00 | 0.78 |
 | tasks speaker-wall-mount |  | 2 | 0/2 | 0/2 | – | 0.86 | 0.93 | 0.86 | 1.00 | 0.80 |
+| modelmania 2017 phase2 | community | 1 | 1/1 | 1/1 | 1.00 | 0.81 | 0.75 | 0.81 | 1.00 | 0.65 |
 | modelmania 2024 phase1 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 0.77 | 1.00 | 0.69 |
 | modelmania 2024 phase2 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 0.77 | 1.00 | 0.69 |
 | modelmania 2019 phase1 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 0.74 | 1.00 | 0.99 |
 | modelmania 2026 phase1 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 0.57 | 1.00 | 0.64 |
 | modelmania 2026 phase2 |  | 1 | 1/1 | 1/1 | 1.00 | – | – | 0.57 | 1.00 | 0.64 |
+| modelmania 2016 phase1 | community | 1 | 1/1 | 1/1 | 1.00 | 0.32 | 0.45 | 0.32 | 1.00 | 0.44 |
+| modelmania 2010 phase1 | official | 1 | 1/1 | 0/1 | – | 1.71 | 1.49 | 1.71 | 1.00 | 1.57 |
 | modelmania 2013 phase1 |  | 1 | 1/1 | 0/1 | – | – | – | 1.15 | 1.00 | 0.65 |
