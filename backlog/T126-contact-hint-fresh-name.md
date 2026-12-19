@@ -1,7 +1,7 @@
 ---
 id: T126
 title: The tangent-contact fillet hint names a variable that is not in use
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -49,3 +49,14 @@ statement may still rebind a name; that is the agent's next edit, not a clash).
 
 Rejected: a long descriptive name (`rounded`) — it can also clash and changes every hint
 text that the regression guards pin.
+
+## Result
+- `Ev::fresh_name(base)` in `eval.rs`: `base`, else `base2`, `base3`, ... skipping bound
+  variables, the current statement's name and constants.
+- 6 hints use it in every place of their example: tangent contact (both variants), sliver
+  swap order, mixed concave/convex loop (`a`), round ending against a wall, shell after
+  rounds that end at sharp edges (`c`).
+- Checks: `crates/cad-lang/tests/hint_fresh_name.rs`, 13 tests (7 + 1 red first, 5
+  regression guards green on the base). Review: no findings. Gate green, 25/25 evals.
+- Limit: a name bound by a later statement of the program is not avoided (only names in
+  use at the failing statement).

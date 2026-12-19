@@ -1149,3 +1149,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before and after the review fix), 25/25 evals.
 - Slip: one Bash call held an empty heredoc to `python3` (no file edited); not repeated.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T126 Hints name their example variable with a free name — done
+- Selection: T126, the only `ready` task (priority 3). Gate not rerun first: no code change since the green T127 close.
+- Research: 5 hints with a fixed `o`/`a` example name, plus the T113 shell hint with `c` (same defect: "make `c` round `c` instead"); included with its own check. Syntax-only examples (`v = [3, 4]`, `p = XY.offset(5)`) left as they are.
+- Checks b446de7 + 2c421dc: 13 tests (`hint_fresh_name.rs`); 8 red first, 5 regression guards green on the base by design.
+- Built: `Ev::fresh_name` (skips bound variables, the current statement, constants); 6 hints use it.
+- Review: no findings. Gate green, 25/25 evals (gate run before the review, not in parallel).
+- Slip: one empty `cat >> /dev/null` heredoc in a Bash call (no file edited).
+- No workflow change: no waste from the workflow itself.
