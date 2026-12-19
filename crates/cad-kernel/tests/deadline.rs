@@ -96,8 +96,11 @@ fn loft_through_fused_sphere_faces_stops_at_the_limit() {
     assert!(took >= limit, "stopped before the limit ({took:?}): {e}");
 }
 
-/// Builds the inputs of `op` and calls it once, with a hang injected into that call.
-fn hung_call(op: &'static str) -> Result<(), KernelError> {
+/// Builds the inputs of `op` and calls it once, with a hang injected into that call. The
+/// inputs use no long operation: the STEP lock is process-wide, so a STEP write here would
+/// wait for the hung `STEP export` of another thread and spend this thread's window.
+/// `step` is a STEP file of a cube, written before the windows.
+fn hung_call(op: &'static str, step: &Path) -> Result<(), KernelError> {
     let cube = K.make_box(10.0, 10.0, 10.0)?;
     let rod = K.translate(&K.make_cylinder(2.0, 20.0)?, [5.0, 5.0, -5.0])?;
     let disk = K.make_circle_profile(&XY, [0.0, 0.0], 3.0)?;
@@ -108,8 +111,6 @@ fn hung_call(op: &'static str) -> Result<(), KernelError> {
         ..XY
     };
     let top = K.make_circle_profile(&up, [0.0, 0.0], 2.0)?;
-    let step = tmp(&format!("{}.step", op.replace(' ', "_")));
-    K.export_step(&cube, &step)?;
     testing::inject_hang(op);
     match op {
         "union" => K.union(&cube, &rod).map(|_| ()),
@@ -147,7 +148,7 @@ fn hung_call(op: &'static str) -> Result<(), KernelError> {
             .draft(&cube, &[0], 3.0, &XY, [0.0, 0.0, 1.0], "")
             .map(|_| ()),
         "STEP export" => K.export_step(&cube, &tmp("hung_export.step")),
-        "STEP import" => K.import_step(&step).map(|_| ()),
+        "STEP import" => K.import_step(step).map(|_| ()),
         "mesh" => K.mesh(&cube, 0.1).map(|_| ()),
         other => panic!("no call for `{other}`"),
     }
@@ -156,15 +157,19 @@ fn hung_call(op: &'static str) -> Result<(), KernelError> {
 #[test]
 fn every_long_operation_stops_at_the_limit() {
     let limit = Duration::from_secs(1);
+    let step = tmp("cube.step");
+    K.export_step(&K.make_box(10.0, 10.0, 10.0).unwrap(), &step)
+        .unwrap();
     // All operations at once, each on its own thread: the limit is per thread.
     let waits: Vec<_> = deadline::OPS
         .iter()
         .map(|&op| {
             let (tx, rx) = mpsc::channel();
+            let step = step.clone();
             std::thread::spawn(move || {
                 let _scope = Scope::start(limit);
                 let t = Instant::now();
-                let out = hung_call(op);
+                let out = hung_call(op, &step);
                 let _ = tx.send((out, t.elapsed()));
             });
             (op, rx)
