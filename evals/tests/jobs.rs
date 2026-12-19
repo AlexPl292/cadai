@@ -6,7 +6,7 @@ fn paired_inputs() {
     // T009 corpus and bench/README.md define the order and exact agent text.
     let root = Path::new("../bench/tasks");
     let jobs = benchmark_jobs(root).unwrap();
-    assert_eq!(jobs.len(), 30);
+    assert_eq!(jobs.len(), 32);
     let order = fs::read_to_string(root.join("order.txt")).unwrap();
     for (name, pair) in order.lines().zip(jobs.as_chunks::<2>().0) {
         assert_eq!(pair[0].backend, Backend::Cadai);

@@ -56,7 +56,7 @@ fn benchmark_progression_and_primitive_formulas() {
         "stock pin",
         "chamfered_block plate_with_holes rounded_block filleted_plate flanged_bushing",
         "shelled_box slot_plate l_bracket pipe_elbow stepped_shaft",
-        "face_sketch_block hole_plate",
+        "face_sketch_block hole_plate l_bracket_countersunk",
         "speaker-wall-mount",
     ];
     let mut last = 0;

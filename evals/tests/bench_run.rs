@@ -577,6 +577,48 @@ fn speaker_mount_is_scored_from_its_stl_outputs() {
 }
 
 #[test]
+fn countersunk_bracket_runs_in_pairs() {
+    // T152: the real task and its oracle measurement in the fixture repo. The fake agent's
+    // 10 mm cube is a valid solid, but its volume, box and surfaces match nothing in the
+    // bracket reference (21 915.8 mm³, 60 × 40 × 60, cones from the countersinks).
+    let root = fixture("countersunk");
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for file in [
+        "bench/tasks/l_bracket_countersunk/prompt.md",
+        "bench/tasks/l_bracket_countersunk/reference.json",
+        "evals/parts/l_bracket_countersunk/expected.json",
+        "evals/parts/l_bracket_countersunk/oracle.py",
+    ] {
+        let target = root.join(file);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(real.join(file), target).unwrap();
+    }
+    fs::write(
+        root.join("bench/tasks/order.txt"),
+        "l_bracket_countersunk\n",
+    )
+    .unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "bracket"]);
+
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 0/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, backend) in rows.iter().zip(["cadai", "build123d"]) {
+        assert_eq!(row["task"], "l_bracket_countersunk");
+        assert_eq!(row["backend"], backend);
+        assert_eq!(row["valid"], true, "{row}");
+        for flag in ["volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], false, "{flag}: {row}");
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build123d_result_must_be_one_solid() {
     // FAKE_AGENT_SOLIDS sets the solid count in the fake build123d measurement;
     // `none` leaves the count out. Volume, bbox and faces still match the cube.
