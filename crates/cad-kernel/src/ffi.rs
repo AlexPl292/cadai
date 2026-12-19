@@ -121,6 +121,8 @@ pub(crate) mod bridge {
         fn volume(s: &Shape) -> Result<f64>;
         fn area_with_budget(s: &Shape, face_budget: i64) -> Result<f64>;
         fn is_valid(s: &Shape) -> Result<bool>;
+        /// Largest tolerance of an edge or a vertex.
+        fn shape_max_tolerance(s: &Shape) -> Result<f64>;
 
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
         /// Faces (`faces = true`) or non-degenerated edges.

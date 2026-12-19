@@ -33,6 +33,12 @@
 #include <TopLoc_Location.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepLib.hxx>
+#include <BRep_TEdge.hxx>
+#include <BRep_TVertex.hxx>
+#include <GeomProjLib.hxx>
+#include <Geom2d_Curve.hxx>
+#include <Precision.hxx>
+#include <gp_Vec2d.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -2770,7 +2776,193 @@ std::unique_ptr<Shape> wall_fillet(const Shape &s,
   });
 }
 
+// Largest distance, at 41 samples, between the 3D curve of `edge` and the
+// surface point of its pcurve on `face` at the same parameter.
+double pcurve_deviation(const TopoDS_Edge &edge, const TopoDS_Face &face) {
+  const BRepAdaptor_Curve curve(edge);
+  const BRepAdaptor_Curve on_face(edge, face);
+  const double first = curve.FirstParameter();
+  const double last = curve.LastParameter();
+  double worst = 0.0;
+  for (int i = 0; i <= 40; ++i) {
+    const double t = first + (last - first) * i / 40.0;
+    worst = std::max(worst, curve.Value(t).Distance(on_face.Value(t)));
+  }
+  return worst;
+}
+
+// UV points where the other edges of `face` reach `vertex`.
+std::vector<gp_Pnt2d> uv_at_vertex(const TopoDS_Face &face, const TopoDS_Edge &skip,
+                                   const TopoDS_Vertex &vertex) {
+  std::vector<gp_Pnt2d> out;
+  for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+    const TopoDS_Edge other = TopoDS::Edge(e.Current());
+    if (other.IsSame(skip)) {
+      continue;
+    }
+    TopoDS_Vertex a, b;
+    TopExp::Vertices(TopoDS::Edge(other.Oriented(TopAbs_FORWARD)), a, b);
+    double first = 0.0, last = 0.0;
+    const Handle(Geom2d_Curve) pcurve =
+        BRep_Tool::CurveOnSurface(other, face, first, last);
+    if (pcurve.IsNull()) {
+      continue;
+    }
+    if (a.IsSame(vertex)) {
+      out.push_back(pcurve->Value(first));
+    }
+    if (b.IsSame(vertex)) {
+      out.push_back(pcurve->Value(last));
+    }
+  }
+  return out;
+}
+
+// A fillet can return an edge whose 3D curve is right but whose pcurve on one
+// of its faces runs from the wrong end: BRepCheck_Analyzer accepts it, and the
+// edge and its vertices get a tolerance as large as that pcurve's error. This
+// rebuilds such pcurves from the 3D curve (projected, shifted by whole periods
+// to meet the face's other edges) and tightens the tolerances again. Only edges
+// above `limit` are touched, and only new ones (not in `input`): their 3D curve
+// must lie on at least one of their faces, and they must not be seams. Returns
+// false, with `shape` unchanged, when some loose edge does not fit.
+bool repair_loose_pcurves(const TopoDS_Shape &shape, const TopoDS_Shape &input,
+                          double limit) {
+  TopTools_IndexedMapOfShape old;
+  TopExp::MapShapes(input, TopAbs_EDGE, old);
+  TopExp::MapShapes(input, TopAbs_VERTEX, old);
+  TopTools_IndexedDataMapOfShapeListOfShape edge_faces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_faces);
+  struct Fix {
+    TopoDS_Edge edge;
+    TopoDS_Face face;
+    Handle(Geom2d_Curve) pcurve;
+  };
+  std::vector<Fix> fixes;
+  std::vector<TopoDS_Edge> loose;
+  for (int i = 1; i <= edge_faces.Extent(); ++i) {
+    const TopoDS_Edge edge = TopoDS::Edge(edge_faces.FindKey(i));
+    if (BRep_Tool::Tolerance(edge) <= limit) {
+      continue;
+    }
+    TopoDS_Vertex v_first, v_last;
+    TopExp::Vertices(TopoDS::Edge(edge.Oriented(TopAbs_FORWARD)), v_first, v_last);
+    if (BRep_Tool::Degenerated(edge) || old.Contains(edge) || v_first.IsNull() ||
+        v_last.IsNull() || old.Contains(v_first) || old.Contains(v_last)) {
+      return false;
+    }
+    double first = 0.0, last = 0.0;
+    const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+    if (curve.IsNull()) {
+      return false;
+    }
+    std::vector<TopoDS_Face> bad;
+    int good = 0;
+    TopTools_IndexedMapOfShape faces;
+    for (const TopoDS_Shape &f : edge_faces.FindFromIndex(i)) {
+      faces.Add(f);
+    }
+    for (int k = 1; k <= faces.Extent(); ++k) {
+      const TopoDS_Face face = TopoDS::Face(faces(k));
+      if (BRep_Tool::IsClosed(edge, face)) {
+        return false;
+      }
+      if (pcurve_deviation(edge, face) <= limit) {
+        ++good;
+      } else {
+        bad.push_back(face);
+      }
+    }
+    if (good == 0 || bad.empty()) {
+      return false;
+    }
+    for (const TopoDS_Face &face : bad) {
+      const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+      Handle(Geom2d_Curve) pcurve = GeomProjLib::Curve2d(curve, first, last, surface);
+      if (pcurve.IsNull()) {
+        return false;
+      }
+      const std::vector<gp_Pnt2d> at_first = uv_at_vertex(face, edge, v_first);
+      const std::vector<gp_Pnt2d> at_last = uv_at_vertex(face, edge, v_last);
+      if (at_first.empty() && at_last.empty()) {
+        return false;
+      }
+      const double u_period = surface->IsUPeriodic() ? surface->UPeriod() : 0.0;
+      const double v_period = surface->IsVPeriodic() ? surface->VPeriod() : 0.0;
+      const gp_Pnt2d start = pcurve->Value(first);
+      const gp_Pnt2d end = pcurve->Value(last);
+      // Distance from `p` to the nearest of `targets` (a vertex on a seam has
+      // two UV points one period apart; either one closes the wire).
+      const auto nearest = [](const gp_Pnt2d &p, const std::vector<gp_Pnt2d> &targets) {
+        double d = std::numeric_limits<double>::infinity();
+        for (const gp_Pnt2d &uv : targets) {
+          d = std::min(d, p.Distance(uv));
+        }
+        return targets.empty() ? 0.0 : d;
+      };
+      gp_Vec2d best_shift;
+      double best = std::numeric_limits<double>::infinity();
+      for (int iu = -3; iu <= 3; ++iu) {
+        for (int iv = -3; iv <= 3; ++iv) {
+          const gp_Vec2d shift(iu * u_period, iv * v_period);
+          const double miss = std::max(nearest(start.Translated(shift), at_first),
+                                       nearest(end.Translated(shift), at_last));
+          if (miss < best) {
+            best = miss;
+            best_shift = shift;
+          }
+        }
+      }
+      // No whole-period shift closes the face's wire in UV: not this fault.
+      if (best > 1e-5) {
+        return false;
+      }
+      pcurve->Translate(best_shift);
+      fixes.push_back({edge, face, pcurve});
+    }
+    loose.push_back(edge);
+  }
+  if (loose.empty()) {
+    return false;
+  }
+  BRep_Builder builder;
+  for (const Fix &fix : fixes) {
+    builder.UpdateEdge(fix.edge, fix.pcurve, fix.face, Precision::Confusion());
+  }
+  for (const TopoDS_Edge &edge : loose) {
+    Handle(BRep_TEdge)::DownCast(edge.TShape())->Tolerance(Precision::Confusion());
+    for (TopExp_Explorer v(edge, TopAbs_VERTEX); v.More(); v.Next()) {
+      Handle(BRep_TVertex)::DownCast(v.Current().TShape())
+          ->Tolerance(Precision::Confusion());
+    }
+    BRepLib::SameParameter(edge, Precision::Confusion(), Standard_True);
+  }
+  // Raise the reset tolerances again where the faces at the repaired vertices
+  // need it; other sub-shapes (some shared with `input`) are left alone.
+  TopTools_IndexedDataMapOfShapeListOfShape vertex_faces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_VERTEX, TopAbs_FACE, vertex_faces);
+  TopTools_IndexedMapOfShape near;
+  for (const TopoDS_Edge &edge : loose) {
+    for (TopExp_Explorer v(edge, TopAbs_VERTEX); v.More(); v.Next()) {
+      for (const TopoDS_Shape &f : vertex_faces.FindFromKey(v.Current())) {
+        near.Add(f);
+      }
+    }
+  }
+  TopoDS_Compound around;
+  builder.MakeCompound(around);
+  for (int i = 1; i <= near.Extent(); ++i) {
+    builder.Add(around, near(i));
+  }
+  BRepLib::UpdateTolerances(around);
+  return true;
+}
+
 } // namespace
+
+double shape_max_tolerance(const Shape &s) {
+  return guarded([&] { return max_tolerance(s.shape); });
+}
 
 std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
@@ -2810,8 +3002,17 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     // A fillet that blends faces meeting at a small angle can come back with
     // edges whose tolerance is as large as the round: BRepCheck_Analyzer accepts
     // it, but its faces do not close up (wrong volume, broken booleans later).
-    // Good fillets stay below 5% of the radius.
-    const double out_tolerance = out ? max_tolerance(out->shape) : 0.0;
+    // Good fillets stay below 5% of the radius. A loose edge whose only fault
+    // is a wrong pcurve is repaired first.
+    double out_tolerance = out ? max_tolerance(out->shape) : 0.0;
+    // A repair that throws keeps the result loose, so the fallbacks below run.
+    try {
+      if (out_tolerance > size / 4.0 &&
+          repair_loose_pcurves(out->shape, s.shape, size / 4.0)) {
+        out_tolerance = max_tolerance(out->shape);
+      }
+    } catch (...) {
+    }
     const bool loose = out_tolerance > size / 4.0;
     if (out && !loose && BRepCheck_Analyzer(out->shape).IsValid()) {
       return out;

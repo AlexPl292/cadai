@@ -54,6 +54,8 @@ double volume(const Shape &s);
 // Surface area as in metrics, with `face_budget` Gauss-Kronrod rules per face.
 double area_with_budget(const Shape &s, std::int64_t face_budget);
 bool is_valid(const Shape &s);
+// Largest tolerance of an edge or a vertex.
+double shape_max_tolerance(const Shape &s);
 
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
 // Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.

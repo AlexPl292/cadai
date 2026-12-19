@@ -1061,8 +1061,9 @@ impl Kernel for OcctKernel {
         ffi::bridge::is_valid(shape.inner()).map_err(|e| occt_err("is_valid".into(), e, ""))
     }
 
-    fn max_tolerance(&self, _shape: &OcctShape) -> Result<f64, KernelError> {
-        todo!()
+    fn max_tolerance(&self, shape: &OcctShape) -> Result<f64, KernelError> {
+        ffi::bridge::shape_max_tolerance(shape.inner())
+            .map_err(|e| occt_err("max_tolerance".into(), e, ""))
     }
 
     fn tagged(&self, shape: &OcctShape, tag: &str) -> Result<OcctShape, KernelError> {
