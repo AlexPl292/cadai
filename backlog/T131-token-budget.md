@@ -1,7 +1,7 @@
 ---
 id: T131
 title: Token budget - cadai sessions cost no more than build123d
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -51,7 +51,8 @@ Sizes on the base 5794391 (chars → tokens):
 - Tool outputs are already terse (eval ≤ 50 tokens; errors ≤ 200). `inspect` is the detail on
   request. No output change.
 - Session logs: bench sessions are not persisted (no `cadai-job-*` transcripts under any
-  Claude projects dir; `bench/results` holds only totals). So the "where did cadai spend"
+  Claude projects dir; `bench/results` holds only totals; `.autopilot/logs/*-bench.log` holds
+  only progress lines like `bench: modelmania 2003 (cadai)`, no turns). So the "where did cadai spend"
   list is the measurement above, not a per-turn trace. Follow-up: keep the stream-json of
   each session in the job result (T148).
 
@@ -70,4 +71,15 @@ Approach:
   the gate (Python dependency in a Rust gate; chars/4 is enough for a ratio budget).
 
 ## Result
-(empty)
+- Session start (prompt + docs it names, chars/4): tasks 9034 → ~1150 tokens (budget 1730),
+  modelmania 10016 → ~1570 (budget 2320). Checks: `crates/cad-cli/tests/token_budget.rs`.
+- `cadai-modeling` SKILL.md 11050 → 4353 chars (dense card); `references/fillets.md` and
+  `references/features.md` hold the rest on demand. `cadai-from-drawing` 3750 → ~1500.
+- `cad spec <topic>` / MCP `spec` `topic=`: one section by section name, function name or
+  alias (0.1–5.4k chars instead of 23.8k). Bare `cad spec` stays the full reference.
+- Prompt no longer sends the agent to `cad spec` and `cad help`. MCP instructions point to
+  the skill first instead of the full `spec`.
+- Tool outputs unchanged: already terse (eval ≤ 50 tokens, errors ≤ 200).
+- Limits: the effect on live sessions is unmeasured until the next bench run; the risk is more
+  failed evals from less up-front reference (watch success and turns in `advantage.md`).
+  Per-session attribution needs T148.

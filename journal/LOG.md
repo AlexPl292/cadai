@@ -1203,3 +1203,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-up T147 (prio 2): turns are always 1 (Claude `num_turns`), so the turns ratio says nothing; count tool calls.
 - Gate green twice (before the review and after the fix), 25/25 evals; no gate ran during the review.
 - Workflow change: phase 3 now says to grep for exact assertions on an output the task changes (cost here: the extra test-fix commit for a missed file-list check).
+
+## 2026-12-19 T131 Token budget: short default skills, spec by topic — done
+- Selection: T131 (priority 1, lowest id among T131/T137). Gate not rerun first: only bench results and skill text changed since the green T130 close.
+- Research: the bench counts input tokens per API call, so start-up reads repeat every turn. The prompt sent agents to the skill, `cad spec` (5953 tokens) and `cad help`: 9034 tokens (tasks), 10016 (modelmania) before any model. Eval/error outputs are already terse. No session transcripts exist (not persisted) → T148.
+- Checks c68c498: `token_budget.rs` (6 tests) + MCP parity; red first (9034 > 1730 tokens; `cad spec <topic>` unsupported). Existing checks pin ~25 keywords in SKILL.md; the dense card keeps them all, so no check changed.
+- Built: SKILL.md card (4353 chars) + `references/fillets.md`, `references/features.md`; shorter drawing skill; `cad spec <topic>` / MCP `topic=`; lean prompt. Start now ~1150 / ~1570 tokens.
+- Review: 5 minor, all confirmed. Review checks 385345f (red first): header-list functions (`cos` gave Sweep), aliases (`cube`), empty topic, `topic` with `skill` ignored. Fixed; docs findings fixed (bench.log note, link form, T148 created).
+- Gate green twice (before the review and after the fixes), 25/25 evals.
+- Slip: one Bash `sed -i` for the status flip (denied); redone with the edit tool.
+- No workflow change: no waste from the workflow itself. Live effect shows only at the next bench run.
