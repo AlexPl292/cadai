@@ -71,6 +71,8 @@ fn comment_stripping_keeps_hashes_in_strings() {
         "f = b.faces(\"#Z\")  "
     );
     assert_eq!(strip_comment("# only a comment"), "");
+    assert_eq!(strip_comment(r##"s = "a\"#b"  # c"##), r##"s = "a\"#b"  "##);
+    assert_eq!(strip_comment(r"s = 'a\\'  # c"), r"s = 'a\\'  ");
     assert_eq!(code_chars("# c\n\nx = 1 # y\n  \n"), "x = 1".len() + 1);
 }
 
