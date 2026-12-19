@@ -1,0 +1,1 @@
+{"parts":[{"name":"box","oracle":"../../../evals/parts/snapfit_box/expected.json"},{"name":"lid","oracle":"../../../evals/parts/snapfit_lid/expected.json"}]}

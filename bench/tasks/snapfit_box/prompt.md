@@ -1,0 +1,7 @@
+Make a two-part snap-fit enclosure for a 50 × 26 mm PCB: a box and a separate lid, both in their assembled position. Dimensions in mm; the box is centred on the origin in X and Y and stands on Z=0.
+
+Box: outer block X −27.4 to 27.4, Y −15.4 to 15.4, Z 0 to 25 (walls and floor 2 thick, 0.4 clearance around the PCB). Cavity X −25.4 to 25.4, Y −13.4 to 13.4, Z 2 to 25, open at the top. Four M2 posts on the floor: Ø5 cylinders from Z 2 to 7, centred at X ±21.5, Y ±9.5, each with a Ø1.6 pilot hole 4 deep from the post top (Z 3 to 7). A 9.5 × 3.5 USB-C cutout through the wall at X=−27.4: Y −4.75 to 4.75, Z 8.5 to 12. Two snap grooves, one in the inner face of each long wall: X −5.2 to 5.2, Z 20.8 to 22.2, 0.5 deep (|Y| 13.4 to 13.9).
+
+Lid: plate X −27.4 to 27.4, Y −15.4 to 15.4, Z 25 to 27, resting on the box rim. A lip hangs from the plate into the cavity with 0.2 clearance: a rectangular ring from Z 21 to 25, outer X −25.2 to 25.2, Y −13.2 to 13.2, 1.2 thick (inner X −24 to 24, Y −12 to 12). Two snap beads, one on the outer face of each long lip side, X −5 to 5: a wedge whose section in YZ is the triangle (13.2, 21), (13.7, 22), (13.2, 22) on the +Y side and its mirror (−13.2, 21), (−13.7, 22), (−13.2, 22) on the −Y side; each bead sits in its groove with 0.2 clearance. Five vent slots through the plate, each 2 (X) × 20 (Y), centred at Y=0 and X = −12, −6, 0, 6, 12.
+
+No fillets or chamfers. Each part is one solid.

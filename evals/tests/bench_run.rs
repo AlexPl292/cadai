@@ -619,6 +619,156 @@ fn countersunk_bracket_runs_in_pairs() {
 }
 
 #[test]
+fn snapfit_box_runs_in_pairs() {
+    // T154: the real two-part task and its oracle measurements in the fixture repo. The fake
+    // agent's 10 mm cubes are valid solids, but match neither the box (54.8 × 30.8 × 25) nor
+    // the lid (54.8 × 30.8 × 6).
+    let root = fixture("snapfit");
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for file in [
+        "bench/tasks/snapfit_box/prompt.md",
+        "bench/tasks/snapfit_box/reference.json",
+        "evals/parts/snapfit_box/expected.json",
+        "evals/parts/snapfit_box/oracle.py",
+        "evals/parts/snapfit_lid/expected.json",
+        "evals/parts/snapfit_lid/oracle.py",
+    ] {
+        let target = root.join(file);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(real.join(file), target).unwrap();
+    }
+    fs::write(root.join("bench/tasks/order.txt"), "snapfit_box\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "snapfit"]);
+
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 0/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, backend) in rows.iter().zip(["cadai", "build123d"]) {
+        assert_eq!(row["task"], "snapfit_box");
+        assert_eq!(row["backend"], backend);
+        assert_eq!(row["valid"], true, "{row}");
+        for flag in ["volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], false, "{flag}: {row}");
+        }
+        let parts = row["parts"].as_array().expect("per-part scores");
+        let names: Vec<_> = parts.iter().map(|p| p["name"].clone()).collect();
+        assert_eq!(names, [json!("box"), json!("lid")], "{row}");
+        for part in parts {
+            assert_eq!(part["valid"], true, "{part}");
+            assert_eq!(part["volume"], false, "{part}");
+        }
+        assert!(row["error"].is_null(), "{row}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A repo whose only task has the parts `a` (the 10 mm cube) and `b` (10 × 10 × `b_height`).
+fn parts_fixture(name: &str, b_height: u32) -> PathBuf {
+    let root = fixture(name);
+    let task = root.join("bench/tasks/pair");
+    fs::create_dir_all(&task).unwrap();
+    fs::write(
+        task.join("prompt.md"),
+        "Make two parts: a, a 10 mm cube, and b, a 10 mm square block, both from the origin.\n",
+    )
+    .unwrap();
+    fs::write(
+        task.join("reference.json"),
+        r#"{"parts":[{"name":"a","oracle":"a.json"},{"name":"b","oracle":"b.json"}]}"#,
+    )
+    .unwrap();
+    // Analytic: 10 × 10 × h mm³, six planes, corner at the origin.
+    for (file, h) in [("a.json", 10), ("b.json", b_height)] {
+        fs::write(
+            task.join(file),
+            json!({"volume": 100 * h, "bbox": {"min": [0, 0, 0], "max": [10, 10, h]},
+                   "face_types": {"PLANE": 6}})
+            .to_string(),
+        )
+        .unwrap();
+    }
+    fs::write(root.join("bench/tasks/order.txt"), "pair\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "pair"]);
+    root
+}
+
+#[test]
+fn every_part_file_is_named_and_scored() {
+    let root = parts_fixture("parts-pass", 10);
+    let prompt = root.join("prompt.txt");
+    let out = bench(
+        &root,
+        &["--suite", "tasks"],
+        &[("FAKE_AGENT_PROMPT_OUT", prompt.to_str().unwrap())],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 1/1, build123d 1/1");
+    // The last session is build123d: one script per part.
+    let text = fs::read_to_string(&prompt).unwrap();
+    assert!(text.contains("a.py") && text.contains("b.py"), "{text}");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    for (row, ext) in rows.as_array().unwrap().iter().zip(["cad", "py"]) {
+        for flag in ["valid", "volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], true, "{flag}: {row}");
+        }
+        let source = row["source"].as_str().unwrap();
+        assert!(
+            source.contains(&format!("a.{ext}")) && source.contains(&format!("b.{ext}")),
+            "{source}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn one_wrong_part_fails_the_row() {
+    // Part b expects a 20 mm tall block; the fake agent writes a 10 mm cube for it.
+    let root = parts_fixture("parts-wrong", 20);
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 0/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    for row in rows.as_array().unwrap() {
+        assert_eq!(row["valid"], true, "{row}");
+        assert_eq!(row["volume"], false, "{row}");
+        assert_eq!(row["bbox"], false, "{row}");
+        assert_eq!(row["face_types"], true, "{row}");
+        let parts = row["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["volume"], true, "{row}");
+        assert_eq!(parts[0]["bbox"], true, "{row}");
+        assert_eq!(parts[1]["volume"], false, "{row}");
+        assert_eq!(parts[1]["bbox"], false, "{row}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_missing_part_file_is_an_error() {
+    let root = parts_fixture("parts-missing", 10);
+    let out = bench(&root, &["--suite", "tasks"], &[("FAKE_AGENT_SKIP", "b")]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 0/1, build123d 0/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    for (row, ext) in rows.as_array().unwrap().iter().zip(["cad", "py"]) {
+        assert_eq!(row["valid"], false, "{row}");
+        let error = row["error"].as_str().unwrap();
+        assert!(
+            error.contains(&format!("agent wrote no b.{ext}")),
+            "{error}"
+        );
+        let parts = row["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["volume"], true, "{row}");
+        assert_eq!(parts[1]["valid"], false, "{row}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build123d_result_must_be_one_solid() {
     // FAKE_AGENT_SOLIDS sets the solid count in the fake build123d measurement;
     // `none` leaves the count out. Volume, bbox and faces still match the cube.

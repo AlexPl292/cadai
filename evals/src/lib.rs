@@ -165,6 +165,15 @@ pub fn load_reference(path: &Path) -> Result<SolidMeasurement, String> {
     })
 }
 
+/// The parts of a multi-part task reference (`"parts": [{"name", "oracle"}]`), in reference
+/// order, each measurement read through its oracle link. `None` for a single-part reference.
+/// A part name is the stem of the model file the agent saves (`box` → `box.cad`).
+#[allow(clippy::type_complexity)]
+pub fn load_parts(path: &Path) -> Result<Option<Vec<(String, SolidMeasurement)>>, String> {
+    let _ = path;
+    todo!("T154: multi-part references")
+}
+
 #[derive(Clone)]
 pub struct SolidMeasurement {
     pub volume: f64,

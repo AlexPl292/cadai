@@ -6,6 +6,8 @@
 # FAKE_AGENT_SOLIDS sets the solid count of that measurement (default 1; `none` leaves it out).
 # FAKE_AGENT_MEASURE replaces the whole measurement line. Every `*.stl` name in BENCH_PROMPT
 # gets an ASCII STL of the same cube. FAKE_AGENT_PROMPT_OUT, if set, receives BENCH_PROMPT.
+# Multi-part tasks: every name in BENCH_PARTS gets its own cube model file, except the names
+# in FAKE_AGENT_SKIP.
 set -eu
 if [[ -n "${FAKE_AGENT_PROMPT_OUT:-}" ]]; then printf '%s' "$BENCH_PROMPT" >"$FAKE_AGENT_PROMPT_OUT"; fi
 sleep "${FAKE_AGENT_SLEEP:-0}"
@@ -52,6 +54,9 @@ cube_stl() { # $1 = file; ASCII STL of the 10 mm cube [0,10]³, outward winding
 case "$BENCH_SUITE" in
   tasks)
     write model 10
+    for part in ${BENCH_PARTS:-}; do
+      [[ " ${FAKE_AGENT_SKIP:-} " == *" $part "* ]] || write "$part" 10
+    done
     # STL outputs the prompt asks for (BENCH_PROMPT: the prompt bench-agent.sh would send).
     for stl in $(grep -oE '[A-Za-z0-9_.-]+\.stl' <<<"${BENCH_PROMPT:-}" | sort -u); do
       cube_stl "$stl"

@@ -5,7 +5,21 @@ fn resolve_solid_references() {
         if name == "speaker-wall-mount" {
             continue;
         }
-        let m = cad_evals::load_reference(&root.join(name).join("reference.json")).unwrap();
+        let reference = root.join(name).join("reference.json");
+        // T154: a multi-part task resolves each part through its own oracle link.
+        if let Some(parts) = cad_evals::load_parts(&reference).unwrap() {
+            for (part, m) in parts {
+                let source = root
+                    .join("../../evals/parts")
+                    .join(format!("snapfit_{part}"))
+                    .join("expected.json");
+                let v: Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
+                assert_eq!(m.volume, v["volume"].as_f64().unwrap(), "{name} {part}");
+                assert_eq!(serde_json::json!(m.face_types), v["face_types"]);
+            }
+            continue;
+        }
+        let m = cad_evals::load_reference(&reference).unwrap();
         // T009 analytic primitives or independent build123d output by part name.
         let source = match name {
             "stock" | "pin" => root.join(name).join("reference.json"),
@@ -56,7 +70,7 @@ fn benchmark_progression_and_primitive_formulas() {
         "stock pin",
         "chamfered_block plate_with_holes rounded_block filleted_plate flanged_bushing",
         "shelled_box slot_plate l_bracket pipe_elbow stepped_shaft",
-        "face_sketch_block hole_plate l_bracket_countersunk",
+        "face_sketch_block hole_plate l_bracket_countersunk snapfit_box",
         "speaker-wall-mount",
     ];
     let mut last = 0;
@@ -78,6 +92,18 @@ fn benchmark_progression_and_primitive_formulas() {
         assert!(prompt.contains("mm") && numbers.count() >= 2, "{name}");
         let r: Value =
             serde_json::from_slice(&fs::read(dir.join("reference.json")).unwrap()).unwrap();
+        if name == "snapfit_box" {
+            let parts: Vec<_> = r["parts"].as_array().unwrap().iter().collect();
+            assert_eq!(parts.len(), 2);
+            for (part, file) in parts.iter().zip(["box", "lid"]) {
+                assert_eq!(part["name"], file);
+                assert_eq!(
+                    part["oracle"],
+                    format!("../../../evals/parts/snapfit_{file}/expected.json")
+                );
+            }
+            continue;
+        }
         if tier != 0 {
             assert_eq!(
                 r["oracle"],
@@ -124,6 +150,16 @@ fn dimensioned_benchmark_with_independent_references() {
         let reference = read(dir.join("reference.json"));
         if name == "speaker-wall-mount" {
             assert!(reference["checks"]["volume_cm3"].is_object());
+            continue;
+        }
+        // T154: each part of a multi-part task links to its own oracle measurement.
+        if let Some(parts) = reference["parts"].as_array() {
+            for part in parts {
+                let file = dir.join(part["oracle"].as_str().unwrap());
+                assert!(file.with_file_name("oracle.py").is_file(), "{name}");
+                let metrics = read(file);
+                assert!(metrics["volume"].as_f64().unwrap() > 0.0);
+            }
             continue;
         }
         // T004 build123d measurements or closed-form primitives.
