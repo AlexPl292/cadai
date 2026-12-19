@@ -1,28 +1,167 @@
 # cadai
 
-AI-native mechanical CAD engine: a Rust layer over the OpenCASCADE (OCCT) B-Rep kernel.
-Goals and architecture: `docs/vision.md`. Agent workflow: `AGENTS.md`.
+AI-native CAD for LLM agents: a text model language and a Rust engine over the OpenCASCADE (OCCT) B-Rep kernel, with exact solids and STEP output.
 
-## Build from scratch (macOS)
+![Isometric preview of the example bracket: a plate with rounded corners, four bolt holes and a bored, chamfered boss](docs/img/bracket.png)
 
-1. Install the C++ toolchain: `xcode-select --install`
-2. Install Rust stable: `curl https://sh.rustup.rs -sSf | sh`
-3. Install OCCT: `brew install opencascade` (other location: set `OCCT_PREFIX`)
-4. In the repo root, build: `cargo build --workspace`
-5. Run the quality gate: `scripts/gate.sh`
+An agent writes the model as text, one feature per line:
 
-## Oracle (expected values for checks)
+```cad
+t = 8
+plate = box(80, 50, t).edges("|Z").fillet(6)
+boss = plate.pad(circle(14, at=[40, 25], plane=plate.face(">Z")), 16)
+bore = boss.hole(boss.face(">Z"), at=[40, 25, t + 16], diameter=14, through=true)
+bolt = cylinder(3, t).move(8, 8, 0)
+drilled = bore - bolt.pattern_linear(X, 2, 64).pattern_linear(Y, 2, 34)
+result = drilled.edges(">Z", created_by=boss).chamfer(1)
+material(result, "aluminum")
+expect(result, bbox=[80, 50, 24])
+```
 
-`oracle/` holds an independent reference: build123d, pinned in `oracle/uv.lock`. It is not part of the gate.
+`cad eval` answers with a short observation instead of a picture:
 
-1. Install `uv`: `brew install uv`
-2. Self-test: `cd oracle && uv run pytest`
-3. Measure a part: `uv run measure.py <script.py> [--step out.step]`. The script binds the part to `result`; the output is JSON (volume, area, bbox, counts, validity, face types).
+```text
+part `result`: valid, 1 solid
+volume 36939.5 area 12390.6 mass 99.7368 g (2.7 g/cm3)
+bbox x 0..80 y 0..50 z 0..24
+faces 19 (plane 7, cylinder 10, cone 2), edges 46
+features: plate 10, boss 2, bore 1, bolt 4, result 2
+expect ok: bbox
+```
 
-## GBNF check (constrained-decoding grammar)
+## Quick start
 
-`grammar/check/` runs `grammar/cad.gbnf` under llama.cpp's own GBNF engine (`test-gbnf-validator`, pinned commit in `grammar/check/llama_gbnf.py`). It is not part of the gate.
+You need Rust stable and OCCT (`brew install opencascade` on macOS). The full developer setup is in [docs/development.md](docs/development.md).
 
-- Run: `cd grammar/check && uv run pytest`. The first run downloads llama.cpp and builds the validator into `grammar/check/.cache/` (needs network and a C++ compiler, ~30 s); later runs take under a second.
-- It accepts every `grammar/examples/*.cad` and rejects every `grammar/invalid/*.cad`. The gate test `grammar_invalid_programs_are_parse_errors` checks that the cadai parser rejects the same invalid programs.
-- After a change to the language syntax, update `grammar/cad.gbnf` and add the new syntax to an example.
+```sh
+cargo build --release
+export PATH="$PWD/target/release:$PATH"
+cad eval docs/img/bracket.cad
+cad export docs/img/bracket.cad bracket.step
+cad export docs/img/bracket.cad views.png --view sheet
+cad skills show cadai-modeling
+```
+
+### MCP server for Claude Code and Codex
+
+The server runs on stdin/stdout and has five tools: `eval`, `inspect`, `export`, `spec`, `history`.
+
+Claude Code:
+
+```sh
+claude mcp add cadai -- "$PWD/target/release/cad" mcp
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.cadai]
+command = "/path/to/cadai/target/release/cad"
+args = ["mcp"]
+```
+
+### Skills
+
+Two skills teach the agent the loop: [cadai-modeling](skills/cadai-modeling/SKILL.md) for parts from sizes, [cadai-from-drawing](skills/cadai-from-drawing/SKILL.md) for parts from a drawing. Copy them into your agent's skills folder, or let the agent read them with `cad skills show <name>`.
+
+## How it works on OpenCASCADE
+
+Four Rust crates, each on top of the one below:
+
+| crate | job |
+|---|---|
+| `cad-cli` | the `cad` command and the MCP server |
+| `cad-lang` | parser, evaluator, error messages, grammar |
+| `cad-core` | document, feature history, selectors, transactions |
+| `cad-kernel` | OCCT through FFI, validity checks, metrics, export |
+
+What an agent gets from it:
+
+- **Validity after every operation.** `BRepCheck_Analyzer` checks each step. An invalid solid is an error, never an output.
+- Wrong results that OCCT reports as success become errors: booleans check volumes, and a fillet or shell that changes nothing fails.
+- Selectors by meaning: `faces(">Z")`, `edges("|Z")`, `edges(created_by=boss)`. No face indices, so references survive a size change.
+- Errors written for an LLM: line, column, what failed, and a `Hint:` with the next thing to try.
+- Transactions: a failed eval changes nothing. The MCP `history` tool undoes an eval or restores a named checkpoint.
+- Checks inside the model: `expect(...)` and `material(...)` print `expect ok` or the measured miss.
+
+More detail: [docs/vision.md](docs/vision.md).
+
+### Text to CAD loop
+
+1. Write the whole model, with known sizes or mass as `expect(...)` at the end.
+2. Run `cad eval` and read the observation.
+3. Fix the first problem only. The failed eval left the model unchanged.
+4. Look at `cad export part.cad views.png --view sheet` when the numbers are not enough.
+5. Export STEP, STL or GLB.
+
+## Comparison: a build123d alternative for agents
+
+build123d numbers come from paired benchmark runs on 2026-12-18 and 2026-12-19 ([advantage.md](bench/results/advantage.md)). Code size comes from [T132](backlog/T132-language-density.md), complaints from [research-complaints.md](docs/research-complaints.md).
+
+| | cadai | build123d | CadQuery | OpenSCAD | FreeCAD scripting |
+|---|---|---|---|---|---|
+| Language | own text language | Python | Python | own language | Python |
+| Sandbox | no file, network or process access | full Python | full Python | reads files it imports | full Python |
+| Kernel | OCCT B-Rep | OCCT B-Rep | OCCT B-Rep | mesh | OCCT B-Rep |
+| Errors | line, column, hint; invalid solid is an error | traceback; some wrong results pass as valid | as build123d | line number | traceback |
+| Code tokens per part | 0.55 of build123d | baseline | cadai is 0.84 of it (4 parts) | not measured | not measured |
+| Session input tokens | 1.19 of build123d (tasks), 1.41 (ModelMania) | baseline | not measured | not measured | not measured |
+| Benchmark success | tasks 28/30, ModelMania 24/30 | tasks 28/30, ModelMania 24/30 | not measured | not measured | not measured |
+
+### Where cadai is not better
+
+- Success is equal: 52/60 for each backend. There is **no measured win yet**.
+- Sessions cost more. Over all 54 pairs, cadai uses 1.32 times the input tokens of build123d; output tokens are equal (1.01). The agent reads the skill and the reference each session, and it already knows build123d from training.
+- The turns ratio (1.00) shows nothing yet: the bench counts one turn per session.
+- build123d has a larger feature set: assemblies, text, threads and drawings. cadai builds one part per model.
+
+## Benchmark: AI CAD agents on ModelMania
+
+Two suites run with `scripts/bench.sh`:
+
+- [SOLIDWORKS Model Mania](bench/modelmania/README.md), the years from 2000 to 2026 that have a reference mass (official or community): the agent reads the drawing, builds the part and matches that mass.
+- [Prompt tasks](bench/README.md), from a plain block to a speaker wall mount with tilted faces, countersinks and a shell.
+
+Each unit runs twice with the same agent and prompt: once with cadai, once with build123d. The host scores the saved solid against an independent reference. Ratios are cadai / build123d; below 1 favours cadai.
+
+| suite | pairs | cadai | build123d | input tokens | output tokens | wall time |
+|---|---|---|---|---|---|---|
+| tasks | 30 | 28/30 | 28/30 | 1.19 | 1.04 | 0.90 |
+| ModelMania | 24 | 24/30 | 24/30 | 1.41 | 1.00 | 1.03 |
+| speaker wall mount | 2 | 0/2 | 0/2 | 0.86 | 0.93 | 0.80 |
+
+Run it yourself:
+
+```sh
+BENCH_AGENT=claude scripts/bench.sh --suite tasks --limit 4
+cargo run -q -p cad-evals --bin advantage -- bench/results
+```
+
+## FAQ
+
+### Why not Python?
+
+A Python script can do anything on the host, and an agent pays tokens for imports and builder boilerplate. A cadai model is plain data: it cannot touch files or the network, and the same parts take about half the code tokens. The price is the model prior: LLMs have seen far more build123d than cadai.
+
+### Why OpenCASCADE (OCCT)?
+
+It is the open B-Rep kernel under build123d, CadQuery and FreeCAD. It gives exact solids, fillets and STEP. cadai keeps it behind a Rust trait and adds its own fallbacks where OCCT fillets or shells fail.
+
+### What is the license?
+
+LGPL-2.1-only, the same license family as OCCT.
+
+### What is the status?
+
+Early and moving fast. See the next section.
+
+## Status and limits
+
+- Agents build cadai under fixed rules ([AGENTS.md](AGENTS.md)): checks come first, and every expected value comes from a formula or the build123d oracle, never from cadai.
+- Tested on macOS with Homebrew OCCT. No releases yet; the language still changes.
+- No GUI. The PNG preview exists only so an agent can look at its result.
+- One part per model; no assemblies, threads or text yet.
+
+## License
+
+LGPL-2.1-only, declared in [Cargo.toml](Cargo.toml).

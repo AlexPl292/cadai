@@ -1,0 +1,9 @@
+t = 8
+plate = box(80, 50, t).edges("|Z").fillet(6)
+boss = plate.pad(circle(14, at=[40, 25], plane=plate.face(">Z")), 16)
+bore = boss.hole(boss.face(">Z"), at=[40, 25, t + 16], diameter=14, through=true)
+bolt = cylinder(3, t).move(8, 8, 0)
+drilled = bore - bolt.pattern_linear(X, 2, 64).pattern_linear(Y, 2, 34)
+result = drilled.edges(">Z", created_by=boss).chamfer(1)
+material(result, "aluminum")
+expect(result, bbox=[80, 50, 24])
