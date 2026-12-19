@@ -1,7 +1,7 @@
 ---
 id: T133
 title: Local OCCT build with a patch queue
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---

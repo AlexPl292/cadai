@@ -8,6 +8,7 @@ pub mod export;
 #[doc(hidden)]
 pub mod fault;
 mod ffi;
+pub mod occt;
 pub mod preview;
 
 /// Hooks for tests of the FFI safety net. Not part of the kernel API.
