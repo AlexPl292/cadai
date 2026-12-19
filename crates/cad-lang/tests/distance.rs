@@ -125,7 +125,8 @@ fn wall_of_a_shell() {
 
 #[test]
 fn points_as_vertices() {
-    close(measured("", "[0, 0, 0]", "[3, 4, 12]"), 13.0);
+    // A program must output a shape; CUBE gives it one.
+    close(measured(CUBE, "[0, 0, 0]", "[3, 4, 12]"), 13.0);
     close(measured(CUBE, "[13, 14, 5]", "c.face(\">X\")"), 5.0);
     close(measured(CUBE, "c", "[20, 5, 5]"), 10.0);
 }
@@ -211,7 +212,8 @@ fn tolerance_of_the_number_form_is_relative() {
 
 #[test]
 fn any_number_can_be_checked() {
-    let m = ok("x = 2 * 3\nexpect(x + 1, 7)\nx.expect(6)\n");
+    // The last line gives the program its output shape.
+    let m = ok("x = 2 * 3\nexpect(x + 1, 7)\nx.expect(6)\nresult = box(1, 1, 1)\n");
     assert_eq!(m.checks.len(), 2);
     assert!(m.checks.iter().all(|c| c.passed()), "{:?}", m.checks);
     assert_eq!(m.checks[0].quantity, "value");
