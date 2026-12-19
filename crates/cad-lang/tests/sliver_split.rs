@@ -73,6 +73,18 @@ fn narrow_round_on_a_split_chain_is_not_blamed() {
     }
 }
 
+/// Review check: a rib 4 wide rounded R2 keeps the "twice the radius" diagnosis, though its
+/// edges also run from concave into convex (base commit 8a0510e gives the full-round hint).
+#[test]
+fn rib_twice_the_radius_keeps_the_full_round_hint() {
+    let e = err("plate = box(60, 40, 5)\n\
+         rib = box(40, 4, 10).move(10, 18, 5)\n\
+         part = plate + rib\n\
+         result = (part.edges(created_by=rib) - part.edges(\"<Z\")).fillet(2)\n");
+    assert!(e.message.contains("twice the radius"), "{e}");
+    assert!(e.hint.contains("full_round"), "{e}");
+}
+
 #[test]
 fn convex_edges_along_the_narrow_rounds_work_together() {
     let m = metrics(&format!(
