@@ -1,7 +1,7 @@
 ---
 id: T122
 title: A fillet whose only fault is a mis-parametrised edge curve gives a solid
-status: in-progress
+status: done
 priority: 1
 depends: []
 ---
@@ -90,3 +90,15 @@ Iteration research (2026-12-19):
 - API: `Kernel::max_tolerance` (the check needs the largest edge/vertex tolerance).
 
 ## Result
+- `repair_loose_pcurves` in the shim: runs when a fillet result is looser than
+  radius / 4. It rebuilds pcurves that disagree with a trusted 3D curve, shifts them by
+  whole periods (rejects a UV miss > 1e-5), resets the edge and vertex tolerances, and
+  raises them again only on the faces at the repaired vertices. A repair that throws,
+  or a loose edge that does not fit, keeps the old guard error and its fallbacks.
+- `Kernel::max_tolerance` (bridge `shape_max_tolerance`).
+- Reproducer: r = 1 → 20248.6486 (oracle 20248.6470, 7.9e-8), tolerance ≈ 2.8e-7;
+  r = 3 → 19783.4935 (oracle 19783.4938, 1.5e-8), tolerance ≈ 4.2e-7. STEP round-trip
+  volumes match too.
+- Known limits: only a pcurve fault is repaired. A wrong 3D curve, a seam edge, or an
+  edge shared with the input stays an error. ModelMania 2003 Phase 1 "ALL FILLETS R3"
+  also fails on other edges (plate step, arm/boss junction): not rechecked here.
