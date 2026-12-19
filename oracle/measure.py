@@ -101,6 +101,17 @@ _WG_CENTER = 0.417959183673469387755102040816327
 _INNER_REL = 1e-12
 _OUTER_REL = 1e-10
 _MAX_DEPTH = 30
+# From this depth on (a piece at most 2^-10 of its interval), one adaptive integral
+# splits at most _NOISE_PIECES pieces per depth; a further piece that misses its target
+# keeps its estimate. A kink, jump or singularity at a point x₀ makes only the pieces
+# at or next to x₀ miss (at most 3 per depth); the offset faces of the T121 fixture need
+# up to 26 per depth. Evaluation noise makes every piece of a region miss at every depth
+# (offset surfaces near a collapsed row give |S_u × S_v| with noise near 1e-10 of its
+# size): the count doubles with each depth, and more splits only spend the budget.
+# Limit: an integrand with dozens of such points in one C2 interval, or thousands of
+# oscillations, also passes the cap and gets about 1e-11 to 1e-9 relative, not 1e-12.
+_NOISE_DEPTH = 10
+_NOISE_PIECES = 64
 # Work bound per face: every Gauss-Kronrod rule (inner and outer) costs one unit. Once the
 # budget is spent, no piece splits again and each takes its current estimate, so the area
 # is still the best estimate so far. Bound per face: _FACE_BUDGET rules, plus the outer
@@ -129,28 +140,72 @@ def _charged_gk15(f, a, b, budget):
     return _gk15(f, a, b)
 
 
-def _adaptive(f, a, b, est, rel, depth, budget):
-    """`budget` is a one-item list: the rules the face may still use."""
+def _adaptive(f, a, b, est, rel, floor, depth, budget, splits):
+    """`budget` is a one-item list: the rules the face may still use.
+
+    `floor` is the absolute error allowed per unit of the parameter. A piece stops at the
+    relative target or at its share of the floor, whichever is larger: an integrand that
+    is only noise has no relative accuracy to reach. `splits[d]`: the pieces of depth d
+    that this integral has split so far.
+    """
     k, g, ka = est
-    if abs(k - g) <= rel * ka or depth >= _MAX_DEPTH or budget[0] <= 0:
+    target = max(rel * ka, floor * abs(b - a))
+    if abs(k - g) <= target or depth >= _MAX_DEPTH or budget[0] <= 0:
         return k
+    if depth >= _NOISE_DEPTH:
+        if splits[depth] >= _NOISE_PIECES:
+            return k  # the error is the integrand's noise
+        splits[depth] += 1
     m = 0.5 * (a + b)
     left = _charged_gk15(f, a, m, budget)
     right = _charged_gk15(f, m, b, budget)
-    return _adaptive(f, a, m, left, rel, depth + 1, budget) + _adaptive(
-        f, m, b, right, rel, depth + 1, budget
+    return _adaptive(f, a, m, left, rel, floor, depth + 1, budget, splits) + _adaptive(
+        f, m, b, right, rel, floor, depth + 1, budget, splits
     )
 
 
-def _integrate(f, a, b, breaks, rel, budget) -> float:
+def _integrate(f, a, b, breaks, rel, budget, floor=0.0) -> float:
     """∫f from a to b, split at the `breaks` inside the range, each piece adaptive."""
     lo, hi = min(a, b), max(a, b)
     points = [lo, *(x for x in breaks if lo < x < hi), hi]
     total = 0.0
     for p, q in zip(points, points[1:]):
         if q > p:
-            total += _adaptive(f, p, q, _charged_gk15(f, p, q, budget), rel, 0, budget)
+            est = _charged_gk15(f, p, q, budget)
+            splits = [0] * _MAX_DEPTH
+            total += _adaptive(f, p, q, est, rel, floor, 0, budget, splits)
     return total if b >= a else -total
+
+
+# An edge whose pcurve spans at most this fraction of the face's v range adds at most
+# about that fraction of the area, so Green's ∮F dv skips it. F is noisy on such edges
+# (they lie on the face boundary, often where the surface collapses), and the noise would
+# spend the face's budget on a term that is zero.
+_FLAT_EDGE = 1e-10
+
+
+def _v_extent(curve) -> float:
+    """v extent of the pcurve's bounding box (for splines, of its poles)."""
+    from OCP.Bnd import Bnd_Box2d
+    from OCP.BndLib import BndLib_Add2dCurve
+
+    box = Bnd_Box2d()
+    BndLib_Add2dCurve.Add_s(curve, 0.0, box)
+    if box.IsVoid():
+        return math.inf
+    return box.GetYMax() - box.GetYMin()
+
+
+def _mean_jacobian(g, umin, umax, vmin, vmax) -> float:
+    """Mean of |S_u × S_v| on a 5 × 5 grid of the face's UV box."""
+    return (
+        sum(
+            g(umin + (umax - umin) * (i + 0.5) / 5, vmin + (vmax - vmin) * (j + 0.5) / 5)
+            for i in range(5)
+            for j in range(5)
+        )
+        / 25
+    )
 
 
 def _intervals(adaptor, count, fill) -> list[float]:
@@ -167,7 +222,11 @@ def _face_area(face) -> float:
     """Area of one face: Green's theorem in UV, ∮ F(u, v) dv with F = ∫ |S_u × S_v| du.
 
     F starts at the face's smallest u. Both integrals are adaptive Gauss-Kronrod, split
-    at the C2 breaks of the pcurve and of the surface in u.
+    at the C2 breaks of the pcurve and of the surface in u. Next to their relative
+    targets, both may err by that target times a typical |S_u × S_v| (per unit of u for
+    F, per edge times the UV box for ∮), so an integrand that is only noise (an edge
+    along which v does not change, a row where the surface collapses to a point) stops
+    at once instead of spending the budget.
     """
     from OCP.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
     from OCP.BRepTools import BRepTools
@@ -187,13 +246,16 @@ def _face_area(face) -> float:
 
     face = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
     surf = BRepAdaptor_Surface(face)
-    umin, umax, _, _ = BRepTools.UVBounds_s(face)
+    umin, umax, vmin, vmax = BRepTools.UVBounds_s(face)
     p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
 
     def g(u, v):
         surf.D1(u, v, p, du, dv)
         return du.Crossed(dv).Magnitude()
 
+    scale = _mean_jacobian(g, umin, umax, vmin, vmax)
+    box_scale = scale * (umax - umin) * (vmax - vmin)
+    inner_floor = _INNER_REL * scale
     budget = [_FACE_BUDGET]
     # F has no inner-integral noise on the u-free surfaces below.
     outer_rel = _INNER_REL
@@ -219,7 +281,9 @@ def _face_area(face) -> float:
             breaks = sorted({x + k * period for k in range(k0, k1 + 1) for x in breaks})
 
         def big_f(u, v):
-            return _integrate(lambda s: g(s, v), umin, u, breaks, _INNER_REL, budget)
+            return _integrate(
+                lambda s: g(s, v), umin, u, breaks, _INNER_REL, budget, inner_floor
+            )
 
         outer_rel = _OUTER_REL
 
@@ -234,15 +298,18 @@ def _face_area(face) -> float:
         curve = BRepAdaptor_Curve2d(edge, face)
         if curve.GetType() == GeomAbs_Line and curve.Line().Direction().Y() == 0.0:
             continue  # dv = 0 along the whole edge
+        if _v_extent(curve) <= _FLAT_EDGE * (vmax - vmin):
+            continue  # dv ≈ 0 along the whole edge: a constant-v spline
 
         def h(t):
             curve.D1(t, p2, d2)
             return big_f(p2.X(), p2.Y()) * d2.Y()
 
+        t0, t1 = curve.FirstParameter(), curve.LastParameter()
+        length = abs(t1 - t0)
+        floor = outer_rel * box_scale / length if length > 0 else 0.0
         breaks = _intervals(curve, curve.NbIntervals, curve.Intervals)
-        value = _integrate(
-            h, curve.FirstParameter(), curve.LastParameter(), breaks, outer_rel, budget
-        )
+        value = _integrate(h, t0, t1, breaks, outer_rel, budget, floor)
         total += -value if edge.Orientation() == TopAbs_REVERSED else value
     return abs(total)
 
