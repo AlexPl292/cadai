@@ -294,6 +294,38 @@ fn cad_blocks_evaluate() {
     }
 }
 
+/// Review check: the ```text block after the first ```cad block is its real `cad eval` output.
+#[test]
+fn shown_observation_is_the_real_output() {
+    let all = blocks(&readme());
+    let at = all
+        .iter()
+        .position(|(info, _)| info == "cad")
+        .expect("a ```cad block");
+    let (info, shown) = all
+        .get(at + 1)
+        .expect("a block after the first ```cad block");
+    assert_eq!(
+        info, "text",
+        "the block after the first ```cad block is not ```text"
+    );
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("readme-observation");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("example.cad");
+    std::fs::write(&file, &all[at].1).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_cad"))
+        .arg("eval")
+        .arg(&file)
+        .output()
+        .expect("run cad");
+    assert_eq!(
+        shown.trim_end(),
+        String::from_utf8_lossy(&o.stdout).trim_end(),
+        "the README observation differs from `cad eval` of the example"
+    );
+}
+
 #[test]
 fn shell_commands_exist() {
     let help = Command::new(env!("CARGO_BIN_EXE_cad"))
