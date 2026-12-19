@@ -94,7 +94,12 @@ Ask: did the workflow itself cause waste or a bad result in this iteration (uncl
 so each file holds only the tasks or years of that run (`bench/README.md`). Read the
 recent files until every task and year is covered once; the newest result of an item wins.
 
-First, if bench/results contains dated modelmania-<date>.json publications, run
+Read `bench/results/advantage.md` first (the paired cadai vs build123d report; regenerate it
+with `cargo run -q -p cad-evals --bin advantage -- bench/results`). Beating build123d is the
+top goal (`docs/vision.md`): prefer tasks that fix the worst ratios, in the order success,
+tokens, turns, wall time (the units table lists the worst first).
+
+Then, if bench/results contains dated modelmania-<date>.json publications, run
 `cargo run -q -p cad-evals --bin mania_failures -- <file>` on the recent dates.
 Inspect each listed year and phase against its drawing, report and journal triage.
 Give unresolved cadai failures first priority when creating tasks. Avoid duplicates

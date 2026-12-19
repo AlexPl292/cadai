@@ -631,17 +631,22 @@ impl Config {
     fn mania_session(&self, row: &Value, backend: &str, dir: &JobDir) -> Value {
         let session = self.session("modelmania", backend, dir, &[]);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
-        let (turns, tokens) = match self.usage(&session.events) {
-            Ok(u) => (u.turns as u64, u.input + u.output),
+        let (turns, tokens, split) = match self.usage(&session.events) {
+            Ok(u) => (
+                u.turns as u64,
+                u.input + u.output,
+                Some((u.input, u.output)),
+            ),
             Err(e) => {
                 errors.push(format!("usage: {e}"));
-                (0, 0)
+                (0, 0, None)
             }
         };
         let density = mass_per_mm3(row);
         let ext = if backend == "cadai" { "cad" } else { "py" };
         let mut report = json!({
             "turns": turns, "tokens": tokens, "wall_ms": session.wall.as_millis() as u64,
+            "input_tokens": split.map(|s| s.0), "output_tokens": split.map(|s| s.1),
         });
         for phase in mania_inputs::PHASES {
             if !mania_inputs::scored(row, phase) {
@@ -690,7 +695,7 @@ impl Config {
 
 /// A task row passes when all its score flags are true. The speaker mount scores
 /// `orientation` instead of `face_types`.
-fn row_passed(row: &Value) -> bool {
+pub fn row_passed(row: &Value) -> bool {
     let flags = if row["task"] == speaker_mount::TASK {
         ["valid", "volume", "bbox", "orientation"]
     } else {

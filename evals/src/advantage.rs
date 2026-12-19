@@ -1,18 +1,457 @@
 //! Paired cadai vs build123d comparison over the published bench results (`bench/results/`).
+//!
+//! A pair is one unit (a task, or a ModelMania year) that both backends ran in the same result
+//! file. A unit with one backend only is listed as skipped and never compared. Session costs
+//! (tokens, turns, wall time) belong to the session pair; success counts per task or per
+//! scored ModelMania phase. Ratios are cadai / build123d.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
+
+use crate::bench::row_passed;
+
+const BACKENDS: [&str; 2] = ["cadai", "build123d"];
+const COSTS: [&str; 5] = [
+    "input_tokens",
+    "output_tokens",
+    "tokens",
+    "turns",
+    "wall_ms",
+];
+
+/// Session costs of one backend, in `COSTS` order; `None` when the run did not record it.
+type Costs = [Option<u64>; 5];
+
+/// A scored unit inside a pair: a task, or one ModelMania phase.
+struct Scored {
+    suite: &'static str,
+    unit: String,
+    tier: Option<String>,
+    passed: [bool; 2],
+}
+
+struct Pair {
+    costs: [Costs; 2],
+    scored: Vec<Scored>,
+}
+
+#[derive(Default)]
+struct Tally {
+    pairs: u64,
+    passed: [u64; 2],
+    scored: [u64; 2],
+    /// Per cost metric: sums over the pairs where both sides have it.
+    sums: [Option<[u64; 2]>; 5],
+}
+
+impl Tally {
+    fn add_costs(&mut self, costs: &[Costs; 2]) {
+        self.pairs += 1;
+        for (i, sum) in self.sums.iter_mut().enumerate() {
+            if let (Some(c), Some(b)) = (costs[0][i], costs[1][i]) {
+                let s = sum.get_or_insert([0, 0]);
+                s[0] += c;
+                s[1] += b;
+            }
+        }
+    }
+
+    fn add_success(&mut self, passed: [bool; 2]) {
+        for (side, pass) in passed.into_iter().enumerate() {
+            self.scored[side] += 1;
+            self.passed[side] += u64::from(pass);
+        }
+    }
+
+    fn success_ratio(&self) -> Option<f64> {
+        let rate = |side: usize| {
+            (self.scored[side] > 0).then(|| self.passed[side] as f64 / self.scored[side] as f64)
+        };
+        ratio(rate(0)?, rate(1)?)
+    }
+
+    fn cost_ratio(&self, metric: usize) -> Option<f64> {
+        let [c, b] = self.sums[metric]?;
+        ratio(c as f64, b as f64)
+    }
+
+    fn json(&self) -> Map<String, Value> {
+        let side = |s: usize| {
+            let mut side = json!({"passed": self.passed[s], "scored": self.scored[s]});
+            for (i, key) in COSTS.iter().enumerate() {
+                side[*key] = json!(self.sums[i].map(|sum| sum[s]));
+            }
+            side
+        };
+        let mut ratios = json!({"success": self.success_ratio()});
+        for (i, key) in COSTS.iter().enumerate() {
+            ratios[*key] = json!(self.cost_ratio(i));
+        }
+        let mut map = Map::new();
+        map.insert("pairs".into(), json!(self.pairs));
+        map.insert("cadai".into(), side(0));
+        map.insert("build123d".into(), side(1));
+        map.insert("ratio".into(), ratios);
+        map
+    }
+}
+
+fn ratio(cadai: f64, build123d: f64) -> Option<f64> {
+    (build123d > 0.0).then(|| cadai / build123d)
+}
+
+/// `YYYY-MM-DD` or `YYYY-MM-DD-HHMM`.
+fn is_stamp(stamp: &str) -> bool {
+    let shape = match stamp.len() {
+        10 => "dddd-dd-dd",
+        15 => "dddd-dd-dd-dddd",
+        _ => return false,
+    };
+    stamp
+        .chars()
+        .zip(shape.chars())
+        .all(|(c, s)| if s == 'd' { c.is_ascii_digit() } else { c == s })
+}
+
+fn task_costs(row: &Value) -> Costs {
+    let get = |key: &str| row[key].as_u64();
+    let tokens = get("input_tokens")
+        .zip(get("output_tokens"))
+        .map(|(i, o)| i + o);
+    [
+        get("input_tokens"),
+        get("output_tokens"),
+        tokens,
+        get("turns"),
+        get("wall_ms"),
+    ]
+}
+
+/// A ModelMania usage error publishes `turns: 0, tokens: 0`: no usage recorded.
+fn mania_costs(year: &Value) -> Costs {
+    let report = &year["report"];
+    let usage = report["turns"].as_u64().filter(|t| *t > 0).is_some();
+    let get = |key: &str| report[key].as_u64().filter(|_| usage);
+    [
+        get("input_tokens"),
+        get("output_tokens"),
+        get("tokens"),
+        get("turns"),
+        year["wall_ms"].as_u64(),
+    ]
+}
+
+struct Reader {
+    pairs: Vec<Pair>,
+    skipped: Vec<Value>,
+}
+
+impl Reader {
+    fn skip(&mut self, run: &str, suite: &str, unit: &str, missing: &str) {
+        self.skipped
+            .push(json!({"run": run, "suite": suite, "unit": unit, "missing": missing}));
+    }
+
+    fn tasks(&mut self, run: &str, file: &str, value: &Value) -> Result<(), String> {
+        let rows = value
+            .as_array()
+            .ok_or_else(|| format!("{file}: expected a list of task rows"))?;
+        let mut units: BTreeMap<&str, [Option<&Value>; 2]> = BTreeMap::new();
+        for (index, row) in rows.iter().enumerate() {
+            let task = row["task"]
+                .as_str()
+                .ok_or_else(|| format!("{file}: row {index}: expected a task name"))?;
+            let backend = row["backend"].as_str().unwrap_or_default();
+            let side = BACKENDS.iter().position(|b| *b == backend).ok_or_else(|| {
+                format!(
+                    "{file}: row {index} ({task}): expected backend cadai or build123d, got {}",
+                    row["backend"]
+                )
+            })?;
+            let slot = &mut units.entry(task).or_default()[side];
+            if slot.replace(row).is_some() {
+                return Err(format!("{file}: {task} has two {backend} rows"));
+            }
+        }
+        for (task, sides) in units {
+            match sides {
+                [Some(c), Some(b)] => self.pairs.push(Pair {
+                    costs: [task_costs(c), task_costs(b)],
+                    scored: vec![Scored {
+                        suite: "tasks",
+                        unit: task.to_owned(),
+                        tier: None,
+                        passed: [row_passed(c), row_passed(b)],
+                    }],
+                }),
+                [None, _] => self.skip(run, "tasks", task, "cadai"),
+                [_, None] => self.skip(run, "tasks", task, "build123d"),
+            }
+        }
+        Ok(())
+    }
+
+    fn mania(&mut self, run: &str, file: &str, value: &Value) -> Result<(), String> {
+        let mut sides = [None, None];
+        for (side, backend) in BACKENDS.iter().enumerate() {
+            if let Some(years) = value.get(backend) {
+                sides[side] =
+                    Some(years["years"].as_object().ok_or_else(|| {
+                        format!("{file}: expected {backend}.years to be an object")
+                    })?);
+            }
+        }
+        let years: BTreeSet<&String> = sides.iter().flatten().flat_map(|y| y.keys()).collect();
+        for year in years {
+            let rows = sides.map(|s| s.and_then(|y| y.get(year)));
+            let [Some(c), Some(b)] = rows else {
+                let missing = if rows[0].is_none() {
+                    "cadai"
+                } else {
+                    "build123d"
+                };
+                self.skip(run, "modelmania", year, missing);
+                continue;
+            };
+            let passed = |row: &Value| -> Result<[Option<bool>; 2], String> {
+                serde_json::from_value(row["passed"].clone())
+                    .map_err(|e| format!("{file}: {year}: check the passed flags: {e}"))
+            };
+            let (pc, pb) = (passed(c)?, passed(b)?);
+            let mut scored = Vec::new();
+            for phase in 0..2 {
+                if let (Some(pass_c), Some(pass_b)) = (pc[phase], pb[phase]) {
+                    let tier = |row: &Value| row["tier"][phase].as_str().map(str::to_owned);
+                    scored.push(Scored {
+                        suite: "modelmania",
+                        unit: format!("{year} phase{}", phase + 1),
+                        tier: tier(c).or_else(|| tier(b)),
+                        passed: [pass_c, pass_b],
+                    });
+                }
+            }
+            self.pairs.push(Pair {
+                costs: [mania_costs(c), mania_costs(b)],
+                scored,
+            });
+        }
+        Ok(())
+    }
+}
+
+fn groups(scored: &Scored) -> Vec<String> {
+    match scored.suite {
+        "tasks" => vec!["tasks".into(), "all".into()],
+        _ => vec![
+            "modelmania".into(),
+            format!(
+                "modelmania {}",
+                scored.tier.as_deref().unwrap_or("untiered")
+            ),
+            "all".into(),
+        ],
+    }
+}
+
+const GROUP_ORDER: [&str; 6] = [
+    "tasks",
+    "modelmania",
+    "modelmania official",
+    "modelmania community",
+    "modelmania untiered",
+    "all",
+];
+
+fn fmt_ratio(value: Option<f64>) -> String {
+    value.map_or("–".into(), |v| format!("{v:.2}"))
+}
+
+/// One table row; `tier` is `None` in the totals table, which has no tier column.
+fn md_row(name: &str, tier: Option<&str>, tally: &Tally) -> String {
+    let mut cells = vec![name.to_owned()];
+    cells.extend(tier.map(str::to_owned));
+    cells.extend([
+        tally.pairs.to_string(),
+        format!("{}/{}", tally.passed[0], tally.scored[0]),
+        format!("{}/{}", tally.passed[1], tally.scored[1]),
+        fmt_ratio(tally.success_ratio()),
+    ]);
+    cells.extend((0..COSTS.len()).map(|i| fmt_ratio(tally.cost_ratio(i))));
+    format!("| {} |\n", cells.join(" | "))
+}
+
+const MD_HEAD: &str = "| pairs | success cadai | success build123d | success ratio | input tokens | output tokens | tokens | turns | wall |\n";
 
 /// Reads every `<stamp>.json` and `modelmania-<stamp>.json` in `dir` and returns the report
 /// as JSON (`advantage.json`) and Markdown (`advantage.md`).
 pub fn report(dir: &Path) -> Result<(Value, String), String> {
-    let _ = dir;
-    todo!()
+    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // (stamp, is ModelMania) → file name; sorted by run, tasks before ModelMania.
+    let mut files: BTreeMap<(String, bool), String> = BTreeMap::new();
+    for entry in entries {
+        let name = entry
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        let Some(stem) = name.strip_suffix(".json") else {
+            continue;
+        };
+        let (stamp, mania) = match stem.strip_prefix("modelmania-") {
+            Some(stamp) => (stamp, true),
+            None => (stem, false),
+        };
+        if is_stamp(stamp) {
+            files.insert((stamp.to_owned(), mania), name);
+        }
+    }
+    if files.is_empty() {
+        return Err(format!(
+            "no bench results in {}: expected <stamp>.json or modelmania-<stamp>.json \
+             (stamp YYYY-MM-DD or YYYY-MM-DD-HHMM), published by scripts/bench.sh",
+            dir.display()
+        ));
+    }
+    let mut reader = Reader {
+        pairs: Vec::new(),
+        skipped: Vec::new(),
+    };
+    let mut runs = BTreeSet::new();
+    for ((stamp, mania), name) in &files {
+        let bytes = fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))?;
+        if *mania {
+            reader.mania(stamp, name, &value)?;
+        } else {
+            reader.tasks(stamp, name, &value)?;
+        }
+        runs.insert(stamp.clone());
+    }
+
+    let mut units: BTreeMap<(&str, &str, Option<&str>), Tally> = BTreeMap::new();
+    let mut group_tallies: BTreeMap<String, Tally> = BTreeMap::new();
+    for pair in &reader.pairs {
+        let mut touched = BTreeSet::new();
+        for scored in &pair.scored {
+            let unit = units
+                .entry((scored.suite, &scored.unit, scored.tier.as_deref()))
+                .or_default();
+            unit.add_costs(&pair.costs);
+            unit.add_success(scored.passed);
+            for group in groups(scored) {
+                group_tallies
+                    .entry(group.clone())
+                    .or_default()
+                    .add_success(scored.passed);
+                touched.insert(group);
+            }
+        }
+        for group in touched {
+            group_tallies
+                .entry(group)
+                .or_default()
+                .add_costs(&pair.costs);
+        }
+    }
+
+    let unit_json: Vec<Value> = units
+        .iter()
+        .map(|((suite, unit, tier), tally)| {
+            let mut map = Map::new();
+            map.insert("suite".into(), json!(suite));
+            map.insert("unit".into(), json!(unit));
+            map.insert("tier".into(), json!(tier));
+            map.extend(tally.json());
+            Value::Object(map)
+        })
+        .collect();
+    let ordered_groups: Vec<(&str, &Tally)> = GROUP_ORDER
+        .iter()
+        .filter_map(|g| group_tallies.get(*g).map(|t| (*g, t)))
+        .collect();
+    let group_json: Vec<Value> = ordered_groups
+        .iter()
+        .map(|(group, tally)| {
+            let mut map = Map::new();
+            map.insert("group".into(), json!(group));
+            map.extend(tally.json());
+            Value::Object(map)
+        })
+        .collect();
+    let runs: Vec<String> = runs.into_iter().collect();
+    let json = json!({
+        "runs": runs,
+        "skipped": reader.skipped,
+        "units": unit_json,
+        "groups": group_json,
+    });
+
+    let mut md = String::from("# cadai vs build123d: paired bench results\n\n");
+    md.push_str(&format!("Runs: {}.\n\n", runs.join(", ")));
+    md.push_str(
+        "A pair is one task or ModelMania year that both backends ran in the same run. \
+         Ratio = cadai / build123d: success above 1 and costs below 1 favour cadai. \
+         A cost ratio covers only the pairs where both sides recorded it (older ModelMania \
+         runs have no input/output split); `–` = no such pair. Sums are in `advantage.json`.\n\n",
+    );
+    md.push_str("## Totals\n\n| group ");
+    md.push_str(MD_HEAD);
+    md.push_str(&"|---".repeat(10));
+    md.push_str("|\n");
+    for (group, tally) in &ordered_groups {
+        md.push_str(&md_row(group, None, tally));
+    }
+    md.push_str("\n## Units, worst for cadai first\n\n| unit | tier ");
+    md.push_str(MD_HEAD);
+    md.push_str(&"|---".repeat(11));
+    md.push_str("|\n");
+    let mut worst: Vec<(String, Option<&str>, &Tally)> = units
+        .iter()
+        .map(|((suite, unit, tier), tally)| (format!("{suite} {unit}"), *tier, tally))
+        .collect();
+    // Success ratio ascending, then token ratio descending, missing ratios last; then name.
+    // A unit that neither backend solves sorts as a success tie (1.0): it is no cadai win.
+    let success = |t: &Tally| {
+        if t.passed == [0, 0] {
+            1.0
+        } else {
+            t.success_ratio().unwrap_or(f64::INFINITY)
+        }
+    };
+    let high_first = |v: Option<f64>| -v.unwrap_or(f64::NEG_INFINITY);
+    worst.sort_by(|a, b| {
+        success(a.2)
+            .total_cmp(&success(b.2))
+            .then(high_first(a.2.cost_ratio(2)).total_cmp(&high_first(b.2.cost_ratio(2))))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    for (name, tier, tally) in &worst {
+        md.push_str(&md_row(name, Some(tier.unwrap_or("")), tally));
+    }
+    if !reader.skipped.is_empty() {
+        md.push_str("\n## Skipped (one backend only)\n\n");
+        for s in &reader.skipped {
+            md.push_str(&format!(
+                "- {} {} {}: no {} session\n",
+                s["run"].as_str().unwrap_or_default(),
+                s["suite"].as_str().unwrap_or_default(),
+                s["unit"].as_str().unwrap_or_default(),
+                s["missing"].as_str().unwrap_or_default(),
+            ));
+        }
+    }
+    Ok((json, md))
 }
 
 /// Writes `advantage.json` and `advantage.md` into `dir`.
 pub fn write(dir: &Path) -> Result<(), String> {
-    let _ = dir;
-    todo!()
+    let (json, md) = report(dir)?;
+    let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())? + "\n";
+    let path = dir.join("advantage.json");
+    fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let path = dir.join("advantage.md");
+    fs::write(&path, md).map_err(|e| format!("{}: {e}", path.display()))
 }

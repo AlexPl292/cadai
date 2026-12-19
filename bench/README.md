@@ -16,6 +16,7 @@ Live runs: `scripts/bench.sh [--suite tasks|modelmania|all] [--limit N]` (autopi
   A phase scores its mass answer, or its volume answer if it has no mass (years without material). Each year row has `tier` per phase (`official` | `community` | `null`); `summary_by_tier` counts each tier apart.
 - `--limit N` caps the sessions; limited runs rotate through the units (one task or year, both backends) with `results/cursor.json`, so one file holds only that run's units. Read several recent files for full coverage.
 - `BENCH_AGENT=claude|codex|fake`; tests use `fake` (`scripts/bench-fake-agent.sh`).
+- After each run, `bench.sh` regenerates `results/advantage.md` and `results/advantage.json`: cadai vs build123d over all published runs, only units that both backends ran in the same run, per task/year-phase and per group (tasks, ModelMania by tier), with cadai / build123d ratios. By hand: `cargo run -q -p cad-evals --bin advantage -- bench/results`.
 
 Datasets:
 - `modelmania/` — SOLIDWORKS Model Mania 2000–2026 (drawings fetched locally, official answers with provenance). See `modelmania/README.md`.

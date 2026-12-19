@@ -11,7 +11,8 @@
 # One run per day: a run is skipped when a result file of its date exists.
 # Environment: BENCH_TIMEOUT (s per session, default 900), BENCH_DATE (default today),
 #   BENCH_ROOT (repo with bench/, default this repo), BENCH_BIN (prebuilt bench_run),
-#   BENCH_MEASURE (build123d measurement program, default scripts/bench-measure.sh).
+#   BENCH_MEASURE (build123d measurement program, default scripts/bench-measure.sh),
+#   BENCH_ADVANTAGE (report program, default `advantage` next to BENCH_BIN).
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -47,9 +48,16 @@ if [[ -z "${BENCH_BIN:-}" ]]; then
   export PATH="$repo/target/debug:$PATH" # the `cad` command for cadai sessions
 fi
 
+advantage="${BENCH_ADVANTAGE:-$(dirname "$BENCH_BIN")/advantage}"
+
 cd "$root" || exit 1
 "$BENCH_BIN" run "$suite" --root "$root" --date "$date" ${limit:+--limit "$limit"}
 status=$?
+
+# The paired cadai vs build123d report over all published runs (bench/results/advantage.md).
+if [[ -d bench/results ]]; then
+  "$advantage" bench/results || status=1
+fi
 
 # A failed run still commits what it published.
 if [[ -d bench/results ]]; then
