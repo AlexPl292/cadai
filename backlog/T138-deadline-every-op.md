@@ -1,7 +1,7 @@
 ---
 id: T138
 title: Deadline on every kernel operation
-status: in-progress
+status: done
 priority: 2
 depends: []
 ---
@@ -62,4 +62,27 @@ STEP/STL I/O, meshing).
   check, nor do many OCCT algorithms); a per-op default limit (see above).
 
 ## Result
-(empty)
+- Built: one time window per run (`cad_kernel::deadline::Scope`, default 60 s; an outer
+  window wins). Every long shim call runs under T110's watchdog through `guarded_op`:
+  union/difference/intersection, fillet, chamfer, shell, offset2d, fillet2d, profile
+  boolean, extrude, revolve, sweep, loft, draft (its own 8 s, or the window if shorter),
+  STEP export/import, mesh. `cad … --timeout <s>` (any command; for `mcp`, per tool call)
+  and the MCP `eval` argument `timeout` set the window.
+- Error: "the kernel did not finish `<op>` within the time limit of L s of this run
+  (stopped after T s; `<op>` ran t s). Way out: <per op>. To allow more time: …", at the
+  operation's line/col. `KernelError::is_deadline` marks it; the evaluator checks the
+  window's first hit after every statement, so a fallback cannot hide it.
+- Hang cases: build123d #1354 loft (kernel level, stops at 2 s), T110 crescent draft
+  (eval level, stops at the 2 s window instead of 8 s). Every listed op stops at a 1 s
+  window with an injected hang.
+- Timing (release, 25 golden evals, warm, 5 runs): base 2.14–2.16 s, with T138
+  2.12–2.16 s. No slowdown.
+- Side change: `import_step` returns a file that holds one face as that face (read as a
+  shell or compound around it), like the existing one-solid rule. The #1354 faces need it;
+  the language cannot reach a non-planar face through `loft`.
+- Limits: `is_valid`, metrics and other short queries are not timed. A jump that lands
+  while OCCT holds an internal lock can deadlock a later call (T110 risk; only on a run
+  that would take minutes). The draft's own 8 s limit is not a window stop
+  (`is_deadline` is false) and does not advise `--timeout`.
+- Checks: `cad-kernel/tests/deadline.rs` (5), `cad-lang/tests/deadline_eval.rs` (4),
+  `cad-cli/tests/timeout.rs` (4), `cad-cli/tests/mcp.rs` (+1).

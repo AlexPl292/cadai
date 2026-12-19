@@ -1253,3 +1253,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green twice (before the review and after the fixes), 25/25 evals.
 - Follow-ups: T150 (prio 2) the next bench run regenerates `advantage.json` and can turn the README number check red with no code change; T151 (prio 4) LICENSE file.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T138 Deadline on every kernel operation — done
+- Selection: T138 (priority 2, lowest id among the ready priority-2 tasks). Gate not rerun first: no code change since the green T136 close.
+- Research: of the cited hangs, only build123d #1354 (loft through fused-sphere faces) hangs in the oracle (30 s timeout, exit 124); a C++ probe hangs on cadai's OCCT 7.9.3 too. #980, #687, CadQuery #1927, #1488 and #1132 finish in the oracle. Second real case: the T110 crescent draft.
+- Decision: one time window per run (default 60 s; `--timeout`, MCP `timeout`), not a limit per op: an agent pays wall time per eval.
+- Checks abb87c9: kernel (5), eval (3), CLI (4), MCP (1); all red first (stubs `todo!`, unknown flag, ignored argument).
+- test-fix dba54c4: my every-op check wrote a STEP file inside each thread's window. Proof: the STEP lock is process-wide, so that write waited for the hung `STEP export` thread and spent the window before the tested op ran; the error named the setup's op. The fix only moves the write before the windows; no expected value or limit changed.
+- Built: `guarded_op` puts each long shim call under T110's watchdog; stop errors name the op, line/col, limit, elapsed time and a way out per op; the evaluator checks the window's hit after each statement. Side change: `import_step` returns a one-face file as that face (needed by the #1354 check).
+- Timing: 25 golden evals, release, warm, 5 runs: base 2.14–2.16 s, T138 2.12–2.16 s.
+- Review: 6 minor. Fixed: the watchdog catch scope is now the innermost (`guarded(timed(f))`), the draft's own 8 s error no longer counts as a window stop (review check f58d7e3, green by design: the draft maps its own hint), message wording for non-eval commands, `Scope` not `Send`, a misplaced doc comment, the import change written in the task.
+- Gate green twice (before the review and after the fixes), 25/25 evals; no gate ran during the review.
+- Slip: one empty `cat > /dev/null` heredoc in a Bash call; no file edited.
+- No workflow change: no waste from the workflow itself.
