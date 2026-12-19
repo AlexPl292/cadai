@@ -265,7 +265,8 @@ fn group_union_that_drops_a_small_member_is_an_error() {
         Fault::UnionKeepsFirst,
         "result = group([box(100, 100, 100), box(2, 2, 2).move(200, 0, 0)])",
     );
-    assert_at(&e, 1, 37);
+    // The list item `box(2, 2, 2).move(...)` is a method call: placed at `move`.
+    assert_at(&e, 1, 50);
     assert_mentions(&e, &["volume"]);
 }
 
