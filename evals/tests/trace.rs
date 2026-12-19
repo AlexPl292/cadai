@@ -197,6 +197,48 @@ fn summary_rejects_malformed_traces() {
 }
 
 #[test]
+fn cad_kinds_skip_flags_and_hide_unknown_words() {
+    // Review: `cad` takes `--timeout <secs>` before the subcommand
+    // (crates/cad-cli/src/lib.rs); `--help`/`-h` are `cad help`. Words that are no cad
+    // subcommand (eval, export, help, inspect, mcp, skills, spec; skills: list, show) must not
+    // reach the published kind.
+    let cases = [
+        ("cad --timeout 60 eval m.cad", "cad eval"),
+        ("cad --help", "cad help"),
+        ("cad -h", "cad help"),
+        ("cad model.cad", "cad ?"),
+        ("cad skills list", "cad skills list"),
+        ("cad skills secret-name", "cad skills ?"),
+    ];
+    for (command, kind) in cases {
+        assert_eq!(command_kind(command), kind, "{command:?}");
+    }
+}
+
+#[test]
+fn claude_messages_without_id_each_count() {
+    // Review: assistant events without `message.id` are separate API calls; each adds its usage.
+    let assistant = |tool: &str, tokens: u64| {
+        format!(
+            r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"{tool}","name":"Read","input":{{}}}}],"usage":{{"input_tokens":{tokens}}}}},"parent_tool_use_id":null}}"#
+        )
+    };
+    let events = [
+        assistant("t1", 10),
+        assistant("t2", 20),
+        assistant("t3", 40),
+    ]
+    .join("\n");
+    let tokens: Vec<Option<u64>> = claude_trace(&events)
+        .unwrap()
+        .iter()
+        .map(|c| c.input_tokens)
+        .collect();
+    // t1 → through the next call 10 + 20; t2 → 10 + 20 + 40; t3: no call follows.
+    assert_eq!(tokens, [Some(30), Some(70), None]);
+}
+
+#[test]
 fn trace_report_prints_the_table() {
     let dir = std::env::temp_dir().join(format!("cadai-trace-report-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

@@ -410,6 +410,43 @@ fn limit_rotates_pairs_and_publishes_each_run() {
 }
 
 #[test]
+fn rerun_does_not_count_a_session_twice() {
+    // Review: a failed run can leave a trace without its result file; the rerun of the same
+    // date runs the same sessions again. The trace keeps one entry per (suite, unit, backend).
+    let root = fixture("trace-rerun");
+    let stale = json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "calls": [], "error": null},
+        {"suite": "modelmania", "unit": "2099", "backend": "cadai", "calls": [], "error": null},
+    ]});
+    let path = root.join(format!("bench/results/trace-{DATE}.json"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, stale.to_string()).unwrap();
+    let out = bench(&root, &["--suite", "tasks"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    let trace = read(path);
+    let sessions = trace["sessions"].as_array().unwrap();
+    let units: Vec<String> = sessions
+        .iter()
+        .map(|s| format!("{} {} {}", s["suite"], s["unit"], s["backend"]))
+        .collect();
+    assert_eq!(units.len(), 3, "{units:?}");
+    for unit in [
+        r#""tasks" "cube" "cadai""#,
+        r#""tasks" "cube" "build123d""#,
+        r#""modelmania" "2099" "cadai""#,
+    ] {
+        assert_eq!(units.iter().filter(|u| *u == unit).count(), 1, "{units:?}");
+    }
+    // The cube cadai entry is the fresh session (the fake agent's two calls).
+    let cube = sessions
+        .iter()
+        .find(|s| s["unit"] == "cube" && s["backend"] == "cadai")
+        .unwrap();
+    assert_eq!(cube["calls"].as_array().unwrap().len(), 2, "{cube}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn trace_of_a_date_collects_both_suite_runs() {
     // T148: result files are per suite, the trace is per date; a second suite run of the same
     // date appends its sessions.
