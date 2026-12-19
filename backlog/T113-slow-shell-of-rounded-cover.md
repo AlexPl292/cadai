@@ -1,7 +1,7 @@
 ---
 id: T113
 title: A shell of a rounded drafted cover returns within 10 s
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -66,8 +66,34 @@ part = r6.shell(r6.faces("<Z") + r6.faces(">Y"), 3)
   measures, the cache covers both).
 - Area convergence check: the default-budget area must equal the 10×-budget area (1e-10).
   R8 passes it on the base (no inaccurate face), so the check uses R5.
+- Review (major, confirmed): R5 at ≈ 8 s left little headroom under the 10 s limit; it failed
+  once (12 s) with a second test run in parallel. Review check: R5 within 5 s (red at 8 s).
+  Fix: the volume uses the area's Green integrator too (divergence theorem, flux of
+  (r − c)/3 per face, c the bounding-box centre, floor scale = half diagonal × mean
+  |S_u × S_v|; the face's UV orientation from ∬1). R5 7.6 → 2.5 s, R8 2.6 s (release).
+  A first version with the field (0, 0, z − zc) failed the gate: T086 yoke 40991.3287 vs
+  oracle 40991.2561 (1.8e-6 > 1e-6). The yoke's faces meet only within tolerance (their
+  z-projected areas sum to −0.0031 mm², mirror-twin fillet faces differ), so the result
+  depends on the field: moving zc by 7.3 moved it by 0.023. With (r − c)/3 (OCCT's GK
+  form, a cone from c): 40991.2639 (1.9e-7 from the oracle, build123d `.volume`
+  40991.2642), and moving c by 7.3 on all axes moves it by 4e-4.
+  Rejected first: per-face `VolumePropertiesGK` with a looser eps on faces that add little
+  (OCCT's eps is no reliable bound: R5 moved 3.5e-6) and the plane overload (33123.5 vs
+  33125.4 at the same eps). OCCT's GK volume itself depends on the reference point by
+  1.2e-6 on R8 (33125.395 vs 33125.356); the new R8 volume ≈ 33124.9 is near the T111
+  `BRepGProp` eps value 33124.930 (oracle 33124.648, within the 1e-4 tolerance).
 - Not changed: `oracle/measure.py` has the same area algorithm (T067) and may spend its
   budget on such faces too; it is not used by these checks.
 
 ## Result
-Filled when closing.
+- Cause: not the shell (0.3 s), but `metrics` on the result: noise-only integrands spent
+  the area budget on offset faces, OCCT's GK volume took seconds there, and `metrics` ran
+  3× per statement.
+- Built: area skips constant-v spline edges and has absolute error floors; volume by the
+  same Green integrator (flux of (r − c)/3); `OcctShape` keeps metrics and volume.
+- Numbers (release): R8 10.6 → 2.6 s, R5 72 → 2.5 s; R5 area now equal at 10× budget
+  (was 5.2e-8 off). R8 volume within 1e-4 of the oracle; T086 yoke 1.9e-7 from its oracle.
+- Checks: 4 (`crates/cad-lang/tests/slow_shell.rs`), incl. review check R5 within 5 s.
+- Limits: the volume of a B-rep whose faces meet only within tolerance still depends on
+  the reference point at the 1e-8 level (yoke: 4e-4 mm³ for a 7.3 shift). The oracle's
+  `measure.py` area has the old noise problem → T121.

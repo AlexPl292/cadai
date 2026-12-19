@@ -1046,3 +1046,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no major, 4 minor. Fixed: volume scored on an inch year (review check 4a04497, red first); source notes for 2003 P1 and the 2021 dissent; this proof. Kept: the `bench.sh` stdout line counts all tiers (exact-format tests); the JSON report has the tier counts.
 - Gate green, 25/25 evals.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-19 T113 A shell of a rounded drafted cover returns in time — done
+- Selection: T113 the only `ready` task (priority 3). Tree clean at start; gate not rerun first (green at the T120 close, no change since).
+- Research: timers + `sample`. The shell is 0.3 s; the time is `metrics` on the result (3× per statement). Area: noise-only integrands (constant-v spline edges, collapsing rows of offset faces) spent the 200000-rule budget, then real edges got one rule (one face 1.1e-5 off). Volume: OCCT GK 4.2 s on R5.
+- Checks 2ff8b1f: 3 tests (`slow_shell.rs`), red first (timeouts; area 5.2e-8 off at 10× budget). R8 passed the convergence check on the base, so it uses R5.
+- Built: constant-v edge skip, absolute floors, `OcctShape` metrics/volume cache.
+- Review 1: 1 major confirmed (R5 ≈ 8 s, failed once at 12 s under a parallel run). Review check ee6e83d (R5 in 5 s), red first. Fix: volume by the same Green integrator. First field (0, 0, z − zc) failed the gate (T086 yoke 1.8e-6 > 1e-6): the yoke's faces meet only within tolerance, so the field matters; (r − c)/3 (OCCT's form) gives 1.9e-7. Rejected on the way: per-face GK with a loose eps (no reliable bound), GK plane overload (33123.5 vs 33125.4).
+- Review 2: 1 minor (blank line in shim.cpp) fixed; after it only fmt, clippy and `slow_shell` were rerun (whitespace-only C++ change after the green gate).
+- Numbers: R8 10.6 → 2.6 s, R5 72 → 2.5 s. Gate green, 25/25 evals (3 gate runs; fix cycles used: 2).
+- Follow-up: T121 (oracle `measure.py` has the same area noise problem).
+- Slips: probe code went in and out of shim.cpp by edit tool; one pointless empty `python3` heredoc call (no file touched).
+- No workflow change: the reviewer's load-dependent finding came from a real thin margin, not from the workflow.
