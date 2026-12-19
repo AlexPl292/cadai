@@ -4,7 +4,19 @@
 //! output, and the cumulative input tokens of the API call after it. It holds no command text,
 //! prompt or model source.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use serde_json::{json, Value};
+
+/// Kinds whose output is documentation.
+fn is_doc(kind: &str) -> bool {
+    kind == "cad spec" || kind == "cad help" || kind.starts_with("cad skills")
+}
+
+/// Kinds that evaluate a model.
+fn is_eval(kind: &str) -> bool {
+    kind == "cad eval" || kind == "bench-python"
+}
 
 /// One tool call of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,28 +43,393 @@ impl Call {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Token {
+    Word(String),
+    /// `&&`, `||`, `|`, `;`, `&` or a newline: a segment boundary.
+    Op,
+}
+
+/// Shell-like tokens: single quotes are literal, double quotes and a backslash escape the next
+/// char, adjacent quoted parts join into one word. Operators count only outside quotes.
+fn tokens(script: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = script.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                let w = word.get_or_insert_with(String::new);
+                for c in chars.by_ref() {
+                    if c == '\'' {
+                        break;
+                    }
+                    w.push(c);
+                }
+            }
+            '"' => {
+                let w = word.get_or_insert_with(String::new);
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => w.extend(chars.next()),
+                        c => w.push(c),
+                    }
+                }
+            }
+            '\\' => word.get_or_insert_with(String::new).extend(chars.next()),
+            '&' | '|' | ';' | '\n' => {
+                out.extend(word.take().map(Token::Word));
+                if (c == '&' || c == '|') && chars.peek() == Some(&c) {
+                    chars.next();
+                }
+                out.push(Token::Op);
+            }
+            c if c.is_whitespace() => out.extend(word.take().map(Token::Word)),
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    out.extend(word.take().map(Token::Word));
+    out
+}
+
+fn basename(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The script of a shell wrapper (`/bin/zsh -lc '<script>'`), else the command itself.
+fn unwrap_shell(command: &str) -> String {
+    let words: Vec<String> = tokens(command)
+        .into_iter()
+        .map_while(|t| match t {
+            Token::Word(w) => Some(w),
+            Token::Op => None,
+        })
+        .collect();
+    if let [shell, flag, script, ..] = words.as_slice() {
+        let shell_name = basename(shell);
+        if ["sh", "bash", "zsh"].contains(&shell_name)
+            && flag.starts_with('-')
+            && !flag.starts_with("--")
+            && flag.contains('c')
+        {
+            return script.clone();
+        }
+    }
+    command.to_owned()
+}
+
 /// The kind of a shell command: its program, or `cad <subcommand>` (`cad skills <action>`).
-pub fn command_kind(_command: &str) -> String {
-    todo!()
+///
+/// Shell wrappers (`zsh -lc '...'`) are unwrapped. Of the segments of `a && b | c`, the first
+/// `cad` segment wins, else the first program that is not `cd`. `VAR=x` prefixes and program
+/// paths are skipped.
+pub fn command_kind(command: &str) -> String {
+    let mut segments: Vec<Vec<String>> = vec![Vec::new()];
+    for token in tokens(&unwrap_shell(command)) {
+        match token {
+            Token::Word(w) => segments.last_mut().expect("one segment").push(w),
+            Token::Op => segments.push(Vec::new()),
+        }
+    }
+    let programs: Vec<Vec<String>> = segments
+        .into_iter()
+        .map(|words| {
+            words
+                .into_iter()
+                .skip_while(|w| {
+                    w.split_once('=').is_some_and(|(name, _)| {
+                        !name.is_empty()
+                            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|words| !words.is_empty())
+        .collect();
+    if let Some(words) = programs.iter().find(|w| basename(&w[0]) == "cad") {
+        return cad_kind(&words[1..]);
+    }
+    programs
+        .iter()
+        .find(|w| basename(&w[0]) != "cd")
+        .or(programs.first())
+        .map(|w| basename(&w[0]).to_owned())
+        .unwrap_or_default()
+}
+
+/// Subcommands of the `cad` CLI (`crates/cad-cli/src/lib.rs`).
+const CAD_COMMANDS: [&str; 7] = ["eval", "export", "help", "inspect", "mcp", "skills", "spec"];
+
+/// Kind of a `cad` call from its arguments. `--timeout <secs>` is skipped, `--help`/`-h` are
+/// `cad help`. A word that is no subcommand (or `skills` action) becomes `?`, so no file or
+/// skill name reaches the published trace.
+fn cad_kind(args: &[String]) -> String {
+    let mut words = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--timeout" => {
+                iter.next();
+            }
+            "--help" | "-h" => words.push("help"),
+            a if a.starts_with('-') => {}
+            a => words.push(a),
+        }
+    }
+    match words.as_slice() {
+        [] => "cad".into(),
+        ["skills", action, ..] if ["list", "show"].contains(action) => {
+            format!("cad skills {action}")
+        }
+        ["skills", _, ..] => "cad skills ?".into(),
+        [sub, ..] if CAD_COMMANDS.contains(sub) => format!("cad {sub}"),
+        _ => "cad ?".into(),
+    }
+}
+
+fn chars(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// Chars of a JSON value: a string's text, nothing for null, else its compact JSON.
+fn json_chars(value: &Value) -> usize {
+    match value {
+        Value::Null => 0,
+        Value::String(s) => chars(s),
+        v => chars(&v.to_string()),
+    }
+}
+
+/// Chars of a Claude `tool_result` content: a string, or the text of its blocks.
+fn result_chars(content: &Value) -> usize {
+    match content {
+        Value::Array(blocks) => blocks
+            .iter()
+            .map(|b| match b["text"].as_str() {
+                Some(text) if b["type"] == "text" => chars(text),
+                _ => chars(&b.to_string()),
+            })
+            .sum(),
+        v => json_chars(v),
+    }
 }
 
 /// Trace of one Claude Code `--output-format stream-json --verbose` session.
-pub fn claude_trace(_events: &str) -> Result<Vec<Call>, String> {
-    todo!()
+///
+/// Main-agent `tool_use` blocks only (`parent_tool_use_id` null), like `claude_usage`. A
+/// message spans several events with the same id and usage; each id counts once. The tokens of
+/// a call are the cumulative input (fresh, cache writes, cache reads) through the first new
+/// message after the call's message.
+pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
+    let mut calls: Vec<Call> = Vec::new();
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut pending: Vec<usize> = Vec::new();
+    let mut cumulative: u64 = 0;
+    for (index, line) in events.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let event: Value =
+            serde_json::from_str(line).map_err(|e| format!("Claude line {}: {e}", index + 1))?;
+        if !event["parent_tool_use_id"].is_null() {
+            continue;
+        }
+        let message = &event["message"];
+        let blocks = message["content"].as_array().map_or(&[][..], Vec::as_slice);
+        match event["type"].as_str() {
+            Some("assistant") => {
+                // An event without a message id is its own API call.
+                let new = message["id"]
+                    .as_str()
+                    .is_none_or(|id| seen.insert(id.to_owned()));
+                if new {
+                    let usage = &message["usage"];
+                    cumulative += [
+                        "input_tokens",
+                        "cache_creation_input_tokens",
+                        "cache_read_input_tokens",
+                    ]
+                    .iter()
+                    .map(|k| usage[k].as_u64().unwrap_or(0))
+                    .sum::<u64>();
+                    for i in pending.drain(..) {
+                        calls[i].input_tokens = Some(cumulative);
+                    }
+                }
+                for block in blocks.iter().filter(|b| b["type"] == "tool_use") {
+                    let name = block["name"].as_str().unwrap_or_default();
+                    let input = &block["input"];
+                    let (kind, input_chars) = match input["command"].as_str() {
+                        Some(command) if name == "Bash" => (command_kind(command), chars(command)),
+                        _ => (name.to_owned(), json_chars(input)),
+                    };
+                    if let Some(id) = block["id"].as_str() {
+                        by_id.insert(id.to_owned(), calls.len());
+                    }
+                    pending.push(calls.len());
+                    calls.push(Call {
+                        kind,
+                        input_chars,
+                        output_chars: 0,
+                        input_tokens: None,
+                    });
+                }
+            }
+            Some("user") => {
+                for block in blocks.iter().filter(|b| b["type"] == "tool_result") {
+                    let call = block["tool_use_id"].as_str().and_then(|id| by_id.get(id));
+                    if let Some(&i) = call {
+                        calls[i].output_chars = result_chars(&block["content"]);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(calls)
 }
 
 /// Trace of one Codex `exec --json` session.
-pub fn codex_trace(_events: &str) -> Result<Vec<Call>, String> {
-    todo!()
+///
+/// Lists the actions (commands, file changes, MCP and collab calls, web searches), not the
+/// `tool_call` items that wrap them in code mode. Items count once by id; the completed
+/// version wins. The log has no per-call usage, so `input_tokens` is `None`.
+pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
+    const TRACED: [&str; 5] = [
+        "command_execution",
+        "file_change",
+        "mcp_tool_call",
+        "web_search",
+        "collab_tool_call",
+    ];
+    let mut order: Vec<String> = Vec::new();
+    let mut items: HashMap<String, Value> = HashMap::new();
+    for (index, line) in events.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let event: Value =
+            serde_json::from_str(line).map_err(|e| format!("Codex line {}: {e}", index + 1))?;
+        let completed = match event["type"].as_str() {
+            Some("item.completed") => true,
+            Some("item.started") => false,
+            _ => continue,
+        };
+        let item = &event["item"];
+        let (Some(kind), Some(id)) = (item["type"].as_str(), item["id"].as_str()) else {
+            continue;
+        };
+        if !TRACED.contains(&kind) {
+            continue;
+        }
+        if !items.contains_key(id) {
+            order.push(id.to_owned());
+        }
+        if completed || !items.contains_key(id) {
+            items.insert(id.to_owned(), item.clone());
+        }
+    }
+    Ok(order
+        .iter()
+        .map(|id| {
+            let item = &items[id];
+            let text = |key: &str| item[key].as_str().unwrap_or_default();
+            let (kind, input_chars, output_chars) = match text("type") {
+                "command_execution" => (
+                    command_kind(text("command")),
+                    chars(&unwrap_shell(text("command"))),
+                    chars(text("aggregated_output")),
+                ),
+                "file_change" => ("file_change".to_owned(), 0, 0),
+                "web_search" => ("web_search".to_owned(), chars(text("query")), 0),
+                "mcp_tool_call" => (
+                    format!("mcp:{}.{}", text("server"), text("tool")),
+                    json_chars(&item["arguments"]),
+                    json_chars(&item["result"]),
+                ),
+                _ => (
+                    format!("collab:{}", text("tool")),
+                    json_chars(&item["prompt"]),
+                    0,
+                ),
+            };
+            Call {
+                kind,
+                input_chars,
+                output_chars,
+                input_tokens: None,
+            }
+        })
+        .collect())
 }
+
+const SUMS: [&str; 6] = [
+    "sessions",
+    "calls",
+    "evals",
+    "doc_chars",
+    "output_chars",
+    "input_chars",
+];
 
 /// Per-backend sums over the sessions of trace files (`{"sessions": [...]}` each):
 /// `{backend: {sessions, calls, evals, doc_chars, output_chars, input_chars}}`.
-pub fn summary(_traces: &[Value]) -> Result<Value, String> {
-    todo!()
+/// `doc_chars` are the outputs of doc kinds (`cad spec`, `cad help`, `cad skills ...`),
+/// `output_chars` all other outputs; evals are `cad eval` and `bench-python` calls.
+pub fn summary(traces: &[Value]) -> Result<Value, String> {
+    let mut totals: BTreeMap<String, [u64; 6]> = BTreeMap::new();
+    for (t, trace) in traces.iter().enumerate() {
+        let sessions = trace["sessions"]
+            .as_array()
+            .ok_or_else(|| format!("trace {}: expected a `sessions` array", t + 1))?;
+        for (s, session) in sessions.iter().enumerate() {
+            let at = |what: &str| format!("trace {} session {}: expected {what}", t + 1, s + 1);
+            let backend = session["backend"].as_str().ok_or_else(|| at("`backend`"))?;
+            let calls = session["calls"]
+                .as_array()
+                .ok_or_else(|| at("a `calls` array"))?;
+            let sum = totals.entry(backend.to_owned()).or_default();
+            sum[0] += 1;
+            for (c, call) in calls.iter().enumerate() {
+                let at = |what: &str| at(&format!("{what} in call {}", c + 1));
+                let kind = call["kind"].as_str().ok_or_else(|| at("`kind`"))?;
+                let size = |key: &str| {
+                    call[key]
+                        .as_u64()
+                        .ok_or_else(|| at(&format!("unsigned `{key}`")))
+                };
+                let (input, output) = (size("input_chars")?, size("output_chars")?);
+                sum[1] += 1;
+                sum[2] += u64::from(is_eval(kind));
+                sum[if is_doc(kind) { 3 } else { 4 }] += output;
+                sum[5] += input;
+            }
+        }
+    }
+    Ok(Value::Object(
+        totals
+            .into_iter()
+            .map(|(backend, sum)| {
+                let fields = SUMS.iter().zip(sum).map(|(k, v)| (k.to_string(), json!(v)));
+                (backend, Value::Object(fields.collect()))
+            })
+            .collect(),
+    ))
 }
 
 /// The summary as a Markdown table, one row per backend.
-pub fn markdown(_summary: &Value) -> String {
-    todo!()
+pub fn markdown(summary: &Value) -> String {
+    let mut out = String::from(
+        "| backend | sessions | calls | evals | doc chars | other output chars | input chars |\n\
+         |---|---|---|---|---|---|---|\n",
+    );
+    if let Some(backends) = summary.as_object() {
+        for (backend, sums) in backends {
+            let cells: Vec<String> = SUMS.iter().map(|k| sums[k].to_string()).collect();
+            out.push_str(&format!("| {backend} | {} |\n", cells.join(" | ")));
+        }
+    }
+    out
 }

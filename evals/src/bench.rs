@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::mania_inputs::{self, Sessions};
 use crate::speaker_mount;
+use crate::trace;
 use crate::usage::{codex_usage, Usage};
 use crate::{benchmark_jobs, face_types_as_cadai, load_reference, score_solid, SolidMeasurement};
 
@@ -239,8 +240,14 @@ fn run_limited(
 
 impl Config {
     /// `outputs`: STL files the task asks for (`BENCH_OUTPUTS`, space-separated); empty for a
-    /// single-model task.
-    fn session(&self, suite: &str, backend: &str, job: &JobDir, outputs: &[String]) -> Session {
+    /// single-model task. Appends the session's trace (`unit`: task name or year) to `traces`.
+    fn session(
+        &self,
+        (suite, unit, backend): (&str, &str, &str),
+        job: &JobDir,
+        outputs: &[String],
+        traces: &mut Vec<Value>,
+    ) -> Session {
         let mut command = Command::new(&self.agent_cmd);
         command
             .current_dir(job.work())
@@ -259,12 +266,50 @@ impl Config {
             Ok(()) => (None, false),
             Err((e, t)) => (Some(format!("agent: {e}")), t),
         };
+        let events = fs::read_to_string(&out).unwrap_or_default();
+        let calls = match self.agent.as_str() {
+            "claude" => trace::claude_trace(&events),
+            _ => trace::codex_trace(&events),
+        };
+        traces.push(json!({
+            "suite": suite, "unit": unit, "backend": backend,
+            "calls": calls.as_ref().map_or(Vec::new(), |c| c.iter().map(trace::Call::to_json).collect()),
+            "error": calls.err(),
+        }));
         Session {
-            events: fs::read_to_string(&out).unwrap_or_default(),
+            events,
             wall,
             error,
             timed_out,
         }
+    }
+
+    /// Writes the session traces of this run to `trace-<date>.json`, after the other sessions of
+    /// an earlier run of the same date (another suite, or a failed run).
+    fn publish_traces(&self, results: &Path, traces: Vec<Value>) -> Result<(), String> {
+        if traces.is_empty() {
+            return Ok(());
+        }
+        let path = results.join(format!("trace-{}.json", self.date));
+        let mut sessions = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .and_then(|v| v["sessions"].as_array().cloned())
+                .ok_or_else(|| format!("{}: expected a `sessions` array", path.display()))?,
+            Err(_) => Vec::new(),
+        };
+        // A rerun of a session (after a failed run) replaces its earlier entry.
+        let key = |s: &Value| (s["suite"].clone(), s["unit"].clone(), s["backend"].clone());
+        let fresh: Vec<_> = traces.iter().map(key).collect();
+        sessions.retain(|s| !fresh.contains(&key(s)));
+        sessions.extend(traces);
+        let bytes =
+            serde_json::to_vec(&json!({ "sessions": sessions })).map_err(|e| e.to_string())?;
+        fs::create_dir_all(results)
+            .and_then(|_| fs::write(&path, bytes))
+            .map_err(|e| format!("publish {}: {e}", path.display()))?;
+        eprintln!("bench: wrote {}", path.display());
+        Ok(())
     }
 
     fn usage(&self, events: &str) -> Result<Usage, String> {
@@ -349,12 +394,13 @@ impl Config {
         let (selected, cursor) = self.select(suite, &units)?;
 
         let mut summary = Vec::new();
+        let mut traces = Vec::new();
         if want_tasks {
             let mut rows = Vec::new();
             for unit in &selected {
                 if let Unit::Task(i) = unit {
                     for job in pairs[*i] {
-                        rows.push(self.task_row(&corpus, job)?);
+                        rows.push(self.task_row(&corpus, job, &mut traces)?);
                     }
                 }
             }
@@ -393,12 +439,16 @@ impl Config {
                         Unit::Task(_) => None,
                     })
                     .collect();
-                summary.push(self.run_years(&manifest, &bundles, &years, &results)?);
-                if !years.is_empty() {
+                match self.run_years(&manifest, &bundles, &years, &results, &mut traces) {
+                    Ok(line) => summary.push(line),
+                    Err(e) => failure = Some(e),
+                }
+                if failure.is_none() && !years.is_empty() {
                     eprintln!("bench: wrote {}", mania_file.display());
                 }
             }
         }
+        self.publish_traces(&results, traces)?;
         if let Some(e) = failure {
             return Err(e);
         }
@@ -455,8 +505,14 @@ impl Config {
     }
 
     /// One task session, measured and scored against the task reference.
-    fn task_row(&self, corpus: &Path, job: &crate::Job) -> Result<Value, String> {
+    fn task_row(
+        &self,
+        corpus: &Path,
+        job: &crate::Job,
+        traces: &mut Vec<Value>,
+    ) -> Result<Value, String> {
         let backend = job.backend.name();
+        let unit = ("tasks", job.task.as_str(), backend);
         let file = if backend == "cadai" {
             "model.cad"
         } else {
@@ -470,10 +526,10 @@ impl Config {
         let reference = corpus.join(&job.task).join("reference.json");
         if job.task == speaker_mount::TASK {
             let outputs = speaker_mount::outputs(&reference)?;
-            let session = self.session("tasks", backend, &dir, &outputs);
+            let session = self.session(unit, &dir, &outputs, traces);
             return Ok(self.mount_row(job, &dir, file, &reference, session));
         }
-        let session = self.session("tasks", backend, &dir, &[]);
+        let session = self.session(unit, &dir, &[], traces);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let mut row = json!({
             "task": job.task, "backend": backend,
@@ -586,6 +642,7 @@ impl Config {
         bundles: &BTreeMap<u64, mania_inputs::Bundle>,
         years: &[u64],
         results: &Path,
+        traces: &mut Vec<Value>,
     ) -> Result<String, String> {
         let mut sessions =
             BTreeMap::from([("cadai", Sessions::new()), ("build123d", Sessions::new())]);
@@ -605,7 +662,7 @@ impl Config {
             for backend in ["cadai", "build123d"] {
                 eprintln!("bench: modelmania {year} ({backend})");
                 let dir = JobDir::new(&year.to_string(), &files)?;
-                let mut report = self.mania_session(row, backend, &dir);
+                let mut report = self.mania_session(row, (*year, backend), &dir, traces);
                 if backend == "cadai" {
                     let passed = mania_inputs::score_year(row, &report)?;
                     for (i, pass) in passed.into_iter().enumerate() {
@@ -643,8 +700,15 @@ impl Config {
 
     /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tool_calls`,
     /// `tokens`, `error`. An unscored phase (no official answer) is not measured and is `null`.
-    fn mania_session(&self, row: &Value, backend: &str, dir: &JobDir) -> Value {
-        let session = self.session("modelmania", backend, dir, &[]);
+    fn mania_session(
+        &self,
+        row: &Value,
+        (year, backend): (u64, &str),
+        dir: &JobDir,
+        traces: &mut Vec<Value>,
+    ) -> Value {
+        let unit = year.to_string();
+        let session = self.session(("modelmania", &unit, backend), dir, &[], traces);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let (turns, tokens, split, tool_calls) = match self.usage(&session.events) {
             Ok(u) => (
