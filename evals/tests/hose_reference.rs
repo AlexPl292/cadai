@@ -1,5 +1,5 @@
 //! T155: the M24×2 hose adapter reference (build123d oracle,
-//! `bench/tasks/hose_adapter_m24/oracle.py`) is cross-checked with the closed form of each
+//! `evals/parts/hose_adapter_m24/oracle.py` since T141) is cross-checked with the closed form of each
 //! feature, and the volume score catches the blog's lost thread or lost core.
 
 use std::f64::consts::PI;
@@ -45,8 +45,8 @@ fn formula() -> f64 {
 #[test]
 fn reference_follows_the_profile_formula() {
     let m = reference();
-    // The oracle's helical flanks are B-spline approximations of the sweep (measured 2.8e-7
-    // relative on the total, 8e-6 on the ridge); a lost ridge is 3.4 % of the volume.
+    // The oracle's helical flanks are B-spline approximations of the sweep (measured 6e-8
+    // relative on the total with the T141 oracle); a lost ridge is 3.4 % of the volume.
     let f = formula();
     assert!(
         ((m.volume - f) / f).abs() < 1e-6,

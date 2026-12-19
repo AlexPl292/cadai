@@ -620,16 +620,20 @@ fn countersunk_bracket_runs_in_pairs() {
 
 #[test]
 fn hose_adapter_runs_in_pairs() {
-    // T155: the real task and its oracle measurement (kept in the task directory: cadai has no
-    // golden model of a thread) in the fixture repo. The fake agent's 10 mm cube is a valid
-    // solid, but matches nothing in the adapter reference (34.6 × 30 × 45, B-spline flanks).
+    // T155: the real task and its oracle measurement (T141: in the golden part directory) in
+    // the fixture repo. The fake agent's 10 mm cube is a valid solid, but matches nothing in
+    // the adapter reference (34.6 × 30 × 45, B-spline flanks).
     let root = fixture("hose");
     let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for file in ["prompt.md", "reference.json", "expected.json", "oracle.py"] {
-        let file = format!("bench/tasks/hose_adapter_m24/{file}");
-        let target = root.join(&file);
+    for file in [
+        "bench/tasks/hose_adapter_m24/prompt.md",
+        "bench/tasks/hose_adapter_m24/reference.json",
+        "evals/parts/hose_adapter_m24/expected.json",
+        "evals/parts/hose_adapter_m24/oracle.py",
+    ] {
+        let target = root.join(file);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::copy(real.join(&file), target).unwrap();
+        fs::copy(real.join(file), target).unwrap();
     }
     fs::write(root.join("bench/tasks/order.txt"), "hose_adapter_m24\n").unwrap();
     git(&root, &["add", "."]);
