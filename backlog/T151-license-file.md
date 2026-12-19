@@ -2,7 +2,7 @@
 id: T151
 title: LICENSE file at the repo root
 status: ready
-priority: 4
+priority: 1
 depends: []
 ---
 
