@@ -804,6 +804,11 @@ const BUILTINS: &[Builtin] = &[
         names: &["hull", "convex_hull", "belt"],
         params: &[
             p(&["items", "circles", "points", "shapes"], Kind::Items, REQ),
+            p(
+                &["radius", "r", "arc_radius", "concave_radius"],
+                Kind::Num,
+                Default::Absent,
+            ),
             p(&["plane", "on", "workplane"], Kind::Plane, Default::Absent),
         ],
         op: Op::Hull,
@@ -5732,8 +5737,18 @@ impl<K: Kernel> Ev<'_, K> {
             ));
         }
         // The hull plane: `plane=`, else the plane of the first circle, else XY.
-        let given = match a.slot(1) {
-            Some(_) => Some((a.plane(1)?, "the plane given with `plane=`")),
+        let radius_at = a.slot(1).map_or(a.call, |s| s.1);
+        let radius = a.opt_num(1)?;
+        if let Some(r) = radius.filter(|r| !(r.is_finite() && *r > 0.0)) {
+            return Err(err(
+                radius_at,
+                format!("`{fname}` radius = {r} is not valid; it must be a positive number."),
+                "Give the radius of the concave side arcs, e.g. `hull([circle(10), circle(20, \
+                 at=[70, 0])], radius=80)`, or drop `radius=` for tangent lines.",
+            ));
+        }
+        let given = match a.slot(2) {
+            Some(_) => Some((a.plane(2)?, "the plane given with `plane=`")),
             None => None,
         };
         let mut base = given.or_else(|| {
@@ -5810,7 +5825,21 @@ impl<K: Kernel> Ev<'_, K> {
             }
         }
         let pl = base.map_or(PLANE_XY, |(p, _)| p);
-        let built = match hull::hull(&disks) {
+        let item = |k: usize| {
+            let d = &disks[k];
+            if d.r > 0.0 {
+                format!(
+                    "item {} (circle r {} at {})",
+                    k + 1,
+                    short(d.r),
+                    short_pt(d.center)
+                )
+            } else {
+                format!("item {} (point {})", k + 1, short_pt(d.center))
+            }
+        };
+        let r_text = radius.map_or(String::new(), short);
+        let built = match hull::hull(&disks, radius) {
             Ok(Hull::Circle(d)) => k.make_circle_profile(&pl, d.center, d.r),
             Ok(Hull::Path(start, segs)) => k.make_profile(&pl, start, &segs),
             Err(HullError::NoArea) => {
@@ -5831,6 +5860,50 @@ impl<K: Kernel> Ev<'_, K> {
                     "Items that nearly touch or nearly line up make the tangents ambiguous; \
                      move them apart by more than 1e-6, or build the outline from profile \
                      booleans (`+`, `-`).",
+                ))
+            }
+            Err(HullError::TooSmall { a: i, b: j, min }) => {
+                return Err(err(
+                    radius_at,
+                    format!(
+                        "`{fname}` radius {r_text} is too small for the side between {} and \
+                         {}: no arc of that radius touches both. The radius must be above {}.",
+                        item(i),
+                        item(j),
+                        short(min)
+                    ),
+                    "Raise `radius=` above that value (the concave arc must reach both \
+                     items), or drop `radius=` for tangent lines.",
+                ))
+            }
+            Err(HullError::CutsInto {
+                item: m,
+                a: i,
+                b: j,
+            }) => {
+                return Err(err(
+                    items[m].1,
+                    format!(
+                        "the concave arc of radius {r_text} of `{fname}` between {} and {} cuts \
+                         into {}.",
+                        item(i),
+                        item(j),
+                        item(m)
+                    ),
+                    "Raise `radius=` until the arc clears that item, drop `radius=` for \
+                     tangent lines, or add the item afterwards with a profile boolean \
+                     (`hull([...], radius=r) + circle(...)`).",
+                ))
+            }
+            Err(HullError::Cross) => {
+                return Err(err(
+                    radius_at,
+                    format!(
+                        "the concave arcs of radius {r_text} of `{fname}` cross each other: the \
+                         outline pinches through itself."
+                    ),
+                    "Raise `radius=` (flatter arcs stay apart), or drop `radius=` for tangent \
+                     lines.",
                 ))
             }
         };

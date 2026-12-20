@@ -188,13 +188,16 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        no at= rounds every corner. profile.fillet(r) on a profile is fillet2d.
        Error if the radius does not fit an edge, the profile has no corners, or a point is
        not at a corner.
-     hull(items, plane=none)  [convex_hull, belt]   convex hull of circles and 2D points:
-       circle arcs joined by the lines tangent to them (a point is a sharp corner). Two
-       bosses joined by tangent lines: hull([circle(20), circle(8, at=[80, 0])]). The hull is
-       on the plane of the circles; points are in its coordinates; plane= (default XY) when
-       only points are given. A circle inside another adds nothing.
+     hull(items, radius=none, plane=none)  [convex_hull, belt]   convex hull of circles and
+       2D points: circle arcs joined by the lines tangent to them (a point is a sharp
+       corner). Two bosses joined by tangent lines: hull([circle(20), circle(8, at=[80, 0])]).
+       radius=r makes every side a concave arc of radius r tangent to both items; bosses
+       joined by R80 arcs: hull([circle(10), circle(20, at=[70, 0]), circle(10, at=[92, -36])],
+       radius=80). The hull is on the plane of the circles; points are in its coordinates;
+       plane= (default XY) when only points are given. A circle inside another adds nothing.
        Error if there are fewer than two items, an item is not a circle or a point, the
-       circles are on different planes, or the points have no area (one line).
+       circles are on different planes, the points have no area (one line), or the radius
+       is too small (an arc cannot reach both items, cuts into another item, or arcs cross).
      A list with non-number items (e.g. [[0, 0], [10, 0], [0, 5]]) is a list value.
      Indexing: v[i] is item i of a list or vector, from 0: v = [3, 4] then v[0] is 3; v[-1]
        is the last item; p[1][0] indexes a list of points. The index is a whole number;
