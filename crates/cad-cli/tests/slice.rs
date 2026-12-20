@@ -708,6 +708,62 @@ fn a_slice_without_statistics_is_an_error() {
     );
 }
 
+/// Review check: a user profile that `inherits` a system preset does not resolve in the
+/// OrcaSlicer CLI (Research: "Preset was not found in the loaded bundle"). The error must
+/// say so and name the inherited preset, not only the system-name hint.
+#[cfg(unix)]
+#[test]
+fn an_inheriting_profile_file_gets_a_clear_error() {
+    let (_d, r) = run_fake(
+        "cli_inherits",
+        "bad",
+        &["--printer", "{d}/my.json", "-o", "{d}/cube.gcode.3mf"],
+    );
+    // `run_fake` writes the part before the profile exists; write it and rerun.
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("slice/cli_inherits");
+    touch(
+        &d.join("my.json"),
+        &format!(r#"{{"type":"machine","name":"My X1C","from":"User","inherits":"{PRINTER}"}}"#),
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_cad"))
+        .arg("slice")
+        .arg(d.join("cube.cad"))
+        .args(["--printer"])
+        .arg(d.join("my.json"))
+        .arg("-o")
+        .arg(d.join("cube.gcode.3mf"))
+        .env("CADAI_SLICER", d.join("fake/orca-slicer"))
+        .env("FAKE_MODE", "bad")
+        .env("FAKE_ARGS", d.join("args.txt"))
+        .env("FAKE_INPUT", d.join("input.3mf"))
+        .output()
+        .unwrap();
+    let _ = r;
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    for w in ["inherits", PRINTER, "my.json"] {
+        assert!(stderr.contains(w), "must contain `{w}`: {t}");
+    }
+}
+
+/// Review check: an output in a missing directory must be reported with that directory,
+/// not with a deleted temp path of the slicer run.
+#[cfg(unix)]
+#[test]
+fn an_output_in_a_missing_directory_names_that_directory() {
+    let (d, r) = run_fake(
+        "cli_missing_out_dir",
+        "ok",
+        &["--printer", PRINTER, "-o", "{d}/sub/cube.gcode"],
+    );
+    let t = text(&r.out);
+    assert_eq!(r.out.status.code(), Some(1), "{t}");
+    let stderr = String::from_utf8_lossy(&r.out.stderr);
+    assert!(stderr.contains(d.join("sub").to_str().unwrap()), "{t}");
+    assert!(!stderr.contains("cadai-slice-"), "{t}");
+}
+
 fn cad_slice(env_slicer: &OsStr, args: &[&str]) -> ProcOutput {
     Command::new(env!("CARGO_BIN_EXE_cad"))
         .arg("slice")
