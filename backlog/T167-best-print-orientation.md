@@ -1,7 +1,7 @@
 ---
 id: T167
 title: best_orientation - pick the print orientation with the least support
-status: ready
+status: in-progress
 priority: 3
 depends: [T162]
 touches: [cad-lang, grammar]
@@ -25,7 +25,45 @@ of the agent guessing and re-running `printability` per direction.
 - A part with no flat face gives a clear error that says what to try.
 
 ## Research
-(empty)
+Chosen approach (all in `cad-lang/src/eval/printability.rs`, no kernel change):
+- Candidate directions: one per distinct outward normal n of the planar faces; `up = −n`.
+- Per candidate, turn the part into the print frame (`print_frame`, as `printability`).
+  The contact faces are the planar faces with normal −z at the lowest z. None → the face
+  plane is not on the convex hull (another part of the solid goes lower); skip.
+- Stability: the centre of mass, projected along z, lies inside the convex hull (2D) of
+  the contact faces' mesh points (a disk's edge gives a polygon of mesh nodes).
+  The kernel has no centre-of-mass query; it comes from the closed outward face meshes
+  (divergence theorem: Σ signed tetra volume × tetra centroid). Mesh error ~1e-4 of the
+  size; enough to decide stability (an edge case exactly on the hull border is not
+  decided reliably; it does not matter for printing).
+- Support area and overhang area: the overhang part of `printability`, factored out so
+  it runs without thin-wall and small-feature checks. Height = bbox z size in the frame.
+- Pick: least support area; ties (|a − b| ≤ 1e-3 · max + 1e-9 · diag², the mesh noise of
+  curved faces) go to the lower height; the next tie keeps the face order. With `bed=`,
+  a candidate that does not fit (height ≤ bed z, footprint fits bed x × y, also turned
+  90° about z) is picked only when no candidate fits.
+- Value: a vector (`Value::Vector`), usable as `up=`. Each call adds a block to the
+  observation (`Model::orientations`): the pick and every candidate with up, support,
+  height and bed fit.
+- Errors: no planar face → "no flat face" with what to try (`printability(part, up=...)`,
+  cut a flat base). Flat faces but none stable → error that names the count of flat
+  faces checked and says the centre of mass is above none of them.
+
+Rejected options:
+- A kernel `centre_of_mass` query (`BRepGProp`): exact, but a shim change for a value
+  the face meshes give to ~1e-4, which is enough for a stability test.
+- Convex hull in 3D of the part (hull faces not on the part are support planes too, e.g.
+  a slanted plane across the L-bracket): the criteria name only planar part faces.
+- Evaluating the full `printability` per candidate: thin-wall face pairs with
+  `min_distance` are O(n²) kernel calls and do not depend on the orientation.
+
+Analytic checks (`crates/cad-lang/tests/best_orientation.rs`, formulas there):
+- T-shape with a round stem: 6 stable candidates, pick = bar on the bed, support 0.
+- Box 10 × 20 × 30: 6 candidates, support 0, pick height 10; with bed [25, 25, 100]
+  only up = ±z fits.
+- L-bracket: 4 stable candidates (the base end and the upright top are not stable).
+- Sphere with a cone whose tip is flat (off the centre of mass) → no stable face error;
+  a sphere → no flat face error.
 
 ## Result
 (empty)

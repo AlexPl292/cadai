@@ -427,6 +427,14 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Printability(report))
     }
 
+    /// `best_orientation(...)`: the stable flat-face orientation with the least support.
+    pub(super) fn best_orientation(
+        &self,
+        _a: &Args<K::Shape>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        todo!("T167 best_orientation")
+    }
+
     /// `part` turned so that the unit vector `up` points along +z.
     fn print_frame(&self, part: &Rc<K::Shape>, up: [f64; 3]) -> Result<K::Shape, KernelError> {
         let z = [0.0, 0.0, 1.0];

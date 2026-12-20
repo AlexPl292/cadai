@@ -363,6 +363,7 @@ enum Op {
     FullRound,
     MaxFillet,
     Printability,
+    BestOrientation,
     Hole,
     Sqrt,
     Abs,
@@ -967,6 +968,28 @@ const BUILTINS: &[Builtin] = &[
         op: Op::Printability,
     },
     Builtin {
+        names: &[
+            "best_orientation",
+            "print_orientation",
+            "best_print_orientation",
+        ],
+        params: &[
+            SHAPE,
+            p(&["nozzle", "nozzle_diameter"], Kind::Num, Default::Num(0.4)),
+            p(
+                &["max_overhang", "overhang", "overhang_angle"],
+                Kind::Num,
+                Default::Num(45.0),
+            ),
+            p(
+                &["bed", "bed_size", "build_volume"],
+                Kind::Vec3,
+                Default::Absent,
+            ),
+        ],
+        op: Op::BestOrientation,
+    },
+    Builtin {
         names: &["hole", "drill"],
         params: &[
             SHAPE,
@@ -1257,6 +1280,8 @@ struct Ev<'k, K: Kernel> {
     unchecked: std::cell::RefCell<Vec<usize>>,
     /// Reports of the `printability` calls so far ([`Model::printability`]).
     prints: std::cell::RefCell<Vec<Rc<crate::Printability>>>,
+    /// Results of the `best_orientation` calls so far ([`Model::orientations`]).
+    orientations: std::cell::RefCell<Vec<Rc<crate::BestOrientation>>>,
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
@@ -1284,6 +1309,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         echoes: std::cell::RefCell::new(Vec::new()),
         unchecked: std::cell::RefCell::new(Vec::new()),
         prints: std::cell::RefCell::new(Vec::new()),
+        orientations: std::cell::RefCell::new(Vec::new()),
     };
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
@@ -1414,6 +1440,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             .map(|line| format!("line {line}: self-intersection check skipped (too slow)"))
             .collect(),
         printability: ev.prints.into_inner(),
+        orientations: ev.orientations.into_inner(),
     })
 }
 
@@ -3977,6 +4004,7 @@ impl<K: Kernel> Ev<'_, K> {
             Op::FullRound => self.full_round(a),
             Op::MaxFillet => self.max_fillet(a),
             Op::Printability => self.printability(a),
+            Op::BestOrientation => self.best_orientation(a),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;

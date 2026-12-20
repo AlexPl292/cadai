@@ -145,6 +145,38 @@ pub struct Model<S> {
     pub notes: Vec<String>,
     /// One report per `printability(...)` call, in evaluation order.
     pub printability: Vec<Rc<Printability>>,
+    /// One result per `best_orientation(...)` call, in evaluation order.
+    pub orientations: Vec<Rc<BestOrientation>>,
+}
+
+/// The stable flat-face print orientations of one part (`best_orientation(part, ...)`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BestOrientation {
+    /// Position of the `best_orientation` call.
+    pub pos: Pos,
+    /// Each stable orientation, in the order of the part's faces.
+    pub candidates: Vec<OrientationCandidate>,
+    /// Index of the pick in `candidates`.
+    pub best: usize,
+    /// The result as observation lines, without a trailing line feed.
+    pub text: String,
+}
+
+/// The part resting on one planar face of its convex hull.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrientationCandidate {
+    /// Print direction (`up=` of `printability`): against the face's outward normal.
+    pub up: [f64; 3],
+    /// Shadow on the bed of the overhangs that need support (bridges excluded), mm².
+    pub support_area: f64,
+    /// Surface area of those overhangs, mm².
+    pub overhang_area: f64,
+    /// Part height above the bed, mm.
+    pub height: f64,
+    /// Whether the part fits the bed (also turned 90° about z), when `bed=` is given.
+    pub fits_bed: Option<bool>,
+    /// Tags of the features that made the face on the bed.
+    pub tags: Vec<String>,
 }
 
 /// The 3D-print check of one part (`printability(part, ...)`). Coordinates are in the print
