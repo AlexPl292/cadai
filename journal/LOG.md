@@ -1383,3 +1383,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-up: T156 (prio 3) found here: a fillet that propagates along a tangent chain tags only the face of the picked edge (`r 1` instead of `r 8`).
 - Slips: two empty `cat >> /dev/null` heredocs in Bash calls, one denied `sed -i` (nothing changed); no repo file edited that way.
 - Workflow change: the skill's gate timeout goes from ≥30 to ≥90 min; parallel worktrees made the gate take over 40 min.
+## 2026-12-20 T141 Helix and robust thread feature with ISO presets — done
+- Selection: T141 named by the parallel autopilot (`base-green`, worktree w2); gate not rerun first.
+- Research: OCCT (7.9.3 and the oracle's 8.0.1) drops the helical tooth silently, valid=True, when a cylinder whose end circles cross the flanks trims it. Works: core ∪ tooth trimmed to R by a cylinder ending past the tooth, then to the length by a wider one; cylinders end past the tooth with seams away from its end faces (else invalid unions at some lengths). Checked on all presets at two lengths.
+- Checks ae52fd6: `thread.rs` (18, ISO 68-1 formula, hexagon, helix tube length), `thread_docs.rs` (2), golden parts `hose_adapter_m24` (oracle moved from `bench/tasks`, rebuilt with the groove construction), `m6_bolt`, `m6_nut`; bench tests follow the move. Red first: unknown functions, missing models.
+- Built: kernel helix path, `helix`, `thread`, `threaded_rod`, ISO 261 presets, cosmetic mode, docs. Golden bolt: chamfer-before-thread gave one extra crest face (cadai keeps faces next to shared curved faces unmerged; same solid), so the model cuts the tip chamfer after the thread (43 faces = oracle).
+- Gate red once: the hose diff observation was 153 tokens (budget 150); shorter statement names fix it, check unchanged.
+- Review: 1 major, 2 minor, all confirmed. Review checks df4cafb (red first): a wrong shaft radius, `at` off the axis or a shoulder gave a valid wrong thread (now a fit check of the part around the axis); misleading split hint (same fix); `thread(part=s, ...)` went to `threaded_rod`. Also: helix 3D-curve failure is now an error.
+- Gate green before the review (reviewer's gate too) and after the fixes; 31/31 evals.
+- Slip: the review checks were appended with a `cat >>` heredoc instead of the edit tool; content is the intended check.
+- Workflow change: skill phase 3 notes that golden face counts follow build123d's full face merge, which cadai skips next to shared curved faces; the bolt mismatch cost a construction experiment.

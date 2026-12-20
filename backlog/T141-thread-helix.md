@@ -1,7 +1,7 @@
 ---
 id: T141
 title: Helix and robust thread feature with ISO presets
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -77,4 +77,21 @@ Edge cases: lengths below one pitch (0.3 mm works), left-hand, any axis (rotate 
 up to a shoulder (coplanar groove end), an unknown spec, zero length, an internal rod.
 
 ## Result
-(empty)
+- Built: kernel `PathSegment::Helix` (Frenet sweep along a build123d-style helix);
+  `helix(...)`; `part.thread(spec, length, ...)`, `threaded_rod(...)` (also
+  `thread("M6", ...)`, `thread(part=s, ...)`) in `crates/cad-lang/src/eval/thread.rs`;
+  ISO 261 presets M2–M24 coarse + fine; cosmetic mode; reference, skill and features docs.
+- Never a silent wrong thread: each boolean runs the T137 checks in the retry ladder, the
+  trimmed screw must lie inside the major radius, and every thread result must match the
+  ISO profile volume (rel. 1e-4; measured 4e-7). Before the cut, the part must fit: no
+  material between R and R + P around the axis (external), material between r1 and R
+  except end chamfers up to the thread depth.
+- Numbers: M6×10 rod 229.572 mm³ (formula 229.5720); chamfered shaft and nut on formula to
+  4e-7; all presets at 7.3 and 13 mm build. M6 thread ≈ 2–3 s in a debug build.
+- Golden parts (31/31 evals): `hose_adapter_m24` (oracle moved from `bench/tasks`, rebuilt
+  with the same groove construction; flanks B-spline in both, 36 faces), `m6_bolt`,
+  `m6_nut`, exact counts.
+- Known limits: thread ends are flat (no runout); a part chamfered before the thread can
+  keep one crest face split along the trim cylinder's seam (one face more than build123d,
+  same solid: cadai does not merge faces next to faces both operands share). The bolt model
+  cuts its tip chamfer after the thread. Helix axis is +Z only (rotate the solid).
