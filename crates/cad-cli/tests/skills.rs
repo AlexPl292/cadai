@@ -420,3 +420,33 @@ fn bench_sessions_get_the_skills_like_a_cli_user() {
         "build123d sessions get no cadai skills: {p}"
     );
 }
+
+/// The `## Loop` section of a skill body: from its heading to the next `## ` heading.
+fn loop_section(text: &str) -> String {
+    let start = text.find("\n## Loop\n").expect("a `## Loop` section");
+    let rest = &text[start + 1..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |i| i + 3);
+    rest[..end].to_string()
+}
+
+/// T182: in the modeling loop the preview is conditional; drawings keep it.
+/// Size limit: `skills/cadai-modeling/SKILL.md` is 5045 chars at commit 849a233, + 200 allowed.
+#[test]
+fn modeling_loop_previews_only_when_the_observation_cannot_confirm() {
+    let modeling = std::fs::read_to_string(skills_dir().join("cadai-modeling/SKILL.md")).unwrap();
+    let section = loop_section(&modeling);
+    let view_line = section
+        .lines()
+        .find(|l| l.contains("--view"))
+        .unwrap_or_else(|| panic!("a `--view` line in the loop:\n{section}"));
+    assert!(view_line.contains("only when"), "{view_line}");
+    assert!(section.contains("without a preview"), "{section}");
+    assert!(
+        modeling.chars().count() <= 5045 + 200,
+        "cadai-modeling grew to {} chars",
+        modeling.chars().count()
+    );
+    let drawing =
+        std::fs::read_to_string(skills_dir().join("cadai-from-drawing/SKILL.md")).unwrap();
+    assert!(drawing.contains("--view sheet"), "{drawing}");
+}
