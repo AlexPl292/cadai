@@ -378,6 +378,19 @@ fn spec_topics_match_the_cli() {
     contains(&text, &["no reference topic `nosuch`"]);
 }
 
+/// Review check: a `topic` of a wrong type is a protocol error that names both accepted forms.
+#[test]
+fn review_spec_topic_type_error_names_the_list_form() {
+    let mut s = Server::initialized();
+    let r = s.request(
+        "tools/call",
+        json!({"name": "spec", "arguments": {"topic": 5}}),
+    );
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+    let msg = r["error"]["message"].as_str().unwrap_or("");
+    contains(msg, &["topic", "string", "list"]);
+}
+
 /// Review check: `topic` together with `skill` is not dropped in silence.
 #[test]
 fn review_spec_topic_with_skill_is_not_ignored() {

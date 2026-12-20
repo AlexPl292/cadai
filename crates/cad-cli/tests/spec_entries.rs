@@ -204,7 +204,14 @@ fn shared_entry_lines() {
 fn section_names_print_the_whole_section() {
     let full = grammar();
     assert_eq!(spec(&[]), full, "bare cad spec is the whole reference");
-    for topic in ["profiles", "selectors", "edge-features", "numbers", "sweep"] {
+    for topic in [
+        "profiles",
+        "selectors",
+        "edge-features",
+        "numbers",
+        "sweep",
+        "group",
+    ] {
         let out = spec(&[topic]);
         assert!(!out.contains("more: cad spec"), "cad spec {topic}:\n{out}");
         let body = out.trim_end_matches('\n');
