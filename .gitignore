@@ -6,6 +6,11 @@ __pycache__/
 .DS_Store
 /bench/modelmania/data/
 /third_party/occt/download/
+/third_party/occt/*/src/
+/third_party/occt/*/build/
+/third_party/occt/*/install/
+/third_party/occt/*/configure.log
+# Build dirs of the unversioned layout (before third_party/occt/<version>/): never commit.
 /third_party/occt/src/
 /third_party/occt/build/
 /third_party/occt/install/

@@ -94,7 +94,6 @@
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <BRepTools.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
@@ -121,6 +120,8 @@
 #include <OSD.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
+#include <Standard_ProgramError.hxx>
+#include <Standard_Version.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
 #include <BRepLProp_SLProps.hxx>
@@ -187,8 +188,14 @@ template <typename F> auto guarded(F f) -> decltype(f()) {
   } catch (const UserError &e) {
     throw std::runtime_error(std::string("USER_ERROR: ") + e.what());
   } catch (const Standard_Failure &e) {
+#if OCC_VERSION_HEX >= 0x080000
+    // OCCT 8: exceptions derive from std::exception, not Standard_Transient.
+    std::string text = e.ExceptionType();
+    const char *msg = e.what();
+#else
     std::string text = e.DynamicType()->Name();
     const char *msg = e.GetMessageString();
+#endif
     if (msg != nullptr && msg[0] != '\0') {
       text += ": ";
       text += msg;
@@ -204,11 +211,23 @@ template <typename F> auto guarded(F f) -> decltype(f()) {
 // The build that runs under a deadline on this thread: while `deadline_armed`
 // is set, SIGUSR2 aborts it with `deadline_failure`.
 thread_local volatile sig_atomic_t deadline_armed = 0;
-thread_local Standard_Failure *deadline_failure = nullptr;
+#if OCC_VERSION_HEX >= 0x080000
+// OCCT 8 jumps only with the signal exception types of
+// Standard_ErrorHandler::SignalException; with_deadline tells its own jump
+// by `fired`, not by the type.
+using DeadlineFailure = Standard_ProgramError;
+#else
+using DeadlineFailure = Standard_Failure;
+#endif
+thread_local DeadlineFailure *deadline_failure = nullptr;
 
 void on_deadline(int) {
   if (deadline_armed != 0 && deadline_failure != nullptr) {
+#if OCC_VERSION_HEX >= 0x080000
+    Standard_ErrorHandler::Abort(*deadline_failure);
+#else
     deadline_failure->Jump();
+#endif
   }
 }
 
@@ -231,9 +250,15 @@ template <typename F> void with_deadline(double seconds, F f) {
     return true;
   }();
   (void)installed;
+#if OCC_VERSION_HEX >= 0x080000
+  // The handler copies it (a reference count, no allocation in the handler).
+  DeadlineFailure failure("the build did not finish in time");
+  deadline_failure = &failure;
+#else
   Handle(Standard_Failure) failure =
       new Standard_Failure("the build did not finish in time");
   deadline_failure = failure.get();
+#endif
   const pthread_t worker = pthread_self();
   std::mutex m;
   std::condition_variable cv;
@@ -3756,7 +3781,7 @@ std::vector<TopoDS_Vertex> corners_of(const TopoDS_Face &face) {
   for (int i = 1; i <= map.Extent(); ++i) {
     const TopoDS_Vertex v = TopoDS::Vertex(map.FindKey(i));
     std::vector<TopoDS_Edge> edges;
-    for (TopTools_ListIteratorOfListOfShape it(map(i)); it.More(); it.Next()) {
+    for (TopTools_ListOfShape::Iterator it(map(i)); it.More(); it.Next()) {
       const TopoDS_Edge e = TopoDS::Edge(it.Value());
       if (std::none_of(edges.begin(), edges.end(),
                        [&](const TopoDS_Edge &x) { return x.IsSame(e); })) {

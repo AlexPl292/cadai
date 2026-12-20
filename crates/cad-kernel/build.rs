@@ -2,7 +2,8 @@
 //!
 //! OCCT location, first match:
 //! - `CADAI_OCCT=local`: the patched build of `scripts/build-occt.sh` in
-//!   `third_party/occt/install` (see `third_party/occt/README.md`);
+//!   `third_party/occt/<version>/install`, version `CADAI_OCCT_VERSION` (default 7.9.3; see
+//!   `third_party/occt/README.md`);
 //! - `OCCT_PREFIX` (a directory with `include/opencascade` and `lib`);
 //! - the Homebrew prefixes `/opt/homebrew/opt/opencascade` and `/usr/local/opt/opencascade`.
 //!
@@ -31,6 +32,10 @@ const OCCT_LIBS: &[&str] = &[
     "TKDESTEP",
 ];
 
+/// The local OCCT version when `CADAI_OCCT_VERSION` is unset: the version of Homebrew's
+/// formula, the default of `scripts/build-occt.sh`.
+const DEFAULT_LOCAL_VERSION: &str = "7.9.3";
+
 fn has_occt(prefix: &Path) -> bool {
     prefix.join("include/opencascade/Standard.hxx").exists()
 }
@@ -39,10 +44,17 @@ fn has_occt(prefix: &Path) -> bool {
 fn occt_prefix() -> (PathBuf, &'static str) {
     println!("cargo:rerun-if-env-changed=CADAI_OCCT");
     println!("cargo:rerun-if-env-changed=OCCT_PREFIX");
+    println!("cargo:rerun-if-env-changed=CADAI_OCCT_VERSION");
     match std::env::var("CADAI_OCCT").as_deref() {
         Ok("local") => {
-            let install =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/occt/install");
+            let version = match std::env::var("CADAI_OCCT_VERSION") {
+                Ok(v) if !v.is_empty() => v,
+                _ => DEFAULT_LOCAL_VERSION.to_string(),
+            };
+            let install = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../third_party/occt")
+                .join(&version)
+                .join("install");
             // Relink when the local build is reinstalled.
             println!(
                 "cargo:rerun-if-changed={}",
@@ -50,8 +62,9 @@ fn occt_prefix() -> (PathBuf, &'static str) {
             );
             if !has_occt(&install) {
                 panic!(
-                    "CADAI_OCCT=local, but {} holds no OCCT install. Run scripts/build-occt.sh \
-                     first, or unset CADAI_OCCT to use Homebrew's OCCT.",
+                    "CADAI_OCCT=local with OCCT {version}, but {} holds no OCCT install. Run \
+                     scripts/build-occt.sh {version} first, or unset CADAI_OCCT to use \
+                     Homebrew's OCCT.",
                     install.display()
                 );
             }

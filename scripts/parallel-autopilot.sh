@@ -117,10 +117,12 @@ setup_worktree() { # $1 = worker
   fi
   # APFS clones: a warm build cache and the local OCCT build at no copy cost.
   if [[ ! -d "$wt/target" && -d target ]]; then cp -c -R target "$wt/target" 2>/dev/null || true; fi
-  if [[ ! -d "$wt/third_party/occt/install" && -d third_party/occt/install ]]; then
-    mkdir -p "$wt/third_party/occt"
-    cp -c -R third_party/occt/install "$wt/third_party/occt/install" 2>/dev/null || true
-  fi
+  local inst
+  for inst in third_party/occt/*/install; do
+    [[ -d "$inst" && ! -d "$wt/$inst" ]] || continue
+    mkdir -p "$wt/$(dirname "$inst")"
+    cp -c -R "$inst" "$wt/$inst" 2>/dev/null || true
+  done
 }
 
 # Puts the worktree on a fresh branch at master. Leftovers are stashed, never discarded.

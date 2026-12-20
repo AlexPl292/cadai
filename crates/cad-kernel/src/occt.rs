@@ -6,7 +6,7 @@
 pub struct Info {
     /// Complete version of the linked library, e.g. `7.9.3`.
     pub version: String,
-    /// True when the library has cadai's patch queue (`third_party/occt/patches`).
+    /// True when the library has cadai's patch queue (`third_party/occt/<version>/patches`).
     pub patched: bool,
     /// Path of the loaded `TKernel` library.
     pub library: String,

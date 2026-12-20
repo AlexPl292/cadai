@@ -14,8 +14,10 @@ bug in OCCT itself.
 
 ## Acceptance criteria
 - Reopen T125's checks (they are in T125's test commit; restore if removed) and make them pass
-  with the patched OCCT. The patch lives in `third_party/occt/patches/` with a header that
-  explains the bug and the fix.
+  with the patched OCCT. The patch lives in `third_party/occt/7.9.3/patches/` with a header
+  that explains the bug and the fix. Note (T146): T125 has no test commit (it was blocked in
+  research), so write its checks from its acceptance criteria. OCCT 8.0.2 shows the same
+  fault, so the patch is needed there too if the default ever moves to 8.0.x.
 - Debug path first: build with OCCT debug output for `ChFi3d_Builder::PerformIntersectionAtEnd`
   / `PerformOneCorner` and record where the wrong solution is chosen (Research).
 - No regression: every fillet/chamfer check and all golden evals stay green with the patched
