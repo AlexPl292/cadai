@@ -1650,3 +1650,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor. (1) Stale `serve` doc comment: fixed. (2) `process`/`filaments` without `printer` gave a silent normal export: review check c027a68 (red first), now a tool error that names `printer`. (3) `timeout` also sets the window of a normal export: intended, written in Result.
 - Follow-ups: none.
 - No workflow change: the phases fit. A task criterion that conflicts with an existing check was handled by Research + rule 3.
+
+## 2026-12-20 T171 Hose adapter face-type score accepts any thread start angle — done
+- Selection: named by the parallel autopilot (`T171 base-green`, worktree w2); gate not run first.
+- Research: `oracle.py` → `adapter(start, trim)`; `start_angles.py` sweeps every whole degree. OCCT builds the trimmed screw (coincident d24 cylinders) only at ~345°–180°, so the sweep falls back to an untrimmed screw (~90°–330°). Two maps: CYLINDER 18 at ~337.5°–22.5°, 17 elsewhere. 335° has no right build in either construction (gap recorded in the issue).
+- Decision: the build123d session model (BSPLINE 3, CYLINDER 9) stays false. Its crest geometry is correct, but a Frenet sweep makes it a B-spline surface; the exact face-type score counts surface types by design (bench/README).
+- Checks d2d44c8: `hose_start_angle.rs` (6). Red: `todo!` stub. `bench_run.rs` hose fixture copies `start_angles.json` too.
+- Built 6998264: `score_reference` with the optional `face_types_any` link; single-part bench rows use it.
+- Gate green (31/31 evals); oracle pytest 33/33.
+- Review: 1 major, 2 minor, all confirmed. test-fix 6caca9a, proof: the reviewer measured the build123d crest face (area 113.097 = π·24·12·0.125, radius 12 within 5e-6), so my comment "not the d24 cylinder" was false; only the comment changed, the asserted `false` stays for the reason above. Gap and Research written in the issue.
+- Slips: one `runpy` diagnostic run from `/tmp/t171` imported the fixture `build123d.py` as the `build123d` package; moved the diagnostic to its own dir and ran with `-I`. No repo file edited by a script.
+- No workflow change: the phases fit this task.
