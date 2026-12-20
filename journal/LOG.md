@@ -1400,7 +1400,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Built 68663b1: `reject_self_intersection` in `shim.cpp`, inside each op's deadline window; error "the <op result> intersects itself: <cause>. <hint>".
 - Gate red once: `slow_shell.rs` R5 cover shell flagged (3 pairs, each an edge touching a face only at their shared vertex; OCP agrees) and the full check took ~4.8 s. Fix: skip pairs whose contacts all lie on shared vertices; time budget via `Message_ProgressIndicator::UserBreak` (an unfinished check rejects nothing).
 - Extra time on golden evals: loft +64 ms, sweep +24 ms, shell +10 ms, offset2d +3 ms.
-- Review: 2 minor, both confirmed. A check that runs out of time passes silently (Result + follow-up T156). The loft check depends on the 2 s budget under parallel gates: raised sweep/loft budget to 4 s.
+- Review: 2 minor, both confirmed. A check that runs out of time passes silently (Result + follow-up T157). The loft check depends on the 2 s budget under parallel gates: raised sweep/loft budget to 4 s.
 - Gate green 2 times (before the review and after the fix), 28/28 evals.
 - Slip: one Bash call tried to edit a scratch `/tmp` script with Python; auto mode blocked it and I used the edit tool. No repo file was involved.
 - No workflow change: the gate caught the false positive, as designed.
+## 2026-12-20 T140 Integrate with master
+- Duplicate id T156 after the rebase: master's T156 (tangent-propagated rounds) keeps it; this branch's follow-up is now T157 (file, journal and T140 references).
+- Gate red after the rebase: eval `hose_adapter_m24` (T141 `thread`) hit the 60 s limit. The T140 self-intersection check on the helix sweep ran ~165 s: `BOPAlgo_ArgumentAnalyzer` does not poll the time budget on helical spline faces. Fix: helix sweeps skip the check (eval back to ~2.5 s). T157 now also covers a note for that case.

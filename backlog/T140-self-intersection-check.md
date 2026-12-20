@@ -63,6 +63,6 @@ checks self-intersection only for profile wires. Add a solid-level check where i
 - Checks: kernel 3 (tight bend, loop, loft turned 180°), language 2 (loop, twisted loft).
 - Extra time: loft +64 ms, sweep +24 ms, shell +10 ms, offset2d +3 ms on the golden evals.
 - Known limits: the check has a time budget (sweep/loft 4 s, shell/offset2d 0.5 s); a check
-  that runs out of time passes the result silently (follow-up T156). The vertex filter uses
+  that runs out of time passes the result silently (follow-up T157). The vertex filter uses
   `BRepExtrema_DistShapeShape` minimum points, so a pair that crosses elsewhere and also
   touches at a shared vertex could be skipped if only the vertex point is reported.

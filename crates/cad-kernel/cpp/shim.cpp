@@ -4335,13 +4335,17 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
       }
       result = cut.Shape();
     }
-    reject_self_intersection(
-        result, "swept solid",
-        "the path comes back through space the profile already filled (a "
-        "loop, or legs closer than the profile width), or a bend is tighter "
-        "than the profile. Keep the path legs apart by more than the profile "
-        "width and every bend radius larger than the profile reach.",
-        SWEEP_LOFT_CHECK_S);
+    // A helix sweep is not checked: on its spline faces the analyzer does not
+    // poll the time budget and runs for minutes (an M24 thread: about 3 min).
+    if (!frenet) {
+      reject_self_intersection(
+          result, "swept solid",
+          "the path comes back through space the profile already filled (a "
+          "loop, or legs closer than the profile width), or a bend is tighter "
+          "than the profile. Keep the path legs apart by more than the "
+          "profile width and every bend radius larger than the profile reach.",
+          SWEEP_LOFT_CHECK_S);
+    }
     return std::make_unique<Shape>(Shape{result, TagMap()});
   });
 }
