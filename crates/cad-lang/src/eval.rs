@@ -362,6 +362,7 @@ enum Op {
     Shell,
     Draft,
     FullRound,
+    Rib,
     MaxFillet,
     Printability,
     BestOrientation,
@@ -946,6 +947,26 @@ const BUILTINS: &[Builtin] = &[
         names: &["full_round", "full_round_fillet", "fullround"],
         params: &[SHAPE, p(&["face", "faces", "selection"], Kind::Faces, REQ)],
         op: Op::FullRound,
+    },
+    Builtin {
+        names: &["rib", "web", "gusset"],
+        params: &[
+            SHAPE,
+            p(&["points", "pts", "path", "segments"], Kind::Points, REQ),
+            p(&["thickness", "t", "width", "w"], Kind::Num, REQ),
+            PLANE,
+            p(
+                &["draft", "draft_angle", "angle"],
+                Kind::Num,
+                Default::Num(0.0),
+            ),
+            p(
+                &["direction", "dir", "toward", "grow"],
+                Kind::Vec2,
+                Default::Absent,
+            ),
+        ],
+        op: Op::Rib,
     },
     Builtin {
         names: &["max_fillet", "max_radius", "largest_fillet"],
@@ -4209,6 +4230,7 @@ impl<K: Kernel> Ev<'_, K> {
                 Ok(Value::Shape(Rc::new(drafted)))
             }
             Op::FullRound => self.full_round(a),
+            Op::Rib => self.rib(a),
             Op::MaxFillet => self.max_fillet(a),
             Op::Printability => self.printability(a),
             Op::BestOrientation => self.best_orientation(a),
@@ -5821,6 +5843,11 @@ impl<K: Kernel> Ev<'_, K> {
 
     /// Solid of `face` swept from `span.0` to `span.1` along the plane normal, tagged with
     /// the statement name.
+    /// `rib(part, points, thickness, plane, draft, direction)`.
+    fn rib(&self, _a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        todo!("T176 rib")
+    }
+
     fn prism(
         &self,
         a: &Args<K::Shape>,
