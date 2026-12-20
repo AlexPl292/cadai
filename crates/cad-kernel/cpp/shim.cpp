@@ -18,6 +18,9 @@
 #include <stdexcept>
 #include <string>
 
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <Message_ProgressIndicator.hxx>
+#include <Message_ProgressScope.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -3490,6 +3493,102 @@ std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index) {
   });
 }
 
+namespace {
+
+// Stops a progress-aware OCCT algorithm once `seconds` have passed.
+class TimeBudget : public Message_ProgressIndicator {
+public:
+  explicit TimeBudget(double seconds)
+      : end_(Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                std::chrono::duration<double>(seconds))) {}
+  Standard_Boolean UserBreak() override {
+    if (Clock::now() > end_) {
+      spent_ = true;
+    }
+    return spent_;
+  }
+  void Show(const Message_ProgressScope &, const Standard_Boolean) override {}
+  bool spent() const { return spent_; }
+
+private:
+  Clock::time_point end_;
+  bool spent_ = false;
+};
+
+// True when `a` and `b` share a vertex and touch only at shared vertices: a
+// blend edge that ends tangent to a face at their common corner. The
+// self-interference check reports such pairs, but the solid is sound there.
+bool touch_only_at_shared_vertices(const TopoDS_Shape &a,
+                                   const TopoDS_Shape &b) {
+  TopTools_IndexedMapOfShape va;
+  TopTools_IndexedMapOfShape vb;
+  TopExp::MapShapes(a, TopAbs_VERTEX, va);
+  TopExp::MapShapes(b, TopAbs_VERTEX, vb);
+  std::vector<std::pair<gp_Pnt, double>> shared;
+  for (int i = 1; i <= va.Extent(); ++i) {
+    if (vb.Contains(va(i))) {
+      const TopoDS_Vertex &v = TopoDS::Vertex(va(i));
+      shared.emplace_back(BRep_Tool::Pnt(v),
+                          BRep_Tool::Tolerance(v) + Precision::Confusion());
+    }
+  }
+  if (shared.empty()) {
+    return false;
+  }
+  BRepExtrema_DistShapeShape dist(a, b);
+  if (!dist.IsDone()) {
+    return false;
+  }
+  for (int k = 1; k <= dist.NbSolution(); ++k) {
+    const gp_Pnt p = dist.PointOnShape1(k);
+    const bool at_shared =
+        std::any_of(shared.begin(), shared.end(),
+                    [&](const auto &v) { return p.Distance(v.first) <= v.second; });
+    if (!at_shared) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+// Throws a UserError "the <what> intersects itself: <cause>" when faces or
+// edges of `s` cross or touch each other away from their shared boundaries.
+// BRepCheck_Analyzer does not see this on solids; BOPAlgo_ArgumentAnalyzer
+// does. The check stops after `seconds`; an unfinished check rejects nothing.
+static void reject_self_intersection(const TopoDS_Shape &s,
+                                     const std::string &what,
+                                     const std::string &cause,
+                                     double seconds) {
+  BOPAlgo_ArgumentAnalyzer check;
+  check.SetShape1(s);
+  check.SelfInterMode() = Standard_True;
+  check.SetRunParallel(Standard_False);
+  Handle(TimeBudget) budget = new TimeBudget(seconds);
+  check.Perform(budget->Start());
+  if (budget->spent()) {
+    return;
+  }
+  for (const BOPAlgo_CheckResult &r : check.GetCheckResult()) {
+    if (r.GetCheckStatus() != BOPAlgo_SelfIntersect) {
+      continue;
+    }
+    const TopTools_ListOfShape &pair = r.GetFaultyShapes1();
+    if (pair.Extent() == 2 &&
+        touch_only_at_shared_vertices(pair.First(), pair.Last())) {
+      continue;
+    }
+    throw UserError("the " + what + " intersects itself: " + cause);
+  }
+}
+
+// Time budgets of the self-intersection check. Sweep and loft results are
+// where it finds faults; shell and offset results are checked more briefly,
+// since a large shell takes seconds to check.
+constexpr double SWEEP_LOFT_CHECK_S = 4.0;
+constexpr double SHELL_OFFSET_CHECK_S = 0.5;
+
 std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
                                       bool round) {
   return guarded_op("offset2d", [&]() -> std::unique_ptr<Shape> {
@@ -3610,6 +3709,11 @@ std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
     if (face.Orientation() == TopAbs_REVERSED) {
       out.Reverse();
     }
+    reject_self_intersection(
+        out, "offset profile",
+        "its boundary crosses itself. Use a smaller distance, or the other "
+        "corner join.",
+        SHELL_OFFSET_CHECK_S);
     return std::make_unique<Shape>(Shape{out, TagMap()});
   });
 }
@@ -4231,6 +4335,13 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
       }
       result = cut.Shape();
     }
+    reject_self_intersection(
+        result, "swept solid",
+        "the path comes back through space the profile already filled (a "
+        "loop, or legs closer than the profile width), or a bend is tighter "
+        "than the profile. Keep the path legs apart by more than the profile "
+        "width and every bend radius larger than the profile reach.",
+        SWEEP_LOFT_CHECK_S);
     return std::make_unique<Shape>(Shape{result, TagMap()});
   });
 }
@@ -4306,6 +4417,14 @@ std::unique_ptr<Shape> loft_build(const LoftSections &l) {
       throw UserError("BRepOffsetAPI_ThruSections could not build a solid "
                       "through the sections.");
     }
+    reject_self_intersection(
+        mk.Shape(), "lofted solid",
+        "its side surfaces cross each other, usually because a section is "
+        "turned against its neighbours (e.g. by about 180°) or a smooth loft "
+        "overshoots between sections. Turn the sections so their corners line "
+        "up (less than 90° between neighbours), add sections in between, or "
+        "use `ruled=true`.",
+        SWEEP_LOFT_CHECK_S);
     return std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
   });
 }
@@ -4800,6 +4919,15 @@ std::unique_ptr<Shape> shell(const Shape &s,
       }
       open.Append(all(static_cast<int>(index) + 1));
     }
+    auto checked = [](std::unique_ptr<Shape> hollow) {
+      reject_self_intersection(
+          hollow->shape, "shelled solid",
+          "inner walls of the offset cross each other. The thickness is "
+          "likely larger than a local radius or the gap between two faces; "
+          "use a smaller thickness.",
+          SHELL_OFFSET_CHECK_S);
+      return hollow;
+    };
     std::unique_ptr<Shape> first;
     std::exception_ptr failure;
     try {
@@ -4808,7 +4936,7 @@ std::unique_ptr<Shape> shell(const Shape &s,
       failure = std::current_exception();
     }
     if (first && is_hollow_of(first->shape, s.shape)) {
-      return first;
+      return checked(std::move(first));
     }
     // A looser offset tolerance joins faces that meet at a drafted corner (a drafted
     // plane and a drafted cone) where 1e-6 gives invalid walls.
@@ -4818,7 +4946,7 @@ std::unique_ptr<Shape> shell(const Shape &s,
     } catch (...) {
     }
     if (loose && is_hollow_of(loose->shape, s.shape)) {
-      return loose;
+      return checked(std::move(loose));
     }
     // A failure of the fallback keeps the shell's own result or error.
     std::unique_ptr<Shape> other;
@@ -4827,7 +4955,7 @@ std::unique_ptr<Shape> shell(const Shape &s,
     } catch (...) {
     }
     if (other && is_hollow_of(other->shape, s.shape)) {
-      return other;
+      return checked(std::move(other));
     }
     if (has_smooth_open_edge(s, open)) {
       std::unique_ptr<Shape> cavity;
@@ -4836,7 +4964,7 @@ std::unique_ptr<Shape> shell(const Shape &s,
       } catch (...) {
       }
       if (cavity && is_hollow_of(cavity->shape, s.shape)) {
-        return cavity;
+        return checked(std::move(cavity));
       }
     }
     if (failure) {

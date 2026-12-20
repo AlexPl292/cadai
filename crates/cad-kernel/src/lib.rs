@@ -1999,7 +1999,7 @@ impl Kernel for OcctKernel {
         };
         let built = match ffi::bridge::shell(shape.inner(), &picked, thickness, tag) {
             Ok(ptr) => self.checked(op.clone(), ptr),
-            Err(e) => return Err(occt_err(op.clone(), e, &hint()?)),
+            Err(e) => return Err(user_or_occt_err(op.clone(), e, &hint()?)),
         };
         let built = match built {
             Ok(b) => b,
