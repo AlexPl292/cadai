@@ -9,7 +9,8 @@ cd "$(dirname "$0")/.."
 
 table() { # id status priority touches depends...; status done|dropped|blocked|ready
   local rows
-  rows="$(gh issue list --state all --limit 2000 --json number,state,stateReason,labels,body \
+  # Only issues of the gh account: the repo is public, and anyone may open an issue.
+  rows="$(gh issue list --author @me --state all --limit 2000 --json number,state,stateReason,labels,body \
     --jq '.[] | [.number,
         (if .state == "CLOSED" then (if .stateReason == "COMPLETED" then "done" else "dropped" end)
          elif any(.labels[]; .name == "blocked") then "blocked" else "ready" end),
