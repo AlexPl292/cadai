@@ -361,6 +361,19 @@ fn incomplete_slice_arguments_are_tool_errors() {
     assert!(text.contains("printer"), "{text}");
     let text = s.fails("export", json!({"printer": PRINTER}));
     assert!(text.contains("path"), "{text}");
+    // Review check: slice presets without `printer` are not silently dropped by a normal
+    // export.
+    let three = d.join("cube.3mf");
+    for extra in [
+        json!({"process": PROCESS}),
+        json!({"filaments": [FILAMENT]}),
+    ] {
+        let mut args = extra.clone();
+        args["path"] = json!(three.to_str().unwrap());
+        let text = s.fails("export", args);
+        assert!(text.contains("printer"), "{extra}: {text}");
+        assert!(!three.exists(), "{extra}: wrote {}", three.display());
+    }
     for bad in [json!("x"), json!([1]), json!({"a": "b"})] {
         let r = s.request(
             "tools/call",
