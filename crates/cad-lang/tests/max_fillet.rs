@@ -164,6 +164,25 @@ fn a_failed_fillet_of_edges_that_overlap_names_the_shared_limit() {
 }
 
 #[test]
+fn a_tolerance_coarser_than_the_part_still_finds_a_radius() {
+    // Review: the halving stopped at `tol`, so tol = 40 tried no radius below 30 and said
+    // that none works, though R9.99 does. The limit is 10 (formula above).
+    let m = value_of_m(&format!("{BOX_EDGE}m = max_fillet(e, tol=40)\n"));
+    assert!(m > 0.0 && m < 10.0, "{m} must be a radius that works");
+}
+
+#[test]
+fn a_tiny_largest_radius_is_not_written_as_zero() {
+    // Review: a step 0.00003 high under the edge; the largest radius is below 0.00005, which
+    // 4 decimals print as "R≈0".
+    let e = err("b = box(10, 10, 10) + box(5, 10, 0.00003).move(0, 0, 10)\n\
+         result = b.fillet(b.edges(\"|Y\", min_z=10.00001, min_x=4.9, max_x=5.1), 0.01)\n");
+    if let Some(r) = named_radius(&e.message) {
+        assert!(r > 0.0, "a named radius must not be 0: {e}");
+    }
+}
+
+#[test]
 fn a_fillet_that_no_radius_rounds_says_none_was_found() {
     let e = err(&format!("{CONTACT}r = joined.fillet(e, 3)\n"));
     assert!(named_radius(&e.message).is_none(), "names no radius: {e}");
