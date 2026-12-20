@@ -2,6 +2,7 @@
 
 pub mod mcp;
 pub mod skills;
+pub mod slice;
 
 use std::path::Path;
 use std::time::Duration;

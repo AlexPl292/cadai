@@ -1,0 +1,5 @@
+cli mode, Current OrcaSlicer Version 2.5.4
+got warnings: The acceleration setting exceeds the printer's maximum acceleration (machine_max_acceleration_extruding).
+Orca will automatically cap the acceleration speed to ensure it doesn't surpass the printer's capabilities.
+You can adjust the machine_max_acceleration_extruding value in your printer's configuration to get higher speeds.
+plate 1: found NON_CRITICAL slicing warnings: It seems object Object_1 has a floating cantilever. Please re-orient the object or enable support generation.
