@@ -13,6 +13,7 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <type_traits>
@@ -2587,6 +2588,144 @@ double max_tolerance(const TopoDS_Shape &s) {
   return worst;
 }
 
+// Largest distance by which the faces of `s` may fail to close up: the largest
+// edge or vertex tolerance, except at the vertex of a cross edge. A fillet can
+// split its round with short cross edges whose two ends lie apart but are one
+// vertex (often marked degenerated): that vertex joins both rails of the
+// round, and its tolerance is as large as the round is wide. Such a vertex
+// counts with the largest distance from an edge end there to the nearer end of
+// a cross edge, and, on each wire of each face, from an edge end (its pcurve)
+// to the nearest other edge end of the wire at that vertex: zero when every
+// rail and cross edge meets the next one.
+double face_gap(const TopoDS_Shape &s) {
+  double worst = 0.0;
+  TopTools_IndexedDataMapOfShapeListOfShape edge_faces;
+  TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, edge_faces);
+  // Per vertex: the 3D ends of its edges, and the ends of its cross edges.
+  struct Ends {
+    std::vector<gp_Pnt> ends;
+    std::vector<gp_Pnt> cross;
+  };
+  std::map<const TopoDS_TShape *, Ends> at;
+  for (int i = 1; i <= edge_faces.Extent(); ++i) {
+    const TopoDS_Edge edge = TopoDS::Edge(edge_faces.FindKey(i));
+    worst = std::max(worst, BRep_Tool::Tolerance(edge));
+    TopoDS_Vertex v_first, v_last;
+    TopExp::Vertices(edge, v_first, v_last);
+    if (v_first.IsNull() || v_last.IsNull()) {
+      continue;
+    }
+    // The 3D curve; for an edge without one, its curve on a face. An edge that
+    // has neither adds no ends; one that OCCT cannot evaluate counts with the
+    // tolerances of its vertices.
+    const TopoDS_Edge forward = TopoDS::Edge(edge.Oriented(TopAbs_FORWARD));
+    const bool has_curve = !BRep_Tool::Degenerated(edge) && BRep_Tool::IsGeometric(edge);
+    if (!has_curve && edge_faces.FindFromIndex(i).IsEmpty()) {
+      continue;
+    }
+    gp_Pnt p_first;
+    gp_Pnt p_last;
+    try {
+      const BRepAdaptor_Curve curve =
+          has_curve
+              ? BRepAdaptor_Curve(forward)
+              : BRepAdaptor_Curve(forward, TopoDS::Face(edge_faces.FindFromIndex(i).First()));
+      p_first = curve.Value(curve.FirstParameter());
+      p_last = curve.Value(curve.LastParameter());
+    } catch (const Standard_Failure &) {
+      worst = std::max({worst, BRep_Tool::Tolerance(v_first), BRep_Tool::Tolerance(v_last)});
+      continue;
+    }
+    at[v_first.TShape().get()].ends.push_back(p_first);
+    at[v_last.TShape().get()].ends.push_back(p_last);
+    if (v_first.IsSame(v_last) &&
+        p_first.Distance(p_last) > BRep_Tool::Tolerance(edge)) {
+      Ends &both = at[v_first.TShape().get()];
+      both.cross.push_back(p_first);
+      both.cross.push_back(p_last);
+    }
+  }
+  TopTools_IndexedMapOfShape vertices;
+  TopExp::MapShapes(s, TopAbs_VERTEX, vertices);
+  std::set<const TopoDS_TShape *> split;
+  for (int i = 1; i <= vertices.Extent(); ++i) {
+    const TopoDS_Vertex vertex = TopoDS::Vertex(vertices(i));
+    const auto found = at.find(vertex.TShape().get());
+    if (found == at.end() || found->second.cross.empty()) {
+      worst = std::max(worst, BRep_Tool::Tolerance(vertex));
+      continue;
+    }
+    split.insert(found->first);
+    for (const gp_Pnt &p : found->second.ends) {
+      double nearest = std::numeric_limits<double>::infinity();
+      for (const gp_Pnt &q : found->second.cross) {
+        nearest = std::min(nearest, p.Distance(q));
+      }
+      worst = std::max(worst, nearest);
+    }
+  }
+  if (split.empty()) {
+    return worst;
+  }
+  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face face = TopoDS::Face(f.Current());
+    const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+    if (surface.IsNull()) {
+      continue;
+    }
+    for (TopoDS_Iterator w(face); w.More(); w.Next()) {
+      if (w.Value().ShapeType() != TopAbs_WIRE) {
+        continue;
+      }
+      std::map<const TopoDS_TShape *, std::vector<gp_Pnt>> ends;
+      for (TopoDS_Iterator e(w.Value()); e.More(); e.Next()) {
+        if (e.Value().ShapeType() != TopAbs_EDGE) {
+          continue;
+        }
+        const TopoDS_Edge edge = TopoDS::Edge(e.Value());
+        double first = 0.0;
+        double last = 0.0;
+        const Handle(Geom2d_Curve) pcurve =
+            BRep_Tool::CurveOnSurface(edge, face, first, last);
+        if (pcurve.IsNull()) {
+          continue;
+        }
+        for (TopoDS_Iterator v(edge, false, false); v.More(); v.Next()) {
+          const TopoDS_Vertex vertex = TopoDS::Vertex(v.Value());
+          if ((vertex.Orientation() != TopAbs_FORWARD &&
+               vertex.Orientation() != TopAbs_REVERSED) ||
+              split.count(vertex.TShape().get()) == 0) {
+            continue;
+          }
+          // An end that OCCT cannot place counts with the vertex's tolerance.
+          try {
+            const gp_Pnt2d uv =
+                pcurve->Value(BRep_Tool::Parameter(vertex, edge, face));
+            ends[vertex.TShape().get()].push_back(surface->Value(uv.X(), uv.Y()));
+          } catch (const Standard_Failure &) {
+            worst = std::max(worst, BRep_Tool::Tolerance(vertex));
+          }
+        }
+      }
+      for (const auto &[vertex, points] : ends) {
+        if (points.size() < 2) {
+          continue;
+        }
+        for (std::size_t a = 0; a < points.size(); ++a) {
+          double nearest = std::numeric_limits<double>::infinity();
+          for (std::size_t b = 0; b < points.size(); ++b) {
+            if (a != b) {
+              nearest = std::min(nearest, points[a].Distance(points[b]));
+            }
+          }
+          worst = std::max(worst, nearest);
+        }
+      }
+    }
+  }
+  return worst;
+}
+
 double shape_volume(const TopoDS_Shape &s) {
   GProp_GProps props;
   BRepGProp::VolumeProperties(s, props);
@@ -3426,12 +3565,12 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     // it, but its faces do not close up (wrong volume, broken booleans later).
     // Good fillets stay below 5% of the radius. A loose edge whose only fault
     // is a wrong pcurve is repaired first.
-    double out_tolerance = out ? max_tolerance(out->shape) : 0.0;
+    double out_tolerance = out ? face_gap(out->shape) : 0.0;
     // A repair that throws keeps the result loose, so the fallbacks below run.
     try {
       if (out_tolerance > size / 4.0 &&
           repair_loose_pcurves(out->shape, s.shape, size / 4.0)) {
-        out_tolerance = max_tolerance(out->shape);
+        out_tolerance = face_gap(out->shape);
       }
     } catch (...) {
     }
@@ -3465,10 +3604,10 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     }
     if (loose) {
       std::ostringstream message;
-      message << "BRepFilletAPI_MakeFillet returned a broken solid: an edge of the "
-                 "result is off its faces by up to "
-              << out_tolerance << ", more than a quarter of the radius " << size
-              << ", so its faces do not close up";
+      message << "BRepFilletAPI_MakeFillet returned a broken solid: the faces of the "
+                 "result fail to close up by up to "
+              << out_tolerance << " (an edge off its faces, or edge ends apart at a "
+                 "vertex), more than a quarter of the radius " << size;
       throw std::runtime_error(message.str());
     }
     return out;
