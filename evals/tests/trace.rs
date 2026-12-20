@@ -695,6 +695,17 @@ fn cad_messages_give_level_and_operation() {
 }
 
 #[test]
+fn aliases_on_the_line_after_a_signature_are_built_ins() {
+    // Review: `grammar/cad.ebnf` puts `[circular_pattern, polar_pattern]` on the line after
+    // the `pattern_circular(...)` signature. The message is the real one of
+    // `box(1,1,1).polar_pattern(0)` with the alias in place of the canonical name.
+    let out = "cad: p.cad: line 1, col 35: `polar_pattern` count = 0 is not valid; it must be a whole number from 1 to 1000.";
+    assert_eq!(cad_diagnostics(out), diag(&[("error", "polar_pattern")]));
+    let out = "cad: p.cad: line 1, col 35: `circular_pattern` count = 0 is not valid.";
+    assert_eq!(cad_diagnostics(out), diag(&[("error", "circular_pattern")]));
+}
+
+#[test]
 fn python_failure_gives_the_exception_class() {
     assert_eq!(
         python_diagnostic(NOT_DONE),
