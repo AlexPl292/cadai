@@ -32,6 +32,10 @@ BENCH_AGENT="${BENCH_AGENT:-codex}"
 BENCH_LIMIT="${BENCH_LIMIT:-24}"
 MODEL="${MODEL:-opus}"
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
+# Workers share the CPU: each cargo build and test run gets an equal share.
+NCPU="$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$((NCPU / WORKERS + 1))}"
+export RUST_TEST_THREADS="${RUST_TEST_THREADS:-$((NCPU / WORKERS + 1))}"
 WT_ROOT="${WT_ROOT:-$(dirname "$MAIN")/cadai-worktrees}"
 STATE=".autopilot/par"
 LOG_DIR=".autopilot/logs"
@@ -50,7 +54,8 @@ unlock() { rmdir "$1" 2>/dev/null; }
 
 stopped() { [[ -f .autopilot/STOP ]]; }
 
-# Prints "id status priority depends..." for each backlog task on master.
+# Prints "id status priority touches depends..." for each backlog task on master.
+# touches is a comma list of code areas (backlog/README.md), or "-" when not given.
 backlog_table() {
   local f
   for f in backlog/T*.md; do
@@ -61,22 +66,35 @@ backlog_table() {
       $1 == "status" { split($2, s, " "); st = s[1] }
       $1 == "priority" { split($2, p, " "); pr = p[1] }
       $1 == "depends" { d = $2; gsub(/[][,]/, " ", d) }
-      END { if (id != "") print id, st, (pr == "" ? 99 : pr), d }
+      $1 == "touches" { t = $2; gsub(/[][ ]/, "", t) }
+      END { if (id != "") print id, st, (pr == "" ? 99 : pr), (t == "" ? "-" : t), d }
     ' "$f"
   done
 }
 
-# Prints the task to take next, or nothing.
+# Prints the task to take next; WAIT when every startable task touches an area that a
+# running task holds; nothing when no task is startable.
 pick_task() {
-  local table done_ids
+  local table done_ids busy
   table="$(backlog_table)" # the main worktree holds master
   done_ids=" $(awk '$2 == "done" { printf "%s ", $1 }' <<<"$table")"
-  awk -v done_ids="$done_ids" -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
+  busy=",$(cat "$STATE/claims"/* 2>/dev/null | tr '\n' ',' | tr -d ' '),"
+  awk -v done_ids="$done_ids" -v busy="$busy" -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
     ($2 == "ready" || $2 == "in-progress") && index(claims, " " $1 " ") == 0 {
       ok = 1
-      for (i = 4; i <= NF; i++) if (index(done_ids, " " $i " ") == 0) ok = 0
-      if (ok) print ($2 == "in-progress" ? 0 : $3), $1
-    }' <<<"$table" | sort -n -k1,1 -k2,2 | awk 'NR == 1 { print $2 }'
+      for (i = 5; i <= NF; i++) if (index(done_ids, " " $i " ") == 0) ok = 0
+      if (!ok) next
+      free = 1
+      n = split($4, a, ",")
+      for (i = 1; i <= n; i++) if (a[i] != "-" && index(busy, "," a[i] ",")) free = 0
+      print (free ? 0 : 1), ($2 == "in-progress" ? 0 : $3), $1
+    }' <<<"$table" | sort -n -k1,1 -k2,2 -k3,3 |
+    awk 'NR == 1 { print ($1 == 0 ? $3 : "WAIT") }'
+}
+
+# Prints the touches of one task for its claim file.
+task_touches() { # $1 = task id
+  backlog_table | awk -v id="$1" '$1 == id && $4 != "-" { print $4 }'
 }
 
 run_agent() { # $1 = agent, $2 = log, $3 = prompt for claude, $4 = prompt for codex
@@ -153,37 +171,55 @@ fix_prompt() { # $1 = worker, $2 = task, $3 = problem
     "Never push, never reset --hard. End with a clean tree, the branch rebased onto master, and scripts/gate.sh green; commit fixes as 'fix($2): integrate with master'."
 }
 
-# Rebases, checks, gates and fast-forwards one worker branch. Returns 0 when on master.
+# Rebases the branch onto master, checks task ids, gates when the base moved.
+# Prints the problem, or nothing when the branch is ready to fast-forward.
+prepare() { # $1 = worker, $2 = log prefix
+  local wt="$WT_ROOT/w$1"
+  if [[ "$(git -C "$wt" merge-base master "auto/w$1")" == "$(git rev-parse master)" ]]; then
+    return 0 # the session gated this exact base
+  fi
+  if ! git -C "$wt" rebase -q master >>"$2.integrate.log" 2>&1; then
+    git -C "$wt" rebase --abort >/dev/null 2>&1
+    echo "git rebase onto master has conflicts. Run 'git rebase master' and resolve them."
+    return 0
+  fi
+  if [[ -n "$(dup_ids "$wt")" ]]; then
+    echo "duplicate task ids after the rebase: $(dup_ids "$wt" | tr '\n' ' ')"
+    return 0
+  fi
+  if ! (cd "$wt" && scripts/gate.sh) >"$2.gate.log" 2>&1; then
+    echo "scripts/gate.sh is red after the rebase onto master; see $2.gate.log"
+  fi
+}
+
+# Brings one worker branch onto master. Rebase and gate run outside the lock, so
+# workers gate in parallel; under the lock the branch only fast-forwards, or, if master
+# moved meanwhile, is rebased and gated once more. Fixer sessions run outside the lock.
 integrate() { # $1 = worker, $2 = task, $3 = log prefix
-  local wt="$WT_ROOT/w$1" attempt problem moved
-  for attempt in 1 2; do
-    problem=""
-    moved=0
-    if [[ "$(git -C "$wt" merge-base master "auto/w$1")" != "$(git rev-parse master)" ]]; then
-      moved=1
-      if ! git -C "$wt" rebase -q master >>"$3.integrate.log" 2>&1; then
-        git -C "$wt" rebase --abort >/dev/null 2>&1
-        problem="git rebase onto master has conflicts. Run 'git rebase master' and resolve them."
-      fi
-    fi
-    if [[ -z "$problem" && -n "$(dup_ids "$wt")" ]]; then
-      problem="duplicate task ids after the rebase: $(dup_ids "$wt" | tr '\n' ' ')"
-    fi
-    if [[ -z "$problem" && $moved -eq 1 ]]; then
-      if ! (cd "$wt" && scripts/gate.sh) >"$3.gate.log" 2>&1; then
-        problem="scripts/gate.sh is red after the rebase onto master; see $3.gate.log"
-      fi
-    fi
+  local wt="$WT_ROOT/w$1" attempt problem
+  for attempt in 1 2 3; do
+    problem="$(prepare "$1" "$3")"
     if [[ -z "$problem" ]]; then
-      if git merge -q --ff-only "auto/w$1" >>"$3.integrate.log" 2>&1; then
-        return 0
+      lock "$STATE/integrate.lock"
+      problem="$(prepare "$1" "$3")"
+      if [[ -z "$problem" ]]; then
+        if git merge -q --ff-only "auto/w$1" >>"$3.integrate.log" 2>&1; then
+          echo $(($(cat "$STATE/integrated") + 1)) >"$STATE/integrated"
+          say "w$1: $2 on master: $(git log -1 --format='%h %s')"
+          push_master
+          maybe_bench
+          unlock "$STATE/integrate.lock"
+          return 0
+        fi
+        problem="master fast-forward failed (see $3.integrate.log)"
       fi
-      problem="master fast-forward failed (see $3.integrate.log)"
-      [[ $attempt -eq 2 ]] && break
+      unlock "$STATE/integrate.lock"
+    fi
+    [[ $attempt -eq 3 ]] && break
+    if [[ "$problem" == "master fast-forward failed"* ]]; then
       sleep 60
       continue
     fi
-    [[ $attempt -eq 2 ]] && break
     say "w$1: $2 integration: $problem -> fixer"
     (cd "$wt" && session "$MAIN/$3.fix" "$(fix_prompt "$1" "$2" "$problem")" \
       "$(fix_prompt "$1" "$2" "$problem")")
@@ -221,13 +257,16 @@ worker() { # $1 = worker number
     n=$(cat "$STATE/started")
     if ((n >= MAX_TASKS)) || stopped; then unlock "$STATE/claim.lock"; break; fi
     task="$(pick_task)"
+    if [[ "$task" == WAIT ]]; then
+      unlock "$STATE/claim.lock"; sleep 120; continue
+    fi
     if [[ -z "$task" ]]; then
       if [[ -e "$STATE/claims/PLAN" ]]; then
         unlock "$STATE/claim.lock"; sleep 300; continue
       fi
       task=PLAN
     fi
-    : >"$STATE/claims/$task"
+    task_touches "$task" >"$STATE/claims/$task"
     echo $((n + 1)) >"$STATE/started"
     unlock "$STATE/claim.lock"
 
@@ -250,18 +289,12 @@ worker() { # $1 = worker number
     if [[ -z "$(git -C "$wt" rev-list "master..auto/w$k")" ]]; then
       stall=$((stall + 1))
     else
-      lock "$STATE/integrate.lock"
       if integrate "$k" "$task" "$log"; then
         stall=0
-        echo $(($(cat "$STATE/integrated") + 1)) >"$STATE/integrated"
-        say "w$k: $task on master: $(git log -1 --format='%h %s')"
-        push_master
-        maybe_bench
       else
         keep_failed "$k" "$task"
         stall=$((stall + 1))
       fi
-      unlock "$STATE/integrate.lock"
     fi
     rm -f "$STATE/claims/$task"
     if ((stall >= MAX_STALL)); then

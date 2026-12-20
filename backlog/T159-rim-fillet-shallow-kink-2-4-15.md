@@ -4,6 +4,7 @@ title: Rim fillet across a 2°, 4° or 15° kink (loose edge, no result)
 status: ready
 priority: 4
 depends: [T134]
+touches: [occt]
 ---
 
 ## Goal

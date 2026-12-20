@@ -86,7 +86,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 
 1. Task: status `done`, fill `## Result` (what was built, numbers, known limits).
 2. Journal: append an entry (format in `journal/LOG.md`).
-3. Follow-ups you found: add as new backlog tasks.
+3. Follow-ups you found: add as new backlog tasks, each with `depends` and `touches` (`backlog/README.md`). If the work showed that this task's `touches` was wrong, fix it in the task file.
 4. Before this commit, run `ls backlog/` and check that no two files share a task id. Other sessions add tasks in parallel: a new task takes the next id after the highest one in `backlog/` at commit time. If ids collide, renumber your own task, not the other one.
 5. Commit: `docs(TXXX): close task`.
 
@@ -126,7 +126,8 @@ unresolved cadai defects the same first priority as ModelMania failures.
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
    No fresh benchmark results: model one scorable ModelMania year yourself with `cad eval` in a scratch dir outside the repo (never commit the model: it is a solution). Every point where cadai blocks or misleads you is a candidate task.
-3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Commit `docs: plan tasks TXXX-TYYY`.
+3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Give each `depends` and `touches` (`backlog/README.md`); split a goal so independent parts touch different areas when that is natural. Commit `docs: plan tasks TXXX-TYYY`.
+4. Run `scripts/backlog-graph.sh`. Add a missing `touches` to open tasks you can judge from their text.
 
 # Task finish checklist
 
