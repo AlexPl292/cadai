@@ -387,3 +387,41 @@ fn rollout_is_found_by_thread_under_codex_home() {
         assert!(!error.contains(home.to_str().unwrap()), "{error}");
     }
 }
+
+#[test]
+fn rollout_tokens_go_to_the_traced_calls_despite_other_item_events() {
+    // Review: an `item.updated` event of `pwd` comes before `ls` starts. The trace lists
+    // `ls` first (it counts only started/completed events), and the tokens must follow it.
+    let events = [
+        r#"{"type":"thread.started","thread_id":"t5"}"#,
+        r#"{"type":"turn.started"}"#,
+        r#"{"type":"item.updated","item":{"id":"item_1","type":"command_execution","command":"pwd","aggregated_output":"","status":"in_progress"}}"#,
+        r#"{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"ls","aggregated_output":"","status":"in_progress"}}"#,
+        r#"{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"ls","aggregated_output":"a","status":"completed"}}"#,
+        r#"{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"pwd","aggregated_output":"","status":"in_progress"}}"#,
+        r#"{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"pwd","aggregated_output":"/w","status":"completed"}}"#,
+        r#"{"type":"turn.completed","usage":{"input_tokens":30,"output_tokens":5}}"#,
+    ]
+    .join("\n");
+    let item = r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}"#;
+    let total = |t: u64| {
+        format!(
+            r#"{{"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{t}}}}}}}}}"#
+        )
+    };
+    // Totals 10, 20, 30: `ls` (before 10) → 20, `pwd` (before 20) → 30.
+    let rollout = [
+        item.to_owned(),
+        total(10),
+        item.to_owned(),
+        total(20),
+        total(30),
+    ]
+    .join("\n");
+    let mut calls = codex_trace(&events).unwrap();
+    join_rollout(&events, &rollout, &mut calls).unwrap();
+    assert_eq!(
+        calls,
+        [call("ls", 2, 1, Some(20)), call("pwd", 3, 2, Some(30))]
+    );
+}
