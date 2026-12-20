@@ -332,6 +332,7 @@ enum Op {
     Circle,
     Slot,
     SlotCenter,
+    Ellipse,
     RegularPolygon,
     Polygon,
     Polyline,
@@ -700,6 +701,17 @@ const BUILTINS: &[Builtin] = &[
             PLANE,
         ],
         op: Op::SlotCenter,
+    },
+    Builtin {
+        names: &["ellipse", "ellipse_profile"],
+        params: &[
+            p(&["rx", "x_radius", "a"], Kind::Num, REQ),
+            p(&["ry", "y_radius", "b"], Kind::Num, REQ),
+            AT,
+            ANGLE,
+            PLANE,
+        ],
+        op: Op::Ellipse,
     },
     Builtin {
         names: &["regular_polygon", "regular_poly", "ngon"],
@@ -3547,6 +3559,7 @@ impl<K: Kernel> Ev<'_, K> {
                 let (r, at, pl) = (a.num(0)?, a.vec2(1)?, a.plane(2)?);
                 self.profile(a, pl, k.make_circle_profile(&pl, at, r))
             }
+            Op::Ellipse => todo!("T179 ellipse profile"),
             Op::Slot | Op::SlotCenter => {
                 let (size, w) = (a.num(0)?, a.num(1)?);
                 let (at, angle, pl) = (a.vec2(2)?, a.num(3)?, a.plane(4)?);
