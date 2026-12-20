@@ -204,6 +204,17 @@ fn arc_cutting_into_a_third_item_is_an_error() {
     assert_mentions(&e, &["hull", "item 3", "radius"]);
 }
 
+/// Review check: a large radius still detects a shallow cut. R 1e6: the arc centre is at
+/// height h = √(1000010² − 30²), the arc comes down to h − 1e6 = 10 − 30²/(2·1000010) + …
+/// ≈ 10 − 4.5e-4 and cuts the circle r 10 at (30, 0) by about 4.5e-4.
+#[test]
+fn shallow_cut_at_a_large_radius_is_an_error() {
+    let e = err(
+        "result = hull([circle(10), circle(10, at=[60, 0]), circle(10, at=[30, 0])], radius=1e6)\n",
+    );
+    assert_mentions(&e, &["hull", "item 3", "radius"]);
+}
+
 #[test]
 fn arcs_that_cross_are_an_error() {
     // R 30: the arcs about (30, ±√700 ≈ ±26.5) reach 3.5 past the centre line y = 0, so the
