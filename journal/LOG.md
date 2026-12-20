@@ -1393,3 +1393,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review (reviewer's gate too) and after the fixes; 31/31 evals.
 - Slip: the review checks were appended with a `cat >>` heredoc instead of the edit tool; content is the intended check.
 - Workflow change: skill phase 3 notes that golden face counts follow build123d's full face merge, which cadai skips next to shared curved faces; the bolt mismatch cost a construction experiment.
+## 2026-12-20 T140 Self-intersection check after sweep, loft, shell and offset2d — done
+- Selection: named by the parallel autopilot (`T140 base-green`); gate not run first.
+- Research: a tube whose path loops over its first leg and a smooth loft through an L turned 180° are "valid" in cadai and build123d; OCP `BRepAlgoAPI_Check` flags both. `BOPAlgo_ArgumentAnalyzer` needs `SelfInterMode()` set (all modes off by default). The bend-radius case is already caught by the language guard, so it is checked at the kernel level.
+- Checks 7cc86b7: kernel 3, language 2; all red first (results came back as solids).
+- Built 68663b1: `reject_self_intersection` in `shim.cpp`, inside each op's deadline window; error "the <op result> intersects itself: <cause>. <hint>".
+- Gate red once: `slow_shell.rs` R5 cover shell flagged (3 pairs, each an edge touching a face only at their shared vertex; OCP agrees) and the full check took ~4.8 s. Fix: skip pairs whose contacts all lie on shared vertices; time budget via `Message_ProgressIndicator::UserBreak` (an unfinished check rejects nothing).
+- Extra time on golden evals: loft +64 ms, sweep +24 ms, shell +10 ms, offset2d +3 ms.
+- Review: 2 minor, both confirmed. A check that runs out of time passes silently (Result + follow-up T156). The loft check depends on the 2 s budget under parallel gates: raised sweep/loft budget to 4 s.
+- Gate green 2 times (before the review and after the fix), 28/28 evals.
+- Slip: one Bash call tried to edit a scratch `/tmp` script with Python; auto mode blocked it and I used the edit tool. No repo file was involved.
+- No workflow change: the gate caught the false positive, as designed.
