@@ -32,6 +32,9 @@ pub struct Call {
     /// call after this call. `None` when no call follows, or for Codex when its rollout does not
     /// join (`join_rollout`).
     pub input_tokens: Option<u64>,
+    /// Shell calls: the kind of every simple command, in order (`command_programs`). `None`
+    /// for other tools.
+    pub programs: Option<Vec<String>>,
 }
 
 impl Call {
@@ -43,6 +46,21 @@ impl Call {
             "input_tokens": self.input_tokens,
         })
     }
+}
+
+/// The kind of every simple command of a shell command line, in order.
+pub fn command_programs(_command: &str) -> Vec<String> {
+    todo!()
+}
+
+/// Per-backend program counts and look-around call counts over trace files.
+pub fn program_summary(_traces: &[Value]) -> Result<Value, String> {
+    todo!()
+}
+
+/// The program summary as a Markdown table, one row per backend.
+pub fn program_markdown(_summary: &Value) -> String {
+    todo!()
 }
 
 #[derive(Debug, PartialEq)]
@@ -276,6 +294,7 @@ pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
                         input_chars,
                         output_chars: 0,
                         input_tokens: None,
+                        programs: None,
                     });
                 }
             }
@@ -365,6 +384,7 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
                 input_chars,
                 output_chars,
                 input_tokens: None,
+                programs: None,
             }
         })
         .collect())

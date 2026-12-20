@@ -6,8 +6,8 @@
 
 use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
-    claude_trace, codex_thread, codex_trace, command_kind, find_rollout, join_rollout, markdown,
-    summary, Call,
+    claude_trace, codex_thread, codex_trace, command_kind, command_programs, find_rollout,
+    join_rollout, markdown, program_markdown, program_summary, summary, Call,
 };
 use cad_evals::usage::codex_usage;
 use serde_json::json;
@@ -16,12 +16,22 @@ const CLAUDE: &str = include_str!("fixtures/claude-stream.jsonl");
 const CODEX: &str = include_str!("fixtures/codex-exec.jsonl");
 const CODEX_CODE_MODE: &str = include_str!("fixtures/codex-exec-code-mode.jsonl");
 
+/// A non-shell call: no `programs`.
 fn call(kind: &str, input_chars: usize, output_chars: usize, input_tokens: Option<u64>) -> Call {
     Call {
         kind: kind.into(),
         input_chars,
         output_chars,
         input_tokens,
+        programs: None,
+    }
+}
+
+/// A shell call whose command runs the single program `kind` (T174).
+fn shell(kind: &str, input_chars: usize, output_chars: usize, input_tokens: Option<u64>) -> Call {
+    Call {
+        programs: Some(vec![kind.into()]),
+        ..call(kind, input_chars, output_chars, input_tokens)
     }
 }
 
@@ -63,9 +73,9 @@ fn claude_trace_lists_main_agent_calls_with_sizes_and_tokens() {
         trace,
         [
             // Bash input = the command, "cat prompt.md" (13); output "Build a cube." (13).
-            call("cat", 13, 13, Some(2205)),
+            shell("cat", 13, 13, Some(2205)),
             // "cad skills show cadai-modeling" (30); output "..." (3).
-            call("cad skills show", 30, 3, Some(3507)),
+            shell("cad skills show", 30, 3, Some(3507)),
             // Other tools: compact JSON input, {"file_path":"prompt.md"} (25).
             call("Read", 25, 3, Some(3507)),
             // {"prompt":"check the model"} (28); output "fine" (4). The subagent's own
@@ -90,7 +100,7 @@ fn claude_call_without_a_following_api_call_has_no_tokens() {
     // Array content: the text blocks "ok" + "done" (6 chars).
     assert_eq!(
         claude_trace(&events).unwrap(),
-        [call("cad eval", 14, 6, None)]
+        [shell("cad eval", 14, 6, None)]
     );
 }
 
@@ -100,14 +110,14 @@ fn codex_trace_lists_direct_tool_items() {
         codex_trace(CODEX).unwrap(),
         [
             // Unwrapped command "cat prompt.md" (13), aggregated_output "Build a cube." (13).
-            call("cat", 13, 13, None),
+            shell("cat", 13, 13, None),
             // A file change carries no content in the stream.
             call("file_change", 0, 0, None),
             // Query "build123d Box align" (19).
             call("web_search", 19, 0, None),
             call("mcp:cad.eval", 0, 0, None),
             // Started, never completed: "cad eval model.cad" (18), no output.
-            call("cad eval", 18, 0, None),
+            shell("cad eval", 18, 0, None),
         ]
     );
 }
@@ -117,14 +127,14 @@ fn codex_code_mode_traces_actions_not_wrappers() {
     assert_eq!(
         codex_trace(CODEX_CODE_MODE).unwrap(),
         [
-            call("cat", 13, 13, None),
+            shell("cat", 13, 13, None),
             call("file_change", 0, 0, None),
             // "cad eval model.cad" (18), output "ok" (2).
-            call("cad eval", 18, 2, None),
+            shell("cad eval", 18, 2, None),
             // Prompt null → 0.
             call("collab:spawn_agent", 0, 0, None),
             // "pwd" (3), output "/work" (5).
-            call("pwd", 3, 5, None),
+            shell("pwd", 3, 5, None),
         ]
     );
 }
@@ -261,6 +271,18 @@ fn trace_report_prints_the_table() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
         text.contains("| cadai | 2 | 8 | 3 | 6300 | 1010 | 131 |"),
+        "{text}"
+    );
+    // T174: the program table, from traces without `programs` (see
+    // `program_summary_reads_traces_without_programs`).
+    assert!(
+        text.contains(
+            "| cadai | 1 | cad eval 3, Read 1, cad help 1, cad skills show 1, cad spec 1, file_change 1 |"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("| build123d | 1 | bench-python 2, cat 1 |"),
         "{text}"
     );
 }
@@ -422,6 +444,151 @@ fn rollout_tokens_go_to_the_traced_calls_despite_other_item_events() {
     join_rollout(&events, &rollout, &mut calls).unwrap();
     assert_eq!(
         calls,
-        [call("ls", 2, 1, Some(20)), call("pwd", 3, 2, Some(30))]
+        [shell("ls", 2, 1, Some(20)), shell("pwd", 3, 2, Some(30))]
     );
+}
+
+/// T174: every simple command of a shell call, in order.
+#[test]
+fn command_programs_list_every_simple_command() {
+    let cases: [(&str, &[&str]); 14] = [
+        // A heredoc write, then an eval. The body holds `;`, `&&` and a line that starts with
+        // `cad`: none of them adds a program.
+        (
+            "cat > model.cad <<'EOF'\nresult = box(1, 2, 3); x && y\ncad eval secret.cad\nEOF\ncad eval model.cad",
+            &["cat>.cad", "cad eval"],
+        ),
+        ("pwd && ls -la", &["pwd", "ls"]),
+        // Quoted operators do not split.
+        ("echo 'a; b' ; ls", &["echo", "ls"]),
+        ("echo \"x && y | z\"", &["echo"]),
+        // A shell wrapper is unwrapped; `cd` is a program too.
+        (
+            "/bin/zsh -lc 'cd /tmp/job && cat > model.py <<EOF\nprint(1); a || b\nEOF\nbench-python model.py'",
+            &["cd", "cat>.py", "bench-python"],
+        ),
+        // Pipes split; fd redirects are no writes.
+        ("cad eval m.cad 2>&1 | head -40", &["cad eval", "head"]),
+        ("ls 2>/dev/null; echo x > /dev/null", &["ls", "echo"]),
+        // `<<-` strips leading tabs of the closing line; `>>` appends.
+        ("cat >> notes.txt <<-EOF\n\tline; pwd\n\tEOF\npwd", &["cat>.txt", "pwd"]),
+        // The redirect may follow the heredoc operator, or touch the word before it.
+        ("cat <<EOF > part.step\nx\nEOF", &["cat>.step"]),
+        ("echo hi>out.cad", &["echo>.cad"]),
+        // No extension, or one that could be a name: only `>` is kept.
+        ("cat > Makefile <<EOF\nx\nEOF", &["cat>"]),
+        ("echo x > a.secretname", &["echo>"]),
+        ("FOO=1 /usr/local/bin/cad --timeout 60 eval m.cad", &["cad eval"]),
+        ("", &[]),
+    ];
+    for (command, programs) in cases {
+        assert_eq!(command_programs(command), programs, "{command:?}");
+    }
+}
+
+#[test]
+fn heredoc_does_not_change_the_kind() {
+    // The body's `cad spec` line is no command; the kind is the `cad eval` after the body.
+    let command = "cat > m.cad <<EOF\ncad spec box\nEOF\ncad eval m.cad";
+    assert_eq!(command_kind(command), "cad eval");
+    assert_eq!(command_kind("pwd && ls -la"), "pwd");
+}
+
+#[test]
+fn shell_calls_carry_programs_in_the_trace() {
+    let command = "cat > model.cad <<'EOF'\nbox(1, 1, 1)\nEOF\ncad eval model.cad";
+    let tool_use = json!({"type": "tool_use", "id": "t1", "name": "Bash",
+                          "input": {"command": command}});
+    let events = json!({"type": "assistant", "parent_tool_use_id": null,
+                        "message": {"id": "m1", "content": [tool_use]}})
+    .to_string();
+    let trace = claude_trace(&events).unwrap();
+    assert_eq!(trace[0].kind, "cad eval");
+    let expected = vec!["cat>.cad".to_owned(), "cad eval".to_owned()];
+    assert_eq!(trace[0].programs, Some(expected));
+    let published = trace[0].to_json();
+    assert_eq!(published["programs"], json!(["cat>.cad", "cad eval"]));
+    // Codex `exec_command` calls (command_execution items) get the same list.
+    let item = json!({"id": "item_1", "type": "command_execution",
+                      "command": format!("/bin/zsh -lc {}", shell_quote(command)),
+                      "aggregated_output": "ok", "status": "completed"});
+    let events = json!({"type": "item.completed", "item": item}).to_string();
+    let codex = codex_trace(&events).unwrap();
+    assert_eq!(codex[0].programs, trace[0].programs);
+    // A non-shell call has no `programs` key.
+    let read = call("Read", 1, 1, None).to_json();
+    assert!(read.get("programs").is_none(), "{read}");
+}
+
+/// `'...'` quoting for a zsh `-c` script.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+fn p(kind: &str, programs: &[&str]) -> serde_json::Value {
+    json!({"kind": kind, "input_chars": 1, "output_chars": 1, "input_tokens": null,
+           "programs": programs})
+}
+
+fn program_traces() -> Vec<serde_json::Value> {
+    vec![json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
+            p("pwd", &["pwd"]), p("cad eval", &["cat>.cad", "cad eval"]),
+            p("pwd", &["pwd", "ls"]), c("Write", 9, 0), c("Read", 9, 9), c("mcp:cad.eval", 9, 9),
+        ]},
+        {"suite": "tasks", "unit": "cube", "backend": "build123d", "error": null, "calls": [
+            p("cat", &["cat>.py", "bench-python"]), p("ls", &["ls"]), c("file_change", 0, 0),
+        ]},
+    ]})]
+}
+
+#[test]
+fn program_summary_counts_programs_and_look_around_calls() {
+    let s = program_summary(&program_traces()).unwrap();
+    // Look-around: no cad/bench-python run (`cad ...`, `mcp:cad.*`) and no write (`>` kinds,
+    // Write/Edit/file_change). cadai: `pwd`, `pwd && ls`, Read → 3; build123d: `ls` → 1.
+    assert_eq!(
+        s["cadai"],
+        json!({"look_around": 3, "programs": {"pwd": 2, "cat>.cad": 1, "cad eval": 1, "ls": 1,
+               "Write": 1, "Read": 1, "mcp:cad.eval": 1}})
+    );
+    assert_eq!(
+        s["build123d"],
+        json!({"look_around": 1, "programs": {"cat>.py": 1, "bench-python": 1, "ls": 1,
+               "file_change": 1}})
+    );
+    let table = program_markdown(&s);
+    assert!(
+        table.contains("| backend | look-around calls | programs |"),
+        "{table}"
+    );
+    // Most calls first, ties by name.
+    assert!(
+        table.contains(
+            "| cadai | 3 | pwd 2, Read 1, Write 1, cad eval 1, cat>.cad 1, ls 1, mcp:cad.eval 1 |"
+        ),
+        "{table}"
+    );
+    assert!(
+        table.contains("| build123d | 1 | bench-python 1, cat>.py 1, file_change 1, ls 1 |"),
+        "{table}"
+    );
+}
+
+#[test]
+fn program_summary_reads_traces_without_programs() {
+    // Older traces: a call's programs are its kind. cadai: Read is the only look-around call;
+    // build123d: `cat`.
+    let s = program_summary(&traces()).unwrap();
+    assert_eq!(
+        s["cadai"],
+        json!({"look_around": 1, "programs": {"cad eval": 3, "cad skills show": 1,
+               "cad spec": 1, "file_change": 1, "cad help": 1, "Read": 1}})
+    );
+    assert_eq!(
+        s["build123d"],
+        json!({"look_around": 1, "programs": {"cat": 1, "bench-python": 2}})
+    );
+    let bad = json!({"sessions": [{"backend": "cadai", "calls": [{"kind": "ls", "programs": 3}]}]});
+    assert!(program_summary(&[bad]).unwrap_err().contains("programs"));
 }

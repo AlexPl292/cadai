@@ -161,10 +161,11 @@ fn full_run_publishes_and_commits_results_only() {
     );
     // The fake agent's calls: cadai reads the skill ("cad skills show cadai-modeling", 30
     // chars; output "skill text", 10), build123d runs "bench-python model.py" (21; "ok", 2);
-    // both write one file. Codex logs have no per-call tokens.
+    // both write one file. Codex logs have no per-call tokens. T174: the command's programs.
     let fake = |kind: &str, input: usize, output: usize| {
         json!([
-            {"kind": kind, "input_chars": input, "output_chars": output, "input_tokens": null},
+            {"kind": kind, "input_chars": input, "output_chars": output, "input_tokens": null,
+             "programs": [kind]},
             {"kind": "file_change", "input_chars": 0, "output_chars": 0, "input_tokens": null},
         ])
     };
