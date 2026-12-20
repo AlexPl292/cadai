@@ -1451,3 +1451,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: one denied `sed -i` on a `/tmp` scratch file; no repo file edited that way.
 - No workflow change. Open point: the autopilot never gates on the patched build, so a later queue patch can break this fix unseen (README note; a loop change needs a decision on the default build).
 - Integration (rebase onto master after T146): patch 0002 moved to `third_party/occt/7.9.3/patches/` (master's per-version queues); README merged (version sections + patch table with a queue column). Duplicate id T158: master's T158 (OCCT 8.1 evaluation) keeps it; this branch's follow-up is now T159 (file, T134 and journal references). The T134 checks and the T127 skip now also need version 7.9.3, because only that queue has patch 0002. Gate green.
+## 2026-12-20 T143 STEP export round-trip check — done
+- Selection: T143 named by the parallel autopilot (`base-green`, worktree w3). Gate not run first.
+- Research: `import_step` already validates; the check compares `metrics` of the exported part and the re-read file. Probe with 1e-13 tolerances on the 31 golden parts: volume drift at most 1.1e-7 relative (`m6_bolt`, helical splines), bbox < 1e-7.
+- Checks 1b4a8ec: kernel (5: intact box, intact curved part, changed volume/bbox with both values, broken fixture `box_missing_face.step` = box export with one shell face removed by hand, missing file), evals (every golden part), CLI/MCP (report, skip option, usage, bad `step_check` type). Red: `todo!` stub, no report line, unknown option.
+- Built: `cad_kernel::step_check::step_roundtrip`; `export_to` runs it after a STEP write and returns the `wrote` line with the result; `--no-step-check` (CLI), `step_check: false` (MCP); README and usage text.
+- Review: 1 blocker, 1 minor, both confirmed and fixed. Blocker: I raised the stub's volume tolerance 1e-6 → 1e-5 (and its test comment) after the test commit; that loosens a committed check (rule 3) although 1e-6 has a 9× margin. Restored. Minor: one error prefix for unreadable and invalid files; now split.
+- Gate green before the review and after the fixes, 31/31 evals.
+- Slip: the probe edited the tolerance constants in place to 1e-13 and back (edit tool); not committed.
+- Workflow change: none. The blocker came from putting a tolerance into a stub module in the test commit; the skill already covers it (rule 3), I missed it.
