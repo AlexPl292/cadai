@@ -5841,13 +5841,250 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
-    /// Solid of `face` swept from `span.0` to `span.1` along the plane normal, tagged with
-    /// the statement name.
-    /// `rib(part, points, thickness, plane, draft, direction)`.
-    fn rib(&self, _a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
-        todo!("T176 rib")
+    /// `rib(part, points, thickness, plane, draft, direction)`: grow-and-trim. The growth
+    /// body runs from the open path along the growth direction past the part; minus the
+    /// part, the pieces that hold the path are the rib. Without `direction` the rib grows
+    /// perpendicular to the chord start → end, first to the side where the part reaches
+    /// farther; a side whose piece reaches past the part (it misses the part or leaks around
+    /// it) is rejected.
+    fn rib(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let what = "`rib`";
+        let part = a.shape(0)?;
+        let (start, segs) = a.path(1, true)?;
+        let thickness = a.num(2)?;
+        let pl = a.plane(3)?;
+        let draft = a.num(4)?;
+        let dir = match a.slot(5) {
+            Some(_) => Some(a.vec2(5)?),
+            None => None,
+        };
+        let Some(end) = segs.last().map(Segment::end) else {
+            return Err(err(
+                a.arg_pos(1),
+                "the `rib` path has one point; a rib needs an open path of at least 2 points.",
+                "Give the rib's free edge as points on the plane: `[[0, 25], [100, 25]]`.",
+            ));
+        };
+        if (end[0] - start[0]).hypot(end[1] - start[1]) <= 1e-7 {
+            return Err(err(
+                a.arg_pos(1),
+                "the `rib` path is closed: it ends at its first point. A rib takes an open \
+                 path, its free edge; the material grows from it to the part.",
+                "Give only the free edge of the rib, e.g. `[[0, 25], [100, 25]]` above a \
+                 plate; leave out the sides that lie on the part.",
+            ));
+        }
+        if !(thickness.is_finite() && thickness > 0.0) {
+            return Err(err(
+                a.arg_pos(2),
+                format!(
+                    "`rib` thickness = {} is not valid; it must be > 0.",
+                    short(thickness)
+                ),
+                "Give the rib width across the plane, e.g. `rib(part, [[0, 25], [100, 25]], 6, \
+                 plane=XZ)`.",
+            ));
+        }
+        if !(0.0..45.0).contains(&draft) {
+            return Err(err(
+                a.arg_pos(4),
+                format!(
+                    "`rib` draft = {} is not valid; it must be 0 <= draft < 45 (degrees per \
+                     side).",
+                    short(draft)
+                ),
+                "Give the draft angle of each rib side in degrees, e.g. `draft=4`; 0 for \
+                 straight sides.",
+            ));
+        }
+        let ext = |s: &K::Shape, origin: [f64; 3], d: [f64; 3]| {
+            k.extent(s, origin, d)
+                .map_err(|e| kernel_err(a.call, what, e))
+        };
+        let [lo, hi] = ext(&part, pl.origin, pl.normal)?;
+        let size = (hi - lo).abs().max(1.0);
+        if !(lo < -1e-7 * size && hi > 1e-7 * size) {
+            return Err(err(
+                a.arg_pos(3),
+                format!(
+                    "the `rib` plane {} does not cut the part: the part lies {} to {} from it \
+                     along the plane normal, all on one side. The rib lies in its plane, so \
+                     the plane must pass through the part.",
+                    describe_plane(&pl),
+                    short(lo),
+                    short(hi)
+                ),
+                "Use a plane through the part's material, e.g. `plane=XZ` for a part centred \
+                 on y = 0, or `XZ.offset(<y>)`.",
+            ));
+        }
+        let y_dir = cross3(pl.normal, pl.x_dir);
+        let global =
+            |u: [f64; 2]| add3(pl.origin, add3(scale3(pl.x_dir, u[0]), scale3(y_dir, u[1])));
+        // Points along the path in order (every named point, arcs sampled densely), and
+        // points inside its pieces.
+        let mut named = vec![start];
+        let mut inner = Vec::new();
+        let mut from = start;
+        for s in &segs {
+            match s {
+                Segment::Line(to) => inner.push([(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0]),
+                Segment::Arc { through, to } => {
+                    named.extend(arc_samples(from, *through, *to, 64));
+                    inner.push(*through);
+                }
+                Segment::Spline { through, .. } => {
+                    named.extend(through.iter().copied());
+                    inner.extend(through.iter().copied());
+                }
+            }
+            named.push(s.end());
+            from = s.end();
+        }
+        if inner.is_empty() {
+            inner = named.clone();
+        }
+        let p0 = global(start);
+        let sides: Vec<[f64; 2]> = match dir {
+            Some(d) => {
+                let len = d[0].hypot(d[1]);
+                if !(len.is_finite() && len > 1e-12) {
+                    return Err(err(
+                        a.arg_pos(5),
+                        "the `rib` direction has zero length, so it gives no growth direction.",
+                        "Give the growth direction in plane coordinates, e.g. `direction=[0, \
+                         -1]` to grow down the plane's local y axis.",
+                    ));
+                }
+                vec![[d[0] / len, d[1] / len]]
+            }
+            None => {
+                let (cx, cy) = (end[0] - start[0], end[1] - start[1]);
+                let len = cx.hypot(cy);
+                let m = [-cy / len, cx / len];
+                let mut reach = Vec::new();
+                for m in [m, [-m[0], -m[1]]] {
+                    let m3 = add3(scale3(pl.x_dir, m[0]), scale3(y_dir, m[1]));
+                    let [_, far] = ext(&part, p0, m3)?;
+                    let path_far = named
+                        .iter()
+                        .map(|p| dot3(sub3(global(*p), p0), m3))
+                        .fold(f64::MIN, f64::max);
+                    reach.push((far - path_far, m));
+                }
+                reach.sort_by(|x, y| y.0.total_cmp(&x.0));
+                reach.into_iter().map(|(_, m)| m).collect()
+            }
+        };
+        let mut failure = None;
+        for m in sides {
+            // The path must run across the growth direction without turning back.
+            let across: Vec<f64> = named.iter().map(|p| p[1] * m[0] - p[0] * m[1]).collect();
+            let rising = across.windows(2).all(|w| w[1] > w[0]);
+            let falling = across.windows(2).all(|w| w[1] < w[0]);
+            if !(rising || falling) {
+                return Err(err(
+                    a.arg_pos(1),
+                    format!(
+                        "the `rib` path turns back across the growth direction [{}, {}]: the \
+                         rib grows from every path point along that direction, so a path \
+                         that turns back would overlap itself.",
+                        short(m[0]),
+                        short(m[1])
+                    ),
+                    "Give a path that runs across the direction the rib grows, or set \
+                     `direction=[u, v]` (plane coordinates) toward the part.",
+                ));
+            }
+            let m3 = add3(scale3(pl.x_dir, m[0]), scale3(y_dir, m[1]));
+            let [_, far] = ext(&part, p0, m3)?;
+            let near = named
+                .iter()
+                .map(|p| dot3(sub3(global(*p), p0), m3))
+                .fold(f64::MAX, f64::min);
+            if far <= near {
+                failure.get_or_insert("the part lies on the other side of the path");
+                continue;
+            }
+            let depth = far - near + 0.1 * (far - near) + 1.0;
+            let body = k
+                .rib_body(&pl, start, &segs, m, depth, thickness, draft)
+                .map_err(|e| kernel_err(a.call, what, e))?;
+            let rest =
+                self.boolean_ladder(a.call, what, BooleanOp::Difference, &body, &part, Ok)?;
+            let mut kept = Vec::new();
+            for piece in k.solids(&rest).map_err(|e| kernel_err(a.call, what, e))? {
+                let mut touches = false;
+                for p in &inner {
+                    let v = k
+                        .make_vertex(global(*p))
+                        .map_err(|e| kernel_err(a.call, what, e))?;
+                    let d = k
+                        .min_distance(
+                            &piece,
+                            cad_kernel::DistPart::Whole,
+                            &v,
+                            cad_kernel::DistPart::Whole,
+                        )
+                        .map_err(|e| kernel_err(a.call, what, e))?;
+                    if d <= 1e-6 * size {
+                        touches = true;
+                        break;
+                    }
+                }
+                if touches {
+                    kept.push(piece);
+                }
+            }
+            if kept.is_empty() {
+                failure.get_or_insert("the path lies inside the part");
+                continue;
+            }
+            let refs: Vec<&K::Shape> = kept.iter().collect();
+            let tool = if refs.len() == 1 {
+                kept.pop().unwrap()
+            } else {
+                k.union_all(&refs)
+                    .map_err(|e| kernel_err(a.call, what, e))?
+            };
+            let [_, tool_far] = ext(&tool, p0, m3)?;
+            if tool_far > far + 1e-6 * (1.0 + depth) {
+                failure = Some(
+                    "on each side the material grows past the part: the region misses the \
+                     part, runs past the part's ends, or the rib (thickness plus draft) is \
+                     wider than the part across the plane",
+                );
+                continue;
+            }
+            let tool = k
+                .tagged(&tool, &self.stmt)
+                .map_err(|e| kernel_err(a.call, what, e))?;
+            return self.fuse_connected(
+                a.call,
+                what,
+                &part,
+                &tool,
+                "Draw the rib path so that the region between it and the part is closed by \
+                 the part's faces.",
+            );
+        }
+        Err(err(
+            a.call,
+            format!(
+                "the `rib` region is not closed by the part: {}. The rib fills the plane \
+                 region between its open path and the part, so the part must meet it along \
+                 the whole path.",
+                failure.unwrap_or("no side works")
+            ),
+            "Put the path next to the part with its ends over the part (e.g. 20 above a \
+             plate's top face, ends at the plate's ends), keep the rib narrower than the part \
+             across the plane, or set `direction=[u, v]` (plane coordinates) toward the part.",
+        ))
     }
 
+    /// Solid of `face` swept from `span.0` to `span.1` along the plane normal, tagged with
+    /// the statement name.
     fn prism(
         &self,
         a: &Args<K::Shape>,
@@ -7273,6 +7510,45 @@ fn same_plane(p: &Plane, q: &Plane) -> bool {
         q.origin[2] - p.origin[2],
     ];
     dot3(c, c).sqrt() <= 1e-9 && dot3(d, p.normal).abs() <= 1e-7
+}
+
+/// `n − 1` points evenly spaced inside the arc from `from` through `through` to `to`, in
+/// order (no end points). Three points on a line give the points of the line.
+fn arc_samples(from: [f64; 2], through: [f64; 2], to: [f64; 2], n: usize) -> Vec<[f64; 2]> {
+    let (ax, ay) = (through[0] - from[0], through[1] - from[1]);
+    let (bx, by) = (to[0] - from[0], to[1] - from[1]);
+    let d = 2.0 * (ax * by - ay * bx);
+    if d.abs() <= 1e-12 {
+        return (1..n)
+            .map(|i| {
+                let t = i as f64 / n as f64;
+                [from[0] + t * bx, from[1] + t * by]
+            })
+            .collect();
+    }
+    let (a2, b2) = (ax * ax + ay * ay, bx * bx + by * by);
+    let c = [
+        from[0] + (by * a2 - ay * b2) / d,
+        from[1] + (ax * b2 - bx * a2) / d,
+    ];
+    let r = (from[0] - c[0]).hypot(from[1] - c[1]);
+    let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+    let tau = std::f64::consts::TAU;
+    let (t0, t1, t2) = (angle(from), angle(through), angle(to));
+    // Counter-clockwise sweeps to the middle and the end; the arc turns that way if the
+    // middle comes first.
+    let ccw = |t: f64| (t - t0).rem_euclid(tau);
+    let sweep = if ccw(t1) <= ccw(t2) {
+        ccw(t2)
+    } else {
+        ccw(t2) - tau
+    };
+    (1..n)
+        .map(|i| {
+            let t = t0 + sweep * i as f64 / n as f64;
+            [c[0] + r * t.cos(), c[1] + r * t.sin()]
+        })
+        .collect()
 }
 
 /// Plane coordinates of the global point `g` on `pl`.

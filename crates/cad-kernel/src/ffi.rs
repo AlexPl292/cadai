@@ -223,6 +223,18 @@ pub(crate) mod bridge {
             start: [f64; 2],
             segments: &[RawSegment],
         ) -> Result<UniquePtr<Shape>>;
+        /// Rib growth body along an open path (see `Kernel::rib_body`).
+        fn rib_body(
+            plane: &RawPlane,
+            start: [f64; 2],
+            segments: &[RawSegment],
+            dir: [f64; 2],
+            depth: f64,
+            thickness: f64,
+            tan_draft: f64,
+        ) -> Result<UniquePtr<Shape>>;
+        /// The solid at this index (no tags).
+        fn solid_at(s: &Shape, index: usize) -> Result<UniquePtr<Shape>>;
         fn make_circle_profile(
             plane: &RawPlane,
             center: [f64; 2],

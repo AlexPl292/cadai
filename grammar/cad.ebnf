@@ -293,6 +293,21 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        faces that face each other (slot floor and roof, or its two walls), perpendicular to
        it, becomes a half round of radius w/2 in the slot (adds material); the slot must
        reach at least w/2 past the end: s.face("+X", max_x=11).full_round().
+   Rib (the rib faces get the statement name as tag):
+     rib(part, points, thickness, plane=XY, draft=0, direction)  [web, gusset]   part + rib
+       rib(part, [[0, 25], [100, 25]], 6, plane=XZ, draft=4)   a rib 6 wide 20 high on a
+       plate whose top is z = 5. `points` is the open free edge of the rib (points, arc,
+       spline, as in polyline) on `plane`; the rib lies in the plane, `thickness` wide
+       (symmetric about it), and fills the region between the path and the part. It grows
+       perpendicular to the chord first point → last point, toward the side where the part
+       is; direction=[u, v] (plane coordinates) sets the growth direction (a sloped or S
+       path that must grow straight down: direction=[0, -1]). draft=a (degrees, 0 <= a < 45):
+       each side leans out by a, so the half width at distance d (along the growth
+       direction) from the path is thickness/2 + d·tan(a); the rib is widest at the part.
+       Gusset in an L corner: rib(part, [[5, 45], [45, 5]], 4, plane=XZ). Errors: a closed
+       path, a path that turns back across the growth direction, a region that never meets
+       the part (the rib would be in the air or run around the part), thickness <= 0, draft
+       outside 0..45, a plane that does not cut the part.
    Shell and holes (new faces get the statement name as tag):
      shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick inward; the selected
        faces are removed (open). Also part.faces(">Z").shell(2).

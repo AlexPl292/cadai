@@ -101,6 +101,9 @@
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepGProp.hxx>
@@ -3563,20 +3566,17 @@ std::unique_ptr<Shape> face_of(const gp_Ax3 &ax, const TopoDS_Wire &wire) {
   return std::make_unique<Shape>(Shape{face, TagMap()});
 }
 
-} // namespace
-
-std::unique_ptr<Shape> make_profile(const RawPlane &plane,
-                                    std::array<double, 2> start,
-                                    rust::Slice<const RawSegment> segments) {
-  return guarded([&] {
-    const gp_Ax3 ax = axes_of(plane);
+// Wire on `ax` from `start` through `segments` (plane coordinates). `closed`:
+// the last segment ends on the first vertex.
+TopoDS_Wire path_wire(const gp_Ax3 &ax, std::array<double, 2> start,
+                      rust::Slice<const RawSegment> segments, bool closed) {
     const TopoDS_Vertex first = BRepBuilderAPI_MakeVertex(point_on(ax, start));
     TopoDS_Vertex from = first;
     std::array<double, 2> from_uv = start;
     BRepBuilderAPI_MakeWire wire;
     for (std::size_t i = 0; i < segments.size(); ++i) {
       const RawSegment &seg = segments[i];
-      const bool last = i + 1 == segments.size();
+      const bool last = closed && i + 1 == segments.size();
       const TopoDS_Vertex to =
           last ? first : BRepBuilderAPI_MakeVertex(point_on(ax, seg.to)).Vertex();
       TopoDS_Edge edge;
@@ -3601,7 +3601,109 @@ std::unique_ptr<Shape> make_profile(const RawPlane &plane,
       from = to;
       from_uv = seg.to;
     }
-    return face_of(ax, wire.Wire());
+    return wire.Wire();
+}
+
+TopoDS_Wire moved_wire(const TopoDS_Wire &w, const gp_Vec &v) {
+  gp_Trsf t;
+  t.SetTranslation(v);
+  return TopoDS::Wire(BRepBuilderAPI_Transform(w, t, Standard_True).Shape());
+}
+
+} // namespace
+
+std::unique_ptr<Shape> make_profile(const RawPlane &plane,
+                                    std::array<double, 2> start,
+                                    rust::Slice<const RawSegment> segments) {
+  return guarded([&] {
+    const gp_Ax3 ax = axes_of(plane);
+    return face_of(ax, path_wire(ax, start, segments, true));
+  });
+}
+
+std::unique_ptr<Shape> rib_body(const RawPlane &plane,
+                                std::array<double, 2> start,
+                                rust::Slice<const RawSegment> segments,
+                                std::array<double, 2> dir, double depth,
+                                double thickness, double tan_draft) {
+  return guarded_op("rib", [&] {
+    const gp_Ax3 ax = axes_of(plane);
+    const gp_Vec n(ax.Direction());
+    const gp_Vec m = direction_on(ax, dir[0], dir[1]) * depth;
+    const double h = thickness / 2.0;
+    const double big_h = h + depth * tan_draft;
+    const TopoDS_Wire path = path_wire(ax, start, segments, false);
+    const TopoDS_Wire lo = moved_wire(path, -h * n);
+    if (tan_draft <= 0.0) {
+      // Region between the path and its copy moved by `m`, extruded across.
+      const TopoDS_Wire far = moved_wire(lo, m);
+      BRepBuilderAPI_MakeWire region;
+      region.Add(lo);
+      TopoDS_Vertex a, b, fa, fb;
+      TopExp::Vertices(lo, a, b);
+      TopExp::Vertices(far, fa, fb);
+      region.Add(BRepBuilderAPI_MakeEdge(b, fb).Edge());
+      std::vector<TopoDS_Edge> back;
+      for (BRepTools_WireExplorer ex(far); ex.More(); ex.Next()) {
+        back.push_back(ex.Current());
+      }
+      for (auto e = back.rbegin(); e != back.rend(); ++e) {
+        region.Add(TopoDS::Edge(e->Reversed()));
+      }
+      region.Add(BRepBuilderAPI_MakeEdge(fa, a).Edge());
+      if (!region.IsDone()) {
+        throw UserError("the rib region does not close; check the path.");
+      }
+      gp_Ax3 lo_ax = ax;
+      lo_ax.Translate(-h * n);
+      const std::unique_ptr<Shape> face = face_of(lo_ax, region.Wire());
+      BRepPrimAPI_MakePrism prism(face->shape, thickness * n);
+      return build(prism, "BRepPrimAPI_MakePrism");
+    }
+    const TopoDS_Wire hi = moved_wire(path, h * n);
+    const gp_Vec rise = (big_h - h) * n;
+    BRepBuilderAPI_Sewing sew(1e-6);
+    sew.Add(BRepPrimAPI_MakePrism(lo, 2.0 * h * n).Shape());
+    sew.Add(BRepPrimAPI_MakePrism(hi, m + rise).Shape());
+    sew.Add(BRepPrimAPI_MakePrism(lo, m - rise).Shape());
+    sew.Add(BRepPrimAPI_MakePrism(moved_wire(path, m - big_h * n),
+                                  2.0 * big_h * n)
+                .Shape());
+    TopoDS_Vertex a, b;
+    TopExp::Vertices(path, a, b);
+    for (const TopoDS_Vertex &v : {a, b}) {
+      const gp_Pnt p = BRep_Tool::Pnt(v);
+      BRepBuilderAPI_MakePolygon poly(
+          p.Translated(-h * n), p.Translated(h * n),
+          p.Translated(m + big_h * n), p.Translated(m - big_h * n), Standard_True);
+      sew.Add(BRepBuilderAPI_MakeFace(poly.Wire(), Standard_True).Face());
+    }
+    sew.Perform();
+    TopoDS_Shell shell;
+    int shells = 0;
+    for (TopExp_Explorer ex(sew.SewedShape(), TopAbs_SHELL); ex.More(); ex.Next()) {
+      shell = TopoDS::Shell(ex.Current());
+      ++shells;
+    }
+    if (shells != 1 || !BRep_Tool::IsClosed(shell)) {
+      throw UserError("the drafted rib body does not close into one solid; "
+                      "check that the path does not turn back on itself.");
+    }
+    TopoDS_Solid solid = BRepBuilderAPI_MakeSolid(shell).Solid();
+    BRepLib::OrientClosedSolid(solid);
+    return std::make_unique<Shape>(Shape{solid, TagMap()});
+  });
+}
+
+std::unique_ptr<Shape> solid_at(const Shape &s, std::size_t index) {
+  return guarded([&] {
+    std::size_t i = 0;
+    for (TopExp_Explorer ex(s.shape, TopAbs_SOLID); ex.More(); ex.Next(), ++i) {
+      if (i == index) {
+        return std::make_unique<Shape>(Shape{ex.Current(), TagMap()});
+      }
+    }
+    throw UserError("solid index out of range.");
   });
 }
 

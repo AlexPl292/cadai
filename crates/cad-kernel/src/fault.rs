@@ -347,6 +347,24 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.make_profile(plane, start, segments)
     }
 
+    fn rib_body(
+        &self,
+        plane: &Plane,
+        start: [f64; 2],
+        path: &[Segment],
+        dir: [f64; 2],
+        depth: f64,
+        thickness: f64,
+        draft_deg: f64,
+    ) -> Result<Self::Shape, KernelError> {
+        self.inner
+            .rib_body(plane, start, path, dir, depth, thickness, draft_deg)
+    }
+
+    fn solids(&self, shape: &Self::Shape) -> Result<Vec<Self::Shape>, KernelError> {
+        self.inner.solids(shape)
+    }
+
     fn make_circle_profile(
         &self,
         plane: &Plane,

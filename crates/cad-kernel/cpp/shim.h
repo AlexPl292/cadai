@@ -174,6 +174,17 @@ struct RawSegment;
 std::unique_ptr<Shape> make_profile(const RawPlane &plane,
                                     std::array<double, 2> start,
                                     rust::Slice<const RawSegment> segments);
+// Growth body of a rib along the open path from `start` through `segments`:
+// the section across the path is `thickness` wide at the path and
+// `thickness + 2 * depth * tan_draft` wide at `depth` along the plane
+// direction `dir`, moved along the path without turning. A solid.
+std::unique_ptr<Shape> rib_body(const RawPlane &plane,
+                                std::array<double, 2> start,
+                                rust::Slice<const RawSegment> segments,
+                                std::array<double, 2> dir, double depth,
+                                double thickness, double tan_draft);
+// The solid of `s` at `index` (no tags).
+std::unique_ptr<Shape> solid_at(const Shape &s, std::size_t index);
 std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
                                            std::array<double, 2> center,
                                            double radius);

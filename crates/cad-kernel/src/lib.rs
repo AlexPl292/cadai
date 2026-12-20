@@ -732,6 +732,27 @@ pub trait Kernel {
         segments: &[Segment],
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Growth body of a rib along the open path that starts at `start` and follows `path` on
+    /// `plane`: the section across the path is `thickness` wide (symmetric about `plane`) at
+    /// the path and `thickness + 2·d·tan(draft_deg)` wide at the distance `d` along the plane
+    /// direction `dir` (unit, plane coordinates), down to `depth`; the section moves along
+    /// the path without turning. The caller checks that the path does not turn back across
+    /// `dir`. `0 <= draft_deg < 45`.
+    #[allow(clippy::too_many_arguments)]
+    fn rib_body(
+        &self,
+        plane: &Plane,
+        start: [f64; 2],
+        path: &[Segment],
+        dir: [f64; 2],
+        depth: f64,
+        thickness: f64,
+        draft_deg: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// The separate solids of `shape`, in a fixed order, without tags.
+    fn solids(&self, shape: &Self::Shape) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// Planar disk of `radius` centered at `center` on `plane`.
     fn make_circle_profile(
         &self,
@@ -1618,82 +1639,13 @@ impl Kernel for OcctKernel {
                 if n == 1 { "" } else { "s" }
             )));
         }
-        let mut points = vec![start];
-        let mut raw = Vec::with_capacity(n);
-        let mut from = start;
-        for (i, seg) in segments.iter().enumerate() {
-            let (through, to) = match seg {
-                Segment::Line(to) => (None, *to),
-                Segment::Arc { through, to } => (Some(*through), *to),
-                Segment::Spline {
-                    through,
-                    to,
-                    tangents,
-                } => {
-                    raw.push(
-                        spline_segment(i, from, through, *to, tangents.as_ref()).map_err(fail)?,
-                    );
-                    points.extend(through.iter().copied());
-                    points.push(*to);
-                    from = *to;
-                    continue;
-                }
-            };
-            let all: Vec<f64> = [from, to]
-                .iter()
-                .chain(through.iter())
-                .flatten()
-                .copied()
-                .collect();
-            if !all.iter().all(|v| v.is_finite()) {
-                return Err(fail(format!(
-                    "segment {} has a non-finite coordinate ({all:?}). Use finite numbers.",
-                    i + 1
-                )));
-            }
-            if dist2(from, to) <= 1e-7 {
-                return Err(fail(format!(
-                    "segment {} starts and ends at the same point {}, so it has zero length. \
-                     Remove the repeated point.",
-                    i + 1,
-                    fmt2(to)
-                )));
-            }
-            if let Some(t) = through {
-                let cross =
-                    (t[0] - from[0]) * (to[1] - from[1]) - (t[1] - from[1]) * (to[0] - from[0]);
-                let scale = dist2(from, to).max(dist2(from, t)).max(dist2(t, to));
-                if dist2(from, t) <= 1e-7
-                    || dist2(t, to) <= 1e-7
-                    || cross.abs() <= 1e-9 * scale * scale
-                {
-                    return Err(fail(format!(
-                        "the arc of segment {} from {} through {} to {} has its three points \
-                         on a line, so no circle passes through them. Move the middle point \
-                         off the line, or use a straight segment.",
-                        i + 1,
-                        fmt2(from),
-                        fmt2(t),
-                        fmt2(to)
-                    )));
-                }
-                points.push(t);
-            }
-            points.push(to);
-            raw.push(ffi::bridge::RawSegment {
-                kind: u8::from(through.is_some()),
-                through: through.map(Vec::from).unwrap_or_default(),
-                to,
-                tangents: [0.0; 4],
-                has_tangents: false,
-            });
-            from = to;
-        }
+        let (raw, points) = raw_segments(start, segments).map_err(fail)?;
         if !start.iter().all(|v| v.is_finite()) {
             return Err(fail(format!(
                 "the start point {start:?} has a non-finite coordinate. Use finite numbers."
             )));
         }
+        let from = segments[n - 1].end();
         if dist2(from, start) > 1e-7 {
             return Err(fail(format!(
                 "the path is open: it starts at {} but ends at {}. A profile must be closed; \
@@ -1736,6 +1688,54 @@ impl Kernel for OcctKernel {
             }
             e
         })
+    }
+
+    fn rib_body(
+        &self,
+        plane: &Plane,
+        start: [f64; 2],
+        path: &[Segment],
+        dir: [f64; 2],
+        depth: f64,
+        thickness: f64,
+        draft_deg: f64,
+    ) -> Result<OcctShape, KernelError> {
+        let op = format!("rib_body({} segments)", path.len());
+        let fail = |message: String| KernelError {
+            op: op.clone(),
+            message,
+        };
+        let raw_plane = raw_plane(&op, plane)?;
+        check_finite(&op, "start", &start)?;
+        check_finite(&op, "dir", &dir)?;
+        check_sizes(&op, &[("depth", depth), ("thickness", thickness)])?;
+        if path.is_empty() {
+            return Err(fail("the path has no segment.".into()));
+        }
+        if !(0.0..45.0).contains(&draft_deg) {
+            return Err(fail(format!(
+                "draft = {draft_deg:?} degrees is outside 0 <= draft < 45."
+            )));
+        }
+        let (raw, _) = raw_segments(start, path).map_err(fail)?;
+        let tan = draft_deg.to_radians().tan();
+        match ffi::bridge::rib_body(&raw_plane, start, &raw, dir, depth, thickness, tan) {
+            Ok(ptr) => self.checked(op, ptr),
+            Err(e) => Err(user_or_occt_err(op, e, "")),
+        }
+    }
+
+    fn solids(&self, shape: &OcctShape) -> Result<Vec<OcctShape>, KernelError> {
+        let op = "solids".to_string();
+        let n = ffi::bridge::solid_count(shape.inner())
+            .map_err(|e| user_or_occt_err(op.clone(), e, ""))?;
+        (0..n)
+            .map(|i| {
+                ffi::bridge::solid_at(shape.inner(), i)
+                    .map(OcctShape::new)
+                    .map_err(|e| user_or_occt_err(op.clone(), e, ""))
+            })
+            .collect()
     }
 
     fn make_circle_profile(
@@ -2380,6 +2380,82 @@ fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
 
 fn fmt2(p: [f64; 2]) -> String {
     format!("[{}, {}]", p[0], p[1])
+}
+
+/// Bridge segments of the path from `start` through `segments`, and every point it names
+/// (start, arc middles, spline points, ends). The error is the message for the caller's
+/// `KernelError`: a non-finite point, a zero-length segment or a straight arc.
+fn raw_segments(
+    start: [f64; 2],
+    segments: &[Segment],
+) -> Result<(Vec<ffi::bridge::RawSegment>, Vec<[f64; 2]>), String> {
+    let mut points = vec![start];
+    let mut raw = Vec::with_capacity(segments.len());
+    let mut from = start;
+    for (i, seg) in segments.iter().enumerate() {
+        let (through, to) = match seg {
+            Segment::Line(to) => (None, *to),
+            Segment::Arc { through, to } => (Some(*through), *to),
+            Segment::Spline {
+                through,
+                to,
+                tangents,
+            } => {
+                raw.push(spline_segment(i, from, through, *to, tangents.as_ref())?);
+                points.extend(through.iter().copied());
+                points.push(*to);
+                from = *to;
+                continue;
+            }
+        };
+        let all: Vec<f64> = [from, to]
+            .iter()
+            .chain(through.iter())
+            .flatten()
+            .copied()
+            .collect();
+        if !all.iter().all(|v| v.is_finite()) {
+            return Err(format!(
+                "segment {} has a non-finite coordinate ({all:?}). Use finite numbers.",
+                i + 1
+            ));
+        }
+        if dist2(from, to) <= 1e-7 {
+            return Err(format!(
+                "segment {} starts and ends at the same point {}, so it has zero length. \
+                 Remove the repeated point.",
+                i + 1,
+                fmt2(to)
+            ));
+        }
+        if let Some(t) = through {
+            let cross = (t[0] - from[0]) * (to[1] - from[1]) - (t[1] - from[1]) * (to[0] - from[0]);
+            let scale = dist2(from, to).max(dist2(from, t)).max(dist2(t, to));
+            if dist2(from, t) <= 1e-7 || dist2(t, to) <= 1e-7 || cross.abs() <= 1e-9 * scale * scale
+            {
+                return Err(format!(
+                    "the arc of segment {} from {} through {} to {} has its three points on a \
+                     line, so no circle passes through them. Move the middle point off the \
+                     line, or use a straight segment.",
+                    i + 1,
+                    fmt2(from),
+                    fmt2(t),
+                    fmt2(to)
+                ));
+            }
+            points.push(t);
+        }
+        points.push(to);
+        raw.push(ffi::bridge::RawSegment {
+            kind: u8::from(through.is_some()),
+            through: through.map(Vec::from).unwrap_or_default(),
+            to,
+            tangents: [0.0; 4],
+            has_tangents: false,
+        });
+        from = to;
+    }
+    Ok((raw, points))
 }
 
 /// Checks the spline piece `i` (0-based) from `from` through `through` to `to` and converts
