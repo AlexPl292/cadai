@@ -198,3 +198,40 @@ fn plane_that_misses_the_part_is_an_error() {
     assert!(e.message.contains("plane"), "{e}");
     assert_eq!((e.line, e.col), (2, 40), "{e}");
 }
+
+/// Review check: an arc that bulges above its named points still grows down to the part.
+/// The arc through [0, 25], [15, 50], [100, 25] has its centre at [50, 12] (equal distance to
+/// the three points), R² = 2669; the chord z = 25 is 13 above the centre, so the segment above
+/// it is R²·asin(50/R) − 50·13.
+#[test]
+fn rib_under_an_arc_that_bulges_past_its_points() {
+    let m = metrics(&format!(
+        "{PLATE}result = rib(part, [[0, 25], arc([15, 50], [100, 25])], 6, plane=XZ)\n"
+    ));
+    let r2: f64 = 2669.0;
+    let segment = r2 * (50.0 / r2.sqrt()).asin() - 650.0;
+    assert_close(m.volume, 10000.0 + 6.0 * (2000.0 + segment));
+}
+
+/// Review check: an arc that turns back across the growth direction between its named points
+/// is reported as a turn-back, at the path.
+#[test]
+fn arc_that_turns_back_between_its_points_is_named() {
+    let e = err(&format!(
+        "{PLATE}r = rib(part, [[21.81, 49.74], arc([65, 34.02], [78.19, 70.26])], 6, plane=XZ, \
+         direction=[0, -1])\n"
+    ));
+    assert!(e.message.contains("turns back"), "{e}");
+    assert_eq!((e.line, e.col), (2, 15), "{e}");
+}
+
+/// Review check: a rib that does meet the part but runs past its ends is not reported as a
+/// rib that never meets the part.
+#[test]
+fn rib_past_the_part_ends_names_the_cause() {
+    let e = err(&format!(
+        "{PLATE}r = rib(part, [[-10, 25], [110, 25]], 6, plane=XZ)\n"
+    ));
+    assert!(!e.message.contains("never meets"), "{e}");
+    assert!(e.message.contains("past"), "{e}");
+}
