@@ -1740,3 +1740,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: none.
 - Slips: none.
 - No workflow change: the phases fit this task.
+
+## 2026-12-20 Plan: T180
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Startable: T179 (p2), T173, T176, T178 wait on areas of T172/T175 (in progress); T177 waits on T175.
+- Inputs: no bench results newer than the T179 plan (2026-12-20-2205; its 2022, 2017, 2018 failures are triaged there).
+- Token gap, ModelMania 2013 P1 (input 1.79× over 2 pairs): in -2205 cadai wrote the outline of three bosses joined by R80 arcs as six three-point arcs with 36 hand-computed 12-decimal coordinates (18 calls, 383k input); build123d computed the arc centres in a loop (12 calls, 244k). The 2026-12-18 dry-run entry noted this gap and waited for bench evidence. Probe (scratch dir): `circle + circle` of separate bosses fails ("the profiles do not touch"), so an `offset2d` closing cannot express it either. → T180 (p3, cad-lang, grammar): `hull(items, radius=r)` with concave tangent arcs; analytic area 1123.383030780185 for two equal circles, oracle values for the 2013 layout.
+- Seen, no task: `pwd` in the -2205 traces (first data with per-call programs, T174) comes in pairs within one turn on both backends (cadai 30, build123d 18), always "pwd" alone with an 85-char result. Same on both sides, small output: not a cadai gap.
+- No workflow change.
