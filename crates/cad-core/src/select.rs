@@ -78,12 +78,22 @@ pub struct Selection {
 pub struct SelectError {
     pub message: String,
     pub hint: String,
+    /// The selector is well-formed, but nothing matches it.
+    pub no_match: bool,
 }
 
 fn error(message: impl Into<String>, hint: impl Into<String>) -> SelectError {
     SelectError {
         message: message.into(),
         hint: hint.into(),
+        no_match: false,
+    }
+}
+
+fn no_match(message: impl Into<String>, hint: impl Into<String>) -> SelectError {
+    SelectError {
+        no_match: true,
+        ..error(message, hint)
     }
 }
 
@@ -372,7 +382,7 @@ pub fn select(
     let mut round_drops: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut current: Vec<usize> = (0..all.len()).collect();
     if current.is_empty() {
-        return Err(error(
+        return Err(no_match(
             format!("the shape has no {noun}."),
             "Select from a solid part.",
         ));
@@ -464,7 +474,7 @@ pub fn select(
                     hash_step.label
                 ));
             }
-            return Err(error(message, format!("{hint} {SELECTOR_SYNTAX}")));
+            return Err(no_match(message, format!("{hint} {SELECTOR_SYNTAX}")));
         }
     }
     Ok(Selection {

@@ -302,6 +302,27 @@ impl<S> Model<S> {
     }
 }
 
+/// What a selector picked on a part ([`select_part`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pick {
+    /// The picked faces or edges; empty when nothing matches.
+    pub selection: Selection,
+    /// Why nothing matches (the selector trace), when the pick is empty.
+    pub no_match: Option<String>,
+}
+
+/// What `selector` picks on `part`: a selector call as written after a part
+/// (`faces(">Z")`, `edges("|Z", min_x=10)`, `faces(type="cylinder")`), with literal
+/// arguments. A selector that matches nothing is an empty pick, not an error. Error positions
+/// count inside `selector` (line 1).
+pub fn select_part<K: Kernel>(
+    kernel: &K,
+    part: &Rc<K::Shape>,
+    selector: &str,
+) -> Result<Pick, LangError> {
+    eval::select_part(kernel, part, selector)
+}
+
 /// Parses and evaluates a `.cad` source with `kernel`.
 pub fn eval<K: Kernel>(kernel: &K, src: &str) -> Result<Model<K::Shape>, LangError> {
     eval::run(kernel, &parse(src)?)

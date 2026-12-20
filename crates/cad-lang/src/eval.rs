@@ -1282,6 +1282,135 @@ struct Ev<'k, K: Kernel> {
     prints: std::cell::RefCell<Vec<Rc<crate::Printability>>>,
     /// Results of the `best_orientation` calls so far ([`Model::orientations`]).
     orientations: std::cell::RefCell<Vec<Rc<crate::BestOrientation>>>,
+    /// Set by [`select_part`]: a selector that matches nothing gives an empty selection and
+    /// stores why here, instead of an error.
+    no_match: Option<std::cell::RefCell<Option<String>>>,
+}
+
+impl<'k, K: Kernel> Ev<'k, K> {
+    fn new(k: &'k K) -> Self {
+        Ev {
+            k,
+            env: Vec::new(),
+            stmt: String::new(),
+            rounds: std::cell::RefCell::new(Vec::new()),
+            warnings: std::cell::RefCell::new(Vec::new()),
+            echoes: std::cell::RefCell::new(Vec::new()),
+            unchecked: std::cell::RefCell::new(Vec::new()),
+            prints: std::cell::RefCell::new(Vec::new()),
+            orientations: std::cell::RefCell::new(Vec::new()),
+            no_match: None,
+        }
+    }
+}
+
+/// Name of the inspected part inside [`select_part`].
+const PICK_PART: &str = "part";
+
+/// What `selector` picks on `part`. `selector` is a selector call as written after a part
+/// (`faces(">Z")`, `edges("|Z", min_x=10)`), with literal arguments; positions in errors
+/// count inside `selector`. A selector that matches nothing gives an empty pick.
+pub(crate) fn select_part<K: Kernel>(
+    k: &K,
+    part: &Rc<K::Shape>,
+    selector: &str,
+) -> Result<crate::Pick, LangError> {
+    let forms = || {
+        format!(
+            "Write one selector call as after a part, e.g. `faces(\">Z\")`, \
+             `edges(\"|Z\", min_x=10)`, `faces(type=\"cylinder\")`. {} {}",
+            selector_usage("faces"),
+            select::SELECTOR_SYNTAX
+        )
+    };
+    let parsed = crate::parser::parse_expr(selector).map_err(|e| LangError {
+        hint: format!("{} {}", e.hint, forms()),
+        ..e
+    })?;
+    if let ExprKind::Bin(..) = parsed.kind {
+        return Err(err(
+            parsed.pos,
+            "a selector here is one selector call; `+`, `-` and `&` of selections are not \
+             supported.",
+            format!("Inspect each selection with its own selector. {}", forms()),
+        ));
+    }
+    // The leftmost call of a method chain takes the part as its receiver.
+    fn on_part(e: Expr) -> Result<Expr, (Pos, String, &'static str)> {
+        let kind = match e.kind {
+            ExprKind::Method { recv, name, args } => ExprKind::Method {
+                recv: Box::new(on_part(*recv)?),
+                name,
+                args,
+            },
+            ExprKind::Call { name, args }
+                if SELECTORS.iter().any(|(n, _, _)| *n == name.to_lowercase()) =>
+            {
+                if let Some(a) = args.first().filter(|a| a.keyword.is_none()) {
+                    if let ExprKind::Var(part) = &a.value.kind {
+                        return Err((
+                            a.pos,
+                            format!(
+                                "the selector takes no part argument (`{part}`): the part \
+                                 is given apart from the selector."
+                            ),
+                            "Drop the part from the selector; choose the part with \
+                             `--part NAME` (MCP `part`).",
+                        ));
+                    }
+                }
+                ExprKind::Method {
+                    recv: Box::new(Expr {
+                        kind: ExprKind::Var(PICK_PART.to_string()),
+                        pos: e.pos,
+                    }),
+                    name,
+                    args,
+                }
+            }
+            _ => {
+                return Err((
+                    e.pos,
+                    "the selector must start with `faces(...)`, `edges(...)`, `face(...)` or \
+                     `edge(...)`."
+                        .into(),
+                    "",
+                ))
+            }
+        };
+        Ok(Expr { kind, pos: e.pos })
+    }
+    let expr = on_part(parsed).map_err(|(pos, message, hint)| {
+        err(pos, message, format!("{hint} {}", forms()).trim_start())
+    })?;
+    let mut ev = Ev::new(k);
+    ev.env
+        .push((PICK_PART.to_string(), Value::Shape(Rc::clone(part))));
+    ev.no_match = Some(std::cell::RefCell::new(None));
+    let value = ev.eval(&expr).map_err(|e| {
+        if e.message.starts_with("unknown name") {
+            LangError {
+                hint: "A selector here sees no names of the model: write each value as a \
+                       literal, e.g. `min_x=10`, `type=\"circle\"`, `concave=true` \
+                       (`created_by=name` takes a statement name)."
+                    .into(),
+                ..e
+            }
+        } else {
+            e
+        }
+    })?;
+    match value {
+        Value::Selection(sel, _) => Ok(crate::Pick {
+            selection: Rc::unwrap_or_clone(sel),
+            no_match: ev.no_match.and_then(std::cell::RefCell::into_inner),
+        }),
+        v => Err(err(
+            expr.pos,
+            format!("the selector gives {}, not faces or edges.", v.type_name()),
+            forms(),
+        )),
+    }
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
@@ -1300,17 +1429,7 @@ struct Round<S> {
 }
 
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
-    let mut ev = Ev {
-        k,
-        env: Vec::new(),
-        stmt: String::new(),
-        rounds: std::cell::RefCell::new(Vec::new()),
-        warnings: std::cell::RefCell::new(Vec::new()),
-        echoes: std::cell::RefCell::new(Vec::new()),
-        unchecked: std::cell::RefCell::new(Vec::new()),
-        prints: std::cell::RefCell::new(Vec::new()),
-        orientations: std::cell::RefCell::new(Vec::new()),
-    };
+    let mut ev = Ev::new(k);
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
     let mut checks: Vec<Check> = Vec::new();
@@ -2206,6 +2325,17 @@ impl<K: Kernel> Ev<'_, K> {
             select::select_one(entity, &all, &steps, &convexity)
         } else {
             select::select(entity, &all, &steps, &convexity)
+        };
+        let picked = match (picked, &self.no_match) {
+            (Err(e), Some(why)) if e.no_match => {
+                *why.borrow_mut() = Some(e.message);
+                Ok(Selection {
+                    entity,
+                    indices: Vec::new(),
+                    items: Vec::new(),
+                })
+            }
+            (p, _) => p,
         };
         picked
             .map(|s| Value::Selection(Rc::new(s), Rc::clone(&shape)))

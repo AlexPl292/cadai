@@ -262,7 +262,12 @@ impl<'k> Server<'k> {
             }
             "inspect" => {
                 let part = string_arg(args, "part", name)?;
-                Ok(self.inspect(part.as_deref()).map(|t| vec![Output::Text(t)]))
+                let select = string_arg(args, "select", name)?;
+                Ok(text(self.session.model().ok_or_else(no_model).and_then(
+                    |model| {
+                        crate::inspect_part(self.kernel, model, part.as_deref(), select.as_deref())
+                    },
+                )))
             }
             "export" => {
                 let path = string_arg(args, "path", name)?;
@@ -331,19 +336,6 @@ impl<'k> Server<'k> {
                 format!("unknown tool `{name}`. Tools: eval, history, inspect, export, spec."),
             )),
         }
-    }
-
-    fn inspect(&self, part: Option<&str>) -> Result<String, String> {
-        let model = self.session.model().ok_or_else(no_model)?;
-        let name = part.unwrap_or(&model.result_name);
-        let Some((_, shape)) = model.parts.iter().find(|(n, _)| n == name) else {
-            let known: Vec<String> = model.parts.iter().map(|(n, _)| format!("`{n}`")).collect();
-            return Err(format!(
-                "no part named `{name}`. Hint: parts of the model: {}.",
-                known.join(", ")
-            ));
-        };
-        crate::inspect(self.kernel, shape).map_err(|e| e.to_string())
     }
 
     fn export(
@@ -571,10 +563,14 @@ fn tools() -> Value {
             "name": "inspect",
             "description": "List the faces and edges of a part (default: the result part): \
                 kind, tags (the statements that made them), area or length, center, normal, \
-                radius, axis. Use it to write selectors.",
+                radius, axis. Use it to write selectors. `select` (a selector as written \
+                after a part, e.g. faces(\">Z\")) lists only the picked ones, same ids.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"part": {"type": "string", "description": "Part name."}},
+                "properties": {
+                    "part": {"type": "string", "description": "Part name."},
+                    "select": {"type": "string", "description": "Selector, e.g. edges(\"|Z\", min_x=10)."},
+                },
             },
         },
         {

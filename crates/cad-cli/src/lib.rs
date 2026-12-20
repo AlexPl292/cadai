@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use cad_core::observe::{fixed, num};
+use cad_core::select::Entity;
 use cad_kernel::deadline;
 use cad_kernel::preview::{encode_png, render, Layout, View};
 use cad_kernel::step_check::step_roundtrip;
@@ -111,7 +112,10 @@ usage: cad <command> [args] [--timeout <seconds>]
 --timeout: time limit of the kernel work of one command (default 60); for mcp, of one tool call
 commands:
   eval <file.cad>                     evaluate a model, print its observation
-  inspect <file.cad>                  list the faces and edges of the result part with tags
+  inspect <file.cad> [--part NAME] [--select SEL]
+                                      list the faces and edges of a part (default: result)
+                                      with tags; SEL, a selector as written after a part
+                                      (faces(\">Z\"), edges(\"|Z\", min_x=10)), lists only those
   export <file.cad> <out> [--view V] [--no-step-check]
                                       write the result part; format from the extension:
                                       .step/.stp, .stl, .3mf, .glb, .png (V: front, top,
@@ -253,19 +257,78 @@ pub fn export_to<K: Kernel>(
 /// Faces and edges of `shape`, one line each: kind, tags, size, center, and the axis data
 /// of the kind (normal, direction, radius, axis).
 pub fn inspect<K: Kernel>(kernel: &K, shape: &K::Shape) -> Result<String, KernelError> {
-    let b = kernel.metrics(shape)?.bbox;
-    let scale = (0..3).fold(0.0_f64, |a, i| a.max(b.max[i] - b.min[i]));
-    let faces = kernel.faces(shape)?;
-    let edges = kernel.edges(shape)?;
-    let mut out = format!("faces {}\n", faces.len());
-    for (i, f) in faces.iter().enumerate() {
-        out.push_str(&item('f', i, f, "area", scale));
+    let faces = item_lines(kernel, shape, Entity::Face)?;
+    let edges = item_lines(kernel, shape, Entity::Edge)?;
+    Ok(format!(
+        "faces {}\n{}edges {}\n{}",
+        faces.len(),
+        faces.concat(),
+        edges.len(),
+        edges.concat()
+    ))
+}
+
+/// [`inspect`] of the part `part` of `model` (default: the result part). With `select` (a
+/// selector call as written after a part, e.g. `faces(">Z")`), only the picked faces or
+/// edges: a count line `faces 3 of 35`, then their lines as in the full output (same ids).
+pub fn inspect_part<K: Kernel>(
+    kernel: &K,
+    model: &cad_lang::Model<K::Shape>,
+    part: Option<&str>,
+    select: Option<&str>,
+) -> Result<String, String> {
+    let name = part.unwrap_or(&model.result_name);
+    let Some((_, shape)) = model.parts.iter().find(|(n, _)| n == name) else {
+        let known: Vec<String> = model.parts.iter().map(|(n, _)| format!("`{n}`")).collect();
+        return Err(format!(
+            "no part named `{name}`. Hint: parts of the model: {}.",
+            known.join(", ")
+        ));
+    };
+    let Some(selector) = select else {
+        return inspect(kernel, shape).map_err(|e| e.to_string());
+    };
+    let pick = cad_lang::select_part(kernel, shape, selector).map_err(|e| {
+        format!(
+            "selector `{selector}`, col {}: {} Hint: {}",
+            e.col, e.message, e.hint
+        )
+    })?;
+    let entity = pick.selection.entity;
+    let lines = item_lines(kernel, shape, entity).map_err(|e| e.to_string())?;
+    let mut out = format!(
+        "{} {} of {}\n",
+        entity.plural(),
+        pick.selection.indices.len(),
+        lines.len()
+    );
+    for &i in &pick.selection.indices {
+        out.push_str(&lines[i]);
     }
-    out.push_str(&format!("edges {}\n", edges.len()));
-    for (i, e) in edges.iter().enumerate() {
-        out.push_str(&item('e', i, e, "length", scale));
+    if let Some(why) = pick.no_match {
+        out.push_str(&why);
+        out.push('\n');
     }
     Ok(out)
+}
+
+/// One [`inspect`] line per face or edge of `shape`, in kernel order.
+fn item_lines<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    entity: Entity,
+) -> Result<Vec<String>, KernelError> {
+    let b = kernel.metrics(shape)?.bbox;
+    let scale = (0..3).fold(0.0_f64, |a, i| a.max(b.max[i] - b.min[i]));
+    let (prefix, size, items) = match entity {
+        Entity::Face => ('f', "area", kernel.faces(shape)?),
+        Entity::Edge => ('e', "length", kernel.edges(shape)?),
+    };
+    Ok(items
+        .iter()
+        .enumerate()
+        .map(|(i, s)| item(prefix, i, s, size, scale))
+        .collect())
 }
 
 fn item(prefix: char, i: usize, s: &SubShape, size: &str, scale: f64) -> String {
@@ -337,12 +400,31 @@ pub fn run(args: &[String]) -> i32 {
     let _window = (a.first() != Some(&"mcp")).then(|| deadline::Scope::start(limit));
     let result = match a.as_slice() {
         ["eval", file] => load(&kernel, file).map(|(_, obs)| println!("{obs}")),
-        ["inspect", file] => load(&kernel, file).and_then(|(s, _)| {
-            let shape = s.model().expect("a model is committed").result();
-            inspect(&kernel, shape)
-                .map(|t| print!("{t}"))
-                .map_err(|e| format!("{file}: {e}"))
-        }),
+        ["inspect", file, rest @ ..] => {
+            let mut part = None;
+            let mut select = None;
+            let mut opts = rest;
+            loop {
+                match opts {
+                    [] => break,
+                    ["--part", v, more @ ..] => {
+                        part = Some(*v);
+                        opts = more;
+                    }
+                    ["--select", v, more @ ..] => {
+                        select = Some(*v);
+                        opts = more;
+                    }
+                    _ => return usage(&format!("unexpected arguments {rest:?}")),
+                }
+            }
+            load(&kernel, file).and_then(|(s, _)| {
+                let model = s.model().expect("a model is committed");
+                inspect_part(&kernel, model, part, select)
+                    .map(|t| print!("{t}"))
+                    .map_err(|e| format!("{file}: {e}"))
+            })
+        }
         ["export", file, out, rest @ ..] => {
             let mut view = "iso";
             let mut step_check = true;

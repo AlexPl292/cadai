@@ -48,6 +48,25 @@ pub(crate) fn parse(src: &str) -> Result<Program, LangError> {
     Ok(Program { statements })
 }
 
+/// Parses `src` as one expression on one line.
+pub(crate) fn parse_expr(src: &str) -> Result<Expr, LangError> {
+    let (toks, spaced) = lex(src);
+    let mut p = Parser {
+        toks,
+        spaced,
+        i: 0,
+        depth: 0,
+    };
+    let (e, _) = p.expr()?;
+    match p.peek() {
+        Tok::Eof => Ok(e),
+        t => Err(p.error_here(
+            format!("unexpected {} after the expression.", t.describe()),
+            "Write one expression.".into(),
+        )),
+    }
+}
+
 struct Parser {
     toks: Vec<(Tok, Pos)>,
     /// Per token: whitespace or a comment comes right before it.
