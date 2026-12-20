@@ -347,6 +347,10 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.make_profile(plane, start, segments)
     }
 
+    fn spline_end_direction(&self, from: [f64; 2], seg: &Segment) -> Result<[f64; 2], KernelError> {
+        self.inner.spline_end_direction(from, seg)
+    }
+
     fn rib_body(
         &self,
         plane: &Plane,

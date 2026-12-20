@@ -146,9 +146,16 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        Error if a size is not positive, the slot length is not larger than its width, or
        `sides` is not a whole number from 3 to 1000.
      polygon(points, plane=XY)           [poly]    straight sides, closed automatically
-     polyline(points, plane=XY)          [path]    points and arc(through, to) items; must end
-                                                   at its first point
+     polyline(points, plane=XY)          [path]    points and arc, radius_arc, tangent_arc,
+                                                   spline items; must end at its first point
      arc(through, to)                              three-point arc from the previous point
+     radius_arc(to, r, large=false)   arc from the previous point to `to` of radius |r|; r > 0
+       counterclockwise, r < 0 clockwise; large=true takes the arc over 180°. Rounded top:
+       polyline([[0, 0], [20, 0], [20, 10], radius_arc([0, 10], 15), [0, 0]]). Error if
+       |r| < half the chord.
+     tangent_arc(to)                  arc from the previous point to `to` that starts
+       tangent to the piece before it (line, arc or spline); also in path3d with [x, y, z].
+       Slot end: polyline([[0, 0], [20, 0], tangent_arc([20, 10]), [0, 10], [0, 0]]).
      spline(points, tangents=none)  [bspline, interp_spline]   smooth curve (interpolating
        B-spline, like build123d Spline) from the previous point through `points`; the last
        point is its end. tangents=[start, end] fixes the end directions (only the direction
@@ -215,9 +222,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Sweep (the new solid and its faces get the statement name as tag):
      path3d(points)  [spine, sweep_path, polyline3d]   open 3D path: global points [x, y, z]
        and arc(through, to) items with 3D points; starts with a point. Every join must be
-       tangent: round a corner with an arc whose middle point is exact, e.g. a quarter bend
-       of radius 10 from [0, 0, 15] (going +Z) to [10, 0, 25] (going +X):
-       arc([10 - 10 * cos(45), 0, 15 + 10 * sin(45)], [10, 0, 25]).
+       tangent: bend with tangent_arc(to), e.g. a quarter bend of radius 10 from [0, 0, 15]
+       (going +Z) to [10, 0, 25] (going +X): path3d([[0, 0, 0], [0, 0, 15],
+       tangent_arc([10, 0, 25])]).
      sweep(profile, path)  [pipe]   moves the profile along the path; the profile keeps its
        angle to the path (as build123d sweep). Draw the profile around the path start on a
        plane perpendicular to it (path along Z: XY). Holes stay holes (tube: circle(3) -

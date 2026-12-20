@@ -732,6 +732,10 @@ pub trait Kernel {
         segments: &[Segment],
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Unit direction of travel at the end of the spline piece `seg` that starts at `from`,
+    /// in plane coordinates. `seg` must be a [`Segment::Spline`].
+    fn spline_end_direction(&self, from: [f64; 2], seg: &Segment) -> Result<[f64; 2], KernelError>;
+
     /// Growth body of a rib along the open path that starts at `start` and follows `path` on
     /// `plane`: the section across the path is `thickness` wide (symmetric about `plane`) at
     /// the path and `thickness + 2·d·tan(draft_deg)` wide at the distance `d` along the plane
@@ -1617,6 +1621,30 @@ impl Kernel for OcctKernel {
         tag: &str,
     ) -> Result<OcctShape, KernelError> {
         self.edge_feature(shape, edges, distance, true, tag)
+    }
+
+    fn spline_end_direction(&self, from: [f64; 2], seg: &Segment) -> Result<[f64; 2], KernelError> {
+        let op = "spline_end_direction".to_string();
+        let Segment::Spline {
+            through,
+            to,
+            tangents,
+        } = seg
+        else {
+            return Err(KernelError {
+                op,
+                message: "the piece is not a spline.".into(),
+            });
+        };
+        let raw = spline_segment(0, from, through, *to, tangents.as_ref()).map_err(|message| {
+            KernelError {
+                op: op.clone(),
+                message,
+            }
+        })?;
+        let v = ffi::bridge::spline_end_direction(from, &raw)
+            .map_err(|e| user_or_occt_err(op, e, "Check the spline points."))?;
+        Ok([v[0], v[1]])
     }
 
     fn make_profile(

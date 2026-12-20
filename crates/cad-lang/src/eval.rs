@@ -49,6 +49,11 @@ enum Value<S> {
     Profile(Rc<S>, Plane),
     /// A three-point arc piece of a polyline: through point, end point.
     Arc([f64; 2], [f64; 2]),
+    /// A `radius_arc` piece of a polyline: end point, signed radius, large arc.
+    RadiusArc([f64; 2], f64, bool),
+    /// A `tangent_arc` piece of a polyline or a 3D path: end point, `true` when it has 3
+    /// coordinates (else z is 0 and unused).
+    TangentArc([f64; 3], bool),
     /// A spline piece of a polyline: its points with their source positions (the last one
     /// is the end point) and the optional start and end tangents.
     Spline(Rc<SplineItem>),
@@ -75,6 +80,8 @@ impl<S> Clone for Value<S> {
             Value::Plane(p) => Value::Plane(*p),
             Value::Profile(s, p) => Value::Profile(Rc::clone(s), *p),
             Value::Arc(t, e) => Value::Arc(*t, *e),
+            Value::RadiusArc(e, r, l) => Value::RadiusArc(*e, *r, *l),
+            Value::TangentArc(e, d3) => Value::TangentArc(*e, *d3),
             Value::Spline(s) => Value::Spline(Rc::clone(s)),
             Value::Arc3(t, e) => Value::Arc3(*t, *e),
             Value::Path3(p) => Value::Path3(Rc::clone(p)),
@@ -96,6 +103,8 @@ impl<S> Value<S> {
             Value::Plane(_) => "a plane",
             Value::Profile(..) => "a profile",
             Value::Arc(..) => "an arc",
+            Value::RadiusArc(..) => "a radius arc",
+            Value::TangentArc(..) => "a tangent arc",
             Value::Spline(_) => "a spline",
             Value::Arc3(..) => "a 3D arc",
             Value::Path3(_) => "a 3D path",
@@ -337,6 +346,8 @@ enum Op {
     Polygon,
     Polyline,
     Arc,
+    RadiusArc,
+    TangentArc,
     Spline,
     Outline,
     Offset2d,
@@ -747,6 +758,24 @@ const BUILTINS: &[Builtin] = &[
             p(&["to", "end"], Kind::Vec2, REQ),
         ],
         op: Op::Arc,
+    },
+    Builtin {
+        names: &["radius_arc", "radiusarc", "arc_radius"],
+        params: &[
+            p(&["to", "end"], Kind::Vec2, REQ),
+            p(&["r", "radius"], Kind::Num, REQ),
+            p(
+                &["large", "large_arc", "long"],
+                Kind::Bool,
+                Default::Bool(false),
+            ),
+        ],
+        op: Op::RadiusArc,
+    },
+    Builtin {
+        names: &["tangent_arc", "tangentarc"],
+        params: &[p(&["to", "end"], Kind::Vec2, REQ)],
+        op: Op::TangentArc,
     },
     Builtin {
         names: &["spline", "bspline", "interp_spline"],
@@ -3711,7 +3740,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             Op::Polygon | Op::Polyline => {
                 let pl = a.plane(1)?;
-                let (start, segs) = a.path(0, op == Op::Polyline)?;
+                let (start, segs) = a.path(0, op == Op::Polyline, k)?;
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
             Op::Arc => {
@@ -3738,6 +3767,29 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 Ok(Value::Arc3(p3(0)?, p3(1)?))
             }
+            Op::RadiusArc => {
+                let to = a.vec2(0)?;
+                let r = a.num(1)?;
+                if !(r.is_finite() && r != 0.0) {
+                    let pos = a.slot(1).map_or(a.call, |(_, p)| *p);
+                    return Err(err(
+                        pos,
+                        format!("the radius of `{fname}` is {r}; it must be a non-zero number."),
+                        "Give the radius: r > 0 turns counterclockwise, r < 0 clockwise: \
+                         `radius_arc([0, 10], 15)`.",
+                    ));
+                }
+                Ok(Value::RadiusArc(to, r, a.bool(2)?))
+            }
+            Op::TangentArc => match a.slot(0) {
+                Some((Value::Vector(v), _)) if v.len() == 3 => {
+                    Ok(Value::TangentArc([v[0], v[1], v[2]], true))
+                }
+                _ => {
+                    let [x, y] = a.vec2(0)?;
+                    Ok(Value::TangentArc([x, y, 0.0], false))
+                }
+            },
             Op::Spline => self.spline(a),
             Op::Outline => {
                 let (sel, src, pos) = a.faces(0)?;
@@ -5851,7 +5903,7 @@ impl<K: Kernel> Ev<'_, K> {
         let k = self.k;
         let what = "`rib`";
         let part = a.shape(0)?;
-        let (start, segs) = a.path(1, true)?;
+        let (start, segs) = a.path(1, true, k)?;
         let thickness = a.num(2)?;
         let pl = a.plane(3)?;
         let draft = a.num(4)?;
@@ -8831,6 +8883,11 @@ fn short(v: f64) -> String {
     }
 }
 
+/// A 2D point with [`short`] numbers: "[7.0711, 0]".
+fn short_pt(p: [f64; 2]) -> String {
+    format!("[{}, {}]", short(p[0]), short(p[1]))
+}
+
 /// The outcome of one statement at `pos`, checked against the time window: a long kernel
 /// operation stopped in it fails the statement even if a fallback hid that error. An error
 /// keeps its position and gets the stop as its message.
@@ -8898,8 +8955,7 @@ impl<S> Args<S> {
             }
             Kind::Str => "a string like `\"arc\"`",
             Kind::Path3 => {
-                "a 3D path like `path3d([[0, 0, 0], [0, 0, 15], arc([10 - 10 * cos(45), 0, \
-                 15 + 10 * sin(45)], [10, 0, 25])])`"
+                "a 3D path like `path3d([[0, 0, 0], [0, 0, 15], tangent_arc([10, 0, 25])])`"
             }
             Kind::Profiles => {
                 "a list of profiles on different planes like `[rect(20, 20), circle(8, \
@@ -9170,9 +9226,74 @@ impl<S> Args<S> {
         }
     }
 
-    /// Parameter `i` as a path: start point and segments. `arcs` allows `arc(...)` items
-    /// (polyline); otherwise the path is closed automatically (polygon).
-    fn path(&self, i: usize, arcs: bool) -> Result<([f64; 2], Vec<Segment>), LangError> {
+    /// Unit direction of travel at the end of the last piece of the path from `start`
+    /// through `segs`, for the `tangent_arc` at `pos`.
+    fn end_direction<K: Kernel<Shape = S>>(
+        &self,
+        k: &K,
+        start: Option<[f64; 2]>,
+        segs: &[Segment],
+        pos: Pos,
+    ) -> Result<[f64; 2], LangError> {
+        let Some(last) = segs.last() else {
+            return Err(err(
+                pos,
+                "`tangent_arc` has no direction to continue: only the start point of the path \
+                 comes before it, and the arc starts tangent to the piece before it.",
+                "Put a line or an arc before it: `polyline([[0, 0], [20, 0], \
+                 tangent_arc([20, 20]), [0, 20], [0, 0]])`.",
+            ));
+        };
+        let from = match segs.len() {
+            1 => start.unwrap_or([0.0, 0.0]),
+            n => segs[n - 2].end(),
+        };
+        let lift = |p: [f64; 2]| [p[0], p[1], 0.0];
+        let t = match last {
+            Segment::Line(to) => {
+                let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+                let n = dx.hypot(dy);
+                [dx / n, dy / n]
+            }
+            Segment::Arc { through, to } => {
+                let seg = PathSegment::Arc {
+                    through: lift(*through),
+                    to: lift(*to),
+                };
+                let (_, t) = path3::tangents(lift(from), &seg);
+                [t[0], t[1]]
+            }
+            Segment::Spline { .. } => k.spline_end_direction(from, last).map_err(|e| {
+                err(
+                    pos,
+                    format!(
+                        "`tangent_arc` cannot follow the spline before it: {}",
+                        e.message
+                    ),
+                    "Fix the spline points, or give the arc by three points with `arc`.",
+                )
+            })?,
+        };
+        if !(t[0].is_finite() && t[1].is_finite()) {
+            return Err(err(
+                pos,
+                "`tangent_arc` cannot follow the piece before it: that piece has no direction \
+                 at its end (a repeated point, or an arc with its three points on a line).",
+                "Fix the piece before the `tangent_arc`.",
+            ));
+        }
+        Ok(t)
+    }
+
+    /// Parameter `i` as a path: start point and segments. `arcs` allows arc and spline
+    /// items (polyline); otherwise the path is closed automatically (polygon). `radius_arc`
+    /// and `tangent_arc` items become three-point arcs; `k` gives a spline's end direction.
+    fn path<K: Kernel<Shape = S>>(
+        &self,
+        i: usize,
+        arcs: bool,
+        k: &K,
+    ) -> Result<([f64; 2], Vec<Segment>), LangError> {
         let fname = self.b.names[0];
         let Some((v, pos)) = self.slot(i) else {
             unreachable!("point lists are required")
@@ -9183,6 +9304,96 @@ impl<S> Args<S> {
         let mut start = None;
         let mut segs = Vec::new();
         for (item, pos) in items {
+            if arcs && matches!(item, Value::RadiusArc(..) | Value::TangentArc(..)) {
+                let name = if matches!(item, Value::RadiusArc(..)) {
+                    "radius_arc"
+                } else {
+                    "tangent_arc"
+                };
+                let Some(from) = segs.last().map(Segment::end).or(start) else {
+                    return Err(err(
+                        *pos,
+                        format!("the `{fname}` path starts with a `{name}`."),
+                        "Start the path with a point; the arc runs from the point before it: \
+                         `polyline([[0, 0], [20, 0], tangent_arc([20, 20]), [0, 20], [0, 0]])`.",
+                    ));
+                };
+                let to = match item {
+                    Value::RadiusArc(to, ..) => *to,
+                    Value::TangentArc(_, true) => {
+                        return Err(err(
+                            *pos,
+                            format!(
+                                "`{fname}` draws a 2D profile; it got a `tangent_arc` with a 3D \
+                                 point (3 numbers)."
+                            ),
+                            "In a profile give `tangent_arc([x, y])` in plane coordinates; a \
+                             3D tangent arc belongs in `path3d([...])`, the path of a `sweep`.",
+                        ));
+                    }
+                    Value::TangentArc(to, false) => [to[0], to[1]],
+                    _ => unreachable!("checked above"),
+                };
+                if (to[0] - from[0]).hypot(to[1] - from[1]) <= 1e-7 {
+                    return Err(err(
+                        *pos,
+                        format!(
+                            "the end point {} of `{name}` is the same as the previous point of \
+                             the path, so the arc has no length.",
+                            short_pt(to)
+                        ),
+                        "Give the point where the arc ends, or remove the item.",
+                    ));
+                }
+                let through = match item {
+                    Value::RadiusArc(_, r, large) => {
+                        path3::radius_arc_through(from, to, *r, *large).ok_or_else(|| {
+                            let chord = (to[0] - from[0]).hypot(to[1] - from[1]);
+                            err(
+                                *pos,
+                                format!(
+                                    "the radius {} of `radius_arc` is too small for the chord \
+                                     {} from {} to {}: the smallest radius is {} (half the \
+                                     chord).",
+                                    short(r.abs()),
+                                    short(chord),
+                                    short_pt(from),
+                                    short_pt(to),
+                                    short(chord / 2.0)
+                                ),
+                                "Use a radius of at least half the chord, or check the end \
+                                 point.",
+                            )
+                        })?
+                    }
+                    _ => {
+                        let t = self.end_direction(k, start, &segs, *pos)?;
+                        let lift = |p: [f64; 2]| [p[0], p[1], 0.0];
+                        let m = path3::tangent_arc_through(lift(from), lift(t), lift(to))
+                            .ok_or_else(|| {
+                                err(
+                                    *pos,
+                                    format!(
+                                        "the end point {} of `tangent_arc` lies on the line \
+                                         through {} along the path direction {}, so no finite \
+                                         arc starting tangent there reaches it.",
+                                        short_pt(to),
+                                        short_pt(from),
+                                        short_pt(t)
+                                    ),
+                                    format!(
+                                        "Use a straight line to the point: write `{}` in \
+                                         place of the `tangent_arc`.",
+                                        short_pt(to)
+                                    ),
+                                )
+                            })?;
+                        [m[0], m[1]]
+                    }
+                };
+                segs.push(Segment::Arc { through, to });
+                continue;
+            }
             let seg = match item {
                 Value::Arc(through, to) if arcs => Segment::Arc {
                     through: *through,
@@ -9227,11 +9438,15 @@ impl<S> Args<S> {
                          arc belongs in `path3d([...])`, the path of a `sweep`.",
                     ));
                 }
-                Value::Arc(..) | Value::Spline(_) => {
-                    let what = if matches!(item, Value::Arc(..)) {
-                        "an `arc(...)`"
-                    } else {
-                        "a `spline(...)`"
+                Value::Arc(..)
+                | Value::RadiusArc(..)
+                | Value::TangentArc(..)
+                | Value::Spline(_) => {
+                    let what = match item {
+                        Value::Arc(..) => "an `arc(...)`",
+                        Value::RadiusArc(..) => "a `radius_arc(...)`",
+                        Value::TangentArc(..) => "a `tangent_arc(...)`",
+                        _ => "a `spline(...)`",
                     };
                     return Err(err(
                         *pos,
@@ -9298,7 +9513,7 @@ impl<S> Args<S> {
             v => return Err(self.type_err(i, "a 3D path", v, *pos)),
         };
         let mut start = None;
-        let mut segs = Vec::new();
+        let mut segs: Vec<PathSegment> = Vec::new();
         let mut poss = Vec::new();
         for (item, ipos) in items {
             let seg = match item {
@@ -9319,6 +9534,85 @@ impl<S> Args<S> {
                     through: *through,
                     to: *to,
                 },
+                Value::TangentArc(to, true) => {
+                    let Some(from) = start else {
+                        return Err(err(
+                            *ipos,
+                            format!("the `{fname}` path starts with a `tangent_arc`."),
+                            "Start the path with a point and a line: \
+                             `path3d([[0, 0, 0], [0, 0, 15], tangent_arc([10, 0, 25])])`.",
+                        ));
+                    };
+                    let Some(last) = segs.last() else {
+                        return Err(err(
+                            *ipos,
+                            "`tangent_arc` has no direction to continue: only the start point \
+                             of the path comes before it, and the arc starts tangent to the \
+                             piece before it.",
+                            "Put a line before it: \
+                             `path3d([[0, 0, 0], [0, 0, 15], tangent_arc([10, 0, 25])])`.",
+                        ));
+                    };
+                    let last_from = match segs.len() {
+                        1 => from,
+                        n => segs[n - 2].end(),
+                    };
+                    let from = last.end();
+                    if path3::norm(path3::sub(*to, from)) <= 1e-7 {
+                        return Err(err(
+                            *ipos,
+                            format!(
+                                "the end point of `tangent_arc` [{}, {}, {}] is the same as the \
+                                 previous point of the path, so the arc has no length.",
+                                short(to[0]),
+                                short(to[1]),
+                                short(to[2])
+                            ),
+                            "Give the point where the arc ends, or remove the item.",
+                        ));
+                    }
+                    let (_, t) = path3::tangents(last_from, last);
+                    let p3 = |p: [f64; 3]| format!("[{}]", p.map(short).join(", "));
+                    if !t.iter().all(|v| v.is_finite()) {
+                        return Err(err(
+                            *ipos,
+                            "`tangent_arc` cannot follow the piece before it: that piece has \
+                                 no direction at its end (it repeats the point before it, or it \
+                                 is an arc with its three points on a line).",
+                            "Fix the piece before the `tangent_arc`: remove the repeated \
+                                 point.",
+                        ));
+                    }
+                    match path3::tangent_arc_through(from, t, *to) {
+                        Some(through) => PathSegment::Arc { through, to: *to },
+                        None => {
+                            return Err(err(
+                                *ipos,
+                                format!(
+                                    "the end point {} of `tangent_arc` lies on the line \
+                                         through {} along the path direction {}, so no finite \
+                                         arc starting tangent there reaches it.",
+                                    p3(*to),
+                                    p3(from),
+                                    p3(t)
+                                ),
+                                format!(
+                                    "Use a straight line to the point: write `{}` in place \
+                                         of the `tangent_arc`.",
+                                    p3(*to)
+                                ),
+                            ))
+                        }
+                    }
+                }
+                Value::TangentArc(_, false) => {
+                    return Err(err(
+                        *ipos,
+                        format!("the `{fname}` path got a `tangent_arc` with a 2D point."),
+                        "In a 3D path give the end point as `[x, y, z]`: \
+                         `tangent_arc([10, 0, 25])`.",
+                    ))
+                }
                 Value::Arc(..) => {
                     return Err(err(
                         *ipos,
@@ -9392,11 +9686,11 @@ impl<S> Args<S> {
                     before.map(short).join(", "),
                     after.map(short).join(", ")
                 ),
-                "Round the corner with an `arc(through, to)` tangent to both sides: end the \
-                 straight piece where the bend starts and give the arc's middle point \
-                 exactly, e.g. a quarter bend of radius 10 from [0, 0, 15] (going +Z) to \
-                 [10, 0, 25] (going +X) is `arc([10 - 10 * cos(45), 0, 15 + 10 * sin(45)], \
-                 [10, 0, 25])`. Rounded numbers leave a small kink.",
+                "Round the corner with a `tangent_arc(to)`: end the straight piece where the \
+                 bend starts; the arc continues it, e.g. a quarter bend of radius 10 from \
+                 [0, 0, 15] (going +Z) to [10, 0, 25] (going +X) is `tangent_arc([10, 0, \
+                 25])`. An `arc(through, to)` needs its middle point exact; rounded numbers \
+                 leave a small kink.",
             ),
         })?;
         Ok(Rc::new(Path3 {

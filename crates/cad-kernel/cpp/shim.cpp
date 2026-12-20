@@ -3621,6 +3621,25 @@ std::unique_ptr<Shape> make_profile(const RawPlane &plane,
   });
 }
 
+rust::Vec<double> spline_end_direction(std::array<double, 2> start,
+                                       const RawSegment &seg) {
+  return guarded([&] {
+    const gp_Ax3 ax;
+    const Handle(Geom_BSplineCurve) c = spline_of(ax, start, seg);
+    gp_Pnt p;
+    gp_Vec d;
+    c->D1(c->LastParameter(), p, d);
+    if (d.Magnitude() <= 1e-12) {
+      throw UserError("the spline has no direction at its end.");
+    }
+    d.Normalize();
+    rust::Vec<double> out;
+    out.push_back(d.X());
+    out.push_back(d.Y());
+    return out;
+  });
+}
+
 std::unique_ptr<Shape> rib_body(const RawPlane &plane,
                                 std::array<double, 2> start,
                                 rust::Slice<const RawSegment> segments,

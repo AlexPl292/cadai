@@ -174,6 +174,10 @@ struct RawSegment;
 std::unique_ptr<Shape> make_profile(const RawPlane &plane,
                                     std::array<double, 2> start,
                                     rust::Slice<const RawSegment> segments);
+// Unit direction [u, v] at the end of the spline segment `seg` from `start`, in
+// plane coordinates.
+rust::Vec<double> spline_end_direction(std::array<double, 2> start,
+                                       const RawSegment &seg);
 // Growth body of a rib along the open path from `start` through `segments`:
 // the section across the path is `thickness` wide at the path and
 // `thickness + 2 * depth * tan_draft` wide at `depth` along the plane
