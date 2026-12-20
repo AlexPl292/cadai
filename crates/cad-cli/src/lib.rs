@@ -119,6 +119,14 @@ commands:
                                       per solid (slicer input). A STEP file is re-read and
                                       compared with the part (validity, solids, volume,
                                       bbox); --no-step-check skips that for very large parts
+  slice <file.cad> --printer P [--process Q] [--filament F]... -o <out>
+                                      slice the result part with OrcaSlicer into G-code;
+                                      P, Q, F: exact system preset names of the slicer or
+                                      profile JSON files (full, no `inherits`); out:
+                                      .gcode.3mf (print job) or .gcode. Prints time,
+                                      filament, layers, warnings. The slicer: CADAI_SLICER,
+                                      else orca-slicer on PATH, else the macOS app. The
+                                      slicer run gets its own --timeout window
   spec [topic]                        print the language reference, or one section of it
                                       (a function name like fillet, or a section like selectors)
   skills list                         list the skills: how to model with cadai, step by step
@@ -355,6 +363,58 @@ pub fn run(args: &[String]) -> i32 {
                 let shape = s.model().expect("a model is committed").result();
                 let report = export_to(&kernel, shape, Path::new(out), lay, step_check)?;
                 println!("{report}");
+                Ok(())
+            })
+        }
+        ["slice", file, rest @ ..] => {
+            let mut presets = slice::Presets::default();
+            let mut printer = None;
+            let mut out = None;
+            let mut opts = rest;
+            loop {
+                match opts {
+                    [] => break,
+                    ["--printer", v, more @ ..] => {
+                        printer = Some(*v);
+                        opts = more;
+                    }
+                    ["--process", v, more @ ..] => {
+                        presets.process = Some(v.to_string());
+                        opts = more;
+                    }
+                    ["--filament", v, more @ ..] => {
+                        presets.filaments.push(v.to_string());
+                        opts = more;
+                    }
+                    ["-o" | "--output", v, more @ ..] => {
+                        out = Some(*v);
+                        opts = more;
+                    }
+                    _ => return usage(&format!("unexpected arguments {rest:?}")),
+                }
+            }
+            let Some(printer) = printer else {
+                return usage("`slice` needs --printer <system preset name or profile file>");
+            };
+            let Some(out) = out else {
+                return usage("`slice` needs -o <out.gcode.3mf or out.gcode>");
+            };
+            if let Err(e) = slice::Output::of(Path::new(out)) {
+                return usage(&e);
+            }
+            presets.printer = printer.to_string();
+            let over = std::env::var_os("CADAI_SLICER");
+            let path = std::env::var_os("PATH");
+            slice::find_slicer(
+                over.as_deref(),
+                path.as_deref(),
+                &slice::default_locations(),
+            )
+            .and_then(|slicer| {
+                let (s, _) = load(&kernel, file)?;
+                let shape = s.model().expect("a model is committed").result();
+                let r = slice::slice(&kernel, shape, &slicer, &presets, Path::new(out), limit)?;
+                print!("{r}");
                 Ok(())
             })
         }
