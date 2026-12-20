@@ -1641,3 +1641,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `speaker-wall-mount`: cadai fails only the shell volume (68.4 vs 79.6 cm³; skeleton and full pass). build123d got 68.8 on 2026-12-19-0342 and 80.8 on 2026-12-20-1932, by adding backing under the recesses that the prompt does not ask for. The prompt specifies the shell only as "walls 2.4, hollow, open to the wall". Ambiguous prompt, not an engine defect. Needs an owner decision on the shell interior (as for the skeleton, T106); no task created.
 - Tokens: per-call traces show ModelMania 2003 as the main token gap (cadai 54 calls, 27.9 M vs 3.4 M; cadai passed, build123d failed); without 2003 cadai sums fewer input tokens than build123d. No engine defect visible from the traces (output sizes only). `cad inspect` returns up to 9.6 k chars and is called several times per session → T172 (p3, cad-cli, docs): inspect filtered by a selector and a part name.
 - No workflow change.
+## 2026-12-20 T168 Slicing over MCP — done (as `export`, not a sixth tool)
+- Selection: named by the parallel autopilot (`T168 base-green`, worktree w1); gate not run first.
+- Decision: criterion 1 asks for a tool `slice`. `docs/vision.md` sets ≤ 5 MCP tools, and two checks enforce it (`mcp.rs` at most 5, `mcp_skills.rs` exactly 5). They are not provably wrong (rule 3), and they are the "token budget checks" of criterion 4. So the slice is an `export` call: a G-code `path` (`.gcode.3mf`, `.gcode`, `.bgcode`) or a `printer` slices the result part. New export arguments: `printer`, `process`, `filaments`, `timeout`. The output argument is `path`, not `output`.
+- Checks a09e1ea (`tests/mcp_slice.rs`, 7 tests): the report and file are byte-equal to `cad slice`; missing slicer, bad output name, slicer failure and timeout are tool errors with the CLI text. Red: export rejected `.gcode`, or wrote a plain 3MF.
+- Built 61bb917: `mcp.rs` slice route; `slice::find_installed` shared with the CLI.
+- Gate green before the review and after the fix (31/31 evals).
+- Review: 3 minor. (1) Stale `serve` doc comment: fixed. (2) `process`/`filaments` without `printer` gave a silent normal export: review check c027a68 (red first), now a tool error that names `printer`. (3) `timeout` also sets the window of a normal export: intended, written in Result.
+- Follow-ups: none.
+- No workflow change: the phases fit. A task criterion that conflicts with an existing check was handled by Research + rule 3.
