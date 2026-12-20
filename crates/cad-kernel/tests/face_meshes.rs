@@ -68,8 +68,12 @@ fn sphere_mesh_points_outward_and_covers_the_sphere() {
             let [a, b, c] = t.map(|i| m.positions[i as usize]);
             let w = cross(sub(b, a), sub(c, a));
             let centre = [0, 1, 2].map(|i| (a[i] + b[i] + c[i]) / 3.0);
-            // Outward: the normal points away from the centre at the origin.
-            assert!(w[0] * centre[0] + w[1] * centre[1] + w[2] * centre[2] > 0.0);
+            // Outward: the normal points away from the centre at the origin. A zero-area
+            // triangle (OCCT puts some at the poles) has no direction.
+            let w_len = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+            if w_len > 1e-12 {
+                assert!(w[0] * centre[0] + w[1] * centre[1] + w[2] * centre[2] > 0.0);
+            }
         }
         area += normal_and_area(m).1;
     }
