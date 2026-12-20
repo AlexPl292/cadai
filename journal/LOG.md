@@ -1685,3 +1685,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Trace of 2026-12-20-1932, ModelMania 2009 (official): cadai 19 calls / 468k input tokens, build123d 11 / ~271k. The cadai source builds the "6 wide across top, 4° draft" rib by hand: extruded web minus a lofted roof tool and its mirror. Probe (scratch dir): `draft` works on a flat-topped rib, but a planar neutral plane cannot give a constant top width under a stepped top; cadai has no rib feature (grep of `grammar/cad.ebnf`). → T176 (p3, cad-lang, cad-kernel, grammar): `rib(part, points, thickness, plane, draft)`, analytic checks for plain and drafted gussets and plate ribs.
 - T176 shares cad-lang with T175, so it waits; no free-area gap with evidence found (kernel/occt traces show no engine failure).
 - No workflow change.
+
+## 2026-12-20 Plan: T177
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Startable: T172, T174, T175 (in progress elsewhere); T173 and T176 wait on shared areas; T158, T044–T047 blocked.
+- Inputs: no bench results newer than the T176 plan. Trace 2026-12-20-1932: cadai 154 model turns / 4.71 M input tokens, build123d 134 / 3.53 M; ModelMania 2003 alone is 1.25 M vs 0.42 M.
+- Probe (scratch dir) on T175's 2003 repro (sphere cut flush + slab, 8 joint edges, R3): cadai fails ("cannot change from concave to convex", no radius down to 0.0029 works). build123d (OCP, OCCT 8.0.1) on cadai's STEP export of the same body, same 8 edges: valid, 197477.155 mm³; R12 fails in both. So this is a cadai engine gap, not a geometric limit. Cause (OCCT 7.9.3 vs 8.0.1, or cadai's shim) left to the task's Research. → T177 (p3, occt, cad-kernel): make the fillet work, oracle volume for R3 and R1.
+- T177 depends on T175: T175's checks use the same repro as a failing case; T177 moves them with a `test-fix:` commit.
+- Seen, no task: speaker-wall-mount shell volume 68.4 vs 80.8 cm³ in -1932; the build123d session added backing under the recesses, the cadai one did not. Agent choice, not an engine defect.
+- No workflow change.
