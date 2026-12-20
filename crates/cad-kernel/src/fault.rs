@@ -356,6 +356,18 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.make_circle_profile(plane, center, radius)
     }
 
+    fn make_ellipse_profile(
+        &self,
+        plane: &Plane,
+        center: [f64; 2],
+        rx: f64,
+        ry: f64,
+        angle_deg: f64,
+    ) -> Result<Self::Shape, KernelError> {
+        self.inner
+            .make_ellipse_profile(plane, center, rx, ry, angle_deg)
+    }
+
     fn face_profile(&self, shape: &Self::Shape, face: usize) -> Result<Self::Shape, KernelError> {
         self.inner.face_profile(shape, face)
     }

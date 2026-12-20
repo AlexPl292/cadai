@@ -177,6 +177,13 @@ std::unique_ptr<Shape> make_profile(const RawPlane &plane,
 std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
                                            std::array<double, 2> center,
                                            double radius);
+// Planar elliptic face centred at `center`: semi-axis `rx` along the local x
+// axis turned `angle_deg` degrees, `ry` across it. Equal semi-axes give a
+// circle. The caller checks both semi-axes are positive.
+std::unique_ptr<Shape> make_ellipse_profile(const RawPlane &plane,
+                                            std::array<double, 2> center,
+                                            double rx, double ry,
+                                            double angle_deg);
 // Copy of the planar face at `index` in the sub_shapes face list of `s`, with
 // the orientation it has in `s`; no tags. Rejects a non-planar face.
 std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index);

@@ -740,6 +740,18 @@ pub trait Kernel {
         radius: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Planar elliptic face centred at `center` on `plane`: semi-axis `rx` along the local x
+    /// axis turned `angle_deg` degrees, `ry` across it. The outline is one exact ellipse edge
+    /// (a circle when `rx == ry`).
+    fn make_ellipse_profile(
+        &self,
+        plane: &Plane,
+        center: [f64; 2],
+        rx: f64,
+        ry: f64,
+        angle_deg: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Planar face profile copied from the face `face` (index into [`Kernel::faces`]) of
     /// `shape`, with its outer and inner boundaries, in place. No tags. A non-planar face is
     /// an error.
@@ -1745,6 +1757,33 @@ impl Kernel for OcctKernel {
             });
         }
         let built = ffi::bridge::make_circle_profile(&raw_plane, center, radius);
+        self.profile_result(op, built)
+    }
+
+    fn make_ellipse_profile(
+        &self,
+        plane: &Plane,
+        center: [f64; 2],
+        rx: f64,
+        ry: f64,
+        angle_deg: f64,
+    ) -> Result<OcctShape, KernelError> {
+        let op = format!("make_ellipse_profile(rx {rx:?}, ry {ry:?})");
+        let raw_plane = raw_plane(&op, plane)?;
+        check_finite(&op, "center", &center)?;
+        check_finite(&op, "angle", &[angle_deg])?;
+        for (name, v) in [("rx", rx), ("ry", ry)] {
+            if !v.is_finite() || v <= 1e-7 {
+                return Err(KernelError {
+                    op,
+                    message: format!(
+                        "{name} = {v:?} is not valid. A semi-axis must be a positive finite \
+                         number."
+                    ),
+                });
+            }
+        }
+        let built = ffi::bridge::make_ellipse_profile(&raw_plane, center, rx, ry, angle_deg);
         self.profile_result(op, built)
     }
 

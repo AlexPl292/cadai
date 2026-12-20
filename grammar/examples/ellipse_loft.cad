@@ -1,0 +1,4 @@
+# Elliptic frustum: ellipse 40 x 20 at the bottom, 20 x 10 at z = 30, ruled loft,
+# then an elliptic pocket 3 deep in the top, turned 90 degrees.
+body = loft([ellipse(20, 10), ellipse(10, 5, plane=XY.offset(30))], ruled=true)
+result = body.pocket(ellipse(4, 2, angle=90, plane=XY.offset(30)), 3)

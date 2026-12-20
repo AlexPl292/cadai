@@ -3559,7 +3559,26 @@ impl<K: Kernel> Ev<'_, K> {
                 let (r, at, pl) = (a.num(0)?, a.vec2(1)?, a.plane(2)?);
                 self.profile(a, pl, k.make_circle_profile(&pl, at, r))
             }
-            Op::Ellipse => todo!("T179 ellipse profile"),
+            Op::Ellipse => {
+                let (rx, ry) = (a.num(0)?, a.num(1)?);
+                let (at, angle, pl) = (a.vec2(2)?, a.num(3)?, a.plane(4)?);
+                for (i, v) in [(0, rx), (1, ry)] {
+                    if !(v.is_finite() && v > MIN_SIZE) {
+                        return Err(err(
+                            a.slot(i).map_or(a.call, |s| s.1),
+                            format!(
+                                "`{fname}` {} = {v} is not a positive semi-axis (at least \
+                                 {MIN_SIZE}).",
+                                a.b.params[i].names[0]
+                            ),
+                            "Give both semi-axes (half the width and half the height) as \
+                             positive numbers, e.g. `ellipse(20, 8)` is 40 × 16; turn it \
+                             with `angle=`.",
+                        ));
+                    }
+                }
+                self.profile(a, pl, k.make_ellipse_profile(&pl, at, rx, ry, angle))
+            }
             Op::Slot | Op::SlotCenter => {
                 let (size, w) = (a.num(0)?, a.num(1)?);
                 let (at, angle, pl) = (a.vec2(2)?, a.num(3)?, a.plane(4)?);

@@ -228,6 +228,13 @@ pub(crate) mod bridge {
             center: [f64; 2],
             radius: f64,
         ) -> Result<UniquePtr<Shape>>;
+        fn make_ellipse_profile(
+            plane: &RawPlane,
+            center: [f64; 2],
+            rx: f64,
+            ry: f64,
+            angle_deg: f64,
+        ) -> Result<UniquePtr<Shape>>;
         /// Copy of the planar face at this index into the `sub_shapes` face list.
         fn face_profile(s: &Shape, index: usize) -> Result<UniquePtr<Shape>>;
         /// Planar face grown or shrunk in its plane; errors when no area or several

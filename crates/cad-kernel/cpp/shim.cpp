@@ -132,6 +132,7 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <gp_Circ.hxx>
+#include <gp_Elips.hxx>
 #include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
@@ -3613,6 +3614,29 @@ std::unique_ptr<Shape> make_circle_profile(const RawPlane &plane,
                            ax.XDirection());
     const TopoDS_Edge edge =
         BRepBuilderAPI_MakeEdge(gp_Circ(circle_ax, radius)).Edge();
+    return face_of(ax, BRepBuilderAPI_MakeWire(edge).Wire());
+  });
+}
+
+std::unique_ptr<Shape> make_ellipse_profile(const RawPlane &plane,
+                                            std::array<double, 2> center,
+                                            double rx, double ry,
+                                            double angle_deg) {
+  return guarded([&] {
+    const gp_Ax3 ax = axes_of(plane);
+    // gp_Elips puts the major radius on its x direction: turn it 90° further
+    // when the semi-axis across (`ry`) is the longer one.
+    const double turn = (angle_deg + (ry > rx ? 90.0 : 0.0)) * M_PI / 180.0;
+    const gp_Dir major_dir(ax.XDirection().XYZ() * std::cos(turn) +
+                           ax.YDirection().XYZ() * std::sin(turn));
+    const gp_Ax2 ellipse_ax(point_on(ax, center), ax.Direction(), major_dir);
+    const double major = std::max(rx, ry);
+    const double minor = std::min(rx, ry);
+    const TopoDS_Edge edge =
+        major == minor
+            ? BRepBuilderAPI_MakeEdge(gp_Circ(ellipse_ax, major)).Edge()
+            : BRepBuilderAPI_MakeEdge(gp_Elips(ellipse_ax, major, minor))
+                  .Edge();
     return face_of(ax, BRepBuilderAPI_MakeWire(edge).Wire());
   });
 }

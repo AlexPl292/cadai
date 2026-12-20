@@ -135,6 +135,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        the same slot given by the distance between the centres of its ends:
        slot_center(12, 8) = slot(20, 8). Counterbored slot: pocket slot_center(8, 6.6)
        through, then slot_center(8, 11) 6 deep, same `at`.
+     ellipse(rx, ry, at=[0, 0], angle=0, plane=XY)   exact ellipse centred at `at`: semi-axis
+       `rx` along local x turned `angle` degrees, `ry` across it. ellipse(20, 8) is 40 × 16.
+       Loft elliptic sections without sampling: loft([ellipse(20, 10),
+       ellipse(10, 5, plane=XY.offset(30))]). Select its edges with type="ellipse".
      regular_polygon(diameter, sides, at=[0, 0], angle=0, across_flats=false, plane=XY)
        [ngon]   regular polygon centred at `at`; `diameter` through the corners, or across
        the flats with across_flats=true; one corner on local x (turned by `angle`).
