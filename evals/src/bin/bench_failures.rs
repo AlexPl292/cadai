@@ -58,6 +58,17 @@ fn triage() {
 }
 
 #[test]
+fn other_backend_rows_do_not_stop_the_triage() {
+    // T160 review: a run with text-to-cad rows still lists the cadai failures.
+    use serde_json::json;
+    let rows = [
+        json!({"backend":"cadai","task":"box","valid":true,"volume":false,"bbox":true,"face_types":true}),
+        json!({"backend":"text-to-cad","task":"box","valid":false,"volume":false,"bbox":false,"face_types":false}),
+    ];
+    assert_eq!(failures(&rows).unwrap(), "box\n");
+}
+
+#[test]
 fn missing_score() {
     let row = serde_json::json!({"backend":"cadai","task":"box","valid":false});
     assert!(failures(&[row]).unwrap_err().contains("box"));

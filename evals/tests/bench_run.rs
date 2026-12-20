@@ -1231,3 +1231,76 @@ fn backends_list_is_checked() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_install_runs_only_after_the_backends_are_checked() {
+    // T160 review: the text-to-cad install (network, ~690 MB) must not run for a run that
+    // fails its argument checks. BENCH_T2C_INSTALL replaces the installer with a recorder.
+    let root = fixture("t2c-install");
+    let tools = Tools::new("t2c-install");
+    let log = tools.dir.join("install.log");
+    let installer = tools.dir.join("install.sh");
+    fs::write(
+        &installer,
+        format!("#!/bin/sh\necho \"$1\" >>{}\n", log.display()),
+    )
+    .unwrap();
+    Command::new("chmod")
+        .args(["+x", installer.to_str().unwrap()])
+        .status()
+        .unwrap();
+    let mut env = tools.env();
+    env.push(("BENCH_T2C_INSTALL", installer.to_str().unwrap().into()));
+    for args in [
+        vec!["--suite", "tasks", "--backends", "cadai,cadai,text-to-cad"],
+        vec!["--suite", "all", "--backends", THREE],
+    ] {
+        let out = bench_with(&root, &args, &env);
+        assert!(!out.status.success(), "{args:?}: {out:?}");
+        assert!(!log.exists(), "{args:?}: the installer ran");
+    }
+    let out = bench_with(&root, &["--suite", "tasks", "--backends", THREE], &env);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(fs::read_to_string(&log).unwrap().trim(), tools.path("t2c"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn modelmania_with_text_to_cad_fails_even_when_the_date_ran() {
+    // T160 review: the T164 error comes before the "result file exists" skip.
+    let root = fixture("t2c-skip");
+    let tools = Tools::new("t2c-skip");
+    let out = bench_with(&root, &["--suite", "modelmania"], &tools.env());
+    assert!(out.status.success(), "{out:?}");
+    let out = bench_with(
+        &root,
+        &["--suite", "modelmania", "--backends", THREE],
+        &tools.env(),
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("T164"),
+        "{out:?}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_installer_keeps_a_foreign_dir() {
+    // T160 review: a home that exists, holds files and has no install of this script is not
+    // deleted. No network: the script stops before it installs anything.
+    let tools = Tools::new("t2c-foreign");
+    let home = tools.dir.join("foreign");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("keep.txt"), "mine\n").unwrap();
+    let out = Command::new("../scripts/bench-text-to-cad.sh")
+        .arg(&home)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(home.join("keep.txt").exists());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(home.to_str().unwrap()),
+        "{out:?}"
+    );
+}
