@@ -1633,3 +1633,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor finding, confirmed. Bare Bambu console lines were joined into the error text. Review check 2901ade (red first); fixed in `parse_log`.
 - Follow-ups: none new. The MCP `slice` tool is T168.
 - No workflow change: the phases fit. The one problem (the stray file) came from a fake slicer that accepted a relative path.
+
+## 2026-12-20 Plan: T171, T172
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Only startable task was T168 (in progress elsewhere); T158, T044–T047 blocked.
+- Inputs: `advantage.md` (all pairs: success 1.04, input tokens 1.21); `mania_failures` on 2026-12-19-1926 and 2026-12-20-1932: empty; `bench_failures` on 2026-12-19-1926, 2026-12-20-1404, 2026-12-20-1932 (together all of `order.txt`): only `hose_adapter_m24`.
+- `hose_adapter_m24`: both backends valid, volume and bbox true, `face_types` false. Cause (probed in a scratch dir): the exact face-type score depends on the thread start angle, which the prompt leaves free. cadai session model CYLINDER 17 (6 crest pieces), golden 18 (8). Not an engine defect → T171 (p2, cad-evals, bench).
+- `speaker-wall-mount`: cadai fails only the shell volume (68.4 vs 79.6 cm³; skeleton and full pass). build123d got 68.8 on 2026-12-19-0342 and 80.8 on 2026-12-20-1932, by adding backing under the recesses that the prompt does not ask for. The prompt specifies the shell only as "walls 2.4, hollow, open to the wall". Ambiguous prompt, not an engine defect. Needs an owner decision on the shell interior (as for the skeleton, T106); no task created.
+- Tokens: per-call traces show ModelMania 2003 as the main token gap (cadai 54 calls, 27.9 M vs 3.4 M; cadai passed, build123d failed); without 2003 cadai sums fewer input tokens than build123d. No engine defect visible from the traces (output sizes only). `cad inspect` returns up to 9.6 k chars and is called several times per session → T172 (p3, cad-cli, docs): inspect filtered by a selector and a part name.
+- No workflow change.
