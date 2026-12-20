@@ -484,6 +484,11 @@ pub fn set_self_check_budget(seconds: Option<f64>) {
     ffi::bridge::set_self_check_budget(seconds.map_or(-1.0, |s| s.max(0.0)));
 }
 
+/// Test hook: the number of `BRepCheck_Analyzer` runs in this process, on every thread.
+pub fn analyzer_runs() -> u64 {
+    todo!()
+}
+
 /// The text a failed [`Kernel::shell`] adds when it finds no cause: a guess. A caller that
 /// finds the cause removes it from the message.
 pub fn shell_guess(thickness: f64) -> String {

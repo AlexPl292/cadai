@@ -1,7 +1,7 @@
 ---
 id: T163
 title: One validity check per boolean result
-status: ready
+status: in-progress
 priority: 5
 depends: [T144]
 touches: [cad-kernel]
@@ -22,7 +22,27 @@ gives T144's 0.95 s grid-tool limit more margin under parallel gates.
 - An invalid result is still an error (existing checks stay green).
 
 ## Research
-(empty)
+- Profile (release CLI, `sample`): the grid plate runs the analyzer 4 times on the 400-hole
+  result, ~0.21 s each (mostly `BRepCheck_Face::OrientationOfWires`): General Fuse result,
+  merged result (`UnifySameDomain`), Rust `checked_or`, `metrics`. Boolean itself ~0.36 s.
+- Before (this machine, debug test): eval 2.07 s wall, 2.15–2.19 s CPU.
+- Approach: the shim `Shape` keeps the analyzer verdict with the `TopoDS_Shape` it was made
+  on (`IsEqual`: same TShape, location, orientation). `is_valid` and `metrics` use it. The
+  boolean records its own verdict on the result. A copy whose `shape` changes is checked
+  again, because the key no longer matches.
+- When `UnifySameDomain` merges nothing it returns its input, an exact copy of the General
+  Fuse result. If that result is valid, the merged try needs no second analyzer run and no
+  volume comparison. The grid plate takes this path: 1 analyzer run instead of 4.
+- The one in-place edit of a result (`repair_loose_pcurves` in the fillet) clears the verdict.
+- A global atomic counter counts analyzer runs (`cad_kernel::analyzer_runs`, test hook).
+- Prototype: eval 1.16 s wall (1.79×).
+- Timing check on process CPU time (`getrusage`) in a one-test file: parallel gates change
+  wall time but not the CPU time of the work.
+- Rejected: skipping the General Fuse check when the merged try is valid. When the General
+  Fuse result is invalid, the code reruns the boolean with split seams. Skipping the check
+  changes results, not only speed.
+- Rejected: Rust-side `OnceCell` only. It saves the `metrics` run, but not the shim's own
+  runs.
 
 ## Result
 (empty)
