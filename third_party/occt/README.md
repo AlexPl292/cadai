@@ -88,6 +88,7 @@ with the marker patch, and add the version to `KNOWN_VERSIONS` in
 |---|---|---|---|
 | `0001-cadai-patch-marker.patch` | 7.9.3, 8.0.2 | marker only | `crates/cad-kernel/tests/occt_build.rs` |
 | `0002-chfi3d-two-corner-periodic-traces.patch` | 7.9.3 | ChFi3d two-stripe corners with a periodic trace: wrong root at a shallow kink (loose edge), fill patch instead of the exact corner next to a seam (T134) | `crates/cad-lang/tests/rim_arc_end_fillet.rs` |
+| `0003-chfi3d-shallow-kink-corners.patch` | 7.9.3 | ChFi3d at a kink of 1.4°–5.7°: one stripe run across the kink instead of a corner (loose edge); a fillet × fillet corner curve cut short at a torus seam (T159) | `crates/cad-lang/tests/rim_shallow_kink_fillet.rs` |
 
 Checks of a fix run only when `cad_kernel::occt::info()` reports a patched build of a
 version whose queue has the fix; otherwise they skip. Checks that assert a stock defect
@@ -96,4 +97,3 @@ skip on such a build.
 The autopilot gates (`scripts/autopilot.sh`, `scripts/parallel-autopilot.sh`) run
 `scripts/gate.sh` on Homebrew's OCCT, so they skip the checks of a fix. A change to the
 queue needs a manual `CADAI_OCCT=local scripts/gate.sh`.
->>>>>>> 1583957 (feat(T134): OCCT patch for ChFi3d two-stripe corners with periodic traces)

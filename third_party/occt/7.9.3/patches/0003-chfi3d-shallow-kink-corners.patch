@@ -1,0 +1,215 @@
+Fixes ChFi3d fillets across a shallow kink of 1.4°-5.7° (T159, for T125's pocket rim at 2° and 4°).
+
+Bug 1, ChFi3d::IsTangentFaces: two faces count as tangent when their normals differ by up to
+0.1 rad (5.7°). The fillet builder then continues one stripe across such a kink edge instead
+of building a corner, and the stripe jumps by about radius x angle (a loose edge). Fix: an
+angular tolerance argument, default 0.025 rad (approximated fillet faces are tangent to their
+neighbours within about 0.012 rad, so they stay smooth). BRepOffset_Analyse passes 0.1 and
+keeps its behaviour.
+
+Bug 2, ChFi3d_ComputeCurves (GeomInt branch): GeomInt maps points of an elementary surface to
+parameters with ElSLib, which gives U in [0, 2*PI). When the trimmed U range of a fillet
+surface contains its seam, points just before the seam map out of the range, and an
+intersection line that reaches the seam stops short of it; the pcurves are then shifted onto
+the known ends and the gap becomes the edge tolerance. Fix: when the line stops short of a
+known end, GeomInt runs again with each such surface rotated about its axis so that its
+trimmed U range lies in (0, 2*PI) (trsfsurf); the pcurves are shifted back and the better line
+is kept. A line that reaches its ends is taken as before.
+
+--- a/src/BRepOffset/BRepOffset_Analyse.cxx
++++ b/src/BRepOffset/BRepOffset_Analyse.cxx
+@@ -118,7 +118,7 @@
+
+     if (!isMixedConcavity)
+     {
+-      if (ChFi3d::IsTangentFaces(E, F1, F2)) // weak condition
++      if (ChFi3d::IsTangentFaces(E, F1, F2, GeomAbs_G1, 0.1)) // weak condition
+       {
+         ConnectType = ChFiDS_Tangential;
+       }
+--- a/src/ChFi3d/ChFi3d.cxx
++++ b/src/ChFi3d/ChFi3d.cxx
+@@ -144,7 +144,8 @@
+ Standard_Boolean ChFi3d::IsTangentFaces(const TopoDS_Edge&  theEdge,
+                                         const TopoDS_Face&  theFace1,
+                                         const TopoDS_Face&  theFace2,
+-                                        const GeomAbs_Shape theOrder)
++                                        const GeomAbs_Shape theOrder,
++                                        const Standard_Real theAngTol)
+ {
+   if (theOrder == GeomAbs_G1 && BRep_Tool::Continuity(theEdge, theFace1, theFace2) != GeomAbs_C0)
+     return Standard_True;
+@@ -225,7 +226,7 @@
+       aPar = aLast;
+
+     LocalAnalysis_SurfaceContinuity
+-      aCont(aC2d1, aC2d2, aPar, aSurf1, aSurf2, theOrder, 0.001, TolC0, 0.1, 0.1, 0.1);
++      aCont(aC2d1, aC2d2, aPar, aSurf1, aSurf2, theOrder, 0.001, TolC0, 0.1, 0.1, theAngTol);
+     if (!aCont.IsDone())
+     {
+       if (theOrder == GeomAbs_C2 && aCont.StatusError() == LocalAnalysis_NullSecondDerivative)
+--- a/src/ChFi3d/ChFi3d.hxx
++++ b/src/ChFi3d/ChFi3d.hxx
+@@ -43,11 +43,16 @@
+     const Standard_Real    SinTol,
+     const Standard_Boolean CorrectPoint);
+
+-  //! Returns true if theEdge between theFace1 and theFace2 is tangent
++  //! Returns true if theEdge between theFace1 and theFace2 is tangent:
++  //! the normals of the faces along the edge differ by at most theAngTol (radians).
++  //! The default (0.025 rad, 1.4 deg) is for the fillet builder: the fillets on the two
++  //! sides of a larger kink need a corner, not a continued stripe; approximated fillet
++  //! faces are tangent to their neighbours within about 0.012 rad.
+   Standard_EXPORT static Standard_Boolean IsTangentFaces(const TopoDS_Edge&  theEdge,
+                                                          const TopoDS_Face&  theFace1,
+                                                          const TopoDS_Face&  theFace2,
+-                                                         const GeomAbs_Shape Order = GeomAbs_G1);
++                                                         const GeomAbs_Shape Order    = GeomAbs_G1,
++                                                         const Standard_Real theAngTol = 0.025);
+
+   //! Returns  Reversed  in  Or1  and(or)  Or2  if
+   //! the  concave edge  defined by the  interior of faces F1 and F2,
+--- a/src/ChFi3d/ChFi3d_Builder_0.cxx
++++ b/src/ChFi3d/ChFi3d_Builder_0.cxx
+@@ -53,6 +53,7 @@
+ #include <GeomInt_WLApprox.hxx>
+ #include <GeomLib.hxx>
+ #include <GeomLProp_CLProps.hxx>
++#include <Geom_ElementarySurface.hxx>
+ #include <Geom_Ellipse.hxx>
+ #include <Geom_Line.hxx>
+ #include <Geom_RectangularTrimmedSurface.hxx>
+@@ -3373,11 +3374,24 @@
+   return distmax;
+ }
+
+-//=================================================================================================
++//=======================================================================
++// function : trsfsurf
++// purpose  : Gives the surface of HS trimmed to its bounds, for GeomInt.
++//           theToShiftSeam: GeomInt maps a point of an elementary surface
++//           to its parameters with ElSLib, which gives U in [0, 2*PI). When
++//           the U bounds of HS contain the seam (U = 0), the points just
++//           before it map outside the bounds and an intersection line that
++//           reaches the seam is cut there. Then the surface is rotated about
++//           its axis so that the bounds lie in (0, 2*PI); a parameter U on HS
++//           is U - theUShift on the result (theUShift is 0 otherwise).
++//=======================================================================
+
+ Handle(Geom_Surface) trsfsurf(const Handle(Adaptor3d_Surface)& HS,
+-                              Handle(Adaptor3d_TopolTool)& /*dom*/)
++                              Handle(Adaptor3d_TopolTool)& /*dom*/,
++                              const Standard_Boolean          theToShiftSeam,
++                              Standard_Real&                  theUShift)
+ {
++  theUShift = 0.;
+   // Pour l utilisation des domaines voir avec BUBUCH!!
+   Handle(Geom_Surface)        res;
+   Handle(BRepAdaptor_Surface) hbs = Handle(BRepAdaptor_Surface)::DownCast(HS);
+@@ -3417,6 +3431,32 @@
+       if (V2 > v2)
+         V2 = v2;
+     }
++    Handle(Geom_ElementarySurface) anElem = Handle(Geom_ElementarySurface)::DownCast(res);
++    if (theToShiftSeam && !anElem.IsNull() && anElem->IsUPeriodic())
++    {
++      const Standard_Real aPer  = anElem->UPeriod();
++      const Standard_Real aSpan = U2 - U1;
++      if (aSpan < aPer && (U1 < 0. || U2 > aPer))
++      {
++        // New bounds centred in (0, aPer).
++        const Standard_Real            aShift = U1 - 0.5 * (aPer - aSpan);
++        Handle(Geom_ElementarySurface) aRot =
++          Handle(Geom_ElementarySurface)::DownCast(anElem->Copy());
++        aRot->Rotate(aRot->Axis(), aRot->Position().Direct() ? aShift : -aShift);
++        // Keep the rotation only if it is the expected reparametrization.
++        const Standard_Real aV =
++          (Precision::IsInfinite(V1) || Precision::IsInfinite(V2)) ? 0. : 0.5 * (V1 + V2);
++        const Standard_Real aTol = Precision::Confusion();
++        if (aRot->Value(U1 - aShift, aV).Distance(anElem->Value(U1, aV)) < aTol
++            && aRot->Value(U2 - aShift, aV).Distance(anElem->Value(U2, aV)) < aTol)
++        {
++          res       = aRot;
++          U1       -= aShift;
++          U2       -= aShift;
++          theUShift = aShift;
++        }
++      }
++    }
+     res = new Geom_RectangularTrimmedSurface(res, U1, U2, V1, V2);
+   }
+   //  Handle(GeomAdaptor_Surface) temp = new GeomAdaptor_Surface(res,U1,U2,V1,V2);
+@@ -3640,10 +3680,21 @@
+   }
+   else
+   {
++    // A line that stops short of a known extremity (farther than the input data allow) can
++    // come from a seam cut (see trsfsurf). Then GeomInt runs again on surfaces with the seam
++    // moved out of their bounds, and the better of the two lines is kept.
++    Handle(Geom_Curve)   aShortC3d;
++    Handle(Geom2d_Curve) aShortPc1, aShortPc2;
++    Standard_Real        aShortTol = 0.;
++    for (Standard_Integer anAttempt = 0; anAttempt < 2; anAttempt++)
++    {
+     // here GeomInt is approached.
+     Handle(Adaptor3d_TopolTool) dom1, dom2;
+-    Handle(Geom_Surface)        gs1 = trsfsurf(S1, dom1);
+-    Handle(Geom_Surface)        gs2 = trsfsurf(S2, dom2);
++    Standard_Real               aUShift1, aUShift2;
++    Handle(Geom_Surface)        gs1 = trsfsurf(S1, dom1, anAttempt == 1, aUShift1);
++    Handle(Geom_Surface)        gs2 = trsfsurf(S2, dom2, anAttempt == 1, aUShift2);
++    if (anAttempt == 1 && aUShift1 == 0. && aUShift2 == 0.)
++      break;
+     Standard_Integer            nbl;
+     if (!gs1.IsNull() && !gs2.IsNull())
+     {
+@@ -3685,6 +3736,17 @@
+             C3d = inter.Line(ilin);
+             Pc1 = inter.LineOnS1(ilin);
+             Pc2 = inter.LineOnS2(ilin);
++            // Back to the parameters of S1 and S2 (see trsfsurf).
++            if (aUShift1 != 0.)
++            {
++              Pc1 = Handle(Geom2d_Curve)::DownCast(Pc1->Copy());
++              Pc1->Translate(gp_Vec2d(aUShift1, 0.));
++            }
++            if (aUShift2 != 0.)
++            {
++              Pc2 = Handle(Geom2d_Curve)::DownCast(Pc2->Copy());
++              Pc2->Translate(gp_Vec2d(aUShift2, 0.));
++            }
+             gp_Pnt        ptestdeb, ptestfin;
+             Standard_Real Uf = 0., Ul = 0.;
+             if (wholeCurv)
+@@ -3792,11 +3854,30 @@
+               if (Abs(x) > tol2d || Abs(y) > tol2d)
+                 Pc2->Translate(gp_Vec2d(x, y));
+               tolreached = ChFi3d_EvalTolReached(S1, Pc1, S2, Pc2, C3d);
+-              return Standard_True;
++              if (DistDebToDeb <= distrefdeb && DistFinToFin <= distreffin)
++                return Standard_True;
++              if (!aShortC3d.IsNull() && aShortTol <= tolreached)
++                break;
++              aShortC3d = C3d;
++              aShortPc1 = Pc1;
++              aShortPc2 = Pc2;
++              aShortTol = tolreached;
++              break;
+             }
+           }
+         }
+       }
++    }
++    if (aShortC3d.IsNull())
++      break;
++    }
++    if (!aShortC3d.IsNull())
++    {
++      C3d        = aShortC3d;
++      Pc1        = aShortPc1;
++      Pc2        = aShortPc2;
++      tolreached = aShortTol;
++      return Standard_True;
+     }
+   }
+
