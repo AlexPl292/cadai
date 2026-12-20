@@ -407,14 +407,7 @@ pub fn run(args: &[String]) -> i32 {
                 return usage(&e);
             }
             presets.printer = printer.to_string();
-            let over = std::env::var_os("CADAI_SLICER");
-            let path = std::env::var_os("PATH");
-            slice::find_slicer(
-                over.as_deref(),
-                path.as_deref(),
-                &slice::default_locations(),
-            )
-            .and_then(|slicer| {
+            slice::find_installed().and_then(|slicer| {
                 let (s, _) = load(&kernel, file)?;
                 let shape = s.model().expect("a model is committed").result();
                 let r = slice::slice(&kernel, shape, &slicer, &presets, Path::new(out), limit)?;

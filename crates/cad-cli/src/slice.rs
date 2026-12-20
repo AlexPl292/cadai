@@ -283,6 +283,14 @@ pub fn find_slicer(
         .ok_or_else(|| NO_SLICER.to_string())
 }
 
+/// Finds the slicer from the process environment: `CADAI_SLICER`, `PATH` and
+/// [`default_locations`].
+pub fn find_installed() -> Result<Slicer, String> {
+    let over = std::env::var_os("CADAI_SLICER");
+    let path = std::env::var_os("PATH");
+    find_slicer(over.as_deref(), path.as_deref(), &default_locations())
+}
+
 /// The presets of one slice. Each is a system preset name or a path of a profile file.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Presets {

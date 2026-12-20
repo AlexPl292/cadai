@@ -5,8 +5,8 @@
 //! served by the Skills extension (`skills/list`, `skills/get`, `resources/read` of
 //! `skill://<name>/<file>`) and by the `spec` tool.
 //!
-//! Tools: `eval`, `history` (undo, checkpoint, restore), `inspect`, `export` (files and inline
-//! PNG preview), `spec` (language reference, one section of it with `topic`, or a product skill with `skill` and `file`). A tool that fails returns `isError: true` with the message; a request
+//! Tools: `eval`, `history` (undo, checkpoint, restore), `inspect`, `export` (files, inline
+//! PNG preview, and a slice into G-code with a `printer`), `spec` (language reference, one section of it with `topic`, or a product skill with `skill` and `file`). A tool that fails returns `isError: true` with the message; a request
 //! the server cannot serve (unknown method or tool, bad arguments, bad JSON) gets a JSON-RPC
 //! error. The server keeps running after every error.
 
@@ -36,7 +36,8 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
 /// Serves MCP requests from `input` until end of input; writes responses to `output`.
-/// `limit` is the time window of one tool call unless `eval` sets its own `timeout`.
+/// `limit` is the time window of one tool call unless `eval` or `export` sets its own
+/// `timeout`.
 pub fn serve(input: impl BufRead, mut output: impl Write, limit: Duration) -> std::io::Result<()> {
     let kernel = OcctKernel;
     let mut server = Server {
@@ -225,7 +226,7 @@ impl<'k> Server<'k> {
     fn call(&mut self, name: &str, args: &Value) -> Result<Result<Vec<Output>, String>, RpcError> {
         let text = |r: Result<String, String>| r.map(|t| vec![Output::Text(t)]);
         let limit = match name {
-            "eval" => timeout_arg(args, name)?.unwrap_or(self.limit),
+            "eval" | "export" => timeout_arg(args, name)?.unwrap_or(self.limit),
             _ => self.limit,
         };
         let _window = Scope::start(limit);
@@ -279,7 +280,26 @@ impl<'k> Server<'k> {
                         ))
                     }
                 };
-                Ok(self.export(path.as_deref(), view.as_deref(), step_check))
+                let printer = string_arg(args, "printer", name)?;
+                let process = string_arg(args, "process", name)?;
+                let filaments = strings_arg(args, "filaments", name)?;
+                let slicing = printer.is_some()
+                    || process.is_some()
+                    || !filaments.is_empty()
+                    || path
+                        .as_deref()
+                        .is_some_and(|p| crate::slice::Output::of(Path::new(p)).is_ok());
+                if !slicing {
+                    return Ok(self.export(path.as_deref(), view.as_deref(), step_check));
+                }
+                let presets = crate::slice::Presets {
+                    printer: printer.unwrap_or_default(),
+                    process,
+                    filaments,
+                };
+                Ok(self
+                    .slice(path.as_deref(), &presets, limit)
+                    .map(|t| vec![Output::Text(t)]))
             }
             "spec" => {
                 let skill = string_arg(args, "skill", name)?;
@@ -345,6 +365,31 @@ impl<'k> Server<'k> {
                 .map(|png| vec![Output::Image(png)])
                 .map_err(|e| e.to_string()),
         }
+    }
+
+    /// Slices the result part into `path`, as `cad slice` does; the slicer gets `limit`.
+    fn slice(
+        &self,
+        path: Option<&str>,
+        presets: &crate::slice::Presets,
+        limit: Duration,
+    ) -> Result<String, String> {
+        let path = path.ok_or_else(|| {
+            "`printer` slices the result part and needs a `path` ending in .gcode.3mf, \
+             .gcode or .bgcode."
+                .to_string()
+        })?;
+        if presets.printer.is_empty() {
+            return Err(format!(
+                "slicing to `{path}` needs a `printer`: a system preset name of the slicer \
+                 or a profile file."
+            ));
+        }
+        let out = Path::new(path);
+        crate::slice::Output::of(out)?;
+        let model = self.session.model().ok_or_else(no_model)?;
+        let slicer = crate::slice::find_installed()?;
+        crate::slice::slice(self.kernel, model.result(), &slicer, presets, out, limit)
     }
 }
 
@@ -448,6 +493,24 @@ fn string_arg(args: &Value, arg: &str, tool: &str) -> Result<Option<String>, Rpc
     }
 }
 
+/// Optional list-of-strings argument `arg` (empty if absent); another type is a protocol error.
+fn strings_arg(args: &Value, arg: &str, tool: &str) -> Result<Vec<String>, RpcError> {
+    let bad = |v: &Value| {
+        (
+            INVALID_PARAMS,
+            format!("tool `{tool}`: argument `{arg}` must be a list of strings, got {v}."),
+        )
+    };
+    match args.get(arg) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(v @ Value::Array(items)) => items
+            .iter()
+            .map(|i| i.as_str().map(str::to_string).ok_or_else(|| bad(v)))
+            .collect(),
+        Some(other) => Err(bad(other)),
+    }
+}
+
 /// The optional `timeout` argument in seconds: a finite number above 0.
 fn timeout_arg(args: &Value, tool: &str) -> Result<Option<Duration>, RpcError> {
     match args.get("timeout") {
@@ -520,13 +583,19 @@ fn tools() -> Value {
                 `path`: write the result part; format from the extension (.step/.stp, .stl, \
                 .3mf, .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four). \
                 A STEP file is re-read and compared with the part; `step_check: false` skips \
-                that for very large parts.",
+                that for very large parts. A `path` ending in .gcode.3mf, .gcode or .bgcode \
+                with `printer` slices the part (as `cad slice`; see `cad help`) and reports \
+                time, filament, layers, warnings.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
                     "view": {"type": "string", "enum": ["front", "top", "right", "iso", "sheet"]},
                     "step_check": {"type": "boolean"},
+                    "printer": {"type": "string", "description": "Slicer system preset name or profile file."},
+                    "process": {"type": "string"},
+                    "filaments": {"type": "array", "items": {"type": "string"}},
+                    "timeout": {"type": "number", "description": "Time limit in seconds (default 60)."},
                 },
             },
         },
