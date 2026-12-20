@@ -158,6 +158,11 @@ fn spec_and_skill_name_the_tangent_junction() {
 /// Review check. The inset that works grows with the boss radius (the side must meet the
 /// boss at about 7° or more, acos((r - d) / r)): with r = 25 a plate 0.1 narrower per side
 /// still fails at every radius, 0.25 (1% of r) works; with r = 50, 0.5 works (`cad eval`).
+///
+/// The r = 25, 0.1 failure is a stock OCCT defect: the side meets the boss at
+/// acos(24.9 / 25) = 5.1°, under the 0.1 rad that OCCT's fillet builder takes as smooth. The
+/// patched build (patch 0003, T159) rounds it (valid, largest tolerance 1.2e-7), so that error
+/// check runs only on stock OCCT.
 fn plate_on_boss(r: f64, inset: f64) -> String {
     format!(
         "plate = extrude(rect(100, 2 * {r} - 2 * {inset}, plane=plane([0, -{r} + {inset}, 0], Z)), 6)\n\
@@ -169,12 +174,17 @@ fn plate_on_boss(r: f64, inset: f64) -> String {
 
 #[test]
 fn the_advice_scales_with_the_boss_radius() {
-    let e = err(&plate_on_boss(25.0, 0.1));
-    assert!(!junctions(&e.message).is_empty(), "names the junction: {e}");
-    assert!(
-        e.hint.contains("boss radius"),
-        "the inset depends on the boss radius: {e}"
-    );
+    let info = cad_kernel::occt::info();
+    if info.patched && info.version == "7.9.3" {
+        eprintln!("skipped the r = 25, 0.1 error: the patched OCCT rounds it (T159)");
+    } else {
+        let e = err(&plate_on_boss(25.0, 0.1));
+        assert!(!junctions(&e.message).is_empty(), "names the junction: {e}");
+        assert!(
+            e.hint.contains("boss radius"),
+            "the inset depends on the boss radius: {e}"
+        );
+    }
     for (r, inset) in [(25.0, 0.25), (50.0, 0.5)] {
         let m = eval(&OcctKernel, &plate_on_boss(r, inset))
             .unwrap_or_else(|e| panic!("r {r}, inset {inset}: {e}"));
