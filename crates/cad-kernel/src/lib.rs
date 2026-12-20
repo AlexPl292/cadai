@@ -2241,27 +2241,42 @@ impl Kernel for OcctKernel {
 
     fn mesh(&self, shape: &OcctShape, tolerance: f64) -> Result<Mesh, KernelError> {
         let op = format!("mesh(tolerance {tolerance:?})");
-        if !tolerance.is_finite() || tolerance <= 0.0 {
-            return Err(KernelError {
-                op,
-                message: format!(
-                    "tolerance = {tolerance:?} is not valid. The mesh tolerance (largest \
-                     distance between mesh and surface) must be a positive finite number, \
-                     e.g. 0.01 for a part in mm."
-                ),
-            });
-        }
+        check_mesh_tolerance(&op, tolerance)?;
         let raw = ffi::bridge::mesh(shape.inner(), tolerance)
             .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
-        Ok(Mesh {
-            positions: raw.positions.as_chunks::<3>().0.to_vec(),
-            triangles: raw.triangles.as_chunks::<3>().0.to_vec(),
-        })
+        Ok(Mesh::from_raw(&raw))
     }
 
-    fn mesh_solids(&self, _shape: &OcctShape, _tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
-        todo!("T161 mesh_solids")
+    fn mesh_solids(&self, shape: &OcctShape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
+        let op = format!("mesh_solids(tolerance {tolerance:?})");
+        check_mesh_tolerance(&op, tolerance)?;
+        let raw = ffi::bridge::mesh_solids(shape.inner(), tolerance)
+            .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
+        Ok(raw.iter().map(Mesh::from_raw).collect())
     }
+}
+
+impl Mesh {
+    fn from_raw(raw: &ffi::bridge::RawMesh) -> Mesh {
+        Mesh {
+            positions: raw.positions.as_chunks::<3>().0.to_vec(),
+            triangles: raw.triangles.as_chunks::<3>().0.to_vec(),
+        }
+    }
+}
+
+fn check_mesh_tolerance(op: &str, tolerance: f64) -> Result<(), KernelError> {
+    if tolerance.is_finite() && tolerance > 0.0 {
+        return Ok(());
+    }
+    Err(KernelError {
+        op: op.into(),
+        message: format!(
+            "tolerance = {tolerance:?} is not valid. The mesh tolerance (largest distance \
+             between mesh and surface) must be a positive finite number, e.g. 0.01 for a part \
+             in mm."
+        ),
+    })
 }
 
 /// `path` as UTF-8 (the shim takes UTF-8 strings).

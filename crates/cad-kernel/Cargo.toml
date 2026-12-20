@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 cxx = "1.0.206"
 png = "0.18"
+flate2 = "1"
+crc32fast = "1"
 
 [build-dependencies]
 cxx-build = "1.0.206"

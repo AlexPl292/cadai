@@ -113,8 +113,9 @@ commands:
   inspect <file.cad>                  list the faces and edges of the result part with tags
   export <file.cad> <out> [--view V] [--no-step-check]
                                       write the result part; format from the extension:
-                                      .step/.stp, .stl, .glb, .png (V: front, top, right,
-                                      iso, sheet; default iso). A STEP file is re-read and
+                                      .step/.stp, .stl, .3mf, .glb, .png (V: front, top,
+                                      right, iso, sheet; default iso). 3MF: mm, one object
+                                      per solid (slicer input). A STEP file is re-read and
                                       compared with the part (validity, solids, volume,
                                       bbox); --no-step-check skips that for very large parts
   spec [topic]                        print the language reference, or one section of it
@@ -131,6 +132,7 @@ pub const PREVIEW_PX: u32 = 512;
 pub enum Format {
     Step,
     Stl,
+    ThreeMf,
     Glb,
     Png,
 }
@@ -145,11 +147,12 @@ impl Format {
         match ext.as_deref() {
             Some("step" | "stp") => Ok(Format::Step),
             Some("stl") => Ok(Format::Stl),
+            Some("3mf") => Ok(Format::ThreeMf),
             Some("glb") => Ok(Format::Glb),
             Some("png") => Ok(Format::Png),
             other => Err(format!(
                 "cannot export to `{}`: unknown file extension {}. Hint: use one of .step \
-                 (or .stp), .stl, .glb, .png.",
+                 (or .stp), .stl, .3mf, .glb, .png.",
                 path.display(),
                 other.map_or("(none)".to_string(), |e| format!("`.{e}`"))
             )),
@@ -172,14 +175,19 @@ pub fn layout(view: &str) -> Result<Layout, String> {
     }
 }
 
-/// Triangle mesh of `shape` with a tolerance of 1e-3 of its bounding-box diagonal.
-fn mesh<K: Kernel>(kernel: &K, shape: &K::Shape) -> Result<Mesh, KernelError> {
+/// Mesh tolerance for `shape`: 1e-3 of its bounding-box diagonal.
+fn mesh_tolerance<K: Kernel>(kernel: &K, shape: &K::Shape) -> Result<f64, KernelError> {
     let b = kernel.metrics(shape)?.bbox;
     let diag = (0..3)
         .map(|i| (b.max[i] - b.min[i]).powi(2))
         .sum::<f64>()
         .sqrt();
-    kernel.mesh(shape, (diag * 1e-3).max(1e-6))
+    Ok((diag * 1e-3).max(1e-6))
+}
+
+/// Triangle mesh of `shape` with the tolerance of `mesh_tolerance`.
+fn mesh<K: Kernel>(kernel: &K, shape: &K::Shape) -> Result<Mesh, KernelError> {
+    kernel.mesh(shape, mesh_tolerance(kernel, shape)?)
 }
 
 /// PNG preview of `shape`.
@@ -213,6 +221,10 @@ pub fn export_to<K: Kernel>(
         }),
         Format::Stl => mesh(kernel, shape)
             .and_then(|m| export::write_stl(&m, path))
+            .map(|()| String::new()),
+        Format::ThreeMf => mesh_tolerance(kernel, shape)
+            .and_then(|tol| kernel.mesh_solids(shape, tol))
+            .and_then(|m| export::write_3mf(&m, path))
             .map(|()| String::new()),
         Format::Glb => mesh(kernel, shape)
             .and_then(|m| export::write_glb(&m, path))

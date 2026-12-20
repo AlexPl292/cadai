@@ -32,9 +32,204 @@ pub fn write_stl(mesh: &Mesh, path: &Path) -> Result<(), KernelError> {
 
 /// Writes `meshes` as a 3MF package (3MF core spec 1.3): one object per mesh, units mm. Equal
 /// points of a mesh become one vertex, so the mesh of a closed solid is a closed object. A
-/// missing parent directory or an empty list is an error.
-pub fn write_3mf(_meshes: &[Mesh], _path: &Path) -> Result<(), KernelError> {
-    todo!("T161 write_3mf")
+/// missing parent directory, an empty list or a mesh that is not closed is an error.
+pub fn write_3mf(meshes: &[Mesh], path: &Path) -> Result<(), KernelError> {
+    let op = format!("write_3mf({})", path.display());
+    writable_path(&op, path)?;
+    if meshes.is_empty() {
+        return Err(KernelError {
+            op,
+            message: "no meshes; there is nothing to write. Mesh a solid part.".into(),
+        });
+    }
+    for m in meshes {
+        non_empty(&op, m)?;
+    }
+
+    let mut model = String::from(concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        "\n",
+        r#"<model unit="millimeter" xml:lang="en-US" "#,
+        r#"xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#,
+        "\n",
+        r#"<metadata name="Application">cadai</metadata>"#,
+        "\n<resources>\n"
+    ));
+    for (i, m) in meshes.iter().enumerate() {
+        let (points, triangles) = weld(m);
+        if let Some(edge) = open_edge(&triangles) {
+            return Err(KernelError {
+                op,
+                message: format!(
+                    "body {} of {} is not a closed surface: the mesh edge between points {:?} \
+                     and {:?} has no opposite edge. 3MF needs closed solids. Export a part \
+                     made of solids, or use .stl for an open surface.",
+                    i + 1,
+                    meshes.len(),
+                    points[edge.0 as usize],
+                    points[edge.1 as usize]
+                ),
+            });
+        }
+        model.push_str(&format!(
+            "<object id=\"{}\" type=\"model\">\n<mesh>\n<vertices>\n",
+            i + 1
+        ));
+        for p in points {
+            model.push_str(&format!(
+                "<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>\n",
+                p[0], p[1], p[2]
+            ));
+        }
+        model.push_str("</vertices>\n<triangles>\n");
+        for t in triangles {
+            model.push_str(&format!(
+                "<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>\n",
+                t[0], t[1], t[2]
+            ));
+        }
+        model.push_str("</triangles>\n</mesh>\n</object>\n");
+    }
+    model.push_str("</resources>\n<build>\n");
+    for i in 0..meshes.len() {
+        model.push_str(&format!("<item objectid=\"{}\"/>\n", i + 1));
+    }
+    model.push_str("</build>\n</model>\n");
+
+    const CONTENT_TYPES: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        "\n",
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
+        r#"<Default Extension="rels" "#,
+        r#"ContentType="application/vnd.openxmlformats-package.relationships+xml"/>"#,
+        r#"<Default Extension="model" "#,
+        r#"ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>"#,
+        "</Types>\n"
+    );
+    const RELS: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        "\n",
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+        r#"<Relationship Target="/3D/3dmodel.model" Id="rel0" "#,
+        r#"Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>"#,
+        "</Relationships>\n"
+    );
+    let bytes = zip(
+        &op,
+        &[
+            ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+            ("_rels/.rels", RELS.as_bytes()),
+            ("3D/3dmodel.model", model.as_bytes()),
+        ],
+    )?;
+    write_file(&op, path, &bytes)
+}
+
+/// Points of `mesh` with equal coordinates merged into one, and the triangles over the merged
+/// points. Triangles that lose an area (two corners merged) are dropped.
+fn weld(mesh: &Mesh) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+    let mut index: std::collections::HashMap<[u64; 3], u32> = std::collections::HashMap::new();
+    let mut points = Vec::new();
+    let map: Vec<u32> = mesh
+        .positions
+        .iter()
+        .map(|p| {
+            // `+ 0.0` turns -0.0 into 0.0, so both get one key.
+            let key = p.map(|c| (c + 0.0).to_bits());
+            *index.entry(key).or_insert_with(|| {
+                points.push(*p);
+                (points.len() - 1) as u32
+            })
+        })
+        .collect();
+    let triangles = mesh
+        .triangles
+        .iter()
+        .map(|t| t.map(|i| map[i as usize]))
+        .filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
+        .collect();
+    (points, triangles)
+}
+
+/// A directed edge of `triangles` that is used more than once or has no opposite edge, if any
+/// (a closed oriented mesh uses each directed edge once and its reverse once).
+fn open_edge(triangles: &[[u32; 3]]) -> Option<(u32, u32)> {
+    let mut count: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+    for t in triangles {
+        for e in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *count.entry(e).or_default() += 1;
+        }
+    }
+    count
+        .iter()
+        .find(|(&(a, b), &n)| n != 1 || count.get(&(b, a)) != Some(&1))
+        .map(|(&e, _)| e)
+}
+
+/// ZIP archive (PKWARE APPNOTE) of `files`, each deflated.
+fn zip(op: &str, files: &[(&str, &[u8])]) -> Result<Vec<u8>, KernelError> {
+    use std::io::Write;
+    let too_large = || KernelError {
+        op: op.into(),
+        message: "the 3MF model is larger than 4 GiB. Use a larger mesh tolerance.".into(),
+    };
+    let io_err = |e: std::io::Error| KernelError {
+        op: op.into(),
+        message: format!("compressing the 3MF package failed: {e}"),
+    };
+    // Version 2.0 (deflate), no flags, DOS date 1980-01-01 00:00.
+    const VERSION: u16 = 20;
+    const DEFLATE: u16 = 8;
+    const DATE: u16 = (1 << 5) | 1;
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in files {
+        let mut enc =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(data).map_err(io_err)?;
+        let packed = enc.finish().map_err(io_err)?;
+        let crc = crc32fast::hash(data);
+        let csize = u32::try_from(packed.len()).map_err(|_| too_large())?;
+        let usize_ = u32::try_from(data.len()).map_err(|_| too_large())?;
+        let offset = u32::try_from(out.len()).map_err(|_| too_large())?;
+        let n = name.len() as u16;
+        let common = |v: &mut Vec<u8>| {
+            v.extend_from_slice(&VERSION.to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+            v.extend_from_slice(&DEFLATE.to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+            v.extend_from_slice(&DATE.to_le_bytes());
+            v.extend_from_slice(&crc.to_le_bytes());
+            v.extend_from_slice(&csize.to_le_bytes());
+            v.extend_from_slice(&usize_.to_le_bytes());
+            v.extend_from_slice(&n.to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+        };
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        common(&mut out);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&packed);
+
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&VERSION.to_le_bytes());
+        common(&mut central);
+        // Comment length, disk number, internal and external attributes.
+        central.extend_from_slice(&[0; 10]);
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let cd_offset = u32::try_from(out.len()).map_err(|_| too_large())?;
+    let cd_size = central.len() as u32;
+    out.extend_from_slice(&central);
+    let count = files.len() as u16;
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    Ok(out)
 }
 
 /// Writes `mesh` as GLB: one mesh with one primitive (positions and indices). Positions stay

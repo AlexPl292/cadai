@@ -518,7 +518,7 @@ fn tools() -> Value {
             "name": "export",
             "description": "Without `path`: return a PNG preview of the result part. With \
                 `path`: write the result part; format from the extension (.step/.stp, .stl, \
-                .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four). \
+                .3mf, .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four). \
                 A STEP file is re-read and compared with the part; `step_check: false` skips \
                 that for very large parts.",
             "inputSchema": {

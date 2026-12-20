@@ -5557,46 +5557,68 @@ std::unique_ptr<Shape> import_step(rust::Str path) {
   });
 }
 
+// Triangulated copy of `s`: triangulations attach to faces, which other shapes
+// may share.
+static TopoDS_Shape meshed_copy(const Shape &s, double tolerance) {
+  BRepBuilderAPI_Copy copy(s.shape, Standard_True, Standard_False);
+  const TopoDS_Shape shape = copy.Shape();
+  BRepMesh_IncrementalMesh mesher(shape, tolerance, Standard_False, 0.3,
+                                  Standard_False);
+  if (!mesher.IsDone()) {
+    throw std::runtime_error("BRepMesh_IncrementalMesh did not finish");
+  }
+  return shape;
+}
+
+// Triangles of the faces of the triangulated `shape`, wound outward.
+static RawMesh face_triangles(const TopoDS_Shape &shape) {
+  RawMesh out;
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(ex.Current());
+    TopLoc_Location loc;
+    const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+    if (tri.IsNull()) {
+      throw UserError("a face could not be triangulated.");
+    }
+    const gp_Trsf trsf = loc.Transformation();
+    const std::uint32_t base =
+        static_cast<std::uint32_t>(out.positions.size() / 3);
+    for (int i = 1; i <= tri->NbNodes(); ++i) {
+      const gp_Pnt p = tri->Node(i).Transformed(trsf);
+      out.positions.push_back(p.X());
+      out.positions.push_back(p.Y());
+      out.positions.push_back(p.Z());
+    }
+    const bool reversed = face.Orientation() == TopAbs_REVERSED;
+    for (int i = 1; i <= tri->NbTriangles(); ++i) {
+      int a, b, c;
+      tri->Triangle(i).Get(a, b, c);
+      if (reversed) {
+        std::swap(b, c);
+      }
+      out.triangles.push_back(base + static_cast<std::uint32_t>(a - 1));
+      out.triangles.push_back(base + static_cast<std::uint32_t>(b - 1));
+      out.triangles.push_back(base + static_cast<std::uint32_t>(c - 1));
+    }
+  }
+  return out;
+}
+
 RawMesh mesh(const Shape &s, double tolerance) {
   return guarded_op("mesh", [&] {
-    // Mesh a copy: triangulations attach to faces, which other shapes may
-    // share.
-    BRepBuilderAPI_Copy copy(s.shape, Standard_True, Standard_False);
-    const TopoDS_Shape shape = copy.Shape();
-    BRepMesh_IncrementalMesh mesher(shape, tolerance, Standard_False, 0.3,
-                                    Standard_False);
-    if (!mesher.IsDone()) {
-      throw std::runtime_error("BRepMesh_IncrementalMesh did not finish");
+    return face_triangles(meshed_copy(s, tolerance));
+  });
+}
+
+rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance) {
+  return guarded_op("mesh_solids", [&] {
+    const TopoDS_Shape shape = meshed_copy(s, tolerance);
+    rust::Vec<RawMesh> out;
+    for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
+      out.push_back(face_triangles(ex.Current()));
     }
-    RawMesh out;
-    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
-      const TopoDS_Face &face = TopoDS::Face(ex.Current());
-      TopLoc_Location loc;
-      const Handle(Poly_Triangulation) tri =
-          BRep_Tool::Triangulation(face, loc);
-      if (tri.IsNull()) {
-        throw UserError("a face could not be triangulated.");
-      }
-      const gp_Trsf trsf = loc.Transformation();
-      const std::uint32_t base =
-          static_cast<std::uint32_t>(out.positions.size() / 3);
-      for (int i = 1; i <= tri->NbNodes(); ++i) {
-        const gp_Pnt p = tri->Node(i).Transformed(trsf);
-        out.positions.push_back(p.X());
-        out.positions.push_back(p.Y());
-        out.positions.push_back(p.Z());
-      }
-      const bool reversed = face.Orientation() == TopAbs_REVERSED;
-      for (int i = 1; i <= tri->NbTriangles(); ++i) {
-        int a, b, c;
-        tri->Triangle(i).Get(a, b, c);
-        if (reversed) {
-          std::swap(b, c);
-        }
-        out.triangles.push_back(base + static_cast<std::uint32_t>(a - 1));
-        out.triangles.push_back(base + static_cast<std::uint32_t>(b - 1));
-        out.triangles.push_back(base + static_cast<std::uint32_t>(c - 1));
-      }
+    if (out.empty()) {
+      out.push_back(face_triangles(shape));
     }
     return out;
   });
