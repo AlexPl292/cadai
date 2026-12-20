@@ -117,6 +117,11 @@ fn every_function_prints_an_excerpt_of_its_section() {
             out.contains(&format!("{name}(")),
             "cad spec {name} lacks `{name}(`:\n{out}"
         );
+        // A name that is also a section (`group`, `sweep`) prints the whole section.
+        if sections.contains(&name) {
+            assert!(!out.contains("more: cad spec"), "cad spec {name}:\n{out}");
+            continue;
+        }
         let (body, topic) = split_more(&name, &out);
         assert!(
             sections.contains(&topic),
