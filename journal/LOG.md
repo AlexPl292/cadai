@@ -1764,3 +1764,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2015 P1 (input 2.02×): the cadai source has no hand-computed decimals; its extra calls are the T181 question (which evals failed).
 - Decision: no task. New evidence needs the next bench run (T181 traces). A task without evidence would only fill the queue. No STOP: the backlog is not empty.
 - No workflow change.
+
+## 2026-12-20 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 83380c8 = the previous plan entry; no commit and no bench result since then (latest still 2026-12-20-2205).
+- Backlog unchanged: in progress T179, T173, T181; ready T176, T177, T178, T180. All open tasks have `area:` labels.
+- Decision: no task, same evidence as the previous plan. No STOP: the backlog is not empty.
+- No workflow change.
