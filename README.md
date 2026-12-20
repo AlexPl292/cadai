@@ -99,7 +99,7 @@ More detail: [docs/vision.md](docs/vision.md).
 
 ## Comparison: a build123d alternative for agents
 
-Code size comes from [T132](backlog/T132-language-density.md), complaints from [research-complaints.md](docs/research-complaints.md). Measured success and session cost against build123d are under [Benchmark](#benchmark-ai-cad-agents-on-modelmania).
+Code size comes from [language density, T132](docs/language-density.md), complaints from [research-complaints.md](docs/research-complaints.md). Measured success and session cost against build123d are under [Benchmark](#benchmark-ai-cad-agents-on-modelmania).
 
 | | cadai | build123d | CadQuery | OpenSCAD | FreeCAD scripting |
 |---|---|---|---|---|---|

@@ -7,8 +7,8 @@
 #   With no ready task, one worker at a time runs Plan.
 # - Work: a fresh agent session runs one iteration on that task (`/next-task <id>`).
 # - Integrate: under the integration lock, the branch is rebased onto master
-#   (journal/LOG.md merges as union), checked for duplicate task ids, gated when the base
-#   moved, and fast-forwarded into master. A conflict or a red gate goes to a fixer session.
+#   (journal/LOG.md merges as union), gated when the base moved, and fast-forwarded into
+#   master. Issues named by "Closes #N" in the merged commits are closed. A conflict or a red gate goes to a fixer session.
 #   Work that still cannot integrate is kept on branch auto/failed/<task>-<time>.
 # - Bench: every BENCH_EVERY integrated tasks, scripts/bench.sh runs on master (rule 9).
 #
@@ -54,29 +54,32 @@ unlock() { rmdir "$1" 2>/dev/null; }
 
 stopped() { [[ -f .autopilot/STOP ]]; }
 
-# Prints "id status priority touches depends..." for each backlog task on master.
-# touches is a comma list of code areas (backlog/README.md), or "-" when not given.
+# Prints "id status priority touches depends..." for each backlog task (GitHub issue #N is
+# task TN; format in backlog/README.md). status: done (closed as completed), dropped
+# (closed otherwise), blocked (label), ready. touches is a comma list of areas, or "-".
+# Fails when GitHub cannot be read.
 backlog_table() {
-  local f
-  for f in backlog/T*.md; do
-    awk -v FS=': *' '
-      NR == 1 && $0 != "---" { exit }
-      NR > 1 && $0 == "---" { exit }
-      $1 == "id" { id = $2 }
-      $1 == "status" { split($2, s, " "); st = s[1] }
-      $1 == "priority" { split($2, p, " "); pr = p[1] }
-      $1 == "depends" { d = $2; gsub(/[][,]/, " ", d) }
-      $1 == "touches" { t = $2; gsub(/[][ ]/, "", t) }
-      END { if (id != "") print id, st, (pr == "" ? 99 : pr), (t == "" ? "-" : t), d }
-    ' "$f"
-  done
+  local rows
+  rows="$(gh issue list --state all --limit 2000 --json number,state,stateReason,labels,body \
+    --jq '.[] | [.number,
+        (if .state == "CLOSED" then (if .stateReason == "COMPLETED" then "done" else "dropped" end)
+         elif any(.labels[]; .name == "blocked") then "blocked" else "ready" end),
+        ([.labels[].name | select(test("^p[0-9]+$")) | ltrimstr("p")] | first // "99"),
+        ([.labels[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",") | if . == "" then "-" else . end),
+        ((.body | split("\n") | map(select(startswith("Depends on:"))) | first // "")
+          | [scan("#([0-9]+)")[0]] | join(" "))] | @tsv')" || return 1
+  awk -F'\t' '{ d = ""; n = split($5, a, " "); for (i = 1; i <= n; i++) d = d sprintf(" T%03d", a[i])
+                printf "T%03d %s %s %s%s\n", $1, $2, $3, $4, d }' <<<"$rows"
 }
 
 # Prints the task to take next; WAIT when every startable task touches an area that a
-# running task holds; nothing when no task is startable.
+# running task holds, or when GitHub cannot be read; nothing when no task is startable.
 pick_task() {
   local table done_ids busy
-  table="$(backlog_table)" # the main worktree holds master
+  if ! table="$(backlog_table)" || [[ -z "$table" ]]; then
+    echo WAIT
+    return
+  fi
   done_ids=" $(awk '$2 == "done" { printf "%s ", $1 }' <<<"$table")"
   busy=",$(cat "$STATE/claims"/* 2>/dev/null | tr '\n' ',' | tr -d ' '),"
   awk -v done_ids="$done_ids" -v busy="$busy" -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
@@ -182,8 +185,13 @@ keep_failed() { # $1 = worker, $2 = task
   say "w$1: $2 not integrated, kept on $name"
 }
 
-dup_ids() { # $1 = worktree; prints duplicated task ids
-  ls "$1/backlog" | grep -oE '^T[0-9]+' | sort | uniq -d
+# Closes the issues that the commits in a range name with "Closes #N" (GitHub does this
+# too when the push lands; this covers PUSH=0 and a slow webhook).
+close_issues() { # $1 = commit range
+  local n
+  for n in $(git log --format=%B "$1" | grep -oE '^Closes #[0-9]+' | grep -oE '[0-9]+' | sort -u); do
+    gh issue close "$n" --reason completed >/dev/null 2>&1 || true
+  done
 }
 
 fix_prompt() { # $1 = worker, $2 = task, $3 = problem
@@ -191,11 +199,11 @@ fix_prompt() { # $1 = worker, $2 = task, $3 = problem
     "You are the integration fixer of the parallel autopilot, in worktree branch auto/w$1." \
     "Task $2 was done on this branch. Problem: $3" \
     "Fix only that. Rules: AGENTS.md constitution holds (never change an expected value, never loosen or skip a check). Keep the intent of both master and this branch." \
-    "journal/LOG.md is append-only: keep every entry of both sides. A duplicate task id: renumber this branch's new task to the next free id, also in its file name and in every reference." \
+    "journal/LOG.md is append-only: keep every entry of both sides." \
     "Never push, never reset --hard. End with a clean tree, the branch rebased onto master, and scripts/gate.sh green; commit fixes as 'fix($2): integrate with master'."
 }
 
-# Rebases the branch onto master, checks task ids, gates when the base moved.
+# Rebases the branch onto master, gates when the base moved.
 # Prints the problem, or nothing when the branch is ready to fast-forward.
 prepare() { # $1 = worker, $2 = log prefix
   local wt="$WT_ROOT/w$1"
@@ -205,10 +213,6 @@ prepare() { # $1 = worker, $2 = log prefix
   if ! git -C "$wt" rebase -q master >>"$2.integrate.log" 2>&1; then
     git -C "$wt" rebase --abort >/dev/null 2>&1
     echo "git rebase onto master has conflicts. Run 'git rebase master' and resolve them."
-    return 0
-  fi
-  if [[ -n "$(dup_ids "$wt")" ]]; then
-    echo "duplicate task ids after the rebase: $(dup_ids "$wt" | tr '\n' ' ')"
     return 0
   fi
   if ! (cd "$wt" && scripts/gate.sh) >"$2.gate.log" 2>&1; then
@@ -227,10 +231,13 @@ integrate() { # $1 = worker, $2 = task, $3 = log prefix
       lock "$STATE/integrate.lock"
       problem="$(prepare "$1" "$3")"
       if [[ -z "$problem" ]]; then
+        local before
+        before="$(git rev-parse master)"
         if git merge -q --ff-only "auto/w$1" >>"$3.integrate.log" 2>&1; then
           echo $(($(cat "$STATE/integrated") + 1)) >"$STATE/integrated"
           say "w$1: $2 on master: $(git log -1 --format='%h %s')"
           push_master
+          close_issues "$before..master"
           maybe_bench
           unlock "$STATE/integrate.lock"
           return 0

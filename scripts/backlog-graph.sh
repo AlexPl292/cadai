@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 # Shows the open backlog as a dependency graph and the tasks that can run in parallel now.
-# Reads `depends` and `touches` from backlog/T*.md (format in backlog/README.md).
+# Reads the backlog from GitHub issues: the `Depends on:` line, `p<N>` and `area:<x>` labels
+# (format in backlog/README.md).
 #
 # Usage: scripts/backlog-graph.sh [--mermaid]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-table() { # id status priority touches depends...
-  local f
-  for f in backlog/T*.md; do
-    awk -v FS=': *' '
-      NR == 1 && $0 != "---" { exit }
-      NR > 1 && $0 == "---" { exit }
-      $1 == "id" { id = $2 }
-      $1 == "status" { split($2, s, " "); st = s[1] }
-      $1 == "priority" { split($2, p, " "); pr = p[1] }
-      $1 == "depends" { d = $2; gsub(/[][,]/, " ", d) }
-      $1 == "touches" { t = $2; gsub(/[][ ]/, "", t) }
-      END { if (id != "") print id, st, (pr == "" ? 99 : pr), (t == "" ? "-" : t), d }
-    ' "$f"
-  done
+table() { # id status priority touches depends...; status done|dropped|blocked|ready
+  local rows
+  rows="$(gh issue list --state all --limit 2000 --json number,state,stateReason,labels,body \
+    --jq '.[] | [.number,
+        (if .state == "CLOSED" then (if .stateReason == "COMPLETED" then "done" else "dropped" end)
+         elif any(.labels[]; .name == "blocked") then "blocked" else "ready" end),
+        ([.labels[].name | select(test("^p[0-9]+$")) | ltrimstr("p")] | first // "99"),
+        ([.labels[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",") | if . == "" then "-" else . end),
+        ((.body | split("\n") | map(select(startswith("Depends on:"))) | first // "")
+          | [scan("#([0-9]+)")[0]] | join(" "))] | @tsv')"
+  awk -F'\t' '$2 != "dropped" { d = ""; n = split($5, a, " "); for (i = 1; i <= n; i++) d = d sprintf(" T%03d", a[i])
+                printf "T%03d %s %s %s%s\n", $1, $2, $3, $4, d }' <<<"$rows"
 }
 
 T="$(table)"

@@ -15,17 +15,19 @@ The constitution in `AGENTS.md` overrides everything here.
 3. If `scripts/gate.sh` exists, run it. If it is red on a clean tree, the next task is to make it green (fix, not weaken).
    Skip this step when the prompt arguments contain `base-green`: the parallel autopilot (`scripts/parallel-autopilot.sh`) starts you on master, which only takes gated commits.
 
+Backlog: GitHub issues of this repo (format in `backlog/README.md`). Task `TN` is issue `#N`. Read a task with `gh issue view N`. To change its text (Research, Result, a status note), save the body to a scratch file outside the repo (`gh issue view N --json body -q .body > <scratch>/TN.md`), change it with the edit tool, then `gh issue edit N --body-file <scratch>/TN.md`. Never close an issue yourself: the close commit carries `Closes #N`, and the issue closes when that commit lands on master.
+
 Parallel mode: the prompt arguments name a task id (or `PLAN`). You run in your own git worktree on branch `auto/w<k>`; other sessions work on other tasks at the same time. The script rebases and merges your commits into master after you end. Commit on your branch as usual; never switch or merge branches, never touch master.
 
 ## 1. Select
 
 If the prompt arguments name a task id, take that task: skip steps 0–3 below and go to step 4. If they say `PLAN`, run **Plan**.
 
-0. A task `blocked` only until live benchmark data exists (e.g. T051) becomes `ready` once `bench/results/` holds that data.
-1. Pick the `ready` task in `backlog/` with the lowest priority number whose `depends` are all `done`.
-2. If a task is `in-progress` (crashed iteration), resume it.
+0. A task `blocked` only until live benchmark data exists (e.g. T051) becomes ready once `bench/results/` holds that data: remove its `blocked` label.
+1. `scripts/backlog-graph.sh` lists open tasks and the startable ones. Pick the startable task with the lowest priority number (`p<N>` label): open, no `blocked` label, every `Depends on:` issue closed as completed.
+2. If a task has the `in-progress` label (crashed iteration), resume it.
 3. If none is ready: run **Plan** (below). If Plan adds nothing, write `STOP: backlog empty` to `.autopilot/STOP` and end.
-4. Set the task to `in-progress`.
+4. Add the `in-progress` label (`gh issue edit N --add-label in-progress`).
 
 Every file change in every phase, even a one-line status flip or a manifest line, uses the edit tool (Edit/Write or the CLI's equivalent), never `sed -i`, `perl -pi` or `>>`.
 
@@ -35,7 +37,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 - Read the related code and earlier tasks.
 - Read external sources as needed: OCCT docs/headers, build123d/CadQuery/FreeCAD behavior, the Sculta repo (`https://github.com/wrong-nebula/sculta`) for agent-interface ideas.
 - Write findings in the task's `## Research` section: chosen approach, rejected options with one-line reasons, edge cases.
-- If the task is too big for one iteration, split it in the backlog now and continue with the first part.
+- If the task is too big for one iteration, split it in the backlog now (new issues, Close step 3) and continue with the first part.
 
 ## 3. Specify checks (red)
 
@@ -65,14 +67,14 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 2. On red: diagnose the root cause, fix, rerun. Budget: 6 fix cycles.
    The gate stops at the first failing test target: before a fix, run
    `cargo test --workspace --no-fail-fast` (with the same `CADAI_OCCT`) to see every failure at once.
-3. Budget spent: revert the implementation (keep the test commit), set the task `blocked`, write the cause and what to try next in the task and the journal, commit `chore(TXXX): mark blocked`. End the iteration.
+3. Budget spent: revert the implementation (keep the test commit), write the cause and what to try next in the issue body and the journal, swap the labels (`gh issue edit N --add-label blocked --remove-label in-progress`), commit `chore(TXXX): mark blocked`. End the iteration.
 
 ## 6. Review
 
-1. Launch the independent reviewer (prompt: `docs/agents/reviewer.md`). Give it only: the task file path and the base commit (before phase 3), nothing about your own opinion.
+1. Launch the independent reviewer (prompt: `docs/agents/reviewer.md`). Give it only: the task id (`TN`, issue `#N`) and the base commit (before phase 3), nothing about your own opinion.
    - Claude Code: the `reviewer` subagent.
-   - Any other CLI (Codex, ...): `scripts/review.sh <task-file> <base-commit>` (fresh session; `AGENT=codex` to use Codex).
-   - If external review is unavailable or disallowed, use a fresh independent local reviewer subagent without inherited conversation or external services. Supply the same reviewer prompt, task path and base commit. If neither route is available, stop before committing implementation.
+   - Any other CLI (Codex, ...): `scripts/review.sh <task-id> <base-commit>` (fresh session; `AGENT=codex` to use Codex).
+   - If external review is unavailable or disallowed, use a fresh independent local reviewer subagent without inherited conversation or external services. Supply the same reviewer prompt, task id and base commit. If neither route is available, stop before committing implementation.
 2. For each finding: confirm it yourself. Fix confirmed findings, rerun the gate.
    The reviewer runs the gate too: never run a gate or `cargo test` while a reviewer runs (parallel runs share `target/` and temp dirs, fail at random and take twice as long). Wait for the reviewer, then run your gate.
    If a fix changes behavior, write its check first, see it red, and commit it as `test(TXXX): review checks ...` before the fix (constitution rule 1 applies to review fixes too).
@@ -86,11 +88,10 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 
 ## 8. Close
 
-1. Task: status `done`, fill `## Result` (what was built, numbers, known limits).
+1. Task: fill `## Result` in the issue body (what was built, numbers, known limits).
 2. Journal: append an entry (format in `journal/LOG.md`).
-3. Follow-ups you found: add as new backlog tasks, each with `depends` and `touches` (`backlog/README.md`). If the work showed that this task's `touches` was wrong, fix it in the task file.
-4. Before this commit, run `ls backlog/` and check that no two files share a task id. Other sessions add tasks in parallel: a new task takes the next id after the highest one in `backlog/` at commit time. If ids collide, renumber your own task, not the other one.
-5. Commit: `docs(TXXX): close task`.
+3. Follow-ups you found: create a new issue each (`gh issue create --title ... --body-file ... --label p<N> --label area:<x>`; format in `backlog/README.md`, with its `Depends on:` line). GitHub gives the number: the new task is `T<number>`; cite that id in the journal. If the work showed that this task's `area:` labels were wrong, fix them.
+4. Commit: `docs(TXXX): close task`, with a body line `Closes #N` (N = this task's number). The issue closes when the commit lands on master. The commit holds the journal entry; it may hold no other file.
 
 ## 9. Retro
 
@@ -128,8 +129,8 @@ unresolved cadai defects the same first priority as ModelMania failures.
 1. Compare `docs/vision.md` with the current state (code, evals, benchmark results).
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
    No fresh benchmark results: model one scorable ModelMania year yourself with `cad eval` in a scratch dir outside the repo (never commit the model: it is a solution). Every point where cadai blocks or misleads you is a candidate task.
-3. Write 1–5 tasks with acceptance criteria that are checkable by a machine. Ids: as in Close step 4. Give each `depends` and `touches` (`backlog/README.md`); split a goal so independent parts touch different areas when that is natural. Commit `docs: plan tasks TXXX-TYYY`.
-4. Run `scripts/backlog-graph.sh`. Add a missing `touches` to open tasks you can judge from their text.
+3. Write 1–5 tasks with acceptance criteria that are checkable by a machine, as new issues (Close step 3). Give each a `Depends on:` line and `area:` labels (`backlog/README.md`); split a goal so independent parts touch different areas when that is natural. Append a journal entry that lists the new ids; commit it as `docs: plan tasks TXXX-TYYY`.
+4. Run `scripts/backlog-graph.sh`. Add missing `area:` labels to open tasks you can judge from their text.
 
 # Task finish checklist
 
@@ -137,4 +138,4 @@ unresolved cadai defects the same first priority as ModelMania failures.
 - [ ] expected values have an independent provenance
 - [ ] gate green
 - [ ] reviewer findings handled
-- [ ] task file, journal updated; follow-ups in backlog
+- [ ] issue body (Result), journal updated; follow-ups as new issues; `Closes #N` in the close commit

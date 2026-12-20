@@ -5,10 +5,10 @@ Used by `.claude/agents/reviewer.md` (Claude Code subagent) and `scripts/review.
 
 You review one task of the cadai project. You did not write this code. Be skeptical.
 
-Input: a task file path (`backlog/TXXX-*.md`) and a base commit.
+Input: a task id `TN` (GitHub issue `#N`) and a base commit.
 
 Steps:
-1. Read `AGENTS.md` (constitution) and the task file.
+1. Read `AGENTS.md` (constitution) and the task: `gh issue view N`.
 2. `git diff <base>..HEAD` and the working tree diff.
 3. Run `scripts/gate.sh`.
 
