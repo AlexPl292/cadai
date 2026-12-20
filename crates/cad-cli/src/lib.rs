@@ -46,16 +46,107 @@ pub fn spec_sections() -> Vec<(String, &'static str)> {
     sections
 }
 
-/// The section of [`SPEC`] for `topic`, in this order: a section name; the section that
-/// defines the function `topic(` (first a line that starts with it, then an item of a comma
-/// list like `Numbers: sqrt(x), abs(x)`); the section that lists `topic` as an alias
-/// (`box(...)   [cube, cuboid]`); the first section that mentions `topic(`.
+/// The text of [`SPEC`] for `topic`: a section name gives the whole section; a function
+/// name or alias gives the section header, the function's entry and a line
+/// `more: cad spec <section>` (lookup order in [`find_topic`]).
 pub fn spec_topic(topic: &str) -> Result<String, String> {
+    spec_topics(&[topic])
+}
+
+/// The reference text for several topics (see [`spec_topic`]), each once, in the given order,
+/// a blank line between. A function entry is left out when its section is requested too.
+/// No topics: the whole reference. An unknown topic is an error and gives no text.
+pub fn spec_topics<S: AsRef<str>>(topics: &[S]) -> Result<String, String> {
+    if topics.is_empty() {
+        return Ok(SPEC.to_string());
+    }
     let sections = spec_sections();
-    let key = topic.trim().to_lowercase();
+    let found = topics
+        .iter()
+        .map(|t| find_topic(&sections, t.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut parts: Vec<&Found> = Vec::new();
+    for f in &found {
+        let covered = matches!(f, Found::Entry(i, ..) if found.contains(&Found::Section(*i)));
+        if !covered && !parts.contains(&f) {
+            parts.push(f);
+        }
+    }
     let line_end = |text: &str| format!("{}\n", text.trim_end_matches('\n'));
-    if let Some((_, text)) = sections.iter().find(|(t, _)| *t == key) {
-        return Ok(line_end(text));
+    Ok(parts
+        .iter()
+        .map(|f| match **f {
+            Found::Section(i) => line_end(sections[i].1),
+            Found::Entry(i, start, end) => {
+                let (topic, text) = &sections[i];
+                let header = section_entries(text).0.min(start);
+                format!(
+                    "{}{}more: cad spec {topic}\n",
+                    &text[..header],
+                    line_end(&text[start..end])
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// A byte range of a section text.
+type Span = (usize, usize);
+
+/// What a reference topic names, by index into [`spec_sections`].
+#[derive(PartialEq)]
+enum Found {
+    /// The whole section.
+    Section(usize),
+    /// Entries of the section: a byte range of its text.
+    Entry(usize, usize, usize),
+}
+
+/// The header length and the entries (byte ranges) of a section text. An entry starts at a
+/// line indented by exactly 5 spaces and runs up to the next line indented by 5 or less; the
+/// header is the text before the first entry. A section whose header lists calls after its
+/// name (`Numbers: sqrt(x), abs(x)`) is one entry from its first byte, with no header.
+fn section_entries(text: &str) -> (usize, Vec<(usize, usize)>) {
+    let first = text.lines().next().unwrap_or("").trim_start();
+    let header_calls = first
+        .find([':', '('])
+        .is_some_and(|i| first[i..].starts_with(':') && first[i..].contains('('));
+    if header_calls {
+        return (0, vec![(0, text.len())]);
+    }
+    let mut header = text.len();
+    let mut entries: Vec<(usize, usize)> = Vec::new();
+    let mut open = false;
+    let mut pos = 0;
+    for line in text.split_inclusive('\n') {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if !line.trim().is_empty() && indent <= 5 {
+            if open {
+                if let Some(last) = entries.last_mut() {
+                    last.1 = pos;
+                }
+            }
+            open = indent == 5;
+            if open {
+                header = header.min(pos);
+                entries.push((pos, text.len()));
+            }
+        }
+        pos += line.len();
+    }
+    (header, entries)
+}
+
+/// Finds `topic`, in this order: a section name; the entry that defines the function
+/// `topic(` (entries whose first line starts with it, then an entry whose first line lists
+/// it, like `union(a, b) ... difference(a, b)`); the entry that lists `topic` as an alias
+/// (`box(...)   [cube, cuboid]`); the first entry that mentions `topic(`; the first section
+/// that mentions it.
+fn find_topic(sections: &[(String, &str)], topic: &str) -> Result<Found, String> {
+    let key = topic.trim().to_lowercase();
+    if let Some(i) = sections.iter().position(|(t, _)| *t == key) {
+        return Ok(Found::Section(i));
     }
     let call = format!("{key}(");
     let word_at = |text: &str, i: usize| {
@@ -64,15 +155,7 @@ pub fn spec_topic(topic: &str) -> Result<String, String> {
             .next_back()
             .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'))
     };
-    let starts = |text: &str| text.lines().any(|l| l.trim_start().starts_with(&call));
-    let lists = |text: &str| {
-        text.lines().any(|l| {
-            let l = l.trim_start();
-            let list = l.split_once(": ").map_or(l, |(_, r)| r);
-            list.split(", ")
-                .any(|item| item.trim_start().starts_with(&call))
-        })
-    };
+    let mentions = |text: &str| text.match_indices(&call).any(|(i, _)| word_at(text, i));
     let aliases = |text: &str| {
         text.split("  [").skip(1).any(|rest| {
             rest.split_once(']').is_some_and(|(list, _)| {
@@ -81,29 +164,56 @@ pub fn spec_topic(topic: &str) -> Result<String, String> {
             })
         })
     };
-    let mentions = |text: &str| text.match_indices(&call).any(|(i, _)| word_at(text, i));
-    let built_ins = || sections.iter().skip(1);
+    let parsed: Vec<(usize, &str, Vec<Span>)> = sections
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(i, (_, text))| (i, *text, section_entries(text).1))
+        .collect();
+    // The signature of an entry: its first line; all of a one-entry section (`Numbers:`).
+    let signature = |text: &'_ str, (start, end): (usize, usize)| -> String {
+        let entry = &text[start..end];
+        if start == 0 {
+            entry.to_string()
+        } else {
+            entry.lines().next().unwrap_or("").to_string()
+        }
+    };
+    let find = |all: bool, hit: &dyn Fn(&str, (usize, usize)) -> bool| {
+        parsed.iter().find_map(|(i, text, entries)| {
+            let hits: Vec<_> = entries.iter().filter(|e| hit(text, **e)).collect();
+            let (first, last) = (hits.first()?, hits.last()?);
+            let end = if all { last.1 } else { first.1 };
+            Some(Found::Entry(*i, first.0, end))
+        })
+    };
     let found = if key.is_empty() {
         None
     } else {
-        built_ins()
-            .find(|(_, t)| starts(t))
-            .or_else(|| built_ins().find(|(_, t)| lists(t)))
-            .or_else(|| built_ins().find(|(_, t)| aliases(t)))
-            .or_else(|| built_ins().find(|(_, t)| mentions(t)))
+        find(true, &|t, e| {
+            signature(t, e).trim_start().starts_with(&call)
+        })
+        .or_else(|| find(false, &|t, e| mentions(&signature(t, e))))
+        .or_else(|| find(false, &|t, (s, e)| aliases(&t[s..e])))
+        .or_else(|| find(false, &|t, (s, e)| mentions(&t[s..e])))
+        .or_else(|| {
+            parsed
+                .iter()
+                .find(|(_, text, _)| mentions(text))
+                .map(|(i, text, _)| Found::Entry(*i, 0, text.len()))
+        })
     };
-    match found {
-        Some((_, text)) => Ok(line_end(text)),
-        None => Err(format!(
-            "no reference topic `{topic}`. Hint: run `cad spec <topic>` with a built-in \
-             function name (`fillet`, `extrude`) or one of: {}.",
+    found.ok_or_else(|| {
+        format!(
+            "no reference topic `{topic}`. Hint: run `cad spec <topic>...` with built-in \
+             function names (`fillet`, `extrude`) or one of: {}.",
             sections
                 .iter()
                 .map(|(t, _)| format!("`{t}`"))
                 .collect::<Vec<_>>()
                 .join(", ")
-        )),
-    }
+        )
+    })
 }
 
 /// Command-line help.
@@ -135,8 +245,9 @@ commands:
                                       of OrcaSlicer, Bambu Studio, PrusaSlicer on PATH or
                                       as a macOS app. The slicer run gets its own
                                       --timeout window
-  spec [topic]                        print the language reference, or one section of it
-                                      (a function name like fillet, or a section like selectors)
+  spec [topic]...                     print the language reference, or parts of it: a
+                                      function's entry (fillet) or a section (selectors);
+                                      several topics in one call: cad spec polyline sweep
   skills list                         list the skills: how to model with cadai, step by step
   skills show <name> [file]           print a skill (SKILL.md, or one of its files)
   mcp                                 run the MCP server on stdin/stdout";
@@ -497,11 +608,7 @@ pub fn run(args: &[String]) -> i32 {
                 Ok(())
             })
         }
-        ["spec"] => {
-            print!("{SPEC}");
-            Ok(())
-        }
-        ["spec", topic] => spec_topic(topic).map(|t| print!("{t}")),
+        ["spec", topics @ ..] => spec_topics(topics).map(|t| print!("{t}")),
         ["skills", "list"] => {
             print!("{}", skills::listing());
             Ok(())

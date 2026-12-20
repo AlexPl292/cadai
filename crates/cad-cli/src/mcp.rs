@@ -309,12 +309,34 @@ impl<'k> Server<'k> {
             "spec" => {
                 let skill = string_arg(args, "skill", name)?;
                 let file = string_arg(args, "file", name)?;
-                let topic = string_arg(args, "topic", name)?;
+                let topic = match args.get("topic") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(t)) => {
+                        let words: Vec<String> = t.split_whitespace().map(str::to_string).collect();
+                        Some(if words.is_empty() {
+                            vec![t.clone()]
+                        } else {
+                            words
+                        })
+                    }
+                    Some(Value::Array(items)) if items.iter().all(Value::is_string) => Some(
+                        items
+                            .iter()
+                            .filter_map(|i| i.as_str().map(str::to_string))
+                            .collect(),
+                    ),
+                    Some(other) => {
+                        return Err((
+                            INVALID_PARAMS,
+                            format!(
+                                "tool `{name}`: argument `topic` must be a string or a list \
+                                 of strings, got {other}."
+                            ),
+                        ))
+                    }
+                };
                 Ok(text(match (skill, file) {
-                    (None, None) => match topic {
-                        Some(t) => crate::spec_topic(&t),
-                        None => Ok(crate::SPEC.to_string()),
-                    },
+                    (None, None) => crate::spec_topics(&topic.unwrap_or_default()),
                     (None, Some(f)) => Err(format!(
                         "`file` `{f}` needs a `skill`. Hint: skills: {}.",
                         crate::skills::list()
@@ -598,14 +620,21 @@ fn tools() -> Value {
         {
             "name": "spec",
             "description": "Without arguments: the whole .cad language reference (grammar, \
-                built-ins, selectors). With `topic`: one section of it (a function name like \
-                `fillet`, or a section like `selectors`). With `skill`: that skill's SKILL.md, \
+                built-ins, selectors). With `topic`: parts of it, as `cad spec` (a function's \
+                entry like `fillet`, or a section like `selectors`; a list or a \
+                space-separated string for several). With `skill`: that skill's SKILL.md, \
                 a step-by-step guide (skills are listed in the server instructions); add \
                 `file` for a file the skill links.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "topic": {"type": "string", "description": "Function or section of the reference, e.g. fillet, selectors."},
+                    "topic": {
+                        "anyOf": [
+                            {"type": "string"},
+                            {"type": "array", "items": {"type": "string"}},
+                        ],
+                        "description": "Functions or sections of the reference, e.g. fillet, \"polyline sweep\", [\"selectors\", \"fillet\"].",
+                    },
                     "skill": {"type": "string", "description": "Skill name, e.g. cadai-modeling."},
                     "file": {"type": "string", "description": "File of the skill, relative to it; default SKILL.md."},
                 },
