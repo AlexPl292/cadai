@@ -355,6 +355,7 @@ enum Op {
     Shell,
     Draft,
     FullRound,
+    MaxFillet,
     Hole,
     Sqrt,
     Abs,
@@ -925,6 +926,15 @@ const BUILTINS: &[Builtin] = &[
         names: &["full_round", "full_round_fillet", "fullround"],
         params: &[SHAPE, p(&["face", "faces", "selection"], Kind::Faces, REQ)],
         op: Op::FullRound,
+    },
+    Builtin {
+        names: &["max_fillet", "max_radius", "largest_fillet"],
+        params: &[
+            SHAPE,
+            EDGES,
+            p(&["tol", "tolerance"], Kind::Num, Default::Num(0.01)),
+        ],
+        op: Op::MaxFillet,
     },
     Builtin {
         names: &["hole", "drill"],
@@ -3744,6 +3754,7 @@ impl<K: Kernel> Ev<'_, K> {
                 Ok(Value::Shape(Rc::new(drafted)))
             }
             Op::FullRound => self.full_round(a),
+            Op::MaxFillet => todo!("T145 max_fillet"),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;
