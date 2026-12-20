@@ -487,6 +487,24 @@ fn command_programs_list_every_simple_command() {
 }
 
 #[test]
+fn line_continuations_and_comments_add_no_program() {
+    // Review: a backslash-newline joins lines; a `#` comment is no command and its text must not
+    // reach the published trace. A quoted `#` or one inside a word is no comment.
+    let cases: [(&str, &[&str]); 4] = [
+        ("cd /job && \\\n  cad eval m.cad", &["cd", "cad eval"]),
+        (
+            "#Write_the_flange_model\ncat > m.cad <<EOF\nx\nEOF\ncad eval m.cad # check_it",
+            &["cat>.cad", "cad eval"],
+        ),
+        ("echo '#x' a#b; ls", &["echo", "ls"]),
+        ("  # only a comment; secret_word", &[]),
+    ];
+    for (command, programs) in cases {
+        assert_eq!(command_programs(command), programs, "{command:?}");
+    }
+}
+
+#[test]
 fn heredoc_does_not_change_the_kind() {
     // The body's `cad spec` line is no command; the kind is the `cad eval` after the body.
     let command = "cat > m.cad <<EOF\ncad spec box\nEOF\ncad eval m.cad";
