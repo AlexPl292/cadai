@@ -1,7 +1,7 @@
 ---
 id: T142
 title: Selection echo - show what a selector picked
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -47,4 +47,17 @@ propagation silently adds edges. Echo every selection in the eval observation, c
   name is the function); selection of a face in `hole`/`outline` → `1 face`.
 
 ## Result
-(empty)
+- Built: `Model::echoes` (`Echo { line, short }`) filled by fillet, chamfer, shell, draft, hole,
+  full_round and outline; `Session::eval` adds them to the observation. Format:
+  ``select fillet `r` 1 edge +7 tangent x 0..40 y 0..20 z=10`` (`(N smooth skipped)` when
+  the selection held seams/smooth edges).
+- Budget: per line ≤ 30 tokens (test). The session shows the newest 3 echoes, within 150 tokens
+  of the part observation; a line that does not fit drops its location; older ones go into
+  `select: +N earlier`. `expect` and warning lines come on top of the budget.
+- Empty selection: already an error with candidates (`select.rs`); regression check only.
+- Checks: `crates/cad-lang/tests/selection_echo.rs` (10). README example output updated; one
+  line in `grammar/cad.ebnf`.
+- Known limit: when the part observation alone fills 150 tokens (e.g. the golden
+  `l_bracket_countersunk` diff against an unrelated part), the echo is left out without a
+  marker. The existing golden-part budget check takes priority over the echo.
+- Follow-up: T156 (fillet faces of tangent-propagated edges miss the statement tag).

@@ -1371,3 +1371,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review, 28/28 evals. Review: no findings (it refetched gnu.org: byte-identical).
 - Note: commit 189a49f (`workflow: parallel autopilot`) from another session landed during this iteration; not part of T151.
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-20 T142 Selection echo - show what a selector picked — done
+- Selection: T142 named by the parallel autopilot (`base-green`, worktree w3). Gate not run first (master takes only gated commits).
+- Research: the echo goes into `Session::eval` from a new `Model::echoes`; tangent additions come from the existing `chain_from` (sharp chain edges not selected); empty selection was already an error with candidates (`select.rs`).
+- Checks a49908d: `selection_echo.rs` (8). Red: no `select` line (the empty-selection guard passes by design).
+- Built 34c29b5: echo for fillet, chamfer, shell, draft, hole, full_round, outline; the session shows the newest 3 within 150 tokens of the part observation, short form (no location) when tight, `select: +N earlier` for the rest. README example output and one EBNF line updated.
+- Budget conflict: the golden-part budget (150 tokens, existing check) was at 150 for the `l_bracket_countersunk` diff before any echo, so a full line never fits there. The echo fills only the room left; the golden check was not touched.
+- Review: 2 minor, both confirmed. Review checks ac13d72: the newest echo vanished when failed `expect` lines filled the budget (red, fixed: `expect`/warning lines no longer count against the echo room); draft/outline/full_round echo coverage (green, coverage only). The reviewer's "always show the newest" remedy breaks the golden budget, so a full part observation still drops the echo (known limit in the task).
+- Gate green twice (before the review and after the fix), 28/28 evals. The first gate run hit my 40-min tool limit during evals; I ran the evals step on its own (28/28).
+- Follow-up: T156 (prio 3) found here: a fillet that propagates along a tangent chain tags only the face of the picked edge (`r 1` instead of `r 8`).
+- Slips: two empty `cat >> /dev/null` heredocs in Bash calls, one denied `sed -i` (nothing changed); no repo file edited that way.
+- Workflow change: the skill's gate timeout goes from ≥30 to ≥90 min; parallel worktrees made the gate take over 40 min.
