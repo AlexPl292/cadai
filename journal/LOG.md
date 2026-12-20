@@ -1753,3 +1753,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Inputs: no bench results newer than the T180 plan. Call counts in trace -2205: ModelMania 2020 cadai 15 / build123d 5, 2017 11 / 4, 2015 12 / 8. The final cadai sources are short (2020: 13 lines, no hand-computed numbers), so the cost is in the extra `cad eval` runs (outputs 1.2–1.5k chars). The trace does not say if those runs failed or which operation failed; bench session transcripts are not kept (none found under the Claude project dirs). So Plan cannot pick the engine gap behind them.
 - Probe (scratch dir): cadai errors and warnings name the operation first (`fillet` in ..., `-` (difference) in ..., `expected ...`, `unknown function`), so an allowlisted op name can go into a public trace without source text. → T181 (p3, cad-evals, bench): `failed` and `diagnostics` per call, `trace_report` table.
 - No workflow change.
+
+## 2026-12-20 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. In progress: T179, T173, T181. Ready but waiting on their areas: T176, T177, T178, T180. 7 ready tasks.
+- Inputs: no bench results newer than the T181 plan (latest 2026-12-20-2205). Its failures (2022, 2017, 2018) are triaged in the T179 plan.
+- Checked for an untasked gap in trace -2205 and the -2205 sources:
+  - Eval output size: median `cad eval` 650 chars vs build123d run 655. Not a gap.
+  - Docs read per session: `cad skills show` 6.8k chars in every cadai session, `cad spec` 0.9–7.8k in 9 of 12. The spec part is T173; the skill text is in `docs`, which T173 holds. Seen, no task until T173 lands and a bench run measures it.
+  - ModelMania 2019 P1: cadai hand-computed the tangent point from (22, 12) to the R8 circle (`-1.38833388648, 7.87861212522`); `hull` of the two points and the circle gives that profile today. One session, an agent choice; no task.
+  - 2015 P1 (input 2.02×): the cadai source has no hand-computed decimals; its extra calls are the T181 question (which evals failed).
+- Decision: no task. New evidence needs the next bench run (T181 traces). A task without evidence would only fill the queue. No STOP: the backlog is not empty.
+- No workflow change.
