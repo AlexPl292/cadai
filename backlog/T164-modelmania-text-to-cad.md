@@ -1,7 +1,7 @@
 ---
 id: T164
 title: ModelMania sessions for the text-to-cad bench backend
-status: in-progress
+status: done
 priority: 3
 depends: [T160]
 touches: [cad-evals, bench]
@@ -58,4 +58,19 @@ Edge cases: a missing `phase1.step` with `phase1.py` present (phase error, sourc
 `cadai,text-to-cad` run (no build123d side; `advantage` lists the build123d skips).
 
 ## Result
-(empty)
+Built:
+- `check_suite` no longer rejects ModelMania with text-to-cad; `bench.sh --suite modelmania|all
+  --backends cadai,build123d,text-to-cad` runs.
+- `run_years` runs one session per year and backend in `--backends` order;
+  `mania_inputs::publish_sides` writes one side per backend (`publish` stays as the
+  two-side wrapper).
+- text-to-cad phases: `phase<N>.step` measured by `oracle/measure.py`, `phase<N>.py` as
+  `source`; the year report has `backend_version` (missing pin = report error).
+- `bench-agent.sh` asks text-to-cad ModelMania sessions for `phase<N>.py` + `.step`.
+- Checks: 5 new fake-agent tests + 3 T160 tests adapted (see Research). Gate green, 31/31 evals.
+
+Limits:
+- No live session ran (rule 9); the first real three-backend ModelMania run is the proof that
+  the agent exports the STEP files from the drawing prompt.
+- No check runs a `cadai,text-to-cad` list in ModelMania (reviewer minor); the advantage
+  reader lists the build123d skips there by code reading.

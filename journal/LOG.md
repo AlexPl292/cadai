@@ -1524,3 +1524,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-20 T161 integrate with master
 - Duplicate task id after the rebase: master added T163 (one validity check per boolean), T164 and T165. This branch's `cad slice` task is now T166 (`backlog/T166-cad-slice-command.md`). The T161 entry above says T163 for `cad slice`; read it as T166.
+
+## 2026-12-20 T164 ModelMania sessions for the text-to-cad bench backend — done
+- Selection: named by the parallel autopilot (`T164 base-green`, worktree w1); gate not run first.
+- Research: `check_suite` blocked ModelMania with text-to-cad; `run_years` and `publish` had fixed cadai/build123d sides; `mania_session` measured `<phase>.<ext>`. `advantage` already reads every side and `mania_failures` only `cadai`, so readers needed no change.
+- Checks 9c31b12: 5 fake-agent tests (three-backend ModelMania, `--suite all`, `--limit`, missing STEP, missing pin). Red: the T164 error. Same commit: 3 T160 checks that asserted the T164 error now assert the new behavior (the criteria remove it): two `backends_list_is_checked` cases dropped, the date-ran check asserts the skip, the installer check uses another invalid list.
+- Built 6af277a: one session per year and backend in `--backends` order; `publish_sides` writes one side per backend; text-to-cad phases measured from `phase<N>.step`, `phase<N>.py` as source, `backend_version` in the year report; prompt asks for the `.py` + `.step` pairs.
+- Gate green before the review, 31/31 evals. Review: 2 minor, no change. (1) No check for a `cadai,text-to-cad` ModelMania run (advantage code handles it; written in Result). (2) The two-side `publish` wrapper is used only by tests (kept, harmless).
+- Slip: one Read of the whole journal to find its end (wasted context; `tail` was enough).
+- No workflow change: the phases fit this task.
