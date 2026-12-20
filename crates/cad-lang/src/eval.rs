@@ -6476,11 +6476,12 @@ impl<K: Kernel> Ev<'_, K> {
     }
 
     /// Error for a fillet of `sharp` when some of its edges have a face beside them narrower
-    /// than `radius` across the edge (a hub wall that ends 3 above a web, R4 junction round):
-    /// the round must touch that face `radius` away from the edge and runs off its far edge.
-    /// Those edges must fail with `radius` and work with 0.9 × the narrowest width. `None`
-    /// for a chamfer, a selection of more than [`MAX_EDGE_PROBES`] edges, or when no such
-    /// face is the cause.
+    /// than the round needs across the edge (a hub wall that ends 3 above a web, R4 junction
+    /// round; a 0.641 wide pocket floor at a 75° corner, R2 rim round): the round must touch
+    /// that face `radius · tan(bend / 2)` away from the edge (`radius` at a right angle) and
+    /// runs off its far edge. Those edges must fail with `radius` and work with 0.9 × the
+    /// largest radius that fits the narrowest face. `None` for a chamfer, a selection of more
+    /// than [`MAX_EDGE_PROBES`] edges, or when no such face is the cause.
     fn narrow_side_wall(
         &self,
         pos: Pos,
@@ -6492,7 +6493,31 @@ impl<K: Kernel> Ev<'_, K> {
         if op != Op::Fillet || sharp.indices.len() > MAX_EDGE_PROBES {
             return None;
         }
-        let mut sides = self.k.side_widths(part, &sharp.indices, radius).ok()?;
+        // Distance from each selected edge to where a ball of `radius` touches its faces;
+        // `radius` when the bend is unknown.
+        let bends = self.k.edge_bends(part).ok();
+        let reach: Vec<f64> = sharp
+            .indices
+            .iter()
+            .map(
+                |&e| match bends.as_ref().and_then(|b| b.get(e).copied().flatten()) {
+                    Some(bend) if bend > 0.0 => {
+                        radius * (bend.min(MAX_REACH_BEND_DEG).to_radians() / 2.0).tan()
+                    }
+                    _ => radius,
+                },
+            )
+            .collect();
+        let reach_of = |edge: usize| {
+            sharp
+                .indices
+                .iter()
+                .position(|&e| e == edge)
+                .map_or(radius, |n| reach[n])
+        };
+        let widest = reach.iter().copied().fold(radius, f64::max);
+        let mut sides = self.k.side_widths(part, &sharp.indices, widest).ok()?;
+        sides.retain(|s| s.width < reach_of(s.edge));
         let mut picked: Vec<usize> = (0..sharp.indices.len())
             .filter(|&n| sides.iter().any(|s| s.edge == sharp.indices[n]))
             .collect();
@@ -6506,8 +6531,18 @@ impl<K: Kernel> Ev<'_, K> {
             });
             sides.retain(|s| picked.iter().any(|&n| sharp.indices[n] == s.edge));
         }
-        let narrowest = sides.iter().min_by(|p, q| p.width.total_cmp(&q.width))?;
-        let fit = 0.9 * narrowest.width;
+        // The largest radius whose round fits on the face beside an edge.
+        let limit = |s: &cad_kernel::SideWidth| s.width * radius / reach_of(s.edge);
+        let narrowest = sides.iter().min_by(|p, q| limit(p).total_cmp(&limit(q)))?;
+        let largest = limit(narrowest);
+        let fit = 0.9 * largest;
+        let at_right_angle =
+            |s: &cad_kernel::SideWidth| (reach_of(s.edge) - radius).abs() <= 1e-6 * radius;
+        let right_angles = sides.iter().all(at_right_angle);
+        let need = sides
+            .iter()
+            .map(|s| reach_of(s.edge))
+            .fold(radius, f64::max);
         let edges = Selection {
             entity: sharp.entity,
             indices: picked.iter().map(|&n| sharp.indices[n]).collect(),
@@ -6539,10 +6574,15 @@ impl<K: Kernel> Ev<'_, K> {
                 let side = sides
                     .iter()
                     .filter(|s| s.face == f)
-                    .min_by(|p, q| p.width.total_cmp(&q.width))?;
+                    .min_by(|p, q| limit(p).total_cmp(&limit(q)))?;
                 let [x, y, z] = side.point.map(short);
+                let needs = if right_angles {
+                    String::new()
+                } else {
+                    format!(", needs {}", short(reach_of(side.edge)))
+                };
                 Some(format!(
-                    "{} face {} wide at ({x}, {y}, {z})",
+                    "{} face {} wide at ({x}, {y}, {z}){needs}",
                     face.kind.name(),
                     short(side.width)
                 ))
@@ -6573,12 +6613,23 @@ impl<K: Kernel> Ev<'_, K> {
             Some(m) => format!("make `{m}` (the statement that made {that}) reach"),
             None => format!("make {that} reach"),
         };
+        let (needed, touch) = if right_angles {
+            (
+                format!("the radius {}", short(radius)),
+                format!("{} away", short(radius)),
+            )
+        } else {
+            (
+                format!("the round of radius {} needs", short(radius)),
+                "that far".to_string(),
+            )
+        };
         Some(err(
             pos,
             format!(
                 "`fillet` in `{}` failed on {}: {} with radius {r} because {faces_word} \
-                 narrower than the radius {r} across the edge ({}). The round must touch \
-                 {that} {r} away from the edge and runs off its far edge. {} with radius {}.",
+                 narrower than {needed} across the edge ({}). The round must touch \
+                 {that} {touch} from the edge and runs off its far edge. {} with radius {}.",
                 self.stmt,
                 describe_items(&edges, MAX_EDGE_PROBES, true),
                 if edges.indices.len() == 1 {
@@ -6597,12 +6648,12 @@ impl<K: Kernel> Ev<'_, K> {
             ),
             format!(
                 "Use a radius below {w}, e.g. {}. For the full radius (a round that runs over \
-                 the far edge, like a SOLIDWORKS fillet that overflows), {maker} more than {r} \
+                 the far edge, like a SOLIDWORKS fillet that overflows), {maker} more than {n} \
                  past the edge (a taller boss, a thicker plate), `fillet` there, then cut the part back to \
                  the old face (`part - box(...)` beyond it).",
                 short(fit),
-                w = short(narrowest.width),
-                r = short(radius)
+                w = short(largest),
+                n = short(need)
             ),
         ))
     }
@@ -7144,8 +7195,15 @@ const MAX_EDGE_PROBES: usize = 200;
 /// fillet, each with up to three fillets.
 const MAX_GAP_PROBES: usize = 8;
 
+/// Largest bend, in degrees, used for the distance from an edge to where its round touches
+/// a face (`radius · tan(bend / 2)`): it grows without bound as the faces fold flat onto
+/// each other.
+const MAX_REACH_BEND_DEG: f64 = 170.0;
+
 /// Bend range, in degrees, of a convex kink where OCCT cannot join the rounds of a rim
-/// that crosses it: 7°, 10° and 15° fail, 4° and 25° work (T125).
+/// that crosses it: 7°, 10° and 15° fail on stock OCCT, 4° and 25° work (T125). The patched
+/// build rounds them (patches 0002, 0003); a narrow face beside the rim is diagnosed first
+/// ([`Self::narrow_side_wall`]).
 const SHALLOW_KINK_DEG: std::ops::RangeInclusive<f64> = 5.0..=20.0;
 
 /// A shallow convex kink of a part where two selected edges meet, found by
