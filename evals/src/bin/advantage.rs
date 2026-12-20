@@ -1,5 +1,6 @@
 //! `advantage <results-dir> [--readme <README.md>]` writes `advantage.json` and `advantage.md`
-//! (cadai vs build123d, paired per run) into the bench results dir. With `--readme`, it also
+//! (cadai vs build123d and vs every other backend, paired per run) into the bench results
+//! dir. With `--readme`, it also
 //! rewrites the README benchmark block from the same report.
 
 use std::path::PathBuf;

@@ -1,9 +1,12 @@
-//! Paired cadai vs build123d comparison over the published bench results (`bench/results/`).
+//! Paired comparison of cadai with each competitor backend over the published bench results
+//! (`bench/results/`).
 //!
-//! A pair is one unit (a task, or a ModelMania year) that both backends ran in the same result
-//! file. A unit with one backend only is listed as skipped and never compared. Session costs
-//! (tokens, turns, tool calls, wall time) belong to the session pair; success counts per task
-//! or per scored ModelMania phase. Ratios are cadai / build123d.
+//! A pair is one unit (a task, or a ModelMania year) that cadai and one competitor ran in the
+//! same result file. A unit with one side only is listed as skipped for that competitor and
+//! never compared. Session costs (tokens, turns, tool calls, wall time) belong to the session
+//! pair; success counts per task or per scored ModelMania phase. Ratios are
+//! cadai / competitor. build123d is the main competitor: its pair fills the top-level report
+//! fields; every other backend found in the results goes into `others`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -13,9 +16,9 @@ use serde_json::{json, Map, Value};
 
 use crate::bench::row_passed;
 
-const BACKENDS: [&str; 2] = ["cadai", "build123d"];
-/// Bench backends that task rows may carry but this cadai vs build123d report leaves out.
-const OTHER_BACKENDS: [&str; 1] = ["text-to-cad"];
+const CADAI: &str = "cadai";
+/// The competitor of the top-level report fields, the Markdown head and the README table.
+const MAIN: &str = "build123d";
 const COSTS: [&str; 6] = [
     "input_tokens",
     "output_tokens",
@@ -81,7 +84,8 @@ impl Tally {
         ratio(c as f64, b as f64)
     }
 
-    fn json(&self) -> Map<String, Value> {
+    /// `backend` names the competitor side.
+    fn json(&self, backend: &str) -> Map<String, Value> {
         let side = |s: usize| {
             let mut side = json!({"passed": self.passed[s], "scored": self.scored[s]});
             for (i, key) in COSTS.iter().enumerate() {
@@ -95,15 +99,15 @@ impl Tally {
         }
         let mut map = Map::new();
         map.insert("pairs".into(), json!(self.pairs));
-        map.insert("cadai".into(), side(0));
-        map.insert("build123d".into(), side(1));
+        map.insert(CADAI.into(), side(0));
+        map.insert(backend.into(), side(1));
         map.insert("ratio".into(), ratios);
         map
     }
 }
 
-fn ratio(cadai: f64, build123d: f64) -> Option<f64> {
-    (build123d > 0.0).then(|| cadai / build123d)
+fn ratio(cadai: f64, other: f64) -> Option<f64> {
+    (other > 0.0).then(|| cadai / other)
 }
 
 /// `YYYY-MM-DD` or `YYYY-MM-DD-HHMM`.
@@ -149,79 +153,117 @@ fn mania_costs(year: &Value) -> Costs {
     ]
 }
 
-struct Reader {
+/// The pairs of cadai with one competitor.
+#[derive(Default)]
+struct PairSet {
     pairs: Vec<Pair>,
     skipped: Vec<Value>,
 }
 
-impl Reader {
+impl PairSet {
     fn skip(&mut self, run: &str, suite: &str, unit: &str, missing: &str) {
         self.skipped
             .push(json!({"run": run, "suite": suite, "unit": unit, "missing": missing}));
+    }
+}
+
+/// Competitor → its pairs. The main competitor is always there; another backend joins a run's
+/// comparison only when that run has a row of it, so older runs list no skips for it.
+struct Reader {
+    sets: BTreeMap<String, PairSet>,
+}
+
+impl Reader {
+    /// The competitors of one run: the main one and every other backend of the run.
+    fn competitors<'a>(backends: impl Iterator<Item = &'a str>) -> BTreeSet<&'a str> {
+        backends.filter(|b| *b != CADAI).chain([MAIN]).collect()
     }
 
     fn tasks(&mut self, run: &str, file: &str, value: &Value) -> Result<(), String> {
         let rows = value
             .as_array()
             .ok_or_else(|| format!("{file}: expected a list of task rows"))?;
-        let mut units: BTreeMap<&str, [Option<&Value>; 2]> = BTreeMap::new();
+        let mut units: BTreeMap<&str, BTreeMap<&str, &Value>> = BTreeMap::new();
         for (index, row) in rows.iter().enumerate() {
             let task = row["task"]
                 .as_str()
                 .ok_or_else(|| format!("{file}: row {index}: expected a task name"))?;
-            let backend = row["backend"].as_str().unwrap_or_default();
-            // Other bench backends (text-to-cad) are not part of this pair report.
-            if OTHER_BACKENDS.contains(&backend) {
-                continue;
-            }
-            let side = BACKENDS.iter().position(|b| *b == backend).ok_or_else(|| {
-                format!(
-                    "{file}: row {index} ({task}): expected backend cadai or build123d, got {}",
-                    row["backend"]
-                )
-            })?;
-            let slot = &mut units.entry(task).or_default()[side];
-            if slot.replace(row).is_some() {
+            let backend = row["backend"]
+                .as_str()
+                .filter(|b| !b.is_empty())
+                .ok_or_else(|| {
+                    format!(
+                        "{file}: row {index} ({task}): expected a backend name (cadai, \
+                         build123d, text-to-cad, ...), got {}",
+                        row["backend"]
+                    )
+                })?;
+            if units
+                .entry(task)
+                .or_default()
+                .insert(backend, row)
+                .is_some()
+            {
                 return Err(format!("{file}: {task} has two {backend} rows"));
             }
         }
-        for (task, sides) in units {
-            match sides {
-                [Some(c), Some(b)] => self.pairs.push(Pair {
-                    costs: [task_costs(c), task_costs(b)],
-                    scored: vec![Scored {
-                        suite: "tasks",
-                        unit: task.to_owned(),
-                        tier: None,
-                        passed: [row_passed(c), row_passed(b)],
-                    }],
-                }),
-                [None, _] => self.skip(run, "tasks", task, "cadai"),
-                [_, None] => self.skip(run, "tasks", task, "build123d"),
+        let backends = Self::competitors(units.values().flat_map(|u| u.keys().copied()));
+        for backend in backends {
+            let set = self.sets.entry(backend.to_owned()).or_default();
+            for (task, rows) in &units {
+                match (rows.get(CADAI), rows.get(backend)) {
+                    (Some(c), Some(b)) => set.pairs.push(Pair {
+                        costs: [task_costs(c), task_costs(b)],
+                        scored: vec![Scored {
+                            suite: "tasks",
+                            unit: (*task).to_owned(),
+                            tier: None,
+                            passed: [row_passed(c), row_passed(b)],
+                        }],
+                    }),
+                    (None, Some(_)) => set.skip(run, "tasks", task, CADAI),
+                    (Some(_), None) => set.skip(run, "tasks", task, backend),
+                    (None, None) => {}
+                }
             }
         }
         Ok(())
     }
 
     fn mania(&mut self, run: &str, file: &str, value: &Value) -> Result<(), String> {
-        let mut sides = [None, None];
-        for (side, backend) in BACKENDS.iter().enumerate() {
-            if let Some(years) = value.get(backend) {
-                sides[side] =
-                    Some(years["years"].as_object().ok_or_else(|| {
-                        format!("{file}: expected {backend}.years to be an object")
-                    })?);
-            }
+        let object = value
+            .as_object()
+            .ok_or_else(|| format!("{file}: expected an object keyed by backend"))?;
+        let mut years_of: BTreeMap<&str, &Map<String, Value>> = BTreeMap::new();
+        for (backend, entry) in object {
+            let years = entry["years"]
+                .as_object()
+                .ok_or_else(|| format!("{file}: expected {backend}.years to be an object"))?;
+            years_of.insert(backend, years);
         }
+        let cadai = years_of.get(CADAI).copied();
+        for backend in Self::competitors(years_of.keys().copied()) {
+            let sides = [cadai, years_of.get(backend).copied()];
+            let set = self.sets.entry(backend.to_owned()).or_default();
+            set.mania(run, file, backend, sides)?;
+        }
+        Ok(())
+    }
+}
+
+impl PairSet {
+    fn mania(
+        &mut self,
+        run: &str,
+        file: &str,
+        backend: &str,
+        sides: [Option<&Map<String, Value>>; 2],
+    ) -> Result<(), String> {
         let years: BTreeSet<&String> = sides.iter().flatten().flat_map(|y| y.keys()).collect();
         for year in years {
             let rows = sides.map(|s| s.and_then(|y| y.get(year)));
             let [Some(c), Some(b)] = rows else {
-                let missing = if rows[0].is_none() {
-                    "cadai"
-                } else {
-                    "build123d"
-                };
+                let missing = if rows[0].is_none() { CADAI } else { backend };
                 self.skip(run, "modelmania", year, missing);
                 continue;
             };
@@ -292,7 +334,13 @@ fn md_row(name: &str, tier: Option<&str>, tally: &Tally) -> String {
     format!("| {} |\n", cells.join(" | "))
 }
 
-const MD_HEAD: &str = "| pairs | success cadai | success build123d | success ratio | input tokens | output tokens | tokens | turns | tool calls | wall |\n";
+/// Table head after the name columns; `backend` names the competitor.
+fn md_head(backend: &str) -> String {
+    format!(
+        "| pairs | success cadai | success {backend} | success ratio | input tokens | \
+         output tokens | tokens | turns | tool calls | wall |\n"
+    )
+}
 
 /// Reads every `<stamp>.json` and `modelmania-<stamp>.json` in `dir` and returns the report
 /// as JSON (`advantage.json`) and Markdown (`advantage.md`).
@@ -325,8 +373,7 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
         ));
     }
     let mut reader = Reader {
-        pairs: Vec::new(),
-        skipped: Vec::new(),
+        sets: BTreeMap::from([(MAIN.to_owned(), PairSet::default())]),
     };
     let mut runs = BTreeSet::new();
     for ((stamp, mania), name) in &files {
@@ -340,9 +387,59 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
         runs.insert(stamp.clone());
     }
 
+    let runs: Vec<String> = runs.into_iter().collect();
+    let mut md = String::from("# cadai vs build123d: paired bench results\n\n");
+    md.push_str(&format!("Runs: {}.\n\n", runs.join(", ")));
+    md.push_str(
+        "A pair is one task or ModelMania year that both backends ran in the same run. \
+         Ratio = cadai / build123d: success above 1 and costs below 1 favour cadai. \
+         A cost ratio covers only the pairs where both sides recorded it (older ModelMania \
+         runs have no input/output split); `–` = no such pair. Sums are in `advantage.json`.\n\n",
+    );
+    let (main, main_md) = pair_report(
+        MAIN,
+        &reader.sets[MAIN],
+        [
+            "Totals".into(),
+            "Units, worst for cadai first".into(),
+            "Skipped (one backend only)".into(),
+        ],
+    );
+    md.push_str(&main_md);
+    let mut others = Map::new();
+    for (backend, set) in reader.sets.iter().filter(|(b, _)| *b != MAIN) {
+        md.push_str(&format!(
+            "\n# cadai vs {backend}\n\nA pair is one task or ModelMania year that cadai and \
+             {backend} ran in the same run. Ratio = cadai / {backend}.\n\n"
+        ));
+        let (json, section) = pair_report(
+            backend,
+            set,
+            [
+                format!("{backend}: totals"),
+                format!("{backend}: units, worst for cadai first"),
+                format!("{backend}: skipped (one side only)"),
+            ],
+        );
+        md.push_str(&section);
+        others.insert(backend.clone(), Value::Object(json));
+    }
+    let mut json = json!({"runs": runs});
+    json.as_object_mut().unwrap().extend(main);
+    json["others"] = Value::Object(others);
+    Ok((json, md))
+}
+
+/// The `skipped`, `units` and `groups` fields and the Markdown sections (totals, units,
+/// skipped; `headings` in that order) of cadai vs `backend`.
+fn pair_report(
+    backend: &str,
+    set: &PairSet,
+    headings: [String; 3],
+) -> (Map<String, Value>, String) {
     let mut units: BTreeMap<(&str, &str, Option<&str>), Tally> = BTreeMap::new();
     let mut group_tallies: BTreeMap<String, Tally> = BTreeMap::new();
-    for pair in &reader.pairs {
+    for pair in &set.pairs {
         let mut touched = BTreeSet::new();
         for scored in &pair.scored {
             let unit = units
@@ -373,7 +470,7 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
             map.insert("suite".into(), json!(suite));
             map.insert("unit".into(), json!(unit));
             map.insert("tier".into(), json!(tier));
-            map.extend(tally.json());
+            map.extend(tally.json(backend));
             Value::Object(map)
         })
         .collect();
@@ -386,35 +483,24 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
         .map(|(group, tally)| {
             let mut map = Map::new();
             map.insert("group".into(), json!(group));
-            map.extend(tally.json());
+            map.extend(tally.json(backend));
             Value::Object(map)
         })
         .collect();
-    let runs: Vec<String> = runs.into_iter().collect();
-    let json = json!({
-        "runs": runs,
-        "skipped": reader.skipped,
-        "units": unit_json,
-        "groups": group_json,
-    });
+    let mut json = Map::new();
+    json.insert("skipped".into(), json!(set.skipped));
+    json.insert("units".into(), json!(unit_json));
+    json.insert("groups".into(), json!(group_json));
 
-    let mut md = String::from("# cadai vs build123d: paired bench results\n\n");
-    md.push_str(&format!("Runs: {}.\n\n", runs.join(", ")));
-    md.push_str(
-        "A pair is one task or ModelMania year that both backends ran in the same run. \
-         Ratio = cadai / build123d: success above 1 and costs below 1 favour cadai. \
-         A cost ratio covers only the pairs where both sides recorded it (older ModelMania \
-         runs have no input/output split); `–` = no such pair. Sums are in `advantage.json`.\n\n",
-    );
-    md.push_str("## Totals\n\n| group ");
-    md.push_str(MD_HEAD);
+    let [totals, units_heading, skipped] = headings;
+    let head = md_head(backend);
+    let mut md = format!("## {totals}\n\n| group {head}");
     md.push_str(&"|---".repeat(5 + COSTS.len()));
     md.push_str("|\n");
     for (group, tally) in &ordered_groups {
         md.push_str(&md_row(group, None, tally));
     }
-    md.push_str("\n## Units, worst for cadai first\n\n| unit | tier ");
-    md.push_str(MD_HEAD);
+    md.push_str(&format!("\n## {units_heading}\n\n| unit | tier {head}"));
     md.push_str(&"|---".repeat(6 + COSTS.len()));
     md.push_str("|\n");
     let mut worst: Vec<(String, Option<&str>, &Tally)> = units
@@ -440,9 +526,9 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
     for (name, tier, tally) in &worst {
         md.push_str(&md_row(name, Some(tier.unwrap_or("")), tally));
     }
-    if !reader.skipped.is_empty() {
-        md.push_str("\n## Skipped (one backend only)\n\n");
-        for s in &reader.skipped {
+    if !set.skipped.is_empty() {
+        md.push_str(&format!("\n## {skipped}\n\n"));
+        for s in &set.skipped {
             md.push_str(&format!(
                 "- {} {} {}: no {} session\n",
                 s["run"].as_str().unwrap_or_default(),
@@ -452,7 +538,7 @@ pub fn report(dir: &Path) -> Result<(Value, String), String> {
             ));
         }
     }
-    Ok((json, md))
+    (json, md)
 }
 
 /// First line of the generated README block.
@@ -469,6 +555,8 @@ const README_GROUPS: [(&str, &str); 3] = [
 ];
 /// README ratio columns: `ratio` keys of a report group.
 const README_RATIOS: [&str; 4] = ["input_tokens", "output_tokens", "tool_calls", "wall_ms"];
+/// Labels of `README_RATIOS` in the per-competitor lines.
+const README_RATIO_LABELS: [&str; 4] = ["input tokens", "output tokens", "tool calls", "wall time"];
 
 const README_REGENERATE: &str =
     "regenerate it with `cargo run -q -p cad-evals --bin advantage -- bench/results --readme README.md`";
@@ -529,6 +617,7 @@ pub fn readme_block(report: &Value) -> String {
         lines.push(format!("| {} |", cells.join(" | ")));
     }
     lines.push(String::new());
+    let mut bullets = Vec::new();
     if let Some(all) = group("all") {
         let [pc, sc] = count(all, "cadai");
         let [pb, sb] = count(all, "build123d");
@@ -544,14 +633,41 @@ pub fn readme_block(report: &Value) -> String {
         } else {
             format!("cadai {pc}/{sc}, build123d {pb}/{sb}")
         };
-        lines.push(format!("- Success: **{verdict}**, {counts}."));
+        bullets.push(format!("- Success: **{verdict}**, {counts}."));
         if let Some(input) = all["ratio"]["input_tokens"].as_f64() {
-            lines.push(format!(
+            bullets.push(format!(
                 "- Input tokens: cadai uses {input:.2} times the input tokens of build123d \
                  over {} pairs.",
                 all["pairs"].as_u64().unwrap_or(0)
             ));
         }
+    }
+    // One line per other competitor, over its `all` group.
+    if let Some(others) = report["others"].as_object() {
+        for (backend, other) in others {
+            let Some(all) = other["groups"]
+                .as_array()
+                .and_then(|g| g.iter().find(|g| g["group"] == "all"))
+            else {
+                continue;
+            };
+            let [pc, sc] = count(all, "cadai");
+            let [pb, sb] = count(all, backend);
+            let ratios: Vec<String> = README_RATIOS
+                .iter()
+                .zip(README_RATIO_LABELS)
+                .map(|(key, label)| format!("{label} {}", fmt_ratio(all["ratio"][*key].as_f64())))
+                .collect();
+            bullets.push(format!(
+                "- {backend}: cadai {pc}/{sc}, {backend} {pb}/{sb} over {} pairs; \
+                 cadai / {backend} ratios: {}.",
+                all["pairs"].as_u64().unwrap_or(0),
+                ratios.join(", ")
+            ));
+        }
+    }
+    if !bullets.is_empty() {
+        lines.extend(bullets);
         lines.push(String::new());
     }
     lines.push(README_END.to_owned());
