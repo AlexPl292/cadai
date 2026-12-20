@@ -12,7 +12,7 @@ A `.cad` file is a feature history: one assignment per line, `#` comments. mm an
 
 1. Write the whole model; bind the final part to `result`. Known sizes, volume or mass first, as checks at the end: `material(result, "steel")`, `expect(result, bbox=[80, 50, 12], mass=367, tol=0.01)` (no `name =`; tol relative).
 2. `cad eval part.cad` (MCP `eval`). The observation: validity, `volume`, `area`, `mass` (with a material), `bbox`, face kinds, `features` (faces each statement made; 0 = the step did nothing), `expect ok: ...` or `expect FAILED ...` (measured, expected, diff). Without `expect`, check `bbox` and the volume against a hand estimate. A `warning:` line names a step that changed nothing, or a boolean that needed a retry (faces a few µm apart).
-3. Preview: `cad export part.cad view.png --view sheet` (4 views).
+3. Preview (`cad export part.cad view.png --view sheet`) only when the observation cannot confirm the part: no `expect` with known sizes, `expect FAILED`, or a feature whose position the numbers do not show. `expect ok` on the given sizes: done without a preview.
 4. Fix the first problem only; repeat. A failed eval changes nothing; read its `Hint:` first.
 5. Details of functions: `cad spec <function>...`, several in one call (e.g. `cad spec polyline sweep`; MCP `spec` `topic=`). Faces and edges with tags: `cad inspect part.cad`; only some: `cad inspect part.cad --select 'edges("|Z")'` (`--part NAME` for another part).
 
