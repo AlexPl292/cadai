@@ -1241,8 +1241,38 @@ impl Kernel for OcctKernel {
         self.boolean(BooleanOp::Union, a, b, None)
     }
 
-    fn union_all(&self, _shapes: &[&OcctShape]) -> Result<OcctShape, KernelError> {
-        todo!("T144: union_all")
+    fn union_all(&self, shapes: &[&OcctShape]) -> Result<OcctShape, KernelError> {
+        let op = "union".to_string();
+        if shapes.is_empty() {
+            return Err(KernelError {
+                op,
+                message: "the union has no operands: give at least one shape.".into(),
+            });
+        }
+        let mut list = ffi::bridge::shape_list_new();
+        for s in shapes {
+            ffi::bridge::shape_list_push(list.pin_mut(), s.inner());
+        }
+        let shape = match ffi::bridge::union_all(&list) {
+            Ok(ptr) => self.checked_or(op.clone(), ptr, INVALID_BOOLEAN)?,
+            Err(e) => {
+                return Err(occt_err(
+                    op,
+                    e,
+                    "Coincident or tangent faces often cause this; move or resize one operand \
+                     slightly.",
+                ))
+            }
+        };
+        let solids =
+            ffi::bridge::solid_count(shape.inner()).map_err(|e| occt_err(op.clone(), e, ""))?;
+        if solids == 0 {
+            return Err(KernelError {
+                op,
+                message: "the result is empty (no solid): all operands are empty.".into(),
+            });
+        }
+        Ok(shape)
     }
 
     fn difference(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {

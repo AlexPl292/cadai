@@ -129,6 +129,13 @@ pub(crate) mod bridge {
             split_seams: bool,
         ) -> Result<UniquePtr<Shape>>;
 
+        /// Shapes collected for `union_all`.
+        type ShapeList;
+        fn shape_list_new() -> UniquePtr<ShapeList>;
+        fn shape_list_push(list: Pin<&mut ShapeList>, s: &Shape);
+        /// Union of every shape of `list` in one boolean run.
+        fn union_all(list: &ShapeList) -> Result<UniquePtr<Shape>>;
+
         fn solid_count(s: &Shape) -> Result<usize>;
         fn metrics(s: &Shape) -> Result<RawMetrics>;
         fn volume(s: &Shape) -> Result<f64>;

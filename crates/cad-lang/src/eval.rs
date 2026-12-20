@@ -4380,9 +4380,31 @@ impl<K: Kernel> Ev<'_, K> {
         place: impl Fn(&K::Shape, usize) -> Result<K::Shape, KernelError>,
     ) -> Result<Value<K::Shape>, LangError> {
         let what = format!("`{}`", a.b.names[0]);
+        let copies = (1..count)
+            .map(|i| place(shape, i).map_err(|e| kernel_err(a.call, &what, e)))
+            .collect::<Result<Vec<_>, _>>()?;
+        if copies.is_empty() {
+            return Ok(Value::Shape(Rc::clone(shape)));
+        }
+        // All copies in one boolean. Its result counts only with the volume of `count`
+        // disjoint copies (to one copy's tolerance, so a lost copy shows); copies that
+        // overlap, or a failed run, take the copy-by-copy union with its checks and retries.
+        let mut all: Vec<&K::Shape> = vec![shape];
+        all.extend(copies.iter());
+        match self.k.union_all(&all) {
+            Ok(joined) => {
+                let one = self.volume_at(a.call, &what, shape)?;
+                let got = self.volume_at(a.call, &what, &joined)?;
+                let want = one * count as f64;
+                if (got - want).abs() <= VOLUME_TOL * one + 1e-6 * want {
+                    return Ok(Value::Shape(Rc::new(joined)));
+                }
+            }
+            Err(e) if e.is_deadline() => return Err(kernel_err(a.call, &what, e)),
+            Err(_) => {}
+        }
         let mut acc = Rc::clone(shape);
-        for i in 1..count {
-            let copy = place(shape, i).map_err(|e| kernel_err(a.call, &what, e))?;
+        for copy in copies {
             let joined =
                 self.boolean_ladder(a.call, &what, BooleanOp::Union, &acc, &copy, |j| {
                     self.check_union(a.call, &what, &acc, &copy, &j, false)?;

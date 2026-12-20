@@ -676,15 +676,20 @@ void mark_faces_from(BRepAlgoAPI_BooleanOperation &algo,
 }
 
 // Edges of the boolean result between two non-planar faces. With
-// `only_shared`, only those next to a face that lies on both operands (a
-// coincident face).
+// `only_shared`, only those next to a face that lies on an argument and on a
+// tool (a coincident face).
 TopTools_MapOfShape curved_face_edges(BRepAlgoAPI_BooleanOperation &algo,
-                                      const TopoDS_Shape &a,
-                                      const TopoDS_Shape &b, bool only_shared) {
+                                      const TopTools_ListOfShape &a,
+                                      const TopTools_ListOfShape &b,
+                                      bool only_shared) {
   NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> origin;
   if (only_shared) {
-    mark_faces_from(algo, a, 1, origin);
-    mark_faces_from(algo, b, 2, origin);
+    for (TopTools_ListOfShape::Iterator s(a); s.More(); s.Next()) {
+      mark_faces_from(algo, s.Value(), 1, origin);
+    }
+    for (TopTools_ListOfShape::Iterator s(b); s.More(); s.Next()) {
+      mark_faces_from(algo, s.Value(), 2, origin);
+    }
   }
   auto curved = [](const TopoDS_Shape &f) {
     return BRepAdaptor_Surface(TopoDS::Face(f), Standard_False).GetType() !=
@@ -738,8 +743,23 @@ struct BooleanOptions {
   bool split_seams = false;
 };
 
+// The operands of one boolean: `op` of the arguments and the tools.
+struct Operands {
+  std::vector<const Shape *> arguments;
+  std::vector<const Shape *> tools;
+};
+
+TopTools_ListOfShape shape_list(const std::vector<const Shape *> &shapes) {
+  TopTools_ListOfShape list;
+  for (const Shape *s : shapes) {
+    list.Append(s->shape);
+  }
+  return list;
+}
+
 std::unique_ptr<BRepAlgoAPI_BooleanOperation>
-run_boolean(const TopoDS_Shape &a, const TopoDS_Shape &b, std::uint8_t op,
+run_boolean(const TopTools_ListOfShape &arguments,
+            const TopTools_ListOfShape &tools, std::uint8_t op,
             const BooleanOptions &options = BooleanOptions()) {
   std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo;
   switch (op) {
@@ -755,9 +775,6 @@ run_boolean(const TopoDS_Shape &a, const TopoDS_Shape &b, std::uint8_t op,
   default:
     throw std::runtime_error("unknown boolean op code");
   }
-  TopTools_ListOfShape arguments, tools;
-  arguments.Append(a);
-  tools.Append(b);
   algo->SetArguments(arguments);
   algo->SetTools(tools);
   if (options.fuzzy > 0.0) {
@@ -808,31 +825,41 @@ namespace {
 // integrator below).
 double precise_volume_default(const TopoDS_Shape &shape);
 
-std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
-                                      std::uint8_t op,
+// `op` of all arguments and all tools in one General Fuse run.
+std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
                                       const BooleanOptions &options = {}) {
   {
     // General Fuse gives an invalid result when a seam lies on a face that
     // coincides with a face of the other operand (a boss on an outline that
     // follows the boss circle). Without seams the same boolean is valid. With
     // `split_seams` the operands are split before the first run.
-    Shape a_split, b_split;
-    const Shape *a = &a_in;
-    const Shape *b = &b_in;
+    std::vector<Shape> split_shapes;
+    Operands used = in;
     auto split = [&] {
-      a_split = split_closed_faces(a_in);
-      b_split = split_closed_faces(b_in);
-      a = &a_split;
-      b = &b_split;
+      split_shapes.clear();
+      split_shapes.reserve(in.arguments.size() + in.tools.size());
+      used = Operands();
+      for (const Shape *s : in.arguments) {
+        split_shapes.push_back(split_closed_faces(*s));
+        used.arguments.push_back(&split_shapes.back());
+      }
+      for (const Shape *s : in.tools) {
+        split_shapes.push_back(split_closed_faces(*s));
+        used.tools.push_back(&split_shapes.back());
+      }
     };
     if (options.split_seams) {
       split();
     }
+    TopTools_ListOfShape arguments = shape_list(used.arguments);
+    TopTools_ListOfShape tools = shape_list(used.tools);
     std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo =
-        run_boolean(a->shape, b->shape, op, options);
+        run_boolean(arguments, tools, op, options);
     if (!options.split_seams && !BRepCheck_Analyzer(algo->Shape()).IsValid()) {
       split();
-      algo = run_boolean(a->shape, b->shape, op, options);
+      arguments = shape_list(used.arguments);
+      tools = shape_list(used.tools);
+      algo = run_boolean(arguments, tools, op, options);
     }
     // Merge faces and edges that lie on the same surface/curve, as build123d
     // does after every boolean (BRepAlgoAPI_BuilderAlgo::SimplifyResult).
@@ -860,7 +887,7 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
       }
       TopTools_MapOfShape keep;
       const TopTools_MapOfShape edges =
-          curved_face_edges(*algo, a->shape, b->shape, only_shared);
+          curved_face_edges(*algo, arguments, tools, only_shared);
       for (TopTools_MapOfShape::Iterator e(edges); e.More(); e.Next()) {
         keep.Add(copy.ModifiedShape(e.Value()));
       }
@@ -933,9 +960,18 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
       result = chosen.unify->Shape();
     }
     auto out = std::make_unique<Shape>(Shape{result, TagMap()});
-    out->tags = propagate(*algo, {a, b}, out->shape);
+    std::vector<const Shape *> sources = used.arguments;
+    sources.insert(sources.end(), used.tools.begin(), used.tools.end());
+    out->tags = propagate(*algo, sources, out->shape);
     return out;
   }
+}
+
+// `op` of `a` and `b`.
+std::unique_ptr<Shape> boolean_shapes(const Shape &a, const Shape &b,
+                                      std::uint8_t op,
+                                      const BooleanOptions &options = {}) {
+  return boolean_shapes(Operands{{&a}, {&b}}, op, options);
 }
 
 } // namespace
@@ -943,6 +979,32 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a_in, const Shape &b_in,
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op) {
   return guarded_op(boolean_name(op), [&] { return boolean_shapes(a, b, op); });
+}
+
+std::unique_ptr<ShapeList> shape_list_new() {
+  return std::make_unique<ShapeList>();
+}
+
+void shape_list_push(ShapeList &list, const Shape &s) {
+  list.items.push_back(s);
+}
+
+std::unique_ptr<Shape> union_all(const ShapeList &list) {
+  return guarded_op("union", [&] {
+    if (list.items.empty()) {
+      throw std::runtime_error("union of no shapes");
+    }
+    Operands in;
+    in.arguments.push_back(&list.items.front());
+    for (std::size_t i = 1; i < list.items.size(); ++i) {
+      in.tools.push_back(&list.items[i]);
+    }
+    if (in.tools.empty()) {
+      return std::make_unique<Shape>(
+          Shape{list.items.front().shape, list.items.front().tags});
+    }
+    return boolean_shapes(in, 0);
+  });
 }
 
 std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,

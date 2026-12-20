@@ -56,6 +56,17 @@ std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
                                      std::uint8_t op, double fuzzy, bool glue,
                                      bool split_seams);
 
+// Shapes collected for one multi-operand boolean.
+struct ShapeList {
+  std::vector<Shape> items;
+};
+
+std::unique_ptr<ShapeList> shape_list_new();
+void shape_list_push(ShapeList &list, const Shape &s);
+// Union of every shape of `list` in one General Fuse run: the first shape is
+// the argument, the others are the tools.
+std::unique_ptr<Shape> union_all(const ShapeList &list);
+
 std::size_t solid_count(const Shape &s);
 RawMetrics metrics(const Shape &s);
 double volume(const Shape &s);
