@@ -404,3 +404,41 @@ fn a_plain_boolean_fault_is_recovered_by_a_retry() {
         }
     }
 }
+
+// --- review checks: a part that does not fit the thread is an error, not a wrong solid ---
+
+#[test]
+fn external_thread_on_a_shaft_of_the_wrong_size_or_place_is_an_error() {
+    // Each was a valid solid with a wrong thread (slot, truncated, eccentric, ring groove).
+    for src in [
+        "s = cylinder(6, 20)\nresult = s.thread(\"M6\", 10)",
+        "s = cylinder(2.7, 10)\nresult = s.thread(\"M6\", 10)",
+        "s = cylinder(3, 10)\nresult = s.thread(\"M6\", 10, at=[0.5, 0, 0])",
+        "s = cylinder(3, 10) + cylinder(6, 5).move(0, 0, 10)\nresult = s.thread(\"M6\", 12)",
+        "s = cylinder(5, 10)\nresult = s.thread(\"M6\", 10)",
+    ] {
+        let e = fails(src);
+        assert_at(&e, 2, 12);
+        assert_mentions(&e, &["major radius 3"]);
+    }
+}
+
+#[test]
+fn internal_thread_in_a_hole_larger_than_the_minor_diameter_is_an_error() {
+    let e = fails(&format!(
+        "{HEX}n = n - cylinder(2.8, 5)\nresult = n.thread(\"M6\", 5, external=false)"
+    ));
+    assert_at(&e, 3, 12);
+    assert_mentions(&e, &["minor radius"]);
+}
+
+#[test]
+fn thread_takes_the_part_as_a_keyword() {
+    let m = metrics("s = cylinder(3, 10)\nresult = thread(part=s, spec=\"M6\", length=10)");
+    assert_rel(
+        m.volume,
+        iso(6.0, 1.0).volume(10.0),
+        1e-5,
+        "thread(part=s, ...)",
+    );
+}
