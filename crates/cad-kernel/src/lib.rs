@@ -476,6 +476,14 @@ pub enum ShellObstacle {
     SmallRounds(Vec<(usize, f64)>),
 }
 
+/// Test hook: forces the time budget of the self-intersection checks (sweep, loft, shell,
+/// offset2d) that run on this thread to `seconds`; `None` restores the default budgets.
+/// A budget of 0 stops every check at its first progress poll, so the result carries
+/// [`Kernel::self_check_skipped`].
+pub fn set_self_check_budget(_seconds: Option<f64>) {
+    todo!("T157")
+}
+
 /// The text a failed [`Kernel::shell`] adds when it finds no cause: a guess. A caller that
 /// finds the cause removes it from the message.
 pub fn shell_guess(thickness: f64) -> String {
@@ -581,6 +589,12 @@ pub trait Kernel {
 
     /// Copy of `shape` whose every face and edge also carries `tag`.
     fn tagged(&self, shape: &Self::Shape, tag: &str) -> Result<Self::Shape, KernelError>;
+
+    /// `true` if `shape` is the direct result of a sweep, loft, shell or offset2d whose
+    /// self-intersection check did not finish: it stopped on its time budget, or it does not
+    /// run (a sweep along a helix). Such a result may intersect itself. Copies and later
+    /// operations do not keep the flag.
+    fn self_check_skipped(&self, shape: &Self::Shape) -> bool;
 
     /// Faces of the shape, in a fixed order for a given shape.
     fn faces(&self, shape: &Self::Shape) -> Result<Vec<SubShape>, KernelError>;
@@ -1289,6 +1303,10 @@ impl Kernel for OcctKernel {
     fn max_tolerance(&self, shape: &OcctShape) -> Result<f64, KernelError> {
         ffi::bridge::shape_max_tolerance(shape.inner())
             .map_err(|e| occt_err("max_tolerance".into(), e, ""))
+    }
+
+    fn self_check_skipped(&self, _shape: &OcctShape) -> bool {
+        todo!("T157")
     }
 
     fn tagged(&self, shape: &OcctShape, tag: &str) -> Result<OcctShape, KernelError> {

@@ -212,6 +212,10 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.tagged(shape, tag)
     }
 
+    fn self_check_skipped(&self, shape: &Self::Shape) -> bool {
+        self.inner.self_check_skipped(shape)
+    }
+
     fn faces(&self, shape: &Self::Shape) -> Result<Vec<SubShape>, KernelError> {
         self.inner.faces(shape)
     }

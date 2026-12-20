@@ -1,7 +1,7 @@
 ---
 id: T157
 title: Tell the agent when the self-intersection check ran out of time
-status: ready
+status: in-progress
 priority: 4
 depends: [T140]
 ---
@@ -22,7 +22,25 @@ analyzer does not poll the budget and runs for minutes. The note should cover th
 - No extra time on the golden evals beyond noise.
 
 ## Research
-(empty)
+- Path: `reject_self_intersection` (`shim.cpp`) knows when its `TimeBudget` is spent. It
+  marks the result `Shape` (new field `self_check_skipped`); a helix (Frenet) sweep is marked
+  without a check. FFI `shape_self_check_skipped` → `Kernel::self_check_skipped`. The flag
+  is read on the direct kernel result, before `tagged` copies it.
+- Language: `Ev` collects one note per statement (`note: line N: self-intersection check
+  skipped (too slow)`, 18 tokens by the session estimator) in `Model::notes`; `Session::eval`
+  appends them after the warnings. A separate list, not a warning: a warning prints
+  `line, col … Hint: …` (> 20 tokens) and means "a step had no effect".
+- Test hook: `cad_kernel::set_self_check_budget(Option<f64>)` sets a `thread_local` budget in
+  the shim. Kernel ops run on the caller's thread (the deadline watchdog only signals it),
+  so parallel tests do not see each other's budget.
+- `thread`/`threaded_rod` get no note. They sweep the ISO tooth along a helix internally,
+  but the tooth's largest axial width is 3P/4 + 2·tan 30°·P/8 ≈ 0.89 P < P, so turns cannot
+  touch, and the result is checked against the analytic ISO volume (`thread_volume`). A
+  note there would also push the golden diff observation of `hose_adapter_m24` from 141 to
+  ~158 tokens, over the 150 budget of `observation_of_every_golden_part_fits_the_budget`.
+  A user `sweep` along a `helix(...)` path gets the note.
+- Rejected: a process-wide env var for the budget (parallel tests race); a warning with a
+  hint (too long; wrong meaning).
 
 ## Result
 (empty)
