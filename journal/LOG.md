@@ -1717,3 +1717,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2017 P2: cadai 158.21 g vs 164.27 g (confirmed community). 12 calls; the cadai rear pocket offsets each notch by the wall, the build123d one cuts the 3-notch case to the centre line. Drawing reading, not an engine defect (same reading slip as the T120 dry run).
   - 2018 P2: cadai 188.58 g, build123d 188.84 g, answer 189.66 g; both short, build123d just inside tolerance. Both miss the same ~0.5 % (a fillet or pocket reading); no cadai error in the source. Agent/reading, no task.
 - No workflow change.
+## 2026-12-20 T175 Mixed concave/convex fillet hint names only fixes cadai ran — done
+- Selection: named by the parallel autopilot (`T175 base-green`, worktree w3); gate not run first.
+- Research: probes on the repro. r=3: two steps fail, all-edges valid. r=4: both fail (fall-through case). Step 2 emulation: the convex sharp edges of the step-1 result with both ends on a selected convex edge (same kind). On the repro it gives the same 5 edges as the agent's `a.edges(min_x=70, min_z=1) - a.edges(created_by=a) & a.edges(convex=true)`.
+- Checks ca67754 (`mixed_fix_tried.rs`, 4). Red: 3 (the hint proposed the failing two steps, no all-edges hint, no fall-through). The time-window check was green first: a guard, no new API to stub.
+- Test-fixes (rule 3, proofs):
+  - 3cffc50: on the T124 trimmed yoke the hinted step 2 fails. `a = (sel & cut.edges(concave=true)).fillet(2)`, then `(a.edges() - a.edges(">Z") - a.edges(created_by=a) & a.edges(convex=true)).fillet(2)` is a tangent-contact error. Three checks asserted that false hint (`edge_convexity.rs` 1, `hint_fresh_name.rs` 2); they now use the T086 model, where both steps work (`two_stages_with_the_keys_match_the_oracle`), and the hint text is unchanged.
+  - f38f4fa: `sliver_cause.rs` asserted the split error on the kink-rounded yoke. The same two steps fail there too (tangent-contact error at step 2). The check's own provenance is "the diagnosis without the kink rounds"; it now evaluates that model and compares.
+  - 67c0d0a (review): that comparison also requires a known diagnosis (split or per-edge) on the base model.
+- Built 769bf63. Gate green before the review and after the fixes (31/31 evals).
+- Review: 5 minor, all confirmed. (1) weak sliver-cause comparison: 67c0d0a. (2) test-fix proofs belong in the journal: this entry. (3) message claimed step 2 ran when no edges matched: neutral wording. (4) step 1 ran twice: the split check keeps its shape. (5) all-edges skip compared order: compares as sets.
+- Slip: one Bash call held a stray `sed -i` on `/dev/null` (no-op); auto mode denied it, no file changed.
+- Follow-ups: none.
+- No workflow change: the phases fit. Grepping the tests for the changed message (step 3 rule) would have found the 4 yoke checks earlier; they were found by the first gate run instead.
