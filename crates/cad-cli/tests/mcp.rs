@@ -354,6 +354,30 @@ fn spec_topic_matches_the_cli() {
     contains(&text, &["nosuchtopic", "selectors", "sweep"]);
 }
 
+/// T173: `topic` takes one function, a list of topics, or a space-separated string; the text
+/// equals `cad spec` with the same topics.
+#[test]
+fn spec_topics_match_the_cli() {
+    let mut s = Server::initialized();
+    let cli = |topics: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_cad"))
+            .arg("spec")
+            .args(topics)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "cad spec {topics:?}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let one = s.ok("spec", json!({"topic": "polyline"}));
+    assert_eq!(one, cli(&["polyline"]));
+    assert!(one.contains("more: cad spec profiles"), "{one}");
+    let two = cli(&["polyline", "sweep"]);
+    assert_eq!(s.ok("spec", json!({"topic": ["polyline", "sweep"]})), two);
+    assert_eq!(s.ok("spec", json!({"topic": "polyline sweep"})), two);
+    let text = s.fails("spec", json!({"topic": ["polyline", "nosuch"]}));
+    contains(&text, &["no reference topic `nosuch`"]);
+}
+
 /// Review check: `topic` together with `skill` is not dropped in silence.
 #[test]
 fn review_spec_topic_with_skill_is_not_ignored() {

@@ -8,7 +8,8 @@ use std::process::Command;
 
 fn spec(topic: &str) -> String {
     let o = Command::new(env!("CARGO_BIN_EXE_cad"))
-        .args(["spec", topic])
+        .arg("spec")
+        .args(topic.split(' '))
         .output()
         .expect("run cad");
     assert!(o.status.success(), "cad spec {topic} failed");
@@ -17,7 +18,8 @@ fn spec(topic: &str) -> String {
 
 #[test]
 fn spec_documents_threads() {
-    for topic in ["thread", "threaded_rod"] {
+    // T173: one function prints only its own entry; both thread entries together.
+    for topic in ["thread threaded_rod", "threaded_rod thread", "threads"] {
         let out = spec(topic);
         for word in [
             "thread(",
