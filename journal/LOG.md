@@ -1770,3 +1770,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog unchanged: in progress T179, T173, T181; ready T176, T177, T178, T180. All open tasks have `area:` labels.
 - Decision: no task, same evidence as the previous plan. No STOP: the backlog is not empty.
 - No workflow change.
+
+## 2026-12-20 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 97db19e = the previous plan entry; no commit and no bench result since then (latest still 2026-12-20-2205).
+- Backlog unchanged: in progress T179, T173, T181; ready T176, T177, T178, T180.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- Workflow change (retro): third plan in a row on the same evidence. A waiting worker in `scripts/parallel-autopilot.sh` planned whenever fewer than 2×workers tasks were ready, even when nothing had landed. It now waits while the newest master commit is `docs: plan, no new task`; the skill fixes that subject for a plan without tasks.
