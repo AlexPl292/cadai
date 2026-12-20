@@ -1,13 +1,15 @@
-//! T175 acceptance checks: the mixed concave/convex fillet error proposes only a fix that
-//! cadai ran.
+//! T175 acceptance checks: the mixed concave/convex edge feature error proposes only a fix
+//! that cadai ran.
 //!
 //! Model: the reduced ModelMania 2003 joint (T175 issue): a sphere cut flush by the top
 //! plane, joined by a slab. The selection runs from the concave sphere/slab edges into the
-//! convex edges of the top plane.
+//! convex edges of the top plane. The fillet of these edges works since T177 (its checks:
+//! `joint_fillet.rs`); the chamfer takes the same diagnosis path and still fails, so the
+//! checks use `chamfer`.
 //!
 //! Provenance: no expected value comes from cadai's output. The checks run the statements a
 //! hint names and require a valid solid (the kernel's `BRepCheck_Analyzer` verdict). The
-//! fall-through case (radius 4) is chosen because both fixes fail there; the test checks
+//! fall-through case (distance 5) is chosen because both fixes fail there; the test checks
 //! that precondition first.
 
 use std::sync::mpsc;
@@ -54,8 +56,8 @@ fn err(src: &str) -> LangError {
 /// The two statements of the two-step hint, with the selection of `BASE` made again on `a`.
 fn two_steps(r: &str) -> String {
     format!(
-        "{BASE}a = (sel & body.edges(concave=true)).fillet({r})\n\
-         result = (a.edges(min_x=70, min_z=1) - a.edges(created_by=a) & a.edges(convex=true)).fillet({r})\n"
+        "{BASE}a = (sel & body.edges(concave=true)).chamfer({r})\n\
+         result = (a.edges(min_x=70, min_z=1) - a.edges(created_by=a) & a.edges(convex=true)).chamfer({r})\n"
     )
 }
 
@@ -65,18 +67,18 @@ fn proposes_two_steps(e: &LangError) -> bool {
 
 #[test]
 fn two_step_hint_only_when_both_steps_work() {
-    let e = err(&format!("{BASE}result = sel.fillet(3)\n"));
+    let e = err(&format!("{BASE}result = sel.chamfer(4)\n"));
     if proposes_two_steps(&e) {
-        let m = run(&two_steps("3"))
+        let m = run(&two_steps("4"))
             .unwrap_or_else(|f| panic!("the hint proposes two steps: {e}\nthey fail: {f}"));
         assert!(m.valid, "the two steps give an invalid solid; hint: {e}");
     }
 }
 
 #[test]
-fn hint_names_the_all_edges_fillet_and_it_works() {
-    let e = err(&format!("{BASE}result = sel.fillet(3)\n"));
-    let stmt = "body.edges().fillet(3)";
+fn hint_names_the_all_edges_chamfer_and_it_works() {
+    let e = err(&format!("{BASE}result = sel.chamfer(4)\n"));
+    let stmt = "body.edges().chamfer(4)";
     assert!(e.hint.contains(stmt), "the hint names `{stmt}`: {e}");
     let m = run(&format!("{BASE}result = {stmt}\n"))
         .unwrap_or_else(|f| panic!("`{stmt}` named by the hint fails: {f}"));
@@ -86,17 +88,20 @@ fn hint_names_the_all_edges_fillet_and_it_works() {
 
 #[test]
 fn no_fix_is_proposed_when_neither_works() {
-    // Precondition: at radius 4 both fixes fail.
-    assert!(run(&two_steps("4")).is_err(), "two steps at radius 4 work");
+    // Precondition: at distance 5 both fixes fail.
     assert!(
-        run(&format!("{BASE}result = body.edges().fillet(4)\n")).is_err(),
-        "all edges at radius 4 work"
+        run(&two_steps("5")).is_err(),
+        "two steps at distance 5 work"
     );
-    let e = err(&format!("{BASE}result = sel.fillet(4)\n"));
+    assert!(
+        run(&format!("{BASE}result = body.edges().chamfer(5)\n")).is_err(),
+        "all edges at distance 5 work"
+    );
+    let e = err(&format!("{BASE}result = sel.chamfer(5)\n"));
     assert!(!proposes_two_steps(&e), "proposes the two steps: {e}");
     assert!(
-        !e.hint.contains(".edges().fillet("),
-        "proposes the all-edges fillet: {e}"
+        !e.hint.contains(".edges().chamfer("),
+        "proposes the all-edges chamfer: {e}"
     );
     assert!(
         !e.message.contains(SPLIT),
@@ -110,7 +115,7 @@ fn no_fix_is_proposed_when_neither_works() {
 fn probes_stay_in_the_time_window() {
     for ms in [300, 600, 900, 1200, 1500] {
         let limit = Duration::from_millis(ms);
-        let src = format!("{BASE}result = sel.fillet(3)\n");
+        let src = format!("{BASE}result = sel.chamfer(4)\n");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let _scope = Scope::start(limit);
@@ -125,10 +130,10 @@ fn probes_stay_in_the_time_window() {
             took < limit + Duration::from_secs(3),
             "{ms} ms window: took {took:?}"
         );
-        let e = out.expect_err("the selection fillet fails");
+        let e = out.expect_err("the selection chamfer fails");
         if e.message.contains("did not finish") {
             assert!(!proposes_two_steps(&e), "{ms} ms window: {e}");
-            assert!(!e.hint.contains(".edges().fillet("), "{ms} ms window: {e}");
+            assert!(!e.hint.contains(".edges().chamfer("), "{ms} ms window: {e}");
         }
     }
 }
