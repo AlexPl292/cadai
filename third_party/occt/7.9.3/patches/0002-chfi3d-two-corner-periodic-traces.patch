@@ -1,0 +1,72 @@
+Fixes two ChFi3d two-stripe corner faults with periodic traces (T134, for T125's pocket rim).
+
+Bug 1, ChFi3d_IntTraces: the traces of two stripes on their common face can meet twice
+(a line and a full circle). For a periodic trace the root whose shifted parameter is nearest
+to the stripe end parameter wins; that can be the far root, and which one wins depends on
+the order of the roots. The corner then intersects the fillets far from the vertex: a loose
+edge (tolerance about 5 for r = 2). Fix: with Check2dDistance (set only by the two-corner
+callers) take the root nearest to the common vertex.
+
+Bug 2, ChFi3d_Builder::PerformTwoCornerbyInter: the parameter window around wi on the small
+stripe's trace is clamped to the pcurve bounds. On a periodic pcurve wi can lie just before
+the first bound, the window is empty, and the exact corner is dropped for a fill patch.
+Fix: do not clamp on a periodic pcurve.
+
+diff -ru a/src/ChFi3d/ChFi3d_Builder_0.cxx b/src/ChFi3d/ChFi3d_Builder_0.cxx
+--- a/src/ChFi3d/ChFi3d_Builder_0.cxx
++++ b/src/ChFi3d/ChFi3d_Builder_0.cxx
+@@ -1191,6 +1191,33 @@
+         // - periodic curves : closest to the border.
+         // - non-periodic curves : the closest to the left of 2 curves
+         //                             modulo sens1 and sens2
++        if (Check2dDistance && nbpt > 1)
++        {
++          // Two stripes that end at a common vertex: their traces meet next to that vertex.
++          // The parameter rules below depend on the order of the points: a second root of a
++          // periodic trace can lie nearer to the reference parameter than the true one.
++          // Take the point nearest to the vertex instead.
++          Standard_Integer ibest = 1;
++          Standard_Real    dbest = RefP2d.Distance(Intersection.Point(1).Value());
++          for (Standard_Integer i = 2; i <= nbpt; i++)
++          {
++            const Standard_Real d = RefP2d.Distance(Intersection.Point(i).Value());
++            if (d < dbest)
++            {
++              dbest = d;
++              ibest = i;
++            }
++          }
++          int2d = Intersection.Point(ibest);
++          p2d   = int2d.Value();
++          p1    = int2d.ParamOnFirst();
++          p2    = int2d.ParamOnSecond();
++          if (isper1)
++            p1 = recadre(p1, pref1, sens1, first1, last1);
++          if (isper2)
++            p2 = recadre(p2, pref2, sens2, first2, last2);
++          return Standard_True;
++        }
+         int2d = Intersection.Point(1);
+         p2d   = int2d.Value();
+         p1    = int2d.ParamOnFirst();
+diff -ru a/src/ChFi3d/ChFi3d_Builder_C2.cxx b/src/ChFi3d/ChFi3d_Builder_C2.cxx
+--- a/src/ChFi3d/ChFi3d_Builder_C2.cxx
++++ b/src/ChFi3d/ChFi3d_Builder_C2.cxx
+@@ -646,8 +646,15 @@
+     Standard_Real               lsma    = FiArcSma.LastParameter();
+     Standard_Real               deltSma = 0.05 * (lsma - fsma);
+     Handle(Geom2d_Curve)        pcpc    = SmaFD->Interference(IFaArcSma).PCurveOnFace();
+-    fsma                                = Max(pcpc->FirstParameter(), wi - deltSma);
+-    lsma                                = Min(pcpc->LastParameter(), wi + deltSma);
++    fsma                                = wi - deltSma;
++    lsma                                = wi + deltSma;
++    // A periodic pcurve (a circle) is defined past its period bounds, and wi can lie just
++    // before the first one: clamping the window to the bounds would empty it.
++    if (!pcpc->IsPeriodic())
++    {
++      fsma = Max(pcpc->FirstParameter(), fsma);
++      lsma = Min(pcpc->LastParameter(), lsma);
++    }
+     if (lsma < fsma)
+     {
+       done = Standard_False;
