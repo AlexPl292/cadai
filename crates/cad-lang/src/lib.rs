@@ -138,6 +138,18 @@ pub struct Model<S> {
     pub checks: Vec<Check>,
     /// Density of the part in g/cm³, set by `material(...)`.
     pub density: Option<f64>,
+    /// One echo per feature that took a selection, in program order.
+    pub echoes: Vec<Echo>,
+}
+
+/// What a feature's selection picked, as observation text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Echo {
+    /// Count, tangent additions and location:
+    /// ``select fillet `r` 1 edge +7 tangent x 0..40 y 0..20 z=10``.
+    pub line: String,
+    /// The line without the location: ``select fillet `r` 1 edge +7 tangent``.
+    pub short: String,
 }
 
 /// One quantity checked by an `expect` statement.

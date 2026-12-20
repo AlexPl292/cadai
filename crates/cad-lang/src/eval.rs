@@ -3,7 +3,7 @@
 use std::f64::consts::TAU;
 use std::rc::Rc;
 
-use cad_core::observe::num;
+use cad_core::observe::{fixed, num};
 use cad_core::select::{self, Entity, Filter, Selection, Step};
 use cad_kernel::{
     deadline, BooleanOp, BooleanRetry, Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall,
@@ -13,7 +13,7 @@ use cad_kernel::{
 
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::path3::{self, PathError};
-use crate::{Arg, BinOp, Check, Expr, ExprKind, LangError, Model, Pos, Program};
+use crate::{Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, Pos, Program};
 
 mod checks;
 
@@ -1133,6 +1133,8 @@ struct Ev<'k, K: Kernel> {
     rounds: std::cell::RefCell<Vec<Round<K::Shape>>>,
     /// Steps without effect found so far ([`Model::warnings`]).
     warnings: std::cell::RefCell<Vec<LangError>>,
+    /// Selection echo lines so far ([`Model::echoes`]).
+    echoes: std::cell::RefCell<Vec<Echo>>,
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
@@ -1157,6 +1159,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         stmt: String::new(),
         rounds: std::cell::RefCell::new(Vec::new()),
         warnings: std::cell::RefCell::new(Vec::new()),
+        echoes: std::cell::RefCell::new(Vec::new()),
     };
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
@@ -1279,10 +1282,19 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         warnings: ev.warnings.into_inner(),
         checks,
         density: density.map(|(d, _)| d),
+        echoes: ev.echoes.into_inner(),
     })
 }
 
 impl<K: Kernel> Ev<'_, K> {
+    /// Records what `fname` of the current statement picked: the `picked` items, the edges
+    /// `added` by tangent propagation and the number of `skipped` smooth edges.
+    fn echo(&self, fname: &str, picked: &Selection, added: &[SubShape], skipped: usize) {
+        self.echoes
+            .borrow_mut()
+            .push(echo_line(fname, &self.stmt, picked, added, skipped));
+    }
+
     /// Name of the last variable that holds `shape`.
     fn var_of(&self, shape: &Rc<K::Shape>) -> Option<&str> {
         self.env
@@ -2477,6 +2489,16 @@ impl<K: Kernel> Ev<'_, K> {
                 let e = match edge_feature(&sharp.indices) {
                     Ok(s) => {
                         self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
+                        let (chain, _, _) = tangent_chain(k, &part, &sharp.indices);
+                        let all = k.edges(&part).unwrap_or_default();
+                        let added: Vec<SubShape> = chain
+                            .iter()
+                            .filter(|i| !sharp.indices.contains(i))
+                            .filter(|&&i| joins.get(i) == Some(&EdgeJoin::Sharp))
+                            .filter_map(|&i| all.get(i).cloned())
+                            .collect();
+                        let skipped = edges.indices.len() - sharp.indices.len();
+                        self.echo(fname, &sharp, &added, skipped);
                         // The tag marks only the round's faces when the part had none yet
                         // (a primitive of the same statement carries it too).
                         let own_tag = k
@@ -3140,6 +3162,7 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Outline => {
                 let (sel, src, pos) = a.faces(0)?;
                 let pl = face_plane(&sel, pos, fname, None)?;
+                self.echo(fname, &sel, &[], 0);
                 let face = k.face_profile(&src, sel.indices[0]).map_err(|e| {
                     err(
                         a.call,
@@ -3472,6 +3495,7 @@ impl<K: Kernel> Ev<'_, K> {
                 let part = a.shape(0)?;
                 let (faces, src, faces_pos) = a.faces(1)?;
                 self.same_part(fname, &part, &src, faces_pos)?;
+                self.echo(fname, &faces, &[], 0);
                 let t = a.num(2)?;
                 let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
                     // A contact is the likely cause only if a much thinner wall fails too.
@@ -3560,6 +3584,7 @@ impl<K: Kernel> Ev<'_, K> {
                 let part = a.shape(0)?;
                 let (faces, src, faces_pos) = a.faces(1)?;
                 self.same_part(fname, &part, &src, faces_pos)?;
+                self.echo(fname, &faces, &[], 0);
                 let angle = a.num(2)?;
                 if !(angle.is_finite() && angle != 0.0 && angle.abs() < 90.0) {
                     return Err(err(
@@ -3759,6 +3784,7 @@ impl<K: Kernel> Ev<'_, K> {
         let part = a.shape(0)?;
         let (faces, src, faces_pos) = a.faces(1)?;
         self.same_part("hole", &part, &src, faces_pos)?;
+        self.echo("hole", &faces, &[], 0);
         let pick_one = "Pick one planar face, e.g. `part.face(\">Z\")`, and put the hole \
                         centre on it with `at=[x, y, z]`.";
         if faces.items.len() != 1 {
@@ -6252,6 +6278,7 @@ impl<K: Kernel> Ev<'_, K> {
         let part = a.shape(0)?;
         let (faces, src, faces_pos) = a.faces(1)?;
         self.same_part("full_round", &part, &src, faces_pos)?;
+        self.echo("full_round", &faces, &[], 0);
         let example = "Select the one face to replace, e.g. the top of a rib: \
                        `part.face(\">Z\").full_round()` or \
                        `part.faces(\"#Y\", created_by=rib, min_x=10).full_round()`; or the \
@@ -7599,6 +7626,66 @@ fn no_corner_error(pos: Pos, fname: &str, s: &Selection, joins: &[EdgeJoin]) -> 
 /// (20, 15, 20)]", at most 6 listed.
 fn describe_selection(s: &Selection) -> String {
     describe_items(s, 6, false)
+}
+
+/// ``select fillet `r` 1 edge +7 tangent (2 smooth skipped) x 0..40 y 0..20 z=10``: the
+/// count of `picked` items, the edges `added` by tangent propagation, the `skipped` smooth
+/// edges, and the bbox of picked and added items (an axis without extent as one value).
+fn echo_line(
+    fname: &str,
+    stmt: &str,
+    picked: &Selection,
+    added: &[SubShape],
+    skipped: usize,
+) -> Echo {
+    let noun = match picked.entity {
+        Entity::Edge => "edge",
+        Entity::Face => "face",
+    };
+    let n = picked.items.len();
+    let mut out = format!(
+        "select {fname} `{stmt}` {n} {noun}{}",
+        if n == 1 { "" } else { "s" }
+    );
+    if !added.is_empty() {
+        out.push_str(&format!(" +{} tangent", added.len()));
+    }
+    if skipped > 0 {
+        out.push_str(&format!(" ({skipped} smooth skipped)"));
+    }
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for item in picked.items.iter().chain(added) {
+        for i in 0..3 {
+            lo[i] = lo[i].min(item.bbox.min[i]);
+            hi[i] = hi[i].max(item.bbox.max[i]);
+        }
+    }
+    if lo.iter().chain(&hi).any(|v| !v.is_finite()) {
+        return Echo {
+            line: out.clone(),
+            short: out,
+        };
+    }
+    let scale = (0..3).fold(0.0_f64, |m, i| {
+        m.max(hi[i] - lo[i]).max(lo[i].abs()).max(hi[i].abs())
+    });
+    let axes: Vec<String> = ["x", "y", "z"]
+        .iter()
+        .enumerate()
+        .map(|(i, axis)| {
+            let (a, b) = (fixed(lo[i], scale), fixed(hi[i], scale));
+            if a == b {
+                format!("{axis}={a}")
+            } else {
+                format!("{axis} {a}..{b}")
+            }
+        })
+        .collect();
+    Echo {
+        line: format!("{out} {}", axes.join(" ")),
+        short: out,
+    }
 }
 
 /// `v` (> 0) rounded down to 2 significant digits: 0.3984 → 0.39, 12.7 → 12.

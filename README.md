@@ -26,6 +26,9 @@ volume 36939.5 area 12390.6 mass 99.7368 g (2.7 g/cm3)
 bbox x 0..80 y 0..50 z 0..24
 faces 19 (plane 7, cylinder 10, cone 2), edges 46
 features: plate 10, boss 2, bore 1, bolt 4, result 2
+select fillet `plate` 4 edges
+select hole `bore` 1 face x 26..54 y 11..39 z=24
+select chamfer `result` 2 edges x 26..54 y 11..39 z=24
 expect ok: bbox
 ```
 

@@ -298,6 +298,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        min_length, max_length (edges), min_area, max_area (faces), min_x ... max_z (centre),
        concave=true / convex=true (edges at an inner / outer corner; smooth edges are neither).
      Geometry types: plane, cylinder, cone, sphere, torus, line, circle, ellipse, spline.
+     The observation echoes each feature's selection: `select fillet `r` 1 edge +7 tangent
+       x 0..40 y 0..20 z=10` (+N tangent = edges a fillet/chamfer adds along a smooth chain).
    Checks (statements without `name =`, the call alone on its line; not values):
      expect(part, volume=, area=, mass=, bbox=[dx, dy, dz], tol=0.001)   also part.expect(...)
        compares the part with the drawing; tol is relative (0.001 = 0.1 %). A miss does not

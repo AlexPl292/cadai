@@ -6,7 +6,7 @@ use std::rc::Rc;
 use cad_core::observe::{num, observe, Snapshot};
 use cad_kernel::{Kernel, KernelError};
 
-use crate::{Check, LangError, Model};
+use crate::{Check, Echo, LangError, Model};
 
 /// A session operation that cannot run (nothing to undo, unknown checkpoint, ...).
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +56,78 @@ fn check_lines(checks: &[Check]) -> String {
             num(diff),
             num(100.0 * c.tol)
         ));
+    }
+    out
+}
+
+/// Most selection echo lines in one observation.
+const MAX_ECHOES: usize = 3;
+
+/// Token budget of the part observation with its selection echo; the echo fills only the
+/// room left. The `expect` and warning lines come on top: the program asks for them.
+const OBSERVATION_BUDGET: usize = 150;
+
+/// Conservative token estimate: a punctuation char is 1 token, a letter run ceil(len/4), a
+/// digit run ceil(len/3); whitespace is free.
+fn tokens(text: &str) -> usize {
+    let chars: Vec<char> = text.chars().collect();
+    let (mut n, mut i) = (0, 0);
+    while i < chars.len() {
+        let c = chars[i];
+        let run = |i: &mut usize, f: fn(char) -> bool| {
+            let start = *i;
+            while *i < chars.len() && f(chars[*i]) {
+                *i += 1;
+            }
+            *i - start
+        };
+        if c.is_whitespace() {
+            i += 1;
+        } else if c.is_alphabetic() || c == '_' {
+            n += run(&mut i, |c| c.is_alphabetic() || c == '_').div_ceil(4);
+        } else if c.is_ascii_digit() {
+            n += run(&mut i, |c| c.is_ascii_digit()).div_ceil(3);
+        } else {
+            n += 1;
+            i += 1;
+        }
+    }
+    n
+}
+
+/// Selection echo lines, each after a line feed, within `room` tokens: the newest
+/// [`MAX_ECHOES`] echoes, each in full or, if that does not fit, without its location;
+/// older echoes are counted in one `select: +N earlier` line.
+fn echo_lines(echoes: &[Echo], room: usize) -> String {
+    let mut shown: Vec<&str> = Vec::new();
+    let mut used = 0;
+    for e in echoes.iter().rev().take(MAX_ECHOES) {
+        let pick = [&e.line, &e.short]
+            .into_iter()
+            .find(|l| used + tokens(l) <= room);
+        let Some(line) = pick else { break };
+        used += tokens(line);
+        shown.push(line);
+    }
+    let earlier = |n: usize| format!("select: +{n} earlier");
+    // The `+N earlier` line needs room too: drop the oldest shown line (never the newest)
+    // until it fits.
+    while shown.len() > 1
+        && echoes.len() > shown.len()
+        && used + tokens(&earlier(echoes.len() - shown.len())) > room
+    {
+        let Some(line) = shown.pop() else { break };
+        used -= tokens(line);
+    }
+    let mut out = String::new();
+    let rest = echoes.len() - shown.len();
+    if rest > 0 && used + tokens(&earlier(rest)) <= room {
+        out.push('\n');
+        out.push_str(&earlier(rest));
+    }
+    for line in shown.iter().rev() {
+        out.push('\n');
+        out.push_str(line);
     }
     out
 }
@@ -122,12 +194,14 @@ impl<'k, K: Kernel> Session<'k, K> {
             .iter()
             .map(|w| format!("\nwarning: {w}"))
             .collect();
+        let echoes = model.echoes.clone();
         let text = self.commit(Rc::new(State {
             source: src.to_string(),
             model,
             snapshot,
         }));
-        Ok(text + &checks + &warnings)
+        let room = OBSERVATION_BUDGET.saturating_sub(tokens(&text));
+        Ok(text + &echo_lines(&echoes, room) + &checks + &warnings)
     }
 
     /// Returns to the model before the last commit and returns its observation against the
