@@ -1599,3 +1599,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slips: one denied `sed -i` on a scratch file in `/tmp`; one heredoc that wrote a scratch `.sh` in `/tmp`. No repo file edited by a script.
 - Workflow: the gate stops at the first failing test target, so the first two red runs each showed one failure. A `--no-fail-fast` run lists all; see the skill change.
 - Duplicate task id after the rebase: master added T164 (ModelMania for text-to-cad). This branch's fillet-diagnosis follow-up is now T170 (`backlog/T170-fillet-diagnosis-narrow-face-not-kink.md`). The T159 entry above says T164 for it; read it as T170.
+## 2026-12-20 T163 One validity check per boolean result — done
+- Selection: named by the parallel autopilot (`T163 base-green`, worktree w1); gate not run first.
+- Research: `sample` on the release CLI. The grid plate ran the analyzer 4 times on the 400-hole result, ~0.21 s each. Baseline debug eval: 2.07 s wall, 2.15 s CPU. I built a prototype first to set a reachable limit, saved it as a patch, and reverted it before the checks.
+- Checks 3b2813a: the kernel analyzer counter (primitive, boolean, moved copy) and the grid plate CPU time < 1.43 s (2.15 / 1.5). Red: the `todo!` counter stub, and 2.15 s CPU.
+- Built adf9e7b: the shim `Shape` caches the verdict keyed by `IsEqual`. The boolean records its result's verdict. A no-op merge skips its check. The fillet repair clears the cache. Grid plate: 1 analyzer run, eval 1.16 s wall.
+- Gate green before the review (31/31 evals).
+- Review: 1 major finding, confirmed. The CPU check was flaky under parallel load: 1.47 s and 1.53 s at load 11–15. My premise "load does not change CPU time" is false on Apple silicon (efficiency cores, shared caches). test-fix e9d76b0 is the proof: the check now takes the fastest of 3 runs, and the limit stays at 1.43 s. The new check passed 3 of 3 times at load ~14. Before T163 every run took ≥ 2.15 s, so the check still separates before from after.
+- Slips: one Bash call with an empty `cat > /dev/null` heredoc and one with `cat > /tmp/...`; no repo file changed. One temporary timing `eprintln` in `pattern_single_boolean.rs`, restored with `cp` from a backup before any commit.
+- No workflow change: the review-check rules handled the flaky timing check.

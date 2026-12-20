@@ -1,7 +1,7 @@
 ---
 id: T163
 title: One validity check per boolean result
-status: in-progress
+status: done
 priority: 5
 depends: [T144]
 touches: [cad-kernel]
@@ -45,4 +45,14 @@ gives T144's 0.95 s grid-tool limit more margin under parallel gates.
   runs.
 
 ## Result
-(empty)
+- Shim `Shape` keeps the analyzer verdict keyed by its `TopoDS_Shape` (`IsEqual`). `is_valid`,
+  `metrics` and the fillet/corner fallbacks reuse it. The boolean records the verdict of its
+  result. A merge that changed nothing reuses the General Fuse check. Every analyzer call
+  goes through one counted helper (`cad_kernel::analyzer_runs`).
+- Grid plate: 4 analyzer runs → 1. Debug test eval 2.07 s → 1.16 s wall (1.79×), CPU
+  2.15 s → ~1.2 s idle, 1.25–1.5 s per run at load 11–15. Release CLI eval 1.47 s → 0.81 s.
+- Checks: `cad-kernel/tests/validity_once.rs` (counter), `cad-lang/tests/grid_plate_cpu.rs`
+  (fastest of 3 runs < 1.43 s CPU).
+- Known limits: an in-place edit of a stored result must clear `checked` (today only
+  `repair_loose_pcurves` does that). The `IsEqual(input)` shortcut assumes that
+  `UnifySameDomain` does not change its input's inner data when it merges nothing.
