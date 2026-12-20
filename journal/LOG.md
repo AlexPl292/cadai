@@ -1407,3 +1407,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-20 T140 Integrate with master
 - Duplicate id T156 after the rebase: master's T156 (tangent-propagated rounds) keeps it; this branch's follow-up is now T157 (file, journal and T140 references).
 - Gate red after the rebase: eval `hose_adapter_m24` (T141 `thread`) hit the 60 s limit. The T140 self-intersection check on the helix sweep ran ~165 s: `BOPAlgo_ArgumentAnalyzer` does not poll the time budget on helical spline faces. Fix: helix sweeps skip the check (eval back to ~2.5 s). T157 now also covers a note for that case.
+
+## 2026-12-20 T153 Codex bench traces get per-call input tokens from the session rollout — done
+- Selection: T153 named by the parallel autopilot (`base-green`, worktree w2); gate not run first.
+- Research: 169 local `codex exec` rollouts (0.178.0), structure only. `token_count` k comes after the actions and tool outputs of API call k (no exception in 169 files), so an action takes the next distinct total after the one that closes its segment. One file repeats a total (skipped); 30 files have a command that completes in a later segment. Exec ids differ from rollout ids: join by completion order with count and type guards.
+- Checks cf03b4d: fixture rollout paired with the code-mode exec fixture (values by hand), lookup, mismatch, fake-agent runs with full/short/missing rollout. Red: `todo!` stubs, null tokens in bench runs.
+- Built 68a9724: `codex_thread`, `find_rollout`, `join_rollout`; `bench_run` joins for streams with `thread.started`; errors name the thread, not a host path.
+- Review: 2 minor. Confirmed and fixed: `item.updated` events shifted call positions (review check af8b861, red first). Kept: `HOME` and `CODEX_HOME` both unset gives a relative `.codex` (honest "no rollout" error; written as a limit).
+- Gate green before the review and after the fix; 31/31 evals.
+- Slips: one empty `cat > /dev/null` heredoc in a Bash call; one `git stash` of the implementation to commit the review check, undone at once (the check must be red against the implementation, so I committed only the test file instead). No repo file edited by a script.
+- No workflow change: no waste from the workflow itself.

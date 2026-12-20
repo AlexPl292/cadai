@@ -1,7 +1,7 @@
 ---
 id: T153
 title: Codex bench traces get per-call input tokens from the session rollout
-status: in-progress
+status: done
 priority: 3
 depends: [T148]
 ---
@@ -54,4 +54,16 @@ a plan cannot see which call made the context grow. The Codex rollout file
   file changes have none).
 
 ## Result
-(empty)
+- `evals/src/trace.rs`: `codex_thread`, `find_rollout` (walks `sessions/*/*/*/`), `join_rollout`
+  (segment rule above, completion-order join, count and per-position type checks; no change on
+  error). Errors name the thread, never a host path.
+- `bench_run` joins the rollout for every Codex session with a `thread.started`; a failure is the
+  session's trace `error` (`rollout: ...`), the run continues. `Config::codex_home` from
+  `CODEX_HOME`, default `$HOME/.codex`.
+- Fake agent: `FAKE_AGENT_ROLLOUT=full|short|none`.
+- Checks: `evals/tests/trace.rs` (+6: fixture `codex-rollout-t2.jsonl` paired with the code-mode
+  exec fixture, lookup, mismatch, no later call, `item.updated` order), `bench_run.rs` (+2).
+- Limits: the segment rule is verified on codex-cli 0.178.0 rollouts only; a paired live exec
+  stream was not available (rule 9), so the completion-order match is checked by the count and
+  type guards, not on live data. With both `HOME` and `CODEX_HOME` unset the lookup uses `.codex`
+  relative to the cwd (gives a "no rollout" error).
