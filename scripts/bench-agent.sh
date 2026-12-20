@@ -103,7 +103,11 @@ case "$BENCH_SUITE" in
     fi
     ;;
   modelmania)
-    task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.$ext in this directory. Then, if the task has a Phase 2, edit that model for Phase 2 and save it as phase2.$ext."
+    if [[ -n "$step" ]]; then
+      task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1, save the model script as phase1.py and export the part as phase1.step in this directory. Then, if the task has a Phase 2, edit that model for Phase 2, save it as phase2.py and export it as phase2.step."
+    else
+      task="Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.$ext in this directory. Then, if the task has a Phase 2, edit that model for Phase 2 and save it as phase2.$ext."
+    fi
     ;;
   *) echo "bench-agent: unknown BENCH_SUITE $BENCH_SUITE" >&2; exit 2 ;;
 esac

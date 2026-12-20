@@ -136,6 +136,7 @@ pub type Bundle = BTreeMap<PathBuf, Vec<u8>>;
 
 pub type Sessions = BTreeMap<u64, (Vec<u8>, std::time::Duration)>;
 
+/// Publishes the cadai and build123d sessions as `modelmania-<date>.json`.
 pub fn publish(
     dir: &Path,
     date: &str,
@@ -143,18 +144,35 @@ pub fn publish(
     cadai: &Sessions,
     baseline: &Sessions,
 ) -> Result<(), String> {
+    publish_sides(
+        dir,
+        date,
+        manifest,
+        &[("cadai", cadai), ("build123d", baseline)],
+    )
+}
+
+/// Publishes `modelmania-<date>.json`: one side per backend, keyed by its name, each the
+/// `summarize` of its sessions.
+pub fn publish_sides(
+    dir: &Path,
+    date: &str,
+    manifest: &Value,
+    sides: &[(&str, &Sessions)],
+) -> Result<(), String> {
     use std::io::Write;
     if date.contains(['/', '\\']) {
         return Err("supply a date without path separators".into());
     }
-    let pair = serde_json::json!({
-        "cadai": summarize(manifest, cadai).map_err(|e| format!("cadai: {e}"))?,
-        "build123d": summarize(manifest, baseline).map_err(|e| format!("build123d: {e}"))?,
-    });
+    let mut run = serde_json::Map::new();
+    for (backend, sessions) in sides {
+        let side = summarize(manifest, sessions).map_err(|e| format!("{backend}: {e}"))?;
+        run.insert((*backend).to_owned(), side);
+    }
     let path = dir.join(format!("modelmania-{date}.json"));
     std::fs::create_dir_all(dir)
         .and_then(|_| std::fs::File::create_new(&path))
-        .and_then(|mut file| file.write_all(pair.to_string().as_bytes()))
+        .and_then(|mut file| file.write_all(Value::Object(run).to_string().as_bytes()))
         .map_err(|e| format!("publish {}: {e}", path.display()))
 }
 

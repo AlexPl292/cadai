@@ -22,7 +22,8 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         [cmd, suite, backends] if cmd == "check" => {
-            check_suite(suite, &Backend::parse_list(backends)?).map(|_| ())
+            Backend::parse_list(backends)?;
+            check_suite(suite).map(|_| ())
         }
         [cmd, suite, rest @ ..] if cmd == "run" => {
             let (mut root, mut date, mut limit) = (None, None, None);

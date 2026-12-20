@@ -128,26 +128,17 @@ pub struct Config {
     pub t2c_home: Option<PathBuf>,
 }
 
-/// Checks a suite name against the backends; returns (tasks, ModelMania) of the suite.
-/// `bench_run check` runs it before `bench.sh` installs a backend.
-pub fn check_suite(suite: &str, backends: &[Backend]) -> Result<(bool, bool), String> {
-    let (want_tasks, want_mania) = match suite {
-        "tasks" => (true, false),
-        "modelmania" => (false, true),
-        "all" => (true, true),
-        _ => {
-            return Err(format!(
-                "unknown suite {suite:?}; use tasks, modelmania or all"
-            ))
-        }
-    };
-    if want_mania && backends.contains(&Backend::TextToCad) {
-        return Err(format!(
-            "suite {suite}: the text-to-cad backend runs only the tasks suite (ModelMania for \
-             text-to-cad is task T164); use --suite tasks or leave text-to-cad out of --backends"
-        ));
+/// Checks a suite name; returns (tasks, ModelMania) of the suite. `bench_run check` runs it
+/// before `bench.sh` installs a backend.
+pub fn check_suite(suite: &str) -> Result<(bool, bool), String> {
+    match suite {
+        "tasks" => Ok((true, false)),
+        "modelmania" => Ok((false, true)),
+        "all" => Ok((true, true)),
+        _ => Err(format!(
+            "unknown suite {suite:?}; use tasks, modelmania or all"
+        )),
     }
-    Ok((want_tasks, want_mania))
 }
 
 /// The file the host measures and the file it keeps as the row `source`, for the model
@@ -429,7 +420,7 @@ impl Config {
     /// (task rows) and `bench/results/modelmania-<date>.json`. Tasks come first, then
     /// ModelMania years. Returns `Err` after publishing what ran if the ModelMania data fails.
     pub fn run(&self, suite: &str) -> Result<Outcome, String> {
-        let (want_tasks, want_mania) = check_suite(suite, &self.backends)?;
+        let (want_tasks, want_mania) = check_suite(suite)?;
         let results = self.root.join("bench/results");
         let tasks_file = results.join(format!("{}.json", self.date));
         let mania_file = results.join(format!("modelmania-{}.json", self.date));
@@ -535,7 +526,7 @@ impl Config {
         Ok((manifest, mania_inputs::prepare(&dataset)?))
     }
 
-    /// Units of this run in corpus order. A limited run takes the next `limit / 2` units after
+    /// Units of this run in corpus order. A limited run takes the next `limit / <backends>` units after
     /// the cursor of `suite` in `bench/results/cursor.json`. Also returns the advanced cursor
     /// file content; the caller writes it only after a successful run.
     #[allow(clippy::type_complexity)]
@@ -796,8 +787,9 @@ impl Config {
         row
     }
 
-    /// Runs `years` with both backends, one session per year and backend (Phase 2 edits
-    /// Phase 1 in the same session), and publishes them. The summary counts cadai.
+    /// Runs `years` with every backend of the run, one session per year and backend (Phase 2
+    /// edits Phase 1 in the same session), and publishes one side per backend. The summary
+    /// counts cadai.
     fn run_years(
         &self,
         manifest: &Value,
@@ -806,8 +798,11 @@ impl Config {
         results: &Path,
         traces: &mut Vec<Value>,
     ) -> Result<String, String> {
-        let mut sessions =
-            BTreeMap::from([("cadai", Sessions::new()), ("build123d", Sessions::new())]);
+        let mut sessions: Vec<(Backend, Sessions)> = self
+            .backends
+            .iter()
+            .map(|b| (*b, Sessions::new()))
+            .collect();
         let mut counts = [0usize; 2];
         let mut totals = [0usize; 2];
         let mut rows = Vec::new();
@@ -821,11 +816,11 @@ impl Config {
                 .iter()
                 .map(|(p, b)| (p.clone(), b.clone()))
                 .collect();
-            for backend in ["cadai", "build123d"] {
-                eprintln!("bench: modelmania {year} ({backend})");
+            for (backend, side) in &mut sessions {
+                eprintln!("bench: modelmania {year} ({})", backend.name());
                 let dir = JobDir::new(&year.to_string(), &files)?;
-                let mut report = self.mania_session(row, (*year, backend), &dir, traces);
-                if backend == "cadai" {
+                let mut report = self.mania_session(row, (*year, *backend), &dir, traces);
+                if *backend == Backend::Cadai {
                     let passed = mania_inputs::score_year(row, &report)?;
                     for (i, pass) in passed.into_iter().enumerate() {
                         if let Some(pass) = pass {
@@ -838,21 +833,14 @@ impl Config {
                 if let Some(map) = report.as_object_mut() {
                     map.remove("wall_ms");
                 }
-                sessions
-                    .get_mut(backend)
-                    .expect("known backend")
-                    .insert(*year, (report.to_string().into_bytes(), wall));
+                side.insert(*year, (report.to_string().into_bytes(), wall));
             }
         }
         if !years.is_empty() {
             // Publish only the years of this run.
-            mania_inputs::publish(
-                results,
-                &self.date,
-                &json!({ "years": rows }),
-                &sessions["cadai"],
-                &sessions["build123d"],
-            )?;
+            let sides: Vec<(&str, &Sessions)> =
+                sessions.iter().map(|(b, s)| (b.name(), s)).collect();
+            mania_inputs::publish_sides(results, &self.date, &json!({ "years": rows }), &sides)?;
         }
         Ok(format!(
             "modelmania {}",
@@ -861,16 +849,18 @@ impl Config {
     }
 
     /// One ModelMania session; the report has `phase1`, `phase2`, `turns`, `tool_calls`,
-    /// `tokens`, `error`. An unscored phase (no official answer) is not measured and is `null`.
+    /// `tokens`, `error`, and `backend_version` for text-to-cad. An unscored phase (no
+    /// official answer) is not measured and is `null`.
     fn mania_session(
         &self,
         row: &Value,
-        (year, backend): (u64, &str),
+        (year, backend): (u64, Backend),
         dir: &JobDir,
         traces: &mut Vec<Value>,
     ) -> Value {
         let unit = year.to_string();
-        let session = self.session(("modelmania", &unit, backend), dir, (&[], &[]), traces);
+        let name = backend.name();
+        let session = self.session(("modelmania", &unit, name), dir, (&[], &[]), traces);
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let (turns, tokens, split, tool_calls) = match self.usage(&session.events) {
             Ok(u) => (
@@ -885,12 +875,12 @@ impl Config {
             }
         };
         let density = mass_per_mm3(row);
-        let ext = if backend == "cadai" { "cad" } else { "py" };
         let mut report = json!({
             "turns": turns, "tool_calls": tool_calls, "tokens": tokens,
             "wall_ms": session.wall.as_millis() as u64,
             "input_tokens": split.map(|s| s.0), "output_tokens": split.map(|s| s.1),
         });
+        self.add_version(&mut report, backend, &mut errors);
         for phase in mania_inputs::PHASES {
             if !mania_inputs::scored(row, phase) {
                 report[phase] = Value::Null;
@@ -903,8 +893,8 @@ impl Config {
             let volume_only = row["units"]["length"] == "mm"
                 && mania_inputs::answer(row, phase).is_ok_and(|a| a["quantity"] != "mass");
             if !session.timed_out {
-                let file = format!("{phase}.{ext}");
-                match (self.measure(dir, (&file, &file)), &density) {
+                let (file, source_file) = model_files(backend, phase);
+                match (self.measure(dir, (&file, &source_file)), &density) {
                     (Ok((valid, measured, source)), Ok(density)) => {
                         result["source"] = json!(source);
                         result["volume_mm3"] = json!(measured.volume);

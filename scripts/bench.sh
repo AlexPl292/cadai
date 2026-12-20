@@ -10,7 +10,7 @@
 #               one session per backend. Each limited run continues after the units of
 #               the previous one (bench/results/cursor.json) and publishes partial results.
 #   --backends  comma-separated, cadai first: cadai,build123d (default) or
-#               cadai,build123d,text-to-cad (tasks suite only). text-to-cad sessions use the
+#               cadai,build123d,text-to-cad (both suites). text-to-cad sessions use the
 #               pinned install of scripts/bench-text-to-cad.sh.
 # One run per day: a run is skipped when a result file of its date exists.
 # Environment: BENCH_TIMEOUT (s per session, default 900), BENCH_DATE (default today),
@@ -61,7 +61,7 @@ export BENCH_T2C_HOME="${BENCH_T2C_HOME:-$HOME/.cache/cadai-bench/text-to-cad}"
 # The text-to-cad install (network) runs only for valid arguments. Fake-agent runs skip it
 # unless BENCH_T2C_INSTALL names a replacement installer (tests).
 if [[ ",$backends," == *,text-to-cad,* ]]; then
-  "$BENCH_BIN" check "$suite" "$backends" || exit 2
+  "$BENCH_BIN" check "$suite" "$backends" || exit 2 # before the install (network)
   if [[ "$BENCH_AGENT" != fake || -n "${BENCH_T2C_INSTALL:-}" ]]; then
     "${BENCH_T2C_INSTALL:-$here/bench-text-to-cad.sh}" "$BENCH_T2C_HOME" || exit 1
   fi
