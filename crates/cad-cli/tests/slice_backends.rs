@@ -741,6 +741,25 @@ fn bambu_console_output_gives_version_warnings_and_errors() {
     );
 }
 
+/// Review check: Bambu Studio repeats a validation error as a bare console line and then
+/// prints `run found error, exit`. Lines without a log prefix are not part of a log record
+/// in its console output.
+#[test]
+fn bambu_bare_console_lines_stay_out_of_the_error() {
+    let l = parse_log(&fixture("bambustudio", "bad.stdout"));
+    assert_eq!(
+        l.errors,
+        vec!["Layer height cannot exceed nozzle diameter".to_string()]
+    );
+    let console = "[t] [0x1] [warning] [BambuStudio.cpp:8177 run] plate 1: found NON_CRITICAL \
+                   slicing warnings: It seems object A has floating cantilever.\n\
+                   run found error, exit\n";
+    assert_eq!(
+        parse_log(console).warnings,
+        vec!["It seems object A has floating cantilever.".to_string()]
+    );
+}
+
 #[test]
 fn prusa_text_gcode_gives_time_layers_and_filament() {
     let (s, version) = parse_prusa_gcode(fixture("prusaslicer", "cube.gcode").as_bytes()).unwrap();
