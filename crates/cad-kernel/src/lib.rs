@@ -486,7 +486,7 @@ pub fn set_self_check_budget(seconds: Option<f64>) {
 
 /// Test hook: the number of `BRepCheck_Analyzer` runs in this process, on every thread.
 pub fn analyzer_runs() -> u64 {
-    todo!()
+    ffi::bridge::analyzer_runs()
 }
 
 /// The text a failed [`Kernel::shell`] adds when it finds no cause: a guess. A caller that

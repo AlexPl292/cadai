@@ -2,6 +2,7 @@
 #include "cad-kernel/src/ffi.rs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
@@ -143,6 +144,34 @@
 
 namespace cadai {
 namespace {
+
+std::atomic<std::uint64_t> analyzer_run_count{0};
+
+// BRepCheck_Analyzer on `shape`. Every check of the shim goes through here,
+// so `analyzer_runs` counts them.
+bool analyzed_valid(const TopoDS_Shape &shape) {
+  analyzer_run_count.fetch_add(1, std::memory_order_relaxed);
+  return BRepCheck_Analyzer(shape).IsValid();
+}
+
+// Records `valid` as the analyzer verdict on the current `s.shape`.
+void remember_validity(const Shape &s, bool valid) {
+  s.checked = s.shape;
+  s.checked_valid = valid;
+}
+
+// The analyzer verdict on `s.shape`, computed once per shape.
+bool shape_valid(const Shape &s) {
+  if (s.shape.IsNull()) {
+    return false;
+  }
+  if (!s.checked.IsNull() && s.checked.IsEqual(s.shape)) {
+    return s.checked_valid;
+  }
+  const bool valid = analyzed_valid(s.shape);
+  remember_validity(s, valid);
+  return valid;
+}
 
 // A failure caused by the input, with a message for the user. guarded()
 // passes it on with the prefix USER_ERROR, which the Rust side strips.
@@ -855,11 +884,16 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
     TopTools_ListOfShape tools = shape_list(used.tools);
     std::unique_ptr<BRepAlgoAPI_BooleanOperation> algo =
         run_boolean(arguments, tools, op, options);
-    if (!options.split_seams && !BRepCheck_Analyzer(algo->Shape()).IsValid()) {
-      split();
-      arguments = shape_list(used.arguments);
-      tools = shape_list(used.tools);
-      algo = run_boolean(arguments, tools, op, options);
+    // True when the analyzer found the General Fuse result `algo` valid.
+    bool gf_valid = false;
+    if (!options.split_seams) {
+      gf_valid = analyzed_valid(algo->Shape());
+      if (!gf_valid) {
+        split();
+        arguments = shape_list(used.arguments);
+        tools = shape_list(used.tools);
+        algo = run_boolean(arguments, tools, op, options);
+      }
     }
     // Merge faces and edges that lie on the same surface/curve, as build123d
     // does after every boolean (BRepAlgoAPI_BuilderAlgo::SimplifyResult).
@@ -874,6 +908,8 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
     struct Merged {
       std::unique_ptr<ShapeUpgrade_UnifySameDomain> unify;
       Handle(BRepTools_History) copy_history;
+      // The copy of the General Fuse result that `unify` worked on.
+      TopoDS_Shape input;
     };
     auto merged = [&](bool only_shared) -> Merged {
       const TopoDS_Shape &gf = algo->Shape();
@@ -899,7 +935,7 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
       unify->AllowInternalEdges(Standard_False);
       unify->KeepShapes(keep);
       unify->Build();
-      return Merged{std::move(unify), copy_history};
+      return Merged{std::move(unify), copy_history, copy.Shape()};
     };
     // A try counts only if it is valid and keeps the volume: on such faces
     // UnifySameDomain can also return a valid solid with a face missing (a
@@ -912,13 +948,16 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
       BRepGProp::VolumeProperties(s, props);
       return props.Mass();
     };
-    const double gf_volume = volume(algo->Shape());
+    std::optional<double> gf_volume;
     double gf_precise = -1.0;
     auto keeps_volume = [&](const TopoDS_Shape &s) {
       auto close = [](double v, double ref) {
         return std::abs(v - ref) <= 1e-5 * std::max(1.0, std::abs(ref));
       };
-      if (close(volume(s), gf_volume)) {
+      if (!gf_volume) {
+        gf_volume = volume(algo->Shape());
+      }
+      if (close(volume(s), *gf_volume)) {
         return true;
       }
       // A throw of the integrator rejects the try; the unmerged result stays.
@@ -940,8 +979,16 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
         return Merged{};
       }
     };
+    // A try that merged nothing returns its input: an exact copy of the
+    // General Fuse result, valid with the same volume when that is valid.
     auto valid = [&](const Merged &m) {
-      return m.unify && BRepCheck_Analyzer(m.unify->Shape()).IsValid() &&
+      if (!m.unify) {
+        return false;
+      }
+      if (gf_valid && m.unify->Shape().IsEqual(m.input)) {
+        return true;
+      }
+      return analyzed_valid(m.unify->Shape()) &&
              keeps_volume(m.unify->Shape());
     };
     Merged chosen = merged_or_none(true);
@@ -963,6 +1010,11 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
     std::vector<const Shape *> sources = used.arguments;
     sources.insert(sources.end(), used.tools.begin(), used.tools.end());
     out->tags = propagate(*algo, sources, out->shape);
+    // A chosen merge passed `valid`; the unmerged result is known only when
+    // the analyzer ran on it (no seam split after it).
+    if (chosen.unify || gf_valid) {
+      remember_validity(*out, true);
+    }
     return out;
   }
 }
@@ -1353,8 +1405,7 @@ double precise_area(const TopoDS_Shape &shape, long face_budget = kFaceBudget) {
 RawMetrics metrics(const Shape &s) {
   return guarded([&] {
     RawMetrics m{};
-    BRepCheck_Analyzer analyzer(s.shape);
-    m.valid = analyzer.IsValid();
+    m.valid = shape_valid(s);
 
     m.volume = precise_volume(s.shape);
     m.area = precise_area(s.shape);
@@ -1423,13 +1474,11 @@ double area_with_budget(const Shape &s, std::int64_t face_budget) {
 }
 
 bool is_valid(const Shape &s) {
-  return guarded([&] {
-    if (s.shape.IsNull()) {
-      return false;
-    }
-    BRepCheck_Analyzer analyzer(s.shape);
-    return static_cast<bool>(analyzer.IsValid());
-  });
+  return guarded([&] { return shape_valid(s); });
+}
+
+std::uint64_t analyzer_runs() {
+  return analyzer_run_count.load(std::memory_order_relaxed);
 }
 
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag) {
@@ -2841,7 +2890,7 @@ std::unique_ptr<Shape> corner_fillet(const Shape &s,
                          piece.fuse ? 0 : 1);
   }
   const double before = shape_volume(s.shape);
-  if (!BRepCheck_Analyzer(out->shape).IsValid() ||
+  if (!shape_valid(*out) ||
       count(out->shape, TopAbs_SOLID) != count(s.shape, TopAbs_SOLID) ||
       std::abs(shape_volume(out->shape) - before - change) >
           1e-7 * std::max(1.0, std::abs(before))) {
@@ -3066,7 +3115,7 @@ std::unique_ptr<Shape> wall_fillet(const Shape &s,
     defeat.SetToFillHistory(Standard_True);
     defeat.Build();
     if (!defeat.IsDone() || defeat.HasWarnings() ||
-        !BRepCheck_Analyzer(defeat.Shape()).IsValid()) {
+        !analyzed_valid(defeat.Shape())) {
       return std::nullopt;
     }
     Shape open{defeat.Shape(), TagMap()};
@@ -3105,12 +3154,12 @@ std::unique_ptr<Shape> wall_fillet(const Shape &s,
     }
     const std::unique_ptr<Shape> rounded =
         finish_edge_feature(mk, open, edges, tag, "BRepFilletAPI_MakeFillet");
-    if (!BRepCheck_Analyzer(rounded->shape).IsValid()) {
+    if (!shape_valid(*rounded)) {
       return nullptr;
     }
     std::unique_ptr<Shape> out =
         boolean_shapes(*boolean_shapes(*rounded, keep, 1), *boolean_shapes(s, keep, 2), 0);
-    if (!BRepCheck_Analyzer(out->shape).IsValid() ||
+    if (!shape_valid(*out) ||
         count(out->shape, TopAbs_SOLID) != count(s.shape, TopAbs_SOLID) ||
         max_tolerance(out->shape) > r / 4.0) {
       return nullptr;
@@ -3382,8 +3431,12 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
       }
     } catch (...) {
     }
+    // The repair changes edges of `out` in place: no earlier verdict holds.
+    if (out) {
+      out->checked.Nullify();
+    }
     const bool loose = out_tolerance > size / 4.0;
-    if (out && !loose && BRepCheck_Analyzer(out->shape).IsValid()) {
+    if (out && !loose && shape_valid(*out)) {
       return out;
     }
     // A failure of the fallback keeps the fillet's own error.
@@ -4668,7 +4721,7 @@ double convex_round_radius(const TopoDS_Face &face) {
 bool is_hollow_of(const TopoDS_Shape &hollow, const TopoDS_Shape &part) {
   TopTools_IndexedMapOfShape solids;
   TopExp::MapShapes(hollow, TopAbs_SOLID, solids);
-  if (solids.Extent() != 1 || !BRepCheck_Analyzer(hollow).IsValid()) {
+  if (solids.Extent() != 1 || !analyzed_valid(hollow)) {
     return false;
   }
   GProp_GProps a;

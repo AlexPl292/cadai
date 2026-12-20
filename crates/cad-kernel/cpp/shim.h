@@ -29,6 +29,10 @@ struct Shape {
   // The self-intersection check of the op that made this shape did not finish
   // (time budget spent) or did not run (helix sweep).
   bool self_check_skipped = false;
+  // The BRepCheck_Analyzer verdict `checked_valid` on `checked`. It holds for
+  // `shape` only while both are equal (same TShape, location, orientation).
+  mutable TopoDS_Shape checked;
+  mutable bool checked_valid = false;
 };
 
 struct RawMetrics;
@@ -73,6 +77,8 @@ double volume(const Shape &s);
 // Surface area as in metrics, with `face_budget` Gauss-Kronrod rules per face.
 double area_with_budget(const Shape &s, std::int64_t face_budget);
 bool is_valid(const Shape &s);
+// Number of BRepCheck_Analyzer runs in this process.
+std::uint64_t analyzer_runs();
 // Largest tolerance of an edge or a vertex.
 double shape_max_tolerance(const Shape &s);
 bool shape_self_check_skipped(const Shape &s);

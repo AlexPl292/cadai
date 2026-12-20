@@ -141,6 +141,8 @@ pub(crate) mod bridge {
         fn volume(s: &Shape) -> Result<f64>;
         fn area_with_budget(s: &Shape, face_budget: i64) -> Result<f64>;
         fn is_valid(s: &Shape) -> Result<bool>;
+        /// Number of `BRepCheck_Analyzer` runs in this process.
+        fn analyzer_runs() -> u64;
         /// Largest tolerance of an edge or a vertex.
         fn shape_max_tolerance(s: &Shape) -> Result<f64>;
         /// The self-intersection check of the op that made `s` did not finish or not run.
