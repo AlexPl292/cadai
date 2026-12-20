@@ -2408,7 +2408,8 @@ namespace {
 
 // Builds `mk` (a fillet or chamfer maker with its edges added), moves the
 // tags of `s` through its history and tags the faces generated from the
-// picked edges and their vertices, plus the edges of those faces.
+// contour edges (the picked edges and their tangent continuations) and their
+// vertices, plus the edges of those faces.
 template <typename Maker>
 std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
                                            const std::vector<TopoDS_Edge> &picked,
@@ -2440,13 +2441,21 @@ std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
       }
     }
   };
-  for (const TopoDS_Edge &edge : picked) {
-    tag_generated(edge);
-    TopTools_IndexedMapOfShape vertices;
-    TopExp::MapShapes(edge, TopAbs_VERTEX, vertices);
-    for (int i = 1; i <= vertices.Extent(); ++i) {
-      tag_generated(vertices(i));
+  // The contours hold the picked edges plus the edges OCCT added along tangent
+  // continuations; the feature makes a face on each of them.
+  std::vector<TopoDS_Edge> contour_edges = picked;
+  for (int c = 1; c <= mk.NbContours(); ++c) {
+    for (int e = 1; e <= mk.NbEdges(c); ++e) {
+      contour_edges.push_back(mk.Edge(c, e));
     }
+  }
+  TopTools_IndexedMapOfShape sources;
+  for (const TopoDS_Edge &edge : contour_edges) {
+    sources.Add(edge);
+    TopExp::MapShapes(edge, TopAbs_VERTEX, sources);
+  }
+  for (int i = 1; i <= sources.Extent(); ++i) {
+    tag_generated(sources(i));
   }
   return out;
 }
