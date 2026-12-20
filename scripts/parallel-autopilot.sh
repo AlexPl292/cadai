@@ -191,6 +191,7 @@ close_issues() { # $1 = commit range
   local n
   for n in $(git log --format=%B "$1" | grep -oE '^Closes #[0-9]+' | grep -oE '[0-9]+' | sort -u); do
     gh issue close "$n" --reason completed >/dev/null 2>&1 || true
+    gh issue edit "$n" --remove-label in-progress >/dev/null 2>&1 || true
   done
 }
 
