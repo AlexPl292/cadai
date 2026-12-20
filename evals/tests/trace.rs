@@ -100,8 +100,9 @@ fn claude_trace_lists_main_agent_calls_with_sizes_and_tokens() {
         [
             // Bash input = the command, "cat prompt.md" (13); output "Build a cube." (13).
             shell("cat", 13, 13, Some(2205)),
-            // "cad skills show cadai-modeling" (30); output "..." (3).
-            shell("cad skills show", 30, 3, Some(3507)),
+            // "cad skills show cadai-modeling" (30); output "..." (3). T181: a cad call; its
+            // output has no cadai message. No `is_error` in the fixture: no `failed`.
+            diagnosed(shell("cad skills show", 30, 3, Some(3507)), &[]),
             // Other tools: compact JSON input, {"file_path":"prompt.md"} (25).
             call("Read", 25, 3, Some(3507)),
             // {"prompt":"check the model"} (28); output "fine" (4). The subagent's own
