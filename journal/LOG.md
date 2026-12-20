@@ -1501,3 +1501,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major and 6 minor, all confirmed. Major: `bench_failures` failed on text-to-cad rows. Minor: install before the argument check, T164 error after the date skip, `rm -rf` of a foreign home (the red check proved it: the real installer wiped the test dir), no server stop on a failed warm-up, Research text drift, PATH order note. Review checks 3b009c4, red first. All fixed. Final gate run after the fixes.
 - Slips: 2 file appends with `>>` heredocs (test files in the test commit, content as intended; the skill forbids `>>`). 1 empty `cat > /dev/null` heredoc. 1 stray `sed -i` on `/dev/null`, denied by auto mode. No repo file was edited by a script.
 - No workflow change: the slips are mine, and the skill already forbids them.
+
+## 2026-12-20 T165 Advantage report for cadai vs each competitor backend — done
+- Selection: named by the parallel autopilot (`T165 base-green`, worktree w1); gate not run first.
+- Research: no text-to-cad data in `bench/results/` yet. ModelMania files key years by backend, so T164 can add `"text-to-cad"` there with no format change.
+- Decisions: build123d stays in the top-level fields, Markdown head and README table, so readers and the committed README stay valid. Other backends go into `others.<backend>`, one Markdown section each and one README bullet each. An extra backend joins only runs with its rows, so older runs list no skips for it.
+- Checks 2c53eb3: `advantage_backends.rs` (6, hand sums). Red: no `others`, no section, no README line, old error text, no `years` error. In the same commit, the T160 check `rows_of_other_backends_are_left_out` changed from full report equality to equality of `runs/skipped/units/groups` plus a Markdown prefix. Reason: the criteria add `others` and new sections. The skill allows extending checks on a changed output in the test commit. The build123d numbers are still compared exactly.
+- Built b0d1f4a: `PairSet` per competitor. On the real results, `advantage.md` and the README block are unchanged; `advantage.json` gains `"others": {}`.
+- Gate green (31/31 evals). Review: 2 minor, no code change needed. (1) The T160 check edit above should have its reason in the journal: done here. (2) A long doc-comment line: wrapped.
+- Slips: one no-op `cat > /dev/null` heredoc plus `awk` to `/dev/null`; no file changed. The first close commit missed this entry (an ambiguous edit failed); added in a second commit.
+- No workflow change: the phases fit this task.
