@@ -225,6 +225,34 @@ fn arc_that_turns_back_between_its_points_is_named() {
     assert_eq!((e.line, e.col), (2, 15), "{e}");
 }
 
+/// T183: a spline that bulges above its named points still grows down to the part.
+/// Region: the spline through [0, 10], [5, 20], [100, 10] (peak z ≈ 36.65 near x = 35.4, far
+/// above the highest named point), then [100, 5], [0, 5]. Area 2276.8408154189437: build123d
+/// `Spline` with the same points, face of that region, `BRepGProp.SurfaceProperties` (eps 1e-6
+/// and 1e-9 agree). Cross-check, Green's theorem on the spline sampled at n parameter steps:
+/// n = 2000 → 2276.8402930, n = 20000 → 2276.8408102 (error ∝ 1/n², converges to
+/// 2276.8408154).
+#[test]
+fn rib_under_a_spline_that_bulges_past_its_points() {
+    let m = metrics(&format!(
+        "{PLATE}result = rib(part, [[0, 10], spline([[5, 20], [100, 10]])], 6, plane=XZ)\n"
+    ));
+    assert_close(m.volume, 10000.0 + 6.0 * 2276.8408154189437);
+}
+
+/// T183: a spline that turns back across the growth direction between its named points is
+/// reported as a turn-back, at the path. build123d `Spline` through [20, 25], [50, 60],
+/// [52, 30]: x rises to 52.88, then falls back to 52 (the named x rise: 20, 50, 52).
+#[test]
+fn spline_that_turns_back_between_its_points_is_named() {
+    let e = err(&format!(
+        "{PLATE}r = rib(part, [[20, 25], spline([[50, 60], [52, 30]])], 6, plane=XZ, \
+         direction=[0, -1])\n"
+    ));
+    assert!(e.message.contains("turns back"), "{e}");
+    assert_eq!((e.line, e.col), (2, 15), "{e}");
+}
+
 /// Review check: a rib that does meet the part but runs past its ends is not reported as a
 /// rib that never meets the part.
 #[test]
