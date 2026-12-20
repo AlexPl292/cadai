@@ -67,8 +67,10 @@ dependencies = [
 name = "cad-kernel"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "cxx",
  "cxx-build",
+ "flate2",
  "png",
  "serde_json",
 ]

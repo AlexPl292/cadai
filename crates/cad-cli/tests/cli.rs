@@ -286,7 +286,7 @@ fn export_png_unknown_view_is_an_error() {
 #[test]
 fn export_unknown_extension_is_an_error_and_writes_nothing() {
     let (out, o) = export("export_obj", "box.obj", &[]);
-    assert_fails_with(&o, &[".obj", "step", "stl", "glb", "png"]);
+    assert_fails_with(&o, &[".obj", "step", "stl", "3mf", "glb", "png"]);
     assert!(!out.exists(), "no file on failure");
 }
 

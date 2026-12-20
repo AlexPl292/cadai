@@ -1,4 +1,4 @@
-//! Mesh file writers: binary STL and glTF 2.0 binary (GLB).
+//! Mesh file writers: binary STL, glTF 2.0 binary (GLB) and 3MF.
 
 use std::path::Path;
 
@@ -28,6 +28,13 @@ pub fn write_stl(mesh: &Mesh, path: &Path) -> Result<(), KernelError> {
         out.extend_from_slice(&0u16.to_le_bytes());
     }
     write_file(&op, path, &out)
+}
+
+/// Writes `meshes` as a 3MF package (3MF core spec 1.3): one object per mesh, units mm. Equal
+/// points of a mesh become one vertex, so the mesh of a closed solid is a closed object. A
+/// missing parent directory or an empty list is an error.
+pub fn write_3mf(_meshes: &[Mesh], _path: &Path) -> Result<(), KernelError> {
+    todo!("T161 write_3mf")
 }
 
 /// Writes `mesh` as GLB: one mesh with one primitive (positions and indices). Positions stay

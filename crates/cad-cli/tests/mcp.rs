@@ -245,7 +245,7 @@ fn export_writes_files_and_returns_inline_preview() {
         "export",
         json!({"path": d.join("box.obj").to_str().unwrap()}),
     );
-    contains(&text, &[".obj", "step", "stl", "glb", "png"]);
+    contains(&text, &[".obj", "step", "stl", "3mf", "glb", "png"]);
     assert!(!d.join("box.obj").exists());
 
     let (err, _, result) = s.call("export", json!({"view": "iso"}));
@@ -265,6 +265,34 @@ fn export_writes_files_and_returns_inline_preview() {
 
     let text = s.fails("export", json!({"view": "bottom"}));
     contains(&text, &["bottom", "front", "top", "right", "iso", "sheet"]);
+}
+
+/// T161: the export tool writes 3MF from a `.3mf` path and its description names the format.
+#[test]
+fn export_writes_3mf() {
+    let d = out_dir("export_3mf");
+    let mut s = Server::initialized();
+    let tools = s.request("tools/list", json!({}));
+    let desc = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "export")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    contains(&desc, &[".3mf"]);
+    s.ok("eval", json!({"source": "result = box(10, 20, 30)"}));
+    let path = d.join("box.3mf");
+    let text = s.ok("export", json!({"path": path.to_str().unwrap()}));
+    contains(&text, &["wrote"]);
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(
+        &bytes[0..4],
+        b"PK\x03\x04",
+        "ZIP local file header signature"
+    );
 }
 
 /// T143: a STEP export re-reads the file and says so; `step_check: false` skips that.

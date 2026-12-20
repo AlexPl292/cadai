@@ -897,6 +897,10 @@ pub trait Kernel {
     /// Triangle mesh of the surface of `shape`. Every mesh point is on the surface, and the
     /// mesh is within `tolerance` (linear deflection, model units) of it.
     fn mesh(&self, shape: &Self::Shape, tolerance: f64) -> Result<Mesh, KernelError>;
+
+    /// One triangle mesh per solid of `shape`, in the solids' order, each as `mesh` gives it.
+    /// A shape without a solid gives one mesh of all its faces.
+    fn mesh_solids(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError>;
 }
 
 /// Triangle mesh of a shape surface. Triangles wind counter-clockwise seen from outside, so
@@ -2253,6 +2257,10 @@ impl Kernel for OcctKernel {
             positions: raw.positions.as_chunks::<3>().0.to_vec(),
             triangles: raw.triangles.as_chunks::<3>().0.to_vec(),
         })
+    }
+
+    fn mesh_solids(&self, _shape: &OcctShape, _tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
+        todo!("T161 mesh_solids")
     }
 }
 
