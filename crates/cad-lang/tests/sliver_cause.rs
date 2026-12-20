@@ -72,15 +72,20 @@ fn narrow_round_that_works_is_not_blamed() {
 
 /// The diagnosis is the one the same selection gets without the kink rounds.
 #[test]
-fn real_cause_is_the_split() {
+fn real_cause_is_the_one_without_kink_rounds() {
     let e = err(&format!("{YOKE}result = sel.fillet(2)\n"));
     let sharp = YOKE.replace("outer0.fillet2d(5, at=[[24, 40], [-24, 40]])", "outer0");
     assert_ne!(sharp, YOKE, "the kink rounds are removed");
     let base = err(&format!("{sharp}result = sel.fillet(2)\n"));
-    for kind in [
+    let kinds = [
         "cannot change from concave to convex",
         "Tried alone and with the selected edges they meet",
-    ] {
+    ];
+    assert!(
+        kinds.iter().any(|k| base.message.contains(k)),
+        "without the kink rounds: a split or per-edge diagnosis: {base}"
+    );
+    for kind in kinds {
         assert_eq!(
             e.message.contains(kind),
             base.message.contains(kind),
