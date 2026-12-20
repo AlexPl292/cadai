@@ -1,0 +1,7 @@
+# M6 hex bolt, axis Z, tip at z = 0: shank d6 z 0..20, M6 thread from the tip up to z = 14,
+# 0.5 x 45 deg tip chamfer (the cone r = 2.5 + z, cut after the thread), hex head 10 across
+# flats z 20..24.
+shank = cylinder(3, 20).thread("M6", 14)
+shank = groove(shank, polygon([[1.5, -1], [4, -1], [4, 1.5]], plane=XZ))
+head = extrude(regular_polygon(10, 6, across_flats=true, plane=XY.offset(20)), 4)
+result = shank + head

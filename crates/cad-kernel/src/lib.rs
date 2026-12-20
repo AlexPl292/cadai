@@ -320,6 +320,17 @@ pub enum PathSegment {
     Line([f64; 3]),
     /// Circular arc through `through` to `to`.
     Arc { through: [f64; 3], to: [f64; 3] },
+    /// Helix about the +Z axis through `base`, as build123d `Helix`: it starts at
+    /// `base + [radius, 0, 0]` and rises `pitch` per turn up to `height`, counter-clockwise
+    /// seen from +Z (right-hand) or clockwise (`left_hand`). Only as the single piece of a
+    /// path that starts at its start point.
+    Helix {
+        base: [f64; 3],
+        pitch: f64,
+        height: f64,
+        radius: f64,
+        left_hand: bool,
+    },
 }
 
 impl PathSegment {
@@ -327,7 +338,31 @@ impl PathSegment {
     pub fn end(&self) -> [f64; 3] {
         match *self {
             PathSegment::Line(to) | PathSegment::Arc { to, .. } => to,
+            PathSegment::Helix {
+                base,
+                pitch,
+                height,
+                radius,
+                left_hand,
+            } => {
+                let a = helix_angle(pitch, height, left_hand);
+                [
+                    base[0] + radius * a.cos(),
+                    base[1] + radius * a.sin(),
+                    base[2] + height,
+                ]
+            }
         }
+    }
+}
+
+/// Angle (radians, counter-clockwise from +X seen from +Z) of a helix point at `height`.
+pub fn helix_angle(pitch: f64, height: f64, left_hand: bool) -> f64 {
+    let a = std::f64::consts::TAU * height / pitch;
+    if left_hand {
+        -a
+    } else {
+        a
     }
 }
 
@@ -1835,17 +1870,41 @@ impl Kernel for OcctKernel {
                     kind: 0,
                     through: to,
                     to,
+                    helix: [0.0; 4],
                 },
                 PathSegment::Arc { through, to } => ffi::bridge::RawPathSegment {
                     kind: 1,
                     through,
                     to,
+                    helix: [0.0; 4],
+                },
+                PathSegment::Helix {
+                    base,
+                    pitch,
+                    height,
+                    radius,
+                    left_hand,
+                } => ffi::bridge::RawPathSegment {
+                    kind: 2,
+                    through: base,
+                    to: s.end(),
+                    helix: [pitch, height, radius, if left_hand { -1.0 } else { 1.0 }],
                 },
             })
             .collect();
         for s in &raw {
             check_finite(&op, "path point", &s.through)?;
             check_finite(&op, "path point", &s.to)?;
+            check_finite(&op, "helix size", &s.helix)?;
+            if s.kind == 2 && s.helix[..3].iter().any(|&v| v <= 0.0) {
+                return Err(KernelError {
+                    op: op.clone(),
+                    message: format!(
+                        "the helix pitch, height and radius must be positive, got {:?}.",
+                        &s.helix[..3]
+                    ),
+                });
+            }
         }
         match ffi::bridge::sweep(profile.inner(), start, &raw) {
             Ok(ptr) => self.checked(op, ptr),

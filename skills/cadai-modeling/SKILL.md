@@ -33,6 +33,7 @@ result = bore.edges(">Z", created_by=boss).chamfer(1)
 - Profiles (`plane=XY` default; `XZ`, `XY.offset(5)`, `plane(origin=, normal=)`, a planar face): `rect`, `circle`, `polygon`, `polyline([.., arc(through, to), spline(points, tangents=[a, b])])`, `slot(len, w)`, `slot_center(dist, w)`, `regular_polygon(d, sides)`, `hull([circle(20), circle(8, at=[80, 0])])` (tangent lines, no trig by hand), `outline(face)`, `offset2d(p, d)`. Sketch booleans: profile + profile, `-`, `&`; corners: `fillet2d(p, r)` or `fillet2d(p, r, at=[x, y])`.
 - Profile to solid: `extrude`, `pad` (add), `pocket` (cut, depth or `through=true`), `revolve`/`revolution`/`groove` (half section on `XZ`, about Z), `sweep(profile, path3d([...]))`, `sweep_add(part, profile, path)`, `sweep_cut(...)`, `loft([p1, p2])`, `loft_add(part, profiles)`, `loft_cut(...)`.
 - Finish: `fillet`, `chamfer`, `shell(faces, t)`, `hole(face, at, diameter, ...)` with counterbore/countersink, `face.full_round()` (`full_round(part, face)`: R = half width).
+- Threads (ISO M2–M24): `shaft.thread("M6", 10)`, `nut.thread("M8x1", 8, external=false)`, `threaded_rod("M6", 20)`.
 - Draft: `part.faces("#Z").draft(5, XY)`; round walls with `type="cylinder"`. Draft before fillets.
 
 ## Selectors

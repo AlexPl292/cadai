@@ -35,6 +35,10 @@
 #include <TopLoc_Location.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepLib.hxx>
+#include <GCE2d_MakeSegment.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <gp_Lin2d.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_TVertex.hxx>
 #include <GeomProjLib.hxx>
@@ -4128,6 +4132,28 @@ std::unique_ptr<Shape> make_vertex(std::array<double, 3> point) {
   });
 }
 
+// Helix about the +Z axis through `base`, as build123d `Edge.make_helix`: a
+// line on the cylinder of `radius` in its (angle, height) parameter plane,
+// starting at angle 0 (+X), with a 3D B-spline curve built from it.
+static TopoDS_Edge helix_edge(const gp_Pnt &base, double pitch, double height,
+                              double radius, bool left_hand) {
+  const gp_Ax3 ax(base, gp::DZ(), gp::DX());
+  Handle(Geom_CylindricalSurface) surf =
+      new Geom_CylindricalSurface(ax, radius);
+  const double turn = 2.0 * M_PI;
+  const gp_Lin2d line(gp_Pnt2d(0.0, 0.0),
+                      gp_Dir2d(left_hand ? -turn : turn, pitch));
+  const double length = height / pitch * std::sqrt(turn * turn + pitch * pitch);
+  Handle(Geom2d_TrimmedCurve) seg =
+      GCE2d_MakeSegment(line, 0.0, length).Value();
+  TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(seg, surf).Edge();
+  if (!BRepLib::BuildCurves3d(edge, 1e-9, GeomAbs_C1, 14, 2000)) {
+    throw UserError("the 3D curve of the helix could not be built; try another "
+                    "pitch, height or radius.");
+  }
+  return edge;
+}
+
 std::unique_ptr<Shape> sweep(const Shape &profile,
                              std::array<double, 3> start,
                              rust::Slice<const RawPathSegment> path) {
@@ -4145,10 +4171,18 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
     BRepBuilderAPI_MakeWire mw;
     TopoDS_Vertex from = BRepBuilderAPI_MakeVertex(pnt(start));
     gp_Pnt from_p = pnt(start);
+    bool frenet = false;
     for (const RawPathSegment &seg : path) {
       const TopoDS_Vertex to = BRepBuilderAPI_MakeVertex(pnt(seg.to));
       TopoDS_Edge edge;
-      if (seg.kind == 1) {
+      if (seg.kind == 2) {
+        if (path.size() != 1) {
+          throw UserError("a helix must be the only piece of its path.");
+        }
+        edge = helix_edge(pnt(seg.through), seg.helix[0], seg.helix[1],
+                          seg.helix[2], seg.helix[3] < 0);
+        frenet = true;
+      } else if (seg.kind == 1) {
         GC_MakeArcOfCircle arc(from_p, pnt(seg.through), pnt(seg.to));
         if (!arc.IsDone()) {
           throw UserError("an arc of the path could not be built from its "
@@ -4167,11 +4201,12 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
     }
     const TopoDS_Wire spine = mw.Wire();
 
-    // As build123d `Solid.sweep`: corrected Frenet frame, transformed
-    // transitions, each boundary wire swept on its own.
+    // As build123d `Solid.sweep`: corrected Frenet frame (the exact Frenet
+    // frame along a helix, as `is_frenet=True`: the profile keeps its angle to
+    // the axis), transformed transitions, each boundary wire swept on its own.
     auto sweep_wire = [&](const TopoDS_Wire &w) {
       BRepOffsetAPI_MakePipeShell mk(spine);
-      mk.SetMode(Standard_False);
+      mk.SetMode(frenet ? Standard_True : Standard_False);
       mk.SetTransitionMode(BRepBuilderAPI_Transformed);
       mk.Add(w, Standard_False, Standard_False);
       mk.Build();

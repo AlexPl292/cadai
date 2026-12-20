@@ -1,0 +1,9 @@
+# M24x2 hose adapter (bench task hose_adapter_m24), axis Z: thread z 0..12, hex flange
+# z 12..20, shank with three barbs z 20..45, d8 channel.
+hex = extrude(regular_polygon(30, 6, across_flats=true, plane=XY.offset(12)), 8)
+b = cylinder(12, 12) + hex + cylinder(5.5, 25).move(0, 0, 20)
+b = b + cone(7, 5.5, 6).move(0, 0, 27)
+b = b + cone(7, 5.5, 6).move(0, 0, 33)
+b = b + cone(7, 5.5, 6).move(0, 0, 39)
+b = b - cylinder(4, 60).move(0, 0, -5)
+result = b.thread("M24x2", 12)

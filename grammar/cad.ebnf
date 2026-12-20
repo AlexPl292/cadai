@@ -218,6 +218,33 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        that starts along the profile plane.
      sweep_add(part, profile, path)  [pipe_add]   part + sweep
      sweep_cut(part, profile, path)  [pipe_cut]   part - sweep
+     helix(pitch, height, radius, lefthand=false, at=[0, 0, 0])  [coil]   path about the +Z
+       axis through `at`, from at + [radius, 0, 0], rising `pitch` per turn (right-hand:
+       counter-clockwise seen from +Z). Along a helix the profile keeps its angle to the axis
+       (exact Frenet frame): spring = sweep(circle(1, plane=plane(origin=[10, 0, 0],
+       normal=[0, 2 * pi * 10, 5])), helix(5, 30, 10)). An axial section on XZ at
+       [radius, 0, 0] stays axial. For a screw thread use thread(...).
+   Threads (ISO metric, basic profile ISO 68-1; the faces get the statement name as tag):
+     thread(part, spec, length, at=[0, 0, 0], axis=Z, external=true, modeled=true,
+            lefthand=false)  [iso_thread, metric_thread]   cuts a thread into the part from
+       `at` (a point on the thread axis) along `axis` for `length`. spec "M6" = coarse pitch,
+       "M8x1" = diameter x pitch; presets M2–M24 (ISO 261): M2 0.4, M2.5 0.45, M3 0.5,
+       M3.5 0.6, M4 0.7, M5 0.8, M6 1, M8 1.25, M10 1.5, M12 1.75, M14 2, M16 2, M18 2.5,
+       M20 2.5, M22 2.5, M24 3, and their fine pitches (M8x1, M10x1.25, M12x1.5, M24x2, ...).
+       External: the part is a shaft of the major diameter there (M6: cylinder(3, ...));
+       a chamfered end stays. Internal (external=false or internal=true): cuts the hole and
+       its groove; no hole is needed first. Nut: n.thread("M6", 5, external=false).
+       The thread ends flat at both ends. Every thread is checked against the volume of the
+       ISO profile, so a lost core or tooth is an error. Errors: material outside the major
+       radius around the axis (a wrong shaft radius, `at` off the axis, a shoulder inside the
+       length), or missing material between the minor and the major radius (a thinner shaft,
+       a hole larger than the minor diameter); end chamfers up to the thread depth are fine.
+       modeled=false: cosmetic and fast: a plain cylinder at the pitch diameter
+       d2 = d − 0.6495·P (the shaft turned to d2, or a d2 hole).
+     threaded_rod(spec, length, at=[0, 0, 0], axis=Z, modeled=true, lefthand=false)
+       [thread_rod]   a threaded rod (external thread) of the major diameter; also
+       thread("M6", 20). Bolt: threaded_rod("M6", 20) + head. Error: an unknown spec (the
+       message lists the presets), length <= 0, an internal rod.
    Loft (the new solid and its faces get the statement name as tag):
      loft(profiles, ruled=false)  [thru_sections, lofted, blend]   solid through two or more
        closed profiles, in list order, each on its own plane: square to round neck

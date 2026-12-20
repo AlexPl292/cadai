@@ -16,6 +16,7 @@ use crate::path3::{self, PathError};
 use crate::{Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, Pos, Program};
 
 mod checks;
+mod thread;
 
 /// A `spline(...)` item of a polyline.
 struct SplineItem {
@@ -342,6 +343,9 @@ enum Op {
     Revolution,
     Groove,
     Path3d,
+    Helix,
+    Thread,
+    ThreadRod,
     Sweep,
     SweepAdd,
     SweepCut,
@@ -411,6 +415,35 @@ const REV_ORIGIN: Param = p(
     Default::Vec3([0.0, 0.0, 0.0]),
 );
 const SWEEP_PATH: Param = p(&["path", "spine", "along", "route"], Kind::Path3, REQ);
+// `helix`, `thread` and `threaded_rod`.
+const LEFT_HAND: Param = p(
+    &["lefthand", "left_hand", "left", "left_handed"],
+    Kind::Bool,
+    Default::Bool(false),
+);
+const THREAD_SPEC: Param = p(&["spec", "size", "designation", "name"], Kind::Str, REQ);
+const THREAD_LENGTH: Param = p(&["length", "l", "height", "depth"], Kind::Num, REQ);
+const THREAD_AT: Param = p(
+    &["at", "start", "origin", "position", "pos"],
+    Kind::Vec3,
+    Default::Vec3([0.0, 0.0, 0.0]),
+);
+const THREAD_AXIS: Param = p(
+    &["axis", "dir", "direction"],
+    Kind::Vec3,
+    Default::Vec3([0.0, 0.0, 1.0]),
+);
+const EXTERNAL: Param = p(&["external", "outer", "male"], Kind::Bool, Default::Absent);
+const INTERNAL: Param = p(
+    &["internal", "inner", "female"],
+    Kind::Bool,
+    Default::Absent,
+);
+const MODELED: Param = p(
+    &["modeled", "modelled", "real"],
+    Kind::Bool,
+    Default::Bool(true),
+);
 const LOFT_PROFILES: Param = p(
     &["profiles", "sections", "sketches", "faces"],
     Kind::Profiles,
@@ -781,6 +814,50 @@ const BUILTINS: &[Builtin] = &[
         names: &["path3d", "path_3d", "spine", "sweep_path", "polyline3d"],
         params: &[p(&["points", "pts", "segments"], Kind::Path3, REQ)],
         op: Op::Path3d,
+    },
+    Builtin {
+        names: &["helix", "coil", "helical_path"],
+        params: &[
+            p(&["pitch", "lead"], Kind::Num, REQ),
+            p(&["height", "h", "length"], Kind::Num, REQ),
+            p(&["radius", "r"], Kind::Num, REQ),
+            LEFT_HAND,
+            p(
+                &["at", "center", "base", "origin"],
+                Kind::Vec3,
+                Default::Vec3([0.0, 0.0, 0.0]),
+            ),
+        ],
+        op: Op::Helix,
+    },
+    Builtin {
+        names: &["thread", "threads", "iso_thread", "metric_thread"],
+        params: &[
+            SHAPE,
+            THREAD_SPEC,
+            THREAD_LENGTH,
+            THREAD_AT,
+            THREAD_AXIS,
+            EXTERNAL,
+            INTERNAL,
+            MODELED,
+            LEFT_HAND,
+        ],
+        op: Op::Thread,
+    },
+    Builtin {
+        names: &["threaded_rod", "thread_rod", "screw_rod"],
+        params: &[
+            THREAD_SPEC,
+            THREAD_LENGTH,
+            THREAD_AT,
+            THREAD_AXIS,
+            EXTERNAL,
+            INTERNAL,
+            MODELED,
+            LEFT_HAND,
+        ],
+        op: Op::ThreadRod,
     },
     Builtin {
         names: &["sweep", "pipe", "swept"],
@@ -2109,6 +2186,25 @@ impl<K: Kernel> Ev<'_, K> {
             }
             if matches!(recv, Some((Value::Profile(..), _))) {
                 BUILTINS.iter().find(|b| matches!(b.op, Op::Offset2d))
+            } else {
+                find_builtin(name)
+            }
+        } else if find_builtin(name).is_some_and(|b| b.op == Op::Thread) {
+            // `thread(part, "M6", ...)` threads a part; `thread("M6", ...)` (the spec first,
+            // or no positional argument and no `part=`) is a threaded rod.
+            let part_kw = args.iter().any(|a| {
+                a.keyword
+                    .as_deref()
+                    .is_some_and(|kw| SHAPE.names.contains(&kw.to_lowercase().as_str()))
+            });
+            if recv.is_none() && !part_kw {
+                if let Some(first) = args.first().filter(|a| a.keyword.is_none()) {
+                    recv = Some((self.eval(&first.value)?, first.pos));
+                    args = &args[1..];
+                }
+            }
+            if !part_kw && matches!(recv, None | Some((Value::Str(_), _))) {
+                BUILTINS.iter().find(|b| b.op == Op::ThreadRod)
             } else {
                 find_builtin(name)
             }
@@ -3489,6 +3585,8 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             }
             Op::Path3d => Ok(Value::Path3(a.path3(0)?)),
+            Op::Helix => self.helix(a),
+            Op::Thread | Op::ThreadRod => self.thread(a, op),
             Op::Sweep | Op::SweepAdd | Op::SweepCut => self.sweep(a, op),
             Op::Loft | Op::LoftAdd | Op::LoftCut => self.loft(a, op),
             Op::Shell => {
@@ -4731,15 +4829,23 @@ impl<K: Kernel> Ev<'_, K> {
             .map_err(|e| kernel_err(a.call, &what, e))?;
         let mut from = path.start;
         for (seg, pos) in path.segs.iter().zip(&path.pos) {
-            if let PathSegment::Arc { through, to } = *seg {
-                let r = path3::arc_radius(from, through, to);
+            let bend = match *seg {
+                PathSegment::Arc { through, to } => {
+                    Some((path3::arc_radius(from, through, to), "arc"))
+                }
+                PathSegment::Helix { pitch, radius, .. } => {
+                    Some((path3::helix_bend_radius(pitch, radius), "helix"))
+                }
+                PathSegment::Line(_) => None,
+            };
+            if let Some((r, piece)) = bend {
                 if reach >= r {
                     return Err(err(
                         *pos,
                         format!(
-                            "the profile reaches {} from the path start, but this arc bends \
-                             with radius {}, so the swept solid would fold over itself on the \
-                             inside of the bend.",
+                            "the profile reaches {} from the path start, but this {piece} \
+                             bends with radius {}, so the swept solid would fold over itself \
+                             on the inside of the bend.",
                             short(reach),
                             short(r)
                         ),
@@ -7993,6 +8099,13 @@ impl<S> Args<S> {
         match self.slot(i) {
             None => Ok(None),
             Some(_) => self.num(i).map(Some),
+        }
+    }
+
+    fn opt_bool(&self, i: usize) -> Result<Option<bool>, LangError> {
+        match self.slot(i) {
+            None => Ok(None),
+            Some(_) => self.bool(i).map(Some),
         }
     }
 

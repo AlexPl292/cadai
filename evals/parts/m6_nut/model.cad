@@ -1,0 +1,3 @@
+# M6 hex nut, axis Z: 10 across flats, z 0..5, M6 internal thread through it.
+nut = extrude(regular_polygon(10, 6, across_flats=true), 5)
+result = nut.thread("M6", 5, external=false)

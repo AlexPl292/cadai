@@ -65,11 +65,13 @@ pub(crate) mod bridge {
     }
 
     /// Piece of a 3D sweep path to `to`. `kind`: 0 line, 1 three-point arc through
-    /// `through` (unused for a line).
+    /// `through` (unused for a line), 2 helix about the +Z axis through `through` with
+    /// `helix` = [pitch, height, radius, 1 right-hand or -1 left-hand].
     struct RawPathSegment {
         kind: u8,
         through: [f64; 3],
         to: [f64; 3],
+        helix: [f64; 4],
     }
 
     /// Flat mesh: `positions` holds x, y, z per point; `triangles` three point indices per

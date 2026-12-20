@@ -1,6 +1,6 @@
 //! Open 3D sweep paths: straight lines and three-point arcs that join tangentially.
 
-use cad_kernel::PathSegment;
+use cad_kernel::{helix_angle, PathSegment};
 
 /// Points closer than this are the same point.
 const SAME_POINT: f64 = 1e-7;
@@ -81,7 +81,26 @@ pub fn tangents(from: [f64; 3], seg: &PathSegment) -> ([f64; 3], [f64; 3]) {
             let c = circumcenter(from, through, to);
             (unit(cross(n, sub(from, c))), unit(cross(n, sub(to, c))))
         }
+        PathSegment::Helix {
+            pitch,
+            height,
+            radius,
+            left_hand,
+            ..
+        } => {
+            // d/dt (r cos a, r sin a, P t / 2π) with a = ±t, times 2π.
+            let s = if left_hand { -1.0 } else { 1.0 };
+            let c = std::f64::consts::TAU * radius;
+            let at = |a: f64| unit([-s * c * a.sin(), s * c * a.cos(), pitch]);
+            (at(0.0), at(helix_angle(pitch, height, left_hand)))
+        }
     }
+}
+
+/// Radius of curvature of the helix of `radius` and `pitch`: (r² + c²) / r, c = P / 2π.
+pub fn helix_bend_radius(pitch: f64, radius: f64) -> f64 {
+    let c = pitch / std::f64::consts::TAU;
+    (radius * radius + c * c) / radius
 }
 
 /// Checks the path from `start` through `segs`: no repeated points, no straight arcs, and
@@ -103,7 +122,7 @@ pub fn check(start: [f64; 3], segs: &[PathSegment]) -> Result<(), PathError> {
                     return Err(PathError::Collinear { piece });
                 }
             }
-            PathSegment::Line(_) => {}
+            PathSegment::Line(_) | PathSegment::Helix { .. } => {}
         }
         from = seg.end();
     }
