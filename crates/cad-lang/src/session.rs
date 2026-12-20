@@ -194,6 +194,11 @@ impl<'k, K: Kernel> Session<'k, K> {
                 .printability
                 .iter()
                 .map(|p| format!("\n{}", p.text))
+                .collect::<String>()
+            + &model
+                .orientations
+                .iter()
+                .map(|o| format!("\n{}", o.text))
                 .collect::<String>();
         let warnings: String = model
             .warnings

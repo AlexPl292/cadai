@@ -356,6 +356,13 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        The part prints with `up` as +z, on the bed at its lowest point. Check it with
        expect(printability(p), support_area=0, overhang_area=, bridge_area=, thin_walls=0,
        small_holes=0, small_pins=0, fits_bed=true, tol=0.001) (fits_bed needs bed=).
+     best_orientation(part, nozzle=0.4, max_overhang=45, bed=[x, y, z])
+                                         [print_orientation, best_print_orientation]
+       the `up` vector (for printability(part, up=...)) of the stable flat-face orientation
+       with the least support area (ties: the lower part; with bed=, one that fits first).
+       A candidate rests on a planar face on the convex hull with the centre of mass above
+       it; the observation lists each with up, support, overhang, height. No flat face, or
+       none stable → an error.
      material(part, name)  or  material(part, density=7.85, unit="g/cm3")   (part optional)
        sets the density (one per model); the observation then shows `mass 367.049 g` (mm, g).
        unit="kg/m3" also works. Names (case, spaces, - ignored; SOLIDWORKS library values):
