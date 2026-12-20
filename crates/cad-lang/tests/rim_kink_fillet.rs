@@ -13,9 +13,21 @@
 //! edges, `BRepGProp::VolumeProperties` eps 1e-9, largest tolerance 1e-4:
 //! 49415.62642962391. The oracle's two mirror sides differ by 7.8e-6 relative, so the
 //! tolerance is 1e-4.
+//!
+//! The 7° failure is a stock OCCT defect. The patched build (`CADAI_OCCT=local`, T134) rounds
+//! that rim (`rim_arc_end_fillet.rs`), so the error checks run only on stock OCCT.
 
-use cad_kernel::{Kernel, OcctKernel};
+use cad_kernel::{occt, Kernel, OcctKernel};
 use cad_lang::eval;
+
+/// True on the patched OCCT, where the 7° rim rounds and no kink error is expected.
+fn kink_fixed_in_occt() -> bool {
+    let patched = occt::info().patched;
+    if patched {
+        eprintln!("skipped: the patched OCCT rounds the 7° rim (T134)");
+    }
+    patched
+}
 
 fn model(taper: &str, rounded: bool) -> String {
     let profile =
@@ -44,6 +56,9 @@ fn valid_volume(src: &str) -> f64 {
 
 #[test]
 fn rim_across_a_7_degree_kink_names_the_kink_and_the_way_out() {
+    if kink_fixed_in_occt() {
+        return;
+    }
     let e = match eval(&OcctKernel, &model("7", false)) {
         Ok(_) => panic!("expected an error"),
         Err(e) => e,
@@ -76,6 +91,9 @@ fn rim_across_a_7_degree_kink_names_the_kink_and_the_way_out() {
 /// works), so its kinks at (24, ±6, 40) are no cause and the error does not name them.
 #[test]
 fn kinks_of_a_rim_that_rounds_alone_are_not_named() {
+    if kink_fixed_in_occt() {
+        return;
+    }
     let e = match eval(&OcctKernel, &model("7", false)) {
         Ok(_) => panic!("expected an error"),
         Err(e) => e,
