@@ -35,6 +35,32 @@ pub struct Call {
     /// Shell calls: the kind of every simple command, in order (`command_programs`). `None`
     /// for other tools.
     pub programs: Option<Vec<String>>,
+    /// Whether the call failed: Claude `tool_result.is_error`, Codex command exit code ≠ 0.
+    /// `None` when the log does not tell it.
+    pub failed: Option<bool>,
+    /// cadai's own messages of a `cad` call (`cad_diagnostics`), or the exception class of a
+    /// failed `bench-python` call (`python_diagnostic`). `None` for other calls and calls
+    /// without output.
+    pub diagnostics: Option<Vec<Diagnostic>>,
+}
+
+/// One message of a call, without its text: its level and the operation it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// `error` or `warning`.
+    pub level: String,
+    /// A built-in name, an operator, `syntax`, `unknown-name`, a Python exception class or
+    /// `other`.
+    pub op: String,
+}
+
+impl Diagnostic {
+    pub fn new(level: &str, op: &str) -> Diagnostic {
+        Diagnostic {
+            level: level.to_owned(),
+            op: op.to_owned(),
+        }
+    }
 }
 
 impl Call {
@@ -50,6 +76,28 @@ impl Call {
         }
         value
     }
+}
+
+/// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
+/// `warning:` (warning).
+pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
+    todo!("{output}")
+}
+
+/// Diagnostic of a failed `bench-python` call: the exception class of the last traceback line.
+pub fn python_diagnostic(output: &str) -> Diagnostic {
+    todo!("{output}")
+}
+
+/// Per-backend failed calls and calls per `(level, op)` over trace files:
+/// `{backend: {failed, diagnostics: {"<level> <op>": calls}}}`.
+pub fn diagnostic_summary(traces: &[Value]) -> Result<Value, String> {
+    todo!("{}", traces.len())
+}
+
+/// The diagnostic summary as a Markdown table, one row per backend.
+pub fn diagnostic_markdown(summary: &Value) -> String {
+    todo!("{summary}")
 }
 
 #[derive(Debug, PartialEq)]
@@ -427,6 +475,8 @@ pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
                         output_chars: 0,
                         input_tokens: None,
                         programs,
+                        failed: None,
+                        diagnostics: None,
                     });
                 }
             }
@@ -519,6 +569,8 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
                 output_chars,
                 input_tokens: None,
                 programs,
+                failed: None,
+                diagnostics: None,
             }
         })
         .collect())

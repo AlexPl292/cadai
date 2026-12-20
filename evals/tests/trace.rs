@@ -6,8 +6,9 @@
 
 use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
-    claude_trace, codex_thread, codex_trace, command_kind, command_programs, find_rollout,
-    join_rollout, markdown, program_markdown, program_summary, summary, Call,
+    cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind, command_programs,
+    diagnostic_markdown, diagnostic_summary, find_rollout, join_rollout, markdown,
+    program_markdown, program_summary, python_diagnostic, summary, Call, Diagnostic,
 };
 use cad_evals::usage::codex_usage;
 use serde_json::json;
@@ -24,7 +25,32 @@ fn call(kind: &str, input_chars: usize, output_chars: usize, input_tokens: Optio
         output_chars,
         input_tokens,
         programs: None,
+        failed: None,
+        diagnostics: None,
     }
+}
+
+/// `c` with `failed` set (T181).
+fn failed(c: Call, failed: bool) -> Call {
+    Call {
+        failed: Some(failed),
+        ..c
+    }
+}
+
+/// `c` with `diagnostics` set to `(level, op)` pairs (T181).
+fn diagnosed(c: Call, diagnostics: &[(&str, &str)]) -> Call {
+    Call {
+        diagnostics: Some(diag(diagnostics)),
+        ..c
+    }
+}
+
+fn diag(pairs: &[(&str, &str)]) -> Vec<Diagnostic> {
+    pairs
+        .iter()
+        .map(|(level, op)| Diagnostic::new(level, op))
+        .collect()
 }
 
 /// A shell call whose command runs the single program `kind` (T174).
@@ -100,7 +126,8 @@ fn claude_call_without_a_following_api_call_has_no_tokens() {
     // Array content: the text blocks "ok" + "done" (6 chars).
     assert_eq!(
         claude_trace(&events).unwrap(),
-        [shell("cad eval", 14, 6, None)]
+        // T181: the result has no `is_error`, so no `failed`; the output has no cadai message.
+        [diagnosed(shell("cad eval", 14, 6, None), &[])]
     );
 }
 
@@ -110,13 +137,14 @@ fn codex_trace_lists_direct_tool_items() {
         codex_trace(CODEX).unwrap(),
         [
             // Unwrapped command "cat prompt.md" (13), aggregated_output "Build a cube." (13).
-            shell("cat", 13, 13, None),
+            // T181: exit code 0.
+            failed(shell("cat", 13, 13, None), false),
             // A file change carries no content in the stream.
             call("file_change", 0, 0, None),
             // Query "build123d Box align" (19).
             call("web_search", 19, 0, None),
             call("mcp:cad.eval", 0, 0, None),
-            // Started, never completed: "cad eval model.cad" (18), no output.
+            // Started, never completed: "cad eval model.cad" (18), no output, no exit code.
             shell("cad eval", 18, 0, None),
         ]
     );
@@ -127,14 +155,15 @@ fn codex_code_mode_traces_actions_not_wrappers() {
     assert_eq!(
         codex_trace(CODEX_CODE_MODE).unwrap(),
         [
-            shell("cat", 13, 13, None),
+            // T181: every command exits 0.
+            failed(shell("cat", 13, 13, None), false),
             call("file_change", 0, 0, None),
-            // "cad eval model.cad" (18), output "ok" (2).
-            shell("cad eval", 18, 2, None),
+            // "cad eval model.cad" (18), output "ok" (2): no cadai message.
+            diagnosed(failed(shell("cad eval", 18, 2, None), false), &[]),
             // Prompt null → 0.
             call("collab:spawn_agent", 0, 0, None),
             // "pwd" (3), output "/work" (5).
-            shell("pwd", 3, 5, None),
+            failed(shell("pwd", 3, 5, None), false),
         ]
     );
 }
@@ -609,4 +638,265 @@ fn program_summary_reads_traces_without_programs() {
     );
     let bad = json!({"sessions": [{"backend": "cadai", "calls": [{"kind": "ls", "programs": 3}]}]});
     assert!(program_summary(&[bad]).unwrap_err().contains("programs"));
+}
+
+// T181: outputs copied from real runs (`target/debug/cad eval <file>` at 91f8eb2; the Python
+// tracebacks from `oracle/.venv`, build123d 0.14 / OCP). Claude's Bash result puts
+// "Exit code 1" before the output of a failed command.
+
+/// `plate = box(20,3,10)` / `result = plate.edges("|Z").fillet(2)`.
+const FILLET_OVERLAP: &str = "Exit code 1\ncad: o.cad: line 2, col 28: `fillet` in `result` failed on 4 edges [line (length 10) at (0, 0, 5), line (length 10) at (0, 3, 5), line (length 10) at (20, 0, 5), line (length 10) at (20, 3, 5)]: each edge works alone, but the edges line (length 10) at (0, 0, 5) and line (length 10) at (0, 3, 5) fail together: they are 3 apart on the face between them, and two rounds need 2 × radius = 4 there, so they overlap. The largest radius that works here: R≈1.4. Hint: Use a radius below 1.5 for these edges, or leave one of them out of the selection (narrow it with `min_x=`... or `created_by=`) and round it alone with a smaller radius, or not at all.";
+
+/// `a = box(10,10,10)` / `c = box(1,1,1).move(50,50,50)` / `result = a - c`.
+const REMOVED_NOTHING: &str = "part `result`: valid, 1 solid\nvolume 1000 area 600\nbbox x 0..10 y 0..10 z 0..10\nfaces 6 (plane 6), edges 12\nfeatures: a 6\nwarning: line 3, col 12: `-` (difference) in `result` removed nothing from `a`: the tool `c` (bbox x 50..51, y 50..51, z 50..51) does not overlap it. Hint: Move the tool onto the part (the part's bbox x 0..10, y 0..10, z 0..10): check its `.move(...)` offsets against the sizes. Delete the cut if it is not needed.";
+
+/// `result = box(10,10,10` (missing `)`).
+const MISSING_PAREN: &str = "Exit code 1\ncad: s.cad: line 2, col 1: expected `)` to close the arguments of `box(`, found end of file. Hint: Add the missing `)`.";
+
+/// `result = boxx(10,10,10)`.
+const UNKNOWN_FUNCTION: &str =
+    "Exit code 1\ncad: u.cad: line 1, col 10: unknown function `boxx`. Hint: Did you mean `box`?";
+
+/// `bracketplate = 5` / `result = bracketplate(1)` (hint list cut).
+const USER_VARIABLE: &str = "Exit code 1\ncad: x.cad: line 2, col 10: `bracketplate` is a variable, not a function. Hint: Use it without `(...)`, or call one of: box, cylinder, cone, sphere, move.";
+
+/// A failed OCP call. The oracle's OCP raises `OCP.OCP.Standard.Standard_Failure` for
+/// `BRepBuilderAPI_MakeEdge(p, p).Edge()`; OCP names a `StdFail_NotDone` the same way, with
+/// the module `OCP.OCP.StdFail`.
+const NOT_DONE: &str = "Exit code 1\nTraceback (most recent call last):\n  File \"/tmp/job/model.py\", line 6, in <module>\n    m.Shape()\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done";
+
+/// build123d `fillet(Box(10,10,10).edges(), 20)` (frames and message cut).
+const VALUE_ERROR: &str = "Traceback (most recent call last):\n  File \"/tmp/job/model.py\", line 3, in <module>\n    result = fillet(b.edges(), 20)\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/x/build123d/topology/three_d.py\", line 450, in fillet\n    raise ValueError(\nValueError: Failed creating a fillet with radius of 20 on 12 of 12 edges (no starting solution: [0] at (-5, -5, 0)), try a smaller value or use max_fillet() to find the largest valid fillet radius";
+
+#[test]
+fn cad_messages_give_level_and_operation() {
+    assert_eq!(
+        cad_diagnostics(FILLET_OVERLAP),
+        diag(&[("error", "fillet")])
+    );
+    assert_eq!(cad_diagnostics(REMOVED_NOTHING), diag(&[("warning", "-")]));
+    assert_eq!(cad_diagnostics(MISSING_PAREN), diag(&[("error", "syntax")]));
+    assert_eq!(
+        cad_diagnostics(UNKNOWN_FUNCTION),
+        diag(&[("error", "unknown-name")])
+    );
+    assert_eq!(cad_diagnostics(USER_VARIABLE), diag(&[("error", "other")]));
+    // No cadai message: no diagnostics. Several messages: one each, in order.
+    assert_eq!(cad_diagnostics("part `result`: valid, 1 solid"), diag(&[]));
+    let both = format!(
+        "{REMOVED_NOTHING}\n{}",
+        &FILLET_OVERLAP["Exit code 1\n".len()..]
+    );
+    assert_eq!(
+        cad_diagnostics(&both),
+        diag(&[("warning", "-"), ("error", "fillet")])
+    );
+}
+
+#[test]
+fn python_failure_gives_the_exception_class() {
+    assert_eq!(
+        python_diagnostic(NOT_DONE),
+        Diagnostic::new("error", "OCP.OCP.StdFail.StdFail_NotDone")
+    );
+    assert_eq!(
+        python_diagnostic(VALUE_ERROR),
+        Diagnostic::new("error", "ValueError")
+    );
+    // A last line whose class does not end in Error/Exception/Failure/NotDone, or no
+    // traceback at all: `other`.
+    let interrupted =
+        "Traceback (most recent call last):\n  File \"m.py\", line 1\nKeyboardInterrupt";
+    assert_eq!(
+        python_diagnostic(interrupted),
+        Diagnostic::new("error", "other")
+    );
+    assert_eq!(
+        python_diagnostic("Exit code 137\nKilled"),
+        Diagnostic::new("error", "other")
+    );
+}
+
+/// A Claude session with one Bash call of `command` whose result is `output`, `is_error` as
+/// given (`None`: no key).
+fn claude_call(command: &str, output: &str, is_error: Option<bool>) -> String {
+    let tool_use = json!({"type": "tool_use", "id": "t1", "name": "Bash",
+                          "input": {"command": command}});
+    let mut result = json!({"type": "tool_result", "tool_use_id": "t1", "content": output});
+    if let Some(is_error) = is_error {
+        result["is_error"] = json!(is_error);
+    }
+    [
+        json!({"type": "assistant", "parent_tool_use_id": null,
+               "message": {"id": "m1", "content": [tool_use]}}),
+        json!({"type": "user", "parent_tool_use_id": null,
+               "message": {"content": [result]}}),
+    ]
+    .map(|e| e.to_string())
+    .join("\n")
+}
+
+/// A Codex session with one completed command of `command`, `output` and `exit_code`.
+fn codex_call(command: &str, output: &str, exit_code: i64) -> String {
+    let item = json!({"id": "item_1", "type": "command_execution",
+                      "command": format!("/bin/zsh -lc {}", shell_quote(command)),
+                      "aggregated_output": output, "exit_code": exit_code,
+                      "status": "completed"});
+    json!({"type": "item.completed", "item": item}).to_string()
+}
+
+#[test]
+fn failed_calls_and_diagnostics_reach_the_trace() {
+    // Claude: `is_error` gives `failed`; a cad call gets the diagnostics of its output.
+    let events = claude_call("cad eval x.cad", USER_VARIABLE, Some(true));
+    let trace = claude_trace(&events).unwrap();
+    assert_eq!(trace[0].failed, Some(true));
+    assert_eq!(trace[0].diagnostics, Some(diag(&[("error", "other")])));
+    let published = trace[0].to_json();
+    assert_eq!(published["failed"], json!(true));
+    assert_eq!(
+        published["diagnostics"],
+        json!([{"level": "error", "op": "other"}])
+    );
+    // The user variable and the file name are nowhere in the published call.
+    let text = published.to_string();
+    for secret in ["bracketplate", "x.cad"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+    // A warning on a successful run; `is_error: false` gives `failed: false`.
+    let events = claude_call("cad eval m.cad", REMOVED_NOTHING, Some(false));
+    let trace = claude_trace(&events).unwrap();
+    assert_eq!(trace[0].failed, Some(false));
+    assert_eq!(trace[0].diagnostics, Some(diag(&[("warning", "-")])));
+    // No `is_error`: no `failed` key.
+    let events = claude_call("cad eval m.cad", "ok", None);
+    let published = claude_trace(&events).unwrap()[0].to_json();
+    assert!(published.get("failed").is_none(), "{published}");
+    assert_eq!(published["diagnostics"], json!([]));
+    // A cad run inside a longer command line is a cad call too.
+    let events = claude_call(
+        "cat > m.cad <<'EOF'\nbox(\nEOF\ncad eval m.cad",
+        MISSING_PAREN,
+        Some(true),
+    );
+    assert_eq!(
+        claude_trace(&events).unwrap()[0].diagnostics,
+        Some(diag(&[("error", "syntax")]))
+    );
+    // Codex: exit code ≠ 0 gives `failed: true`.
+    let codex = codex_trace(&codex_call("cad eval u.cad", UNKNOWN_FUNCTION, 1)).unwrap();
+    assert_eq!(codex[0].failed, Some(true));
+    assert_eq!(
+        codex[0].diagnostics,
+        Some(diag(&[("error", "unknown-name")]))
+    );
+    let codex = codex_trace(&codex_call("ls", "m.cad", 0)).unwrap();
+    assert_eq!(codex[0].failed, Some(false));
+    // Not a cad or build123d call: no diagnostics, even with a `cad:` line in the output.
+    assert_eq!(codex[0].diagnostics, None);
+    let codex = codex_trace(&codex_call("cat log.txt", FILLET_OVERLAP, 0)).unwrap();
+    assert_eq!(codex[0].diagnostics, None);
+}
+
+#[test]
+fn failed_build123d_call_gets_the_exception_class() {
+    let events = claude_call("bench-python model.py", NOT_DONE, Some(true));
+    let published = claude_trace(&events).unwrap()[0].to_json();
+    assert_eq!(published["failed"], json!(true));
+    assert_eq!(
+        published["diagnostics"],
+        json!([{"level": "error", "op": "OCP.OCP.StdFail.StdFail_NotDone"}])
+    );
+    assert!(!published.to_string().contains("command not done"));
+    let codex = codex_trace(&codex_call("bench-python model.py", VALUE_ERROR, 1)).unwrap();
+    assert_eq!(codex[0].diagnostics, Some(diag(&[("error", "ValueError")])));
+    // A build123d run that works has no diagnostics.
+    let codex = codex_trace(&codex_call("bench-python model.py", "ok", 0)).unwrap();
+    assert_eq!(codex[0].diagnostics, None);
+    let events = claude_call("bench-python model.py", "ok", Some(false));
+    assert!(claude_trace(&events).unwrap()[0]
+        .to_json()
+        .get("diagnostics")
+        .is_none());
+}
+
+fn d(kind: &str, failed: bool, diagnostics: serde_json::Value) -> serde_json::Value {
+    json!({"kind": kind, "input_chars": 1, "output_chars": 1, "input_tokens": null,
+           "programs": [kind], "failed": failed, "diagnostics": diagnostics})
+}
+
+fn diagnostic_traces() -> Vec<serde_json::Value> {
+    let e = |op: &str| json!({"level": "error", "op": op});
+    let w = |op: &str| json!({"level": "warning", "op": op});
+    vec![json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
+            d("cad eval", true, json!([e("fillet")])),
+            d("cad eval", false, json!([w("-"), w("-")])),
+            d("cad eval", true, json!([e("syntax")])),
+            d("cad eval", true, json!([e("fillet")])),
+            d("cad eval", false, json!([])),
+            c("Read", 1, 1),
+        ]},
+        {"suite": "tasks", "unit": "cube", "backend": "build123d", "error": null, "calls": [
+            d("bench-python", true, json!([e("ValueError")])),
+            json!({"kind": "ls", "input_chars": 1, "output_chars": 1, "input_tokens": null,
+                   "programs": ["ls"], "failed": true}),
+        ]},
+    ]})]
+}
+
+#[test]
+fn diagnostic_summary_counts_failed_calls_and_operations() {
+    let s = diagnostic_summary(&diagnostic_traces()).unwrap();
+    // cadai: 3 failed calls; `warning -` twice in one call counts as one call.
+    assert_eq!(
+        s["cadai"],
+        json!({"failed": 3, "diagnostics": {"error fillet": 2, "warning -": 1, "error syntax": 1}})
+    );
+    assert_eq!(
+        s["build123d"],
+        json!({"failed": 2, "diagnostics": {"error ValueError": 1}})
+    );
+    let table = diagnostic_markdown(&s);
+    assert!(
+        table.contains("| backend | failed calls | calls per diagnostic |"),
+        "{table}"
+    );
+    // Most calls first, ties by name.
+    assert!(
+        table.contains("| cadai | 3 | error fillet 2, error syntax 1, warning - 1 |"),
+        "{table}"
+    );
+    assert!(
+        table.contains("| build123d | 2 | error ValueError 1 |"),
+        "{table}"
+    );
+    // Older traces (no `failed`, no `diagnostics`) load: nothing counted.
+    let old = diagnostic_summary(&traces()).unwrap();
+    assert_eq!(old["cadai"], json!({"failed": 0, "diagnostics": {}}));
+    assert_eq!(old["build123d"], json!({"failed": 0, "diagnostics": {}}));
+    let bad = json!({"sessions": [{"backend": "cadai", "calls": [
+        {"kind": "ls", "diagnostics": [{"level": 1}]}]}]});
+    assert!(diagnostic_summary(&[bad])
+        .unwrap_err()
+        .contains("diagnostics"));
+}
+
+#[test]
+fn trace_report_prints_the_diagnostic_table() {
+    let dir = std::env::temp_dir().join(format!("cadai-trace-diag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trace.json");
+    std::fs::write(&path, diagnostic_traces()[0].to_string()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains("| cadai | 3 | error fillet 2, error syntax 1, warning - 1 |"),
+        "{text}"
+    );
 }

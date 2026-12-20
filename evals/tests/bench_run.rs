@@ -162,18 +162,24 @@ fn full_run_publishes_and_commits_results_only() {
     // The fake agent's calls: cadai reads the skill ("cad skills show cadai-modeling", 30
     // chars; output "skill text", 10), build123d runs "bench-python model.py" (21; "ok", 2);
     // both write one file. Codex logs have no per-call tokens. T174: the command's programs.
-    let fake = |kind: &str, input: usize, output: usize| {
+    // T181: the command exits 0 (`failed: false`); the cad call's output has no cadai
+    // message (`diagnostics: []`), the build123d run did not fail (no diagnostics).
+    let fake = |kind: &str, input: usize, output: usize, diagnostics: Option<Value>| {
+        let mut command = json!({"kind": kind, "input_chars": input, "output_chars": output,
+                                 "input_tokens": null, "programs": [kind], "failed": false});
+        if let Some(diagnostics) = diagnostics {
+            command["diagnostics"] = diagnostics;
+        }
         json!([
-            {"kind": kind, "input_chars": input, "output_chars": output, "input_tokens": null,
-             "programs": [kind]},
+            command,
             {"kind": "file_change", "input_chars": 0, "output_chars": 0, "input_tokens": null},
         ])
     };
     for s in trace["sessions"].as_array().unwrap() {
         let expected = if s["backend"] == "cadai" {
-            fake("cad skills show", 30, 10)
+            fake("cad skills show", 30, 10, Some(json!([])))
         } else {
-            fake("bench-python", 21, 2)
+            fake("bench-python", 21, 2, None)
         };
         assert_eq!(s["calls"], expected, "{s}");
     }
