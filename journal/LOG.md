@@ -1661,3 +1661,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major, 2 minor, all confirmed. test-fix 6caca9a, proof: the reviewer measured the build123d crest face (area 113.097 = π·24·12·0.125, radius 12 within 5e-6), so my comment "not the d24 cylinder" was false; only the comment changed, the asserted `false` stays for the reason above. Gap and Research written in the issue.
 - Slips: one `runpy` diagnostic run from `/tmp/t171` imported the fixture `build123d.py` as the `build123d` package; moved the diagnostic to its own dir and ran with `-I`. No repo file edited by a script.
 - No workflow change: the phases fit this task.
+
+## 2026-12-20 Plan: T173, T174
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Only startable task was T172 (in progress elsewhere); T158, T044–T047 blocked.
+- Inputs: no bench results newer than the T171/T172 plan (latest 2026-12-20-1932). `mania_failures` on every dated file: only rows already triaged (2009–2011 of -1554 = density-unit defect T101; 2002, 2004 P2, 2009 of -0342/-1101 pass in later runs). Every scored year passes in -1926 and -1932.
+- Gap: input tokens (all pairs 1.21; simple tasks 1.15–1.46). Per-call traces, read in this iteration:
+  - `cad spec <function>` returns the whole section: every profile function gives the 5415-char `profiles` section; ModelMania `cad spec` calls return 5–11k chars, carried through 15–54 later calls. `cad spec a b` is a usage error (2395 chars), one more turn. → T173 (p3, cad-cli, docs): one function entry per name, several topics per call.
+  - Simple tasks: cadai takes 3–4 calls where build123d takes 2; 6 of 12 cadai sessions of 2026-12-20-1404 end with a standalone `pwd` call, build123d none. The trace keeps only one kind per Bash call (the `cad` subcommand, else the first program), so the cause is unknown. → T174 (p4, cad-evals): every program of a call, plus the written file extension, no command text.
+- Rejected: modelling a ModelMania year by hand (step 2 fallback). The bench covers every scorable year and all pass; the gap is tokens, and a solo session gives no token comparison.
+- Slip: one Read of the whole journal to find its end (`tail` was enough).
+- No workflow change.
