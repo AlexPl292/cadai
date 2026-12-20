@@ -1436,3 +1436,17 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review (the reviewer's gate also green); 31/31 evals.
 - Review: 2 minor, not fixed: `contains("r 8")` would also match `r 80`; the chamfer check asserts only the count. Both checks are correct for the criteria (rule 3: no edit without a wrong check).
 - No workflow change: no waste from the workflow itself.
+
+## 2026-12-20 T134 Patch OCCT ChFi3d for the rim fillet across an arc end (T125) — done
+- Selection: named by the parallel autopilot (`T134 base-green`, worktree w2); gate not run first.
+- Setup: own local OCCT build in w2 (the worktree's `install/` was a copy that linked the main checkout's libraries).
+- Debug path: C++ reproducer on cadai's STEP of `p` plus `getenv`-gated prints in ChFi3d. Every rim corner goes through `PerformTwoCorner`, not `PerformIntersectionAtEnd`/`PerformOneCorner`.
+- Cause, 2 periodic-parameter defects: (1) `ChFi3d_IntTraces` picks the far root of line × circle traces when the order of the roots is unlucky → the loose edge of T125; (2) `PerformTwoCornerbyInter` clamps a window on a periodic pcurve next to the seam → empty → fill-patch fallback on the other side (the 7.8e-6 mirror asymmetry of T125/T127).
+- Expected value: T125's planned one-rim value came from the fill patch (defect 2). Stock OCP 8.0.1 takes the exact path on the −x rim of the reversed-arc profile: 49496.04041285896. The reviewer rebuilt the model in build123d and got the same value to 4e-14.
+- Checks c2a13b5: `rim_arc_end_fillet.rs` (3, patched build only). Red on the local build without the fix (kink error). test-fix 2d327cb: T127's two 7° error checks skip on the patched build (proof: the rim rounds there with the oracle volume); unchanged on stock OCCT.
+- Built 1583957: patch 0002 + README table. 7° and 10° fixed, 0° made symmetric; 2°/4° loose and 15° no result are unchanged from stock → T158.
+- Gate green with `CADAI_OCCT=local` (31/31 evals). Reviewer: gate green on both builds.
+- Review: 3 minor, all confirmed, doc-only fixes: the autopilot gates skip the fix's checks (README note); T158 named the wrong file for the taper model; no kink-diagnosis check runs on the patched build (T158 criterion).
+- T125 set to done (patched build only, note in the file).
+- Slip: one denied `sed -i` on a `/tmp` scratch file; no repo file edited that way.
+- No workflow change. Open point: the autopilot never gates on the patched build, so a later queue patch can break this fix unseen (README note; a loop change needs a decision on the default build).

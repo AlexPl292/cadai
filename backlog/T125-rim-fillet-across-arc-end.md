@@ -1,7 +1,7 @@
 ---
 id: T125
 title: A pocket rim fillet that crosses the end of an arc face gives a solid
-status: blocked
+status: done
 priority: 1
 depends: []
 ---
@@ -101,3 +101,9 @@ kink corners (split the stripes there), then fill each corner with a ball patch.
 (3) Fillet by morphological opening near the rim (offset −r, then +r, kept only next to
 the selected edges).
 The follow-up T127 makes the failure name the kink and give the `fillet2d` way out.
+
+Update 2026-12-20 (T134): done on the patched OCCT (`CADAI_OCCT=local`, patch 0002). The
+checks are in `crates/cad-lang/tests/rim_arc_end_fillet.rs`. The one-rim volume above
+(49496.426) came from a fill-patch fallback in OCCT. The checks use the exact value
+49496.04041285896 (provenance in the test file). With Homebrew's OCCT the rim still fails
+with T127's diagnosis.

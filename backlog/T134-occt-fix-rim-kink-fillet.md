@@ -1,7 +1,7 @@
 ---
 id: T134
 title: Patch OCCT ChFi3d for the rim fillet across an arc end (T125)
-status: in-progress
+status: done
 priority: 4
 depends: [T133]
 ---
@@ -66,4 +66,16 @@ Two defects, both about periodic 2D parameters:
   only on stock OCCT.
 
 ## Result
-(empty)
+Done. `third_party/occt/patches/0002-chfi3d-two-corner-periodic-traces.patch` fixes both
+defects (see Research). With the patched build:
+- T125 rim, 7°: one rim 49496.0404128 on either side, both rims 49415.2760827, largest
+  tolerance 2.8e-7, both arc directions. The oracle exact-path value agrees to 4e-14.
+- Also fixed: 10° (stock −x invalid, tol 17.3) and the 0° side asymmetry (fill patch).
+- Gate green on the patched build and on Homebrew's, 31/31 evals each.
+Known limits:
+- The checks (`crates/cad-lang/tests/rim_arc_end_fillet.rs`) run only on the patched build
+  and skip on Homebrew's OCCT, the build the autopilot gates use. With Homebrew's OCCT the
+  7° rim still fails with T127's kink diagnosis, and T127's error checks still hold there.
+- T125's planned one-rim value (49496.426) came from a fill-patch fallback. The checks use
+  the exact rolling-ball value.
+- 2°, 4° (loose tolerance) and 15° (no result) still fail: follow-up T158.
