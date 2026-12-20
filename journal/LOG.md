@@ -1521,3 +1521,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review (31/31 evals) and after the fix. Oracle pytest: 31/31.
 - Slips: 2 Bash calls with an empty `cat > /dev/null` heredoc. 1 empty `>>` heredoc on a test file, which failed (wrong cwd), so no change. No repo file was edited by a script.
 - No workflow change: the split rule and the review-check rule fit this task.
+
+## 2026-12-20 T161 integrate with master
+- Duplicate task id after the rebase: master added T163 (one validity check per boolean), T164 and T165. This branch's `cad slice` task is now T166 (`backlog/T166-cad-slice-command.md`). The T161 entry above says T163 for `cad slice`; read it as T166.

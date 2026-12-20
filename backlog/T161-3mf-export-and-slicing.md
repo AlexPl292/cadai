@@ -10,7 +10,7 @@ touches: [cad-kernel, cad-cli, oracle]
 ## Goal
 The owner wants parts to go straight to a 3D printer. cadai exports STEP and STL only. Add 3MF
 (the slicers' native input, keeps units and several bodies). Slicing through a slicer CLI is
-T163, which reads this 3MF.
+T166, which reads this 3MF.
 
 ## Acceptance criteria
 - `cad export part.cad part.3mf` (and the MCP `export` tool with a `.3mf` path): valid 3MF
@@ -21,9 +21,9 @@ T163, which reads this 3MF.
 - Negative: a missing output directory or an empty mesh list is a clear error, no file.
 
 ## Research
-- Owner's machine (2026-12-20): OrcaSlicer 2.5.4 installed by Homebrew cask (for T163).
+- Owner's machine (2026-12-20): OrcaSlicer 2.5.4 installed by Homebrew cask (for T166).
 - Split (rule 7): the old goal was 3MF export plus `cad slice`. This task keeps the export;
-  `cad slice` is T163 (`depends: [T161]`).
+  `cad slice` is T166 (`depends: [T161]`).
 - The language has no `export(...)` function; exports go through `cad export` and the MCP
   `export` tool (`cad_cli::export_to`, format from the extension). 3MF joins there.
 - One object per solid: `Mesh` has no solid ids and other tests build `Mesh` literals, so a new
@@ -61,4 +61,4 @@ T163, which reads this 3MF.
   characteristic 2, lib3mf `IsManifoldAndOriented` true.
 - Limits: vertices are written in full f64 text (lib3mf and slicers read them as f32); no
   colours or materials; without `uv` on PATH the CLI checks skip the lib3mf read (they say so).
-  `cad slice` is T163.
+  `cad slice` is T166.
