@@ -1,7 +1,7 @@
 ---
 id: T146
 title: Evaluate OCCT 8.0.x (and 8.1) through the local build
-status: ready
+status: in-progress
 priority: 3
 depends: [T133]
 ---
