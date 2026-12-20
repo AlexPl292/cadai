@@ -315,11 +315,82 @@ pub fn score_solid(
 /// when they equal the oracle's, or any `accepted` map in the file that the optional
 /// `face_types_any` link (relative to `path`) names.
 pub fn score_reference(
-    _valid: bool,
-    _actual: &SolidMeasurement,
-    _path: &Path,
+    valid: bool,
+    actual: &SolidMeasurement,
+    path: &Path,
 ) -> Result<SolidScore, String> {
-    todo!()
+    let reference = load_reference(path)?;
+    let accepted = accepted_face_types(path)?;
+    let actual = normalized(actual);
+    let mut score = score_solid(valid, &actual, &normalized(&reference))?;
+    score.face_types |= accepted.into_iter().any(|face_types| {
+        let alternative = SolidMeasurement {
+            face_types,
+            ..reference.clone()
+        };
+        normalized(&alternative).face_types == actual.face_types
+    });
+    Ok(score)
+}
+
+/// The `accepted` face-type maps of the file that reference.json's `face_types_any` names;
+/// empty without that key.
+fn accepted_face_types(path: &Path) -> Result<Vec<BTreeMap<String, usize>>, String> {
+    let read = |path: &Path| -> Result<Value, String> {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let Some(link) = read(path)?.get("face_types_any").cloned() else {
+        return Ok(Vec::new());
+    };
+    let relative = link.as_str().ok_or_else(|| {
+        format!(
+            "{}: expected `face_types_any` as a path to a file of accepted face types",
+            path.display()
+        )
+    })?;
+    let source = path.with_file_name(relative);
+    let data = read(&source)?;
+    let error = |what: String| {
+        format!(
+            "{}: {what}; expected {{\"accepted\": [{{\"face_types\": {{TYPE: count}}}}]}}",
+            source.display()
+        )
+    };
+    let list = data["accepted"]
+        .as_array()
+        .filter(|l| !l.is_empty())
+        .ok_or_else(|| error("missing or empty `accepted` list".into()))?;
+    list.iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            serde_json::from_value(entry["face_types"].clone())
+                .map_err(|e| error(format!("accepted[{i}].face_types: {e}")))
+        })
+        .collect()
+}
+
+/// Face type names through cadai's counters, so `BEZIER`/`BSPLINE` and the non-analytic kinds
+/// compare equal on both sides.
+pub(crate) fn normalized(m: &SolidMeasurement) -> SolidMeasurement {
+    let c = face_types_as_cadai(&m.face_types);
+    let face_types = [
+        ("PLANE", c.plane),
+        ("CYLINDER", c.cylinder),
+        ("CONE", c.cone),
+        ("SPHERE", c.sphere),
+        ("TORUS", c.torus),
+        ("BSPLINE", c.spline),
+        ("OTHER", c.other),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(k, n)| (k.to_owned(), n))
+    .collect();
+    SolidMeasurement {
+        face_types,
+        ..m.clone()
+    }
 }
 
 /// Score a ModelMania phase using same-unit quantities and a fractional tolerance.

@@ -19,7 +19,7 @@ use crate::speaker_mount;
 use crate::trace;
 use crate::usage::{codex_usage, Usage};
 use crate::{
-    benchmark_jobs_for, face_types_as_cadai, load_reference, score_solid, Backend, SolidMeasurement,
+    benchmark_jobs_for, load_reference, normalized, score_solid, Backend, SolidMeasurement,
 };
 
 /// Measure the `result` of a cadai model file in the JSON shape of `oracle/measure.py`.
@@ -602,9 +602,7 @@ impl Config {
             match self.measure(&dir, (&file, &source_file)) {
                 Ok((valid, measured, source)) => {
                     row["source"] = json!(source);
-                    match load_reference(&reference)
-                        .and_then(|r| score_solid(valid, &normalized(&measured), &normalized(&r)))
-                    {
+                    match crate::score_reference(valid, &measured, &reference) {
                         Ok(s) => {
                             for (key, value) in [
                                 ("valid", s.valid),
@@ -963,27 +961,4 @@ pub fn mass_per_mm3(row: &Value) -> Result<f64, String> {
         .filter(|v| v.is_finite() && *v > 0.0)
         .map(|v| v * factor)
         .ok_or_else(|| "expected a positive density value".into())
-}
-
-/// Face type names through cadai's counters, so `BEZIER`/`BSPLINE` and the non-analytic kinds
-/// compare equal on both sides.
-fn normalized(m: &SolidMeasurement) -> SolidMeasurement {
-    let c = face_types_as_cadai(&m.face_types);
-    let face_types = [
-        ("PLANE", c.plane),
-        ("CYLINDER", c.cylinder),
-        ("CONE", c.cone),
-        ("SPHERE", c.sphere),
-        ("TORUS", c.torus),
-        ("BSPLINE", c.spline),
-        ("OTHER", c.other),
-    ]
-    .into_iter()
-    .filter(|(_, n)| *n > 0)
-    .map(|(k, n)| (k.to_owned(), n))
-    .collect();
-    SolidMeasurement {
-        face_types,
-        ..m.clone()
-    }
 }
