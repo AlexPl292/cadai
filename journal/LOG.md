@@ -1608,3 +1608,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major finding, confirmed. The CPU check was flaky under parallel load: 1.47 s and 1.53 s at load 11–15. My premise "load does not change CPU time" is false on Apple silicon (efficiency cores, shared caches). test-fix e9d76b0 is the proof: the check now takes the fastest of 3 runs, and the limit stays at 1.43 s. The new check passed 3 of 3 times at load ~14. Before T163 every run took ≥ 2.15 s, so the check still separates before from after.
 - Slips: one Bash call with an empty `cat > /dev/null` heredoc and one with `cat > /tmp/...`; no repo file changed. One temporary timing `eprintln` in `pattern_single_boolean.rs`, restored with `cp` from a backup before any commit.
 - No workflow change: the review-check rules handled the flaky timing check.
+
+## 2026-12-20 T170 Fillet error names the narrow floor, not the kink — done
+- Selection: named by the parallel autopilot (`T170 base-green`, worktree w2); gate not run first. Built the local patched OCCT in this worktree (`scripts/build-occt.sh`) in the background.
+- Cause: `narrow_side_wall` runs before the kink diagnosis, but took the needed width across an edge as r. At a 75° corner the round touches the face r · tan(105°/2) = 2.607 away; its 0.9 × width probe (0.577) failed, so it gave up and the kink error came next.
+- Checks e65a4a5 (`narrow_floor_fillet.rs`, analytic: 0.641, 2.607, 0.4918). Red: the kink message.
+- Built 8ceff3e: needed width per edge r · tan(bend/2), largest radius width / tan(bend/2). The 90° wording stays.
+- Gate green on Homebrew and `CADAI_OCCT=local` (31/31 evals).
+- Review: 1 minor (a doc comment dropped "15° fails on stock"), confirmed and fixed in the same commit; gate rerun green.
+- Slips: two empty heredocs (`cat > /dev/null`); no repo file changed.
+- No workflow change: the phases fit this task.
