@@ -1,8 +1,8 @@
 //! Per-session tool call traces of bench sessions (`bench/results/trace-<date>.json`).
 //!
 //! A trace lists, per tool call of the main agent, its kind, the size in chars of its input and
-//! output, and the cumulative input tokens of the API call after it. It holds no command text,
-//! prompt or model source.
+//! output, the cumulative input tokens of the API call after it, and for shell calls the kind of
+//! every program of the command line. It holds no command text, prompt or model source.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -39,28 +39,17 @@ pub struct Call {
 
 impl Call {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut value = json!({
             "kind": self.kind,
             "input_chars": self.input_chars,
             "output_chars": self.output_chars,
             "input_tokens": self.input_tokens,
-        })
+        });
+        if let Some(programs) = &self.programs {
+            value["programs"] = json!(programs);
+        }
+        value
     }
-}
-
-/// The kind of every simple command of a shell command line, in order.
-pub fn command_programs(_command: &str) -> Vec<String> {
-    todo!()
-}
-
-/// Per-backend program counts and look-around call counts over trace files.
-pub fn program_summary(_traces: &[Value]) -> Result<Value, String> {
-    todo!()
-}
-
-/// The program summary as a Markdown table, one row per backend.
-pub fn program_markdown(_summary: &Value) -> String {
-    todo!()
 }
 
 #[derive(Debug, PartialEq)]
@@ -68,13 +57,37 @@ enum Token {
     Word(String),
     /// `&&`, `||`, `|`, `;`, `&` or a newline: a segment boundary.
     Op,
+    /// A redirect operator with its fd prefix (`>`, `>>`, `2>`, `>&`, `&>`, `<`, `<<`, `<<<`);
+    /// the next word is its target.
+    Redirect(String),
+}
+
+/// Ends the current word. The word after `<<` is a heredoc delimiter: it is also queued, so the
+/// body after the next newline is skipped.
+fn end_word(
+    word: &mut Option<String>,
+    delimiter: &mut Option<bool>,
+    heredocs: &mut Vec<(String, bool)>,
+    out: &mut Vec<Token>,
+) {
+    if let Some(w) = word.take() {
+        if let Some(strip_tabs) = delimiter.take() {
+            heredocs.push((w.clone(), strip_tabs));
+        }
+        out.push(Token::Word(w));
+    }
 }
 
 /// Shell-like tokens: single quotes are literal, double quotes and a backslash escape the next
-/// char, adjacent quoted parts join into one word. Operators count only outside quotes.
+/// char, adjacent quoted parts join into one word. Operators and redirects count only outside
+/// quotes. Heredoc bodies (`<<EOF`, `<<-EOF`), `#` comments and backslash-newlines are skipped.
 fn tokens(script: &str) -> Vec<Token> {
     let mut out = Vec::new();
     let mut word: Option<String> = None;
+    // `Some(strip_tabs)`: the next word is a heredoc delimiter (`<<-` strips leading tabs).
+    let mut delimiter: Option<bool> = None;
+    // Heredocs whose bodies start after the next newline.
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut chars = script.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -97,19 +110,70 @@ fn tokens(script: &str) -> Vec<Token> {
                     }
                 }
             }
+            // A line continuation joins the lines: no char, no word boundary.
+            '\\' if chars.peek() == Some(&'\n') => {
+                chars.next();
+            }
             '\\' => word.get_or_insert_with(String::new).extend(chars.next()),
+            // A comment starts at a `#` that begins a word and ends before the newline.
+            '#' if word.is_none() => while chars.next_if(|&c| c != '\n').is_some() {},
+            '>' | '<' => {
+                // A word of digits right before the operator is its fd (`2>`).
+                let mut op = match &word {
+                    Some(w) if w.chars().all(|c| c.is_ascii_digit()) => word.take().unwrap(),
+                    _ => {
+                        end_word(&mut word, &mut delimiter, &mut heredocs, &mut out);
+                        String::new()
+                    }
+                };
+                op.push(c);
+                if c == '<' && chars.peek() == Some(&'<') {
+                    op.push(chars.next().unwrap());
+                    if chars.peek() == Some(&'<') {
+                        op.push(chars.next().unwrap());
+                    } else {
+                        let strip_tabs = chars.next_if_eq(&'-').is_some();
+                        delimiter = Some(strip_tabs);
+                    }
+                } else {
+                    op.extend(chars.next_if(|&n| n == c || n == '&' || n == '|'));
+                }
+                out.push(Token::Redirect(op));
+            }
+            '&' if chars.peek() == Some(&'>') => {
+                end_word(&mut word, &mut delimiter, &mut heredocs, &mut out);
+                let mut op = String::from("&>");
+                chars.next();
+                op.extend(chars.next_if_eq(&'>'));
+                out.push(Token::Redirect(op));
+            }
             '&' | '|' | ';' | '\n' => {
-                out.extend(word.take().map(Token::Word));
+                end_word(&mut word, &mut delimiter, &mut heredocs, &mut out);
                 if (c == '&' || c == '|') && chars.peek() == Some(&c) {
                     chars.next();
                 }
                 out.push(Token::Op);
+                if c == '\n' {
+                    for (end, strip_tabs) in heredocs.drain(..) {
+                        loop {
+                            let line: String = chars.by_ref().take_while(|&c| c != '\n').collect();
+                            let line = if strip_tabs {
+                                line.trim_start_matches('\t')
+                            } else {
+                                &line
+                            };
+                            if line == end || chars.peek().is_none() {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
-            c if c.is_whitespace() => out.extend(word.take().map(Token::Word)),
+            c if c.is_whitespace() => end_word(&mut word, &mut delimiter, &mut heredocs, &mut out),
             c => word.get_or_insert_with(String::new).push(c),
         }
     }
-    out.extend(word.take().map(Token::Word));
+    end_word(&mut word, &mut delimiter, &mut heredocs, &mut out);
     out
 }
 
@@ -123,7 +187,7 @@ fn unwrap_shell(command: &str) -> String {
         .into_iter()
         .map_while(|t| match t {
             Token::Word(w) => Some(w),
-            Token::Op => None,
+            Token::Op | Token::Redirect(_) => None,
         })
         .collect();
     if let [shell, flag, script, ..] = words.as_slice() {
@@ -145,37 +209,101 @@ fn unwrap_shell(command: &str) -> String {
 /// `cad` segment wins, else the first program that is not `cd`. `VAR=x` prefixes and program
 /// paths are skipped.
 pub fn command_kind(command: &str) -> String {
-    let mut segments: Vec<Vec<String>> = vec![Vec::new()];
-    for token in tokens(&unwrap_shell(command)) {
+    let commands = simple_commands(command);
+    if let Some(c) = commands.iter().find(|c| basename(&c.words[0]) == "cad") {
+        return program_kind(&c.words);
+    }
+    commands
+        .iter()
+        .find(|c| basename(&c.words[0]) != "cd")
+        .or(commands.first())
+        .map(|c| program_kind(&c.words))
+        .unwrap_or_default()
+}
+
+/// The kind of every simple command of a shell command line, in order: like `command_kind`
+/// per command (`cd`, `pwd`, `cad eval`, ...). A command whose stdout goes to a file gets the
+/// suffix `>.<ext>` (`cat>.cad`), or `>` when the file name has no extension of at most 5
+/// letters and digits; no name or path is kept. `/dev/...` targets and fd redirects (`2>`,
+/// `>&2`) are no writes. Heredoc bodies are skipped, quoted operators do not split.
+pub fn command_programs(command: &str) -> Vec<String> {
+    simple_commands(command)
+        .iter()
+        .map(|c| {
+            let kind = program_kind(&c.words);
+            match c.output.as_deref() {
+                Some(target) if !target.starts_with("/dev/") => {
+                    let ext = basename(target)
+                        .rsplit_once('.')
+                        .filter(|(stem, ext)| {
+                            !stem.is_empty()
+                                && (1..=5).contains(&ext.len())
+                                && ext.chars().all(|c| c.is_ascii_alphanumeric())
+                        })
+                        .map(|(_, ext)| ext);
+                    match ext {
+                        Some(ext) => format!("{kind}>.{ext}"),
+                        None => format!("{kind}>"),
+                    }
+                }
+                _ => kind,
+            }
+        })
+        .collect()
+}
+
+/// One simple command of a command line.
+struct Simple {
+    /// The program and its arguments, without `VAR=x` prefixes and redirects.
+    words: Vec<String>,
+    /// The last stdout redirect target (`>`, `>>`, `1>`, `&>`, `>|`).
+    output: Option<String>,
+}
+
+/// The simple commands of a command line, unwrapped from a shell wrapper; commands without a
+/// program (a lone redirect) are left out.
+fn simple_commands(command: &str) -> Vec<Simple> {
+    let mut commands = vec![Simple {
+        words: Vec::new(),
+        output: None,
+    }];
+    let mut tokens = tokens(&unwrap_shell(command)).into_iter().peekable();
+    while let Some(token) = tokens.next() {
+        let current = commands.last_mut().expect("one command");
         match token {
-            Token::Word(w) => segments.last_mut().expect("one segment").push(w),
-            Token::Op => segments.push(Vec::new()),
+            Token::Word(w) => {
+                let assignment = w.split_once('=').is_some_and(|(name, _)| {
+                    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                });
+                if !(assignment && current.words.is_empty()) {
+                    current.words.push(w);
+                }
+            }
+            Token::Op => commands.push(Simple {
+                words: Vec::new(),
+                output: None,
+            }),
+            Token::Redirect(op) => {
+                let target = tokens.next_if(|t| matches!(t, Token::Word(_)));
+                if let Some(Token::Word(target)) = target {
+                    let stdout = [">", ">>", "1>", "1>>", "&>", "&>>", ">|", "1>|"];
+                    if stdout.contains(&op.as_str()) {
+                        current.output = Some(target);
+                    }
+                }
+            }
         }
     }
-    let programs: Vec<Vec<String>> = segments
-        .into_iter()
-        .map(|words| {
-            words
-                .into_iter()
-                .skip_while(|w| {
-                    w.split_once('=').is_some_and(|(name, _)| {
-                        !name.is_empty()
-                            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    })
-                })
-                .collect::<Vec<_>>()
-        })
-        .filter(|words| !words.is_empty())
-        .collect();
-    if let Some(words) = programs.iter().find(|w| basename(&w[0]) == "cad") {
-        return cad_kind(&words[1..]);
+    commands.retain(|c| !c.words.is_empty());
+    commands
+}
+
+/// The kind of one program run: `cad <subcommand>` for `cad`, else the program's file name.
+fn program_kind(words: &[String]) -> String {
+    match basename(&words[0]) {
+        "cad" => cad_kind(&words[1..]),
+        name => name.to_owned(),
     }
-    programs
-        .iter()
-        .find(|w| basename(&w[0]) != "cd")
-        .or(programs.first())
-        .map(|w| basename(&w[0]).to_owned())
-        .unwrap_or_default()
 }
 
 /// Subcommands of the `cad` CLI (`crates/cad-cli/src/lib.rs`).
@@ -281,9 +409,13 @@ pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
                 for block in blocks.iter().filter(|b| b["type"] == "tool_use") {
                     let name = block["name"].as_str().unwrap_or_default();
                     let input = &block["input"];
-                    let (kind, input_chars) = match input["command"].as_str() {
-                        Some(command) if name == "Bash" => (command_kind(command), chars(command)),
-                        _ => (name.to_owned(), json_chars(input)),
+                    let (kind, input_chars, programs) = match input["command"].as_str() {
+                        Some(command) if name == "Bash" => (
+                            command_kind(command),
+                            chars(command),
+                            Some(command_programs(command)),
+                        ),
+                        _ => (name.to_owned(), json_chars(input), None),
                     };
                     if let Some(id) = block["id"].as_str() {
                         by_id.insert(id.to_owned(), calls.len());
@@ -294,7 +426,7 @@ pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
                         input_chars,
                         output_chars: 0,
                         input_tokens: None,
-                        programs: None,
+                        programs,
                     });
                 }
             }
@@ -379,12 +511,14 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
                     0,
                 ),
             };
+            let programs =
+                (text("type") == "command_execution").then(|| command_programs(text("command")));
             Call {
                 kind,
                 input_chars,
                 output_chars,
                 input_tokens: None,
-                programs: None,
+                programs,
             }
         })
         .collect())
@@ -590,6 +724,97 @@ pub fn markdown(summary: &Value) -> String {
         for (backend, sums) in backends {
             let cells: Vec<String> = SUMS.iter().map(|k| sums[k].to_string()).collect();
             out.push_str(&format!("| {backend} | {} |\n", cells.join(" | ")));
+        }
+    }
+    out
+}
+
+/// A program that runs cad or the build123d backend: `cad ...`, `bench-python`, `mcp:cad.*`.
+fn is_run(program: &str) -> bool {
+    program == "cad"
+        || program.starts_with("cad ")
+        || program.starts_with("cad>")
+        || program.starts_with("bench-python")
+        || program.starts_with("mcp:cad.")
+}
+
+/// A program that writes a file: a stdout redirect (`cat>.cad`) or a file tool.
+fn is_write(program: &str) -> bool {
+    program.contains('>')
+        || ["Write", "Edit", "MultiEdit", "NotebookEdit", "file_change"].contains(&program)
+}
+
+/// Per-backend program counts over trace files: `{backend: {programs: {program: calls},
+/// look_around}}`. A call's programs are its `programs`, or `[kind]` when it has none (non-shell
+/// calls, traces older than the field). `look_around` counts the calls with no run (`is_run`)
+/// and no write (`is_write`), such as `pwd`, `ls`, `Read`.
+pub fn program_summary(traces: &[Value]) -> Result<Value, String> {
+    let mut totals: BTreeMap<String, (BTreeMap<String, u64>, u64)> = BTreeMap::new();
+    for (t, trace) in traces.iter().enumerate() {
+        let sessions = trace["sessions"]
+            .as_array()
+            .ok_or_else(|| format!("trace {}: expected a `sessions` array", t + 1))?;
+        for (s, session) in sessions.iter().enumerate() {
+            let at = |what: &str| format!("trace {} session {}: expected {what}", t + 1, s + 1);
+            let backend = session["backend"].as_str().ok_or_else(|| at("`backend`"))?;
+            let calls = session["calls"]
+                .as_array()
+                .ok_or_else(|| at("a `calls` array"))?;
+            let (counts, look_around) = totals.entry(backend.to_owned()).or_default();
+            for (c, call) in calls.iter().enumerate() {
+                let at = |what: &str| at(&format!("{what} in call {}", c + 1));
+                let kind = call["kind"].as_str().ok_or_else(|| at("`kind`"))?;
+                let programs: Vec<&str> = match &call["programs"] {
+                    Value::Null => vec![kind],
+                    Value::Array(items) => items
+                        .iter()
+                        .map(|p| p.as_str().ok_or_else(|| at("a `programs` string array")))
+                        .collect::<Result<_, _>>()?,
+                    _ => return Err(at("a `programs` string array")),
+                };
+                for program in &programs {
+                    *counts.entry((*program).to_owned()).or_default() += 1;
+                }
+                if !programs.iter().any(|p| is_run(p) || is_write(p)) {
+                    *look_around += 1;
+                }
+            }
+        }
+    }
+    Ok(Value::Object(
+        totals
+            .into_iter()
+            .map(|(backend, (counts, look_around))| {
+                (
+                    backend,
+                    json!({"programs": counts, "look_around": look_around}),
+                )
+            })
+            .collect(),
+    ))
+}
+
+/// The program summary as a Markdown table, one row per backend; programs with the most calls
+/// first, ties by name.
+pub fn program_markdown(summary: &Value) -> String {
+    let mut out = String::from("| backend | look-around calls | programs |\n|---|---|---|\n");
+    if let Some(backends) = summary.as_object() {
+        for (backend, sums) in backends {
+            let mut counts: Vec<(&String, u64)> = sums["programs"]
+                .as_object()
+                .map(|p| {
+                    p.iter()
+                        .map(|(k, v)| (k, v.as_u64().unwrap_or(0)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+            let cells: Vec<String> = counts.iter().map(|(p, n)| format!("{p} {n}")).collect();
+            out.push_str(&format!(
+                "| {backend} | {} | {} |\n",
+                sums["look_around"],
+                cells.join(", ")
+            ));
         }
     }
     out
