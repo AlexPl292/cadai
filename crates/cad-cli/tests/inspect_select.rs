@@ -391,3 +391,29 @@ fn docs_name_the_options() {
         "{inspect}"
     );
 }
+
+/// Review of T172: errors name the real cause.
+#[test]
+fn selector_errors_name_the_real_cause() {
+    let f = golden_file("cause");
+    let f = f.to_str().unwrap();
+    // A set expression starts with `faces(`: the error must not claim it does not.
+    let err = fails(&cad(&[
+        "inspect",
+        f,
+        "--select",
+        "faces(\">Z\") + faces(\"<Z\")",
+    ]));
+    assert!(
+        !err.contains("must start with"),
+        "set expression error names the real cause:\n{err}"
+    );
+    assert!(err.contains("Hint"), "{err}");
+    // The part as first argument: the fix is to drop it, not to write a literal.
+    let err = fails(&cad(&["inspect", f, "--select", "faces(result, \">Z\")"]));
+    assert!(
+        !err.contains("literal"),
+        "part argument error names the real cause:\n{err}"
+    );
+    assert!(err.contains("Hint"), "{err}");
+}
