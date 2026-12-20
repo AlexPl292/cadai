@@ -953,3 +953,281 @@ fn claude_stream_usage() {
     assert!(claude_usage(&truncated).unwrap_err().contains("result"));
     assert!(claude_usage("{not json").unwrap_err().contains("line 1"));
 }
+
+/// T160: tool dirs outside the fixture repo. `cadai/cad` stands for cadai's CLI
+/// (`BENCH_CADAI_BIN`), `t2c/bin/cad` for text-to-cad's (`BENCH_T2C_HOME`, with its
+/// `version` file), and `mixed/` holds a third `cad` beside another program, as
+/// `~/.local/bin` holds text-to-cad's `cad` beside `claude` and `uv`.
+struct Tools {
+    dir: PathBuf,
+}
+
+impl Tools {
+    fn new(name: &str) -> Tools {
+        let dir =
+            std::env::temp_dir().join(format!("cadai-bench-tools-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for program in [
+            "cadai/cad",
+            "t2c/bin/cad",
+            "mixed/cad",
+            "mixed/fake-agent-tool",
+        ] {
+            let path = dir.join(program);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+            Command::new("chmod")
+                .args(["+x", path.to_str().unwrap()])
+                .status()
+                .unwrap();
+        }
+        fs::write(dir.join("t2c/version"), "cad 9.9.9, plugin abc123\n").unwrap();
+        Tools { dir }
+    }
+
+    fn path(&self, sub: &str) -> String {
+        self.dir.join(sub).to_str().unwrap().to_owned()
+    }
+
+    /// The environment of a three-backend run: the mixed dir first on the inherited PATH.
+    fn env(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("BENCH_CADAI_BIN", self.path("cadai")),
+            ("BENCH_T2C_HOME", self.path("t2c")),
+            ("FAKE_AGENT_TOOL", "fake-agent-tool".into()),
+            (
+                "PATH",
+                format!("{}:{}", self.path("mixed"), std::env::var("PATH").unwrap()),
+            ),
+        ]
+    }
+}
+
+impl Drop for Tools {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+const THREE: &str = "cadai,build123d,text-to-cad";
+
+fn bench_with(root: &Path, args: &[&str], env: &[(&str, String)]) -> Output {
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    bench(root, args, &env)
+}
+
+/// The value of the `# <key>: ` line in a fake-agent source.
+fn source_line<'a>(source: &'a str, key: &str) -> &'a str {
+    let prefix = format!("# {key}: ");
+    source
+        .lines()
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
+        .unwrap_or_else(|| panic!("no {key} line: {source}"))
+        .trim()
+}
+
+#[test]
+fn text_to_cad_runs_as_a_third_backend_with_its_own_cad() {
+    let root = fixture("t2c");
+    let tools = Tools::new("t2c");
+    let prompt = root.with_extension("prompt.txt");
+    let mut env = tools.env();
+    env.push(("FAKE_AGENT_PROMPT_OUT", prompt.to_str().unwrap().into()));
+    let out = bench_with(&root, &["--suite", "tasks", "--backends", THREE], &env);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 1/1, build123d 1/1, text-to-cad 1/1"
+    );
+
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let rows = rows.as_array().unwrap();
+    let backends: Vec<&str> = rows
+        .iter()
+        .map(|r| r["backend"].as_str().unwrap())
+        .collect();
+    assert_eq!(backends, ["cadai", "build123d", "text-to-cad"]);
+    // Each session sees only its own `cad`: cadai's, none, text-to-cad's. The program beside
+    // the foreign `cad` in the inherited PATH stays reachable.
+    let cads = [
+        tools.path("cadai/cad"),
+        String::new(),
+        tools.path("t2c/bin/cad"),
+    ];
+    for (row, cad) in rows.iter().zip(&cads) {
+        assert_eq!(row["task"], "cube");
+        for flag in ["valid", "volume", "bbox", "face_types"] {
+            assert_eq!(row[flag], true, "{flag}: {row}");
+        }
+        assert!(row["error"].is_null(), "{row}");
+        let source = row["source"].as_str().unwrap();
+        assert_eq!(source_line(source, "cad"), cad, "{}", row["backend"]);
+        assert_eq!(source_line(source, "tool"), "yes", "{}", row["backend"]);
+        // Isolation: only the prompt is in the job dir.
+        assert!(source.contains("prompt.md"), "{source}");
+        assert!(!source.contains("reference.json"), "{source}");
+    }
+    // text-to-cad: the source is the model script (not the STEP), the row records the pinned
+    // install, and the session runs without telemetry and self-update.
+    let t2c = &rows[2];
+    let source = t2c["source"].as_str().unwrap();
+    assert!(source.contains("from cad import model"), "{source}");
+    assert!(!source.contains("ISO-10303-21"), "{source}");
+    assert_eq!(t2c["backend_version"], "cad 9.9.9, plugin abc123");
+    assert_eq!(
+        source_line(source, "env"),
+        "DO_NOT_TRACK=1 CAD_TELEMETRY=0 CAD_UPDATE_CHECK=0"
+    );
+    for row in &rows[..2] {
+        assert!(row.get("backend_version").is_none(), "{row}");
+    }
+    // The last session (text-to-cad) is asked for the script and its STEP export.
+    let text = fs::read_to_string(&prompt).unwrap();
+    assert!(
+        text.contains("model.py") && text.contains("model.step"),
+        "{text}"
+    );
+    assert!(text.contains("Read prompt.md"), "{text}");
+
+    // One trace per session; the advantage report leaves text-to-cad out without an error.
+    let trace = read(root.join(format!("bench/results/trace-{DATE}.json")));
+    let traced: Vec<&str> = trace["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["backend"].as_str().unwrap())
+        .collect();
+    assert_eq!(traced, ["cadai", "build123d", "text-to-cad"]);
+    let advantage = read(root.join("bench/results/advantage.json"));
+    assert_eq!(advantage["skipped"], json!([]));
+    assert_eq!(advantage["units"].as_array().unwrap().len(), 1);
+    let _ = fs::remove_file(prompt);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn default_backends_isolate_cad_too() {
+    // Without --backends: cadai and build123d. build123d sees no `cad`, cadai only its own.
+    let root = fixture("t2c-default");
+    let tools = Tools::new("t2c-default");
+    let out = bench_with(&root, &["--suite", "tasks"], &tools.env());
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "tasks cadai 1/1, build123d 1/1");
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, cad) in rows.iter().zip([tools.path("cadai/cad"), String::new()]) {
+        let source = row["source"].as_str().unwrap();
+        assert_eq!(source_line(source, "cad"), cad, "{}", row["backend"]);
+        assert_eq!(source_line(source, "tool"), "yes", "{}", row["backend"]);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn text_to_cad_without_a_step_export_is_an_error() {
+    let root = fixture("t2c-nostep");
+    let tools = Tools::new("t2c-nostep");
+    let mut env = tools.env();
+    env.push(("FAKE_AGENT_NO_STEP", "1".into()));
+    let out = bench_with(&root, &["--suite", "tasks", "--backends", THREE], &env);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 1/1, build123d 1/1, text-to-cad 0/1"
+    );
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let t2c = &rows[2];
+    assert_eq!(t2c["valid"], false, "{t2c}");
+    assert!(
+        t2c["error"]
+            .as_str()
+            .unwrap()
+            .contains("agent wrote no model.step"),
+        "{t2c}"
+    );
+    // The script stays as the source.
+    assert!(
+        t2c["source"]
+            .as_str()
+            .unwrap()
+            .contains("from cad import model"),
+        "{t2c}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn text_to_cad_parts_are_scripts_and_step_exports() {
+    let root = parts_fixture("t2c-parts", 10);
+    let tools = Tools::new("t2c-parts");
+    let prompt = root.with_extension("prompt.txt");
+    let mut env = tools.env();
+    env.push(("FAKE_AGENT_PROMPT_OUT", prompt.to_str().unwrap().into()));
+    let out = bench_with(&root, &["--suite", "tasks", "--backends", THREE], &env);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 1/1, build123d 1/1, text-to-cad 1/1"
+    );
+    let text = fs::read_to_string(&prompt).unwrap();
+    for file in ["a.py", "b.py", "a.step", "b.step"] {
+        assert!(text.contains(file), "{file}: {text}");
+    }
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let source = rows[2]["source"].as_str().unwrap();
+    assert!(
+        source.contains("# a.py\n") && source.contains("# b.py\n"),
+        "{source}"
+    );
+    let _ = fs::remove_file(prompt);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn backends_list_is_checked() {
+    let root = fixture("t2c-usage");
+    let tools = Tools::new("t2c-usage");
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    for (args, needle) in [
+        (
+            vec!["--suite", "tasks", "--backends", "cadai,freecad"],
+            "freecad",
+        ),
+        (
+            vec!["--suite", "tasks", "--backends", "cadai,cadai"],
+            "twice",
+        ),
+        (
+            vec!["--suite", "tasks", "--backends", "build123d,text-to-cad"],
+            "cadai",
+        ),
+        (vec!["--suite", "tasks", "--backends", ""], "--backends"),
+        (vec!["--suite", "tasks", "--backends"], "--backends"),
+        (vec!["--suite", "all", "--backends", THREE], "T164"),
+        (vec!["--suite", "modelmania", "--backends", THREE], "T164"),
+        // One unit with three backends takes three sessions.
+        (
+            vec!["--suite", "tasks", "--backends", THREE, "--limit", "2"],
+            "--limit",
+        ),
+    ] {
+        let out = bench_with(&root, &args, &tools.env());
+        assert!(!out.status.success(), "{args:?}: {out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(needle), "{args:?}: {err}");
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), head, "{args:?}");
+    }
+    // --limit 3 runs the one unit with all three backends.
+    let out = bench_with(
+        &root,
+        &["--suite", "tasks", "--backends", THREE, "--limit", "3"],
+        &tools.env(),
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 1/1, build123d 1/1, text-to-cad 1/1"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

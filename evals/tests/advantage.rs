@@ -427,3 +427,22 @@ fn malformed_result_file_names_the_file() {
     assert!(error.contains("2026-01-03.json"), "{error}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn rows_of_other_backends_are_left_out() {
+    // T160: a run with a text-to-cad row reports the same cadai vs build123d numbers as the
+    // run without it (T163 adds the text-to-cad comparison).
+    let pair = [
+        task("cube", "cadai", true, [100, 10, 2, 1000]),
+        task("cube", "build123d", true, [200, 20, 4, 3000]),
+    ];
+    let without = dir("other-without");
+    fs::write(without.join("2026-01-01.json"), json!(pair).to_string()).unwrap();
+    let with = dir("other-with");
+    let mut rows = pair.to_vec();
+    rows.push(task("cube", "text-to-cad", false, [50, 5, 1, 500]));
+    fs::write(with.join("2026-01-01.json"), json!(rows).to_string()).unwrap();
+    assert_eq!(report(&with).unwrap(), report(&without).unwrap());
+    fs::remove_dir_all(with).unwrap();
+    fs::remove_dir_all(without).unwrap();
+}

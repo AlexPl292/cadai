@@ -267,6 +267,38 @@ def test_script_sys_exit_is_error():
     assert "exit" in proc.stderr
 
 
+def test_step_file_is_measured(tmp_path):
+    # T160: a STEP export (text-to-cad sessions) is measured like a script's `result`.
+    # The STEP comes from the box fixture through `--step`; same analytic values as above.
+    step = tmp_path / "box.step"
+    measure(FIXTURES / "box_2x3x4.py", "--step", step)
+    m = measure(step)
+    # volume = 2*3*4, area = 2*(2*3 + 2*4 + 3*4)
+    assert m["volume"] == pytest.approx(24.0, rel=REL)
+    assert m["area"] == pytest.approx(52.0, rel=REL)
+    assert m["bbox"]["min"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert m["bbox"]["max"] == pytest.approx([2.0, 3.0, 4.0], abs=1e-6)
+    assert m["solids"] == 1
+    assert m["is_valid"] is True
+    assert m["face_types"] == {"PLANE": 6}
+
+
+def test_step_file_errors_are_clear(tmp_path):
+    # The message names the file and says it was read as STEP (not run as a script).
+    missing = run(tmp_path / "missing.step")
+    assert missing.returncode != 0
+    assert "missing.step" in missing.stderr
+    assert "STEP" in missing.stderr
+    assert "Traceback" not in missing.stderr
+    broken = tmp_path / "broken.step"
+    broken.write_text("not a step file\n")
+    proc = run(broken)
+    assert proc.returncode != 0
+    assert "broken.step" in proc.stderr
+    assert "STEP" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
 def test_empty_part_is_rejected():
     # An empty reference would turn into zero-valued expected metrics.
     proc = run(FIXTURES / "empty_part.py")

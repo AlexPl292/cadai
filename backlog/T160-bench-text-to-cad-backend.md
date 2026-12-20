@@ -1,10 +1,10 @@
 ---
 id: T160
 title: Bench backend text-to-cad (build123d + its agent skills) as a third competitor
-status: ready
+status: in-progress
 priority: 2
 depends: []
-touches: [bench]
+touches: [bench, cad-evals, oracle]
 ---
 
 ## Goal
@@ -15,23 +15,89 @@ through OrcaSlicer. It publishes no benchmark. Our bench compares cadai with bar
 text-to-cad is build123d plus a tuned agent harness, so it is the stronger baseline. Beating
 it is the real claim for the README.
 
+This task is the first part (split in Research): the backend in the tasks suite. The
+advantage report against each competitor is T163; ModelMania for text-to-cad is T164.
+
 ## Acceptance criteria
-- A third bench backend `text-to-cad`: the agent session gets text-to-cad installed as its
-  docs describe (pinned version or commit, recorded in the result rows), and the task prompt
-  is the same as for the other backends. Scoring, references and tiers are unchanged.
+- A third bench backend `text-to-cad`: the agent session gets text-to-cad installed at a
+  pinned release and plugin commit; every task row of the backend records them
+  (`backend_version`). The task prompt (`prompt.md`) is the same as for the other backends.
+  Scoring, references and tiers are unchanged.
+- The session saves the model script as `<stem>.py` and exports the part as `<stem>.step`
+  (text-to-cad scripts do not bind `result`); the host measures the STEP with the oracle
+  (`oracle/measure.py` takes a `.step` file) and keeps the script as the row `source`.
 - Name clash: text-to-cad installs a CLI called `cad`, as cadai does. Each backend session
-  runs with its own PATH so the agent can only reach its own `cad`; a check proves the
-  cadai session cannot see the text-to-cad binary and the reverse.
-- `bench.sh --backends cadai,build123d,text-to-cad` (default stays the current pair until the
-  owner changes it); result rows carry the backend; `advantage` reports cadai vs each other
-  backend (success, tokens, tool calls, wall).
-- Harness checks run with the fake agent (rule 9): three backends, PATH isolation, report.
-- Research first: install steps, what the skills inject into context (token cost at start),
-  license of the skills text (MIT: keep the notice if any file is vendored; prefer installing
-  at run time over vendoring).
+  runs with its own PATH: every directory with a `cad` leaves the PATH, the other programs
+  of those directories stay reachable, and only the backend's own `cad` dir is added (none
+  for build123d). A fake-agent check proves the cadai session sees only cadai's `cad`, the
+  text-to-cad session only text-to-cad's, and build123d none, also when the inherited PATH
+  holds both.
+- `bench.sh --backends cadai,build123d,text-to-cad` (default stays `cadai,build123d`):
+  task rows carry the backend, one row per task and backend in list order, the summary line
+  counts every backend, and `--limit N` takes `N / <backend count>` units. A bad list gives
+  a usage error. ModelMania with text-to-cad gives a clear error (T164).
+- The advantage report leaves text-to-cad rows out without an error (T163 reports them).
+- Harness checks run with the fake agent (rule 9): three backends, PATH isolation, rows.
 
 ## Research
-(empty)
+Sources: the repo at tag `v0.11.30` (commit `5ee29e3b846ac38c213a012f77926c92edc8de8a`,
+2026-12-15, newest tag on 2026-12-20): `README.md`, `docs/install.md`,
+`.claude-plugin/plugin.json`, `codex.mcp.json`, `skills/cad/`.
+
+Install as the docs describe, but per session, not global:
+- The docs install `cad` with `uv tool install cad` (PyPI package `cad`, pinned form
+  `cad==X`) and the plugin per agent app (`claude plugin install text-to-cad@earthtojake`,
+  `codex plugin add ...`). A global plugin install would reach the cadai and build123d
+  sessions too and change the owner's own agents. So: `scripts/bench-text-to-cad.sh`
+  installs `cad==0.11.30` with `UV_TOOL_DIR`/`UV_TOOL_BIN_DIR` into a bench-owned home
+  (default `~/.cache/cadai-bench/text-to-cad-0.11.30`) and fetches the plugin files at the
+  pinned commit there (run-time install, nothing vendored, so no license notice needed;
+  skills are MIT, `skills/*/LICENSE`).
+- Claude: `claude --plugin-dir <home>/plugin` loads the plugin for that session only (the
+  same manifest as the marketplace install). Codex has no per-session plugin flag: the
+  session links the plugin skills into `.agents/skills/` of its job dir (Codex reads repo
+  skills from the working dir). Codex then misses the plugin's MCP server (`codex.mcp.json`,
+  `cad mcp`); the `cad` CLI covers the same verbs.
+- Env per session: `DO_NOT_TRACK=1`, `CAD_TELEMETRY=0` (telemetry off, docs "What it
+  sends"), `CAD_UPDATE_CHECK=0` (no self-update; a `cad==X` pin is also left alone).
+- The first model build fetches the kernel (OCP + build123d, ~620 MB). The installer runs
+  `cad --version` only; a warm-up build is left to the first session (its wall time pays
+  it once per home). Known cost, written in the result.
+- text-to-cad pins `build123d>=0.13.0,<0.14`; our build123d backend has 0.14. Same OCCT
+  family; scoring is on the exported solid, so the version gap only changes what the agent
+  can call.
+
+Output and scoring:
+- A text-to-cad model is a `@model`-decorated function run through `cad run`/its server,
+  not a script that binds `result`; `oracle/measure.py` cannot run it. The skill exports
+  with `cad model export <id> part.step` or `@step("part.step")`. So the session writes
+  `model.py` + `model.step`; the host measures the STEP with `measure.py` (build123d
+  `import_step`), the same measurer as the build123d backend. STEP keeps the B-Rep face
+  types, so all four flags stay comparable. Speaker mount: STL outputs as for the others.
+
+Context cost at start: Claude lists 9 skills (name + description, 3.7 kB ≈ 0.9k tokens).
+`skills/cad/SKILL.md` is 15.3 kB (≈ 3.8k tokens) on first use; its references are 13–15 kB
+each, read on demand.
+
+PATH isolation: on this machine `uv tool install` puts `cad` in `~/.local/bin`, beside
+`claude`, `codex` and `uv`. Removing that dir alone would lose the agent CLI. So
+`bench-agent.sh` drops every PATH dir with a `cad`, links every other program of those
+dirs into a session bin dir (beside the job's `work/`), then prepends the backend's `cad`
+dir. cadai's dir comes from `BENCH_CADAI_BIN` (bench.sh: `target/debug`); today bench.sh
+puts it on the PATH of every session, so build123d sessions saw cadai's `cad`.
+
+Rejected:
+- Global `claude plugin install`: leaks into the other backends and the owner's setup.
+- Measuring the STEP with cadai's kernel: the build123d backend uses the oracle; the same
+  measurer for both build123d-based backends keeps them comparable.
+- Vendoring the skills: the task asks for run-time install; it also needs the MIT notice.
+
+Split (rule 7; this is split 1 of the goal): the advantage report vs each backend and the
+README (T163); ModelMania sessions and their publication format for a third backend (T164).
+
+Edge cases: a missing `.step` with a present `.py` (row error, source kept); a `--backends`
+list with an unknown name, a duplicate or no cadai (usage error: every report is cadai vs
+another backend); the inherited PATH with a `cad` in the same dir as the agent CLI.
 
 ## Result
 (empty)

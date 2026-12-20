@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fixed-result agent for tests of scripts/bench.sh. Writes a 10 mm cube with one corner at the
 # origin (ModelMania Phase 2: 10 × 10 × 20). Each source records the job dir and its files, so
-# tests can check isolation. build123d sources carry a `# measure:` line with the analytic
-# measurement for a fake BENCH_MEASURE. FAKE_AGENT_SLEEP delays the session (timeout tests).
+# tests can check isolation. build123d sources and text-to-cad STEP exports carry a
+# `# measure:` line with the analytic measurement for a fake BENCH_MEASURE. FAKE_AGENT_SLEEP delays the session (timeout tests).
 # FAKE_AGENT_SOLIDS sets the solid count of that measurement (default 1; `none` leaves it out).
 # FAKE_AGENT_MEASURE replaces the whole measurement line. Every `*.stl` name in BENCH_PROMPT
 # gets an ASCII STL of the same cube. FAKE_AGENT_PROMPT_OUT, if set, receives BENCH_PROMPT.
@@ -15,18 +15,32 @@ solids="${FAKE_AGENT_SOLIDS:-1}"
 if [[ "$solids" == none ]]; then solids_field=""; else solids_field="\"solids\":$solids,"; fi
 
 write() { # $1 = file stem, $2 = height in mm
-  local files
+  local files measure session
   files="$(find . ! -type d | sort | tr '\n' ' ')"
+  measure="$(printf '{"volume":%s,"bbox":{"min":[0,0,0],"max":[10,10,%s]},"face_types":{"PLANE":6},%s"is_valid":true}' \
+    "$((100 * $2))" "$2" "$solids_field")"
+  # What the session sees: every `cad` on its PATH, whether FAKE_AGENT_TOOL (a program the
+  # test puts beside a foreign `cad`) is reachable, and the text-to-cad environment.
+  session="$(printf '# cad: %s\n# tool: %s\n# env: DO_NOT_TRACK=%s CAD_TELEMETRY=%s CAD_UPDATE_CHECK=%s' \
+    "$(type -ap cad | tr '\n' ' ')" \
+    "$(if [[ -n "${FAKE_AGENT_TOOL:-}" ]] && command -v "$FAKE_AGENT_TOOL" >/dev/null; then echo yes; else echo no; fi)" \
+    "${DO_NOT_TRACK:-}" "${CAD_TELEMETRY:-}" "${CAD_UPDATE_CHECK:-}")"
   case "$BENCH_BACKEND" in
     cadai)
-      printf '# dir: %s\n# files: %s\nresult = box(10, 10, %s)\n' "$PWD" "$files" "$2" >"$1.cad"
+      printf '# dir: %s\n# files: %s\n%s\nresult = box(10, 10, %s)\n' "$PWD" "$files" "$session" "$2" >"$1.cad"
       ;;
     build123d)
-      local measure
-      measure="$(printf '{"volume":%s,"bbox":{"min":[0,0,0],"max":[10,10,%s]},"face_types":{"PLANE":6},%s"is_valid":true}' \
-        "$((100 * $2))" "$2" "$solids_field")"
-      printf '# measure: %s\n# dir: %s\n# files: %s\nfrom build123d import Align, Box\nresult = Box(10, 10, %s, align=Align.MIN)\n' \
-        "${FAKE_AGENT_MEASURE:-$measure}" "$PWD" "$files" "$2" >"$1.py"
+      printf '# measure: %s\n# dir: %s\n# files: %s\n%s\nfrom build123d import Align, Box\nresult = Box(10, 10, %s, align=Align.MIN)\n' \
+        "${FAKE_AGENT_MEASURE:-$measure}" "$PWD" "$files" "$session" "$2" >"$1.py"
+      ;;
+    text-to-cad)
+      # The model script, and its STEP export with the measurement line. FAKE_AGENT_NO_STEP
+      # leaves the STEP out.
+      printf '# dir: %s\n# files: %s\n%s\nimport build123d as bd\nfrom cad import model\n\n\n@model\ndef part():\n    return bd.Box(10, 10, %s, align=bd.Align.MIN)\n' \
+        "$PWD" "$files" "$session" "$2" >"$1.py"
+      if [[ -z "${FAKE_AGENT_NO_STEP:-}" ]]; then
+        printf '# measure: %s\nISO-10303-21;\nEND-ISO-10303-21;\n' "${FAKE_AGENT_MEASURE:-$measure}" >"$1.step"
+      fi
       ;;
   esac
 }
@@ -67,6 +81,7 @@ esac
 # One command (cadai: the skill read; build123d: a script run) and one file change.
 case "$BENCH_BACKEND" in
   cadai) command="cad skills show cadai-modeling" output="skill text" ;;
+  text-to-cad) command="cad run model.py" output="built" ;;
   *) command="bench-python model.py" output="ok" ;;
 esac
 # FAKE_AGENT_ROLLOUT (full|short|none): emit a Codex `thread.started` and write the session
