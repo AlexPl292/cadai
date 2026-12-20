@@ -26,6 +26,9 @@ using TagMap = NCollection_DataMap<TopoDS_Shape, std::vector<std::string>,
 struct Shape {
   TopoDS_Shape shape;
   TagMap tags;
+  // The self-intersection check of the op that made this shape did not finish
+  // (time budget spent) or did not run (helix sweep).
+  bool self_check_skipped = false;
 };
 
 struct RawMetrics;
@@ -61,6 +64,8 @@ double area_with_budget(const Shape &s, std::int64_t face_budget);
 bool is_valid(const Shape &s);
 // Largest tolerance of an edge or a vertex.
 double shape_max_tolerance(const Shape &s);
+bool shape_self_check_skipped(const Shape &s);
+void set_self_check_budget(double seconds);
 
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
 // Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.

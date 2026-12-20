@@ -3587,14 +3587,28 @@ bool touch_only_at_shared_vertices(const TopoDS_Shape &a,
 
 } // namespace
 
+// Budget of this thread's self-intersection checks set by the test hook
+// `set_self_check_budget`; negative: each op's own budget.
+static thread_local double self_check_budget_override = -1.0;
+
+void set_self_check_budget(double seconds) {
+  self_check_budget_override = seconds;
+}
+
+bool shape_self_check_skipped(const Shape &s) { return s.self_check_skipped; }
+
 // Throws a UserError "the <what> intersects itself: <cause>" when faces or
 // edges of `s` cross or touch each other away from their shared boundaries.
 // BRepCheck_Analyzer does not see this on solids; BOPAlgo_ArgumentAnalyzer
-// does. The check stops after `seconds`; an unfinished check rejects nothing.
-static void reject_self_intersection(const TopoDS_Shape &s,
+// does. The check stops after `seconds`; an unfinished check rejects nothing
+// and returns true (skipped).
+static bool reject_self_intersection(const TopoDS_Shape &s,
                                      const std::string &what,
                                      const std::string &cause,
                                      double seconds) {
+  if (self_check_budget_override >= 0) {
+    seconds = self_check_budget_override;
+  }
   BOPAlgo_ArgumentAnalyzer check;
   check.SetShape1(s);
   check.SelfInterMode() = Standard_True;
@@ -3602,7 +3616,7 @@ static void reject_self_intersection(const TopoDS_Shape &s,
   Handle(TimeBudget) budget = new TimeBudget(seconds);
   check.Perform(budget->Start());
   if (budget->spent()) {
-    return;
+    return true;
   }
   for (const BOPAlgo_CheckResult &r : check.GetCheckResult()) {
     if (r.GetCheckStatus() != BOPAlgo_SelfIntersect) {
@@ -3615,6 +3629,7 @@ static void reject_self_intersection(const TopoDS_Shape &s,
     }
     throw UserError("the " + what + " intersects itself: " + cause);
   }
+  return false;
 }
 
 // Time budgets of the self-intersection check. Sweep and loft results are
@@ -3743,12 +3758,13 @@ std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
     if (face.Orientation() == TopAbs_REVERSED) {
       out.Reverse();
     }
-    reject_self_intersection(
+    auto grown = std::make_unique<Shape>(Shape{out, TagMap()});
+    grown->self_check_skipped = reject_self_intersection(
         out, "offset profile",
         "its boundary crosses itself. Use a smaller distance, or the other "
         "corner join.",
         SHELL_OFFSET_CHECK_S);
-    return std::make_unique<Shape>(Shape{out, TagMap()});
+    return grown;
   });
 }
 
@@ -4371,16 +4387,18 @@ std::unique_ptr<Shape> sweep(const Shape &profile,
     }
     // A helix sweep is not checked: on its spline faces the analyzer does not
     // poll the time budget and runs for minutes (an M24 thread: about 3 min).
-    if (!frenet) {
-      reject_self_intersection(
-          result, "swept solid",
-          "the path comes back through space the profile already filled (a "
-          "loop, or legs closer than the profile width), or a bend is tighter "
-          "than the profile. Keep the path legs apart by more than the "
-          "profile width and every bend radius larger than the profile reach.",
-          SWEEP_LOFT_CHECK_S);
-    }
-    return std::make_unique<Shape>(Shape{result, TagMap()});
+    auto swept = std::make_unique<Shape>(Shape{result, TagMap()});
+    swept->self_check_skipped =
+        frenet ||
+        reject_self_intersection(
+            result, "swept solid",
+            "the path comes back through space the profile already filled (a "
+            "loop, or legs closer than the profile width), or a bend is "
+            "tighter than the profile. Keep the path legs apart by more than "
+            "the profile width and every bend radius larger than the profile "
+            "reach.",
+            SWEEP_LOFT_CHECK_S);
+    return swept;
   });
 }
 
@@ -4455,7 +4473,8 @@ std::unique_ptr<Shape> loft_build(const LoftSections &l) {
       throw UserError("BRepOffsetAPI_ThruSections could not build a solid "
                       "through the sections.");
     }
-    reject_self_intersection(
+    auto lofted = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+    lofted->self_check_skipped = reject_self_intersection(
         mk.Shape(), "lofted solid",
         "its side surfaces cross each other, usually because a section is "
         "turned against its neighbours (e.g. by about 180°) or a smooth loft "
@@ -4463,7 +4482,7 @@ std::unique_ptr<Shape> loft_build(const LoftSections &l) {
         "up (less than 90° between neighbours), add sections in between, or "
         "use `ruled=true`.",
         SWEEP_LOFT_CHECK_S);
-    return std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+    return lofted;
   });
 }
 
@@ -4958,7 +4977,7 @@ std::unique_ptr<Shape> shell(const Shape &s,
       open.Append(all(static_cast<int>(index) + 1));
     }
     auto checked = [](std::unique_ptr<Shape> hollow) {
-      reject_self_intersection(
+      hollow->self_check_skipped = reject_self_intersection(
           hollow->shape, "shelled solid",
           "inner walls of the offset cross each other. The thickness is "
           "likely larger than a local radius or the gap between two faces; "

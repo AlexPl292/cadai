@@ -1223,6 +1223,9 @@ struct Ev<'k, K: Kernel> {
     warnings: std::cell::RefCell<Vec<LangError>>,
     /// Selection echo lines so far ([`Model::echoes`]).
     echoes: std::cell::RefCell<Vec<Echo>>,
+    /// Lines of the calls whose result's self-intersection check did not finish
+    /// ([`Model::notes`]).
+    unchecked: std::cell::RefCell<Vec<usize>>,
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
@@ -1248,6 +1251,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         rounds: std::cell::RefCell::new(Vec::new()),
         warnings: std::cell::RefCell::new(Vec::new()),
         echoes: std::cell::RefCell::new(Vec::new()),
+        unchecked: std::cell::RefCell::new(Vec::new()),
     };
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
@@ -1371,10 +1375,27 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         checks,
         density: density.map(|(d, _)| d),
         echoes: ev.echoes.into_inner(),
+        notes: ev
+            .unchecked
+            .into_inner()
+            .iter()
+            .map(|line| format!("line {line}: self-intersection check skipped (too slow)"))
+            .collect(),
     })
 }
 
 impl<K: Kernel> Ev<'_, K> {
+    /// Records a note at the line of `call` when the kernel did not finish the
+    /// self-intersection check of `made` (its direct sweep, loft, shell or offset2d result).
+    fn note_unchecked(&self, call: Pos, made: &K::Shape) {
+        if self.k.self_check_skipped(made) {
+            let mut lines = self.unchecked.borrow_mut();
+            if !lines.contains(&call.line) {
+                lines.push(call.line);
+            }
+        }
+    }
+
     /// Records what `fname` of the current statement picked: the `picked` items, the edges
     /// `added` by tangent propagation and the number of `skipped` smooth edges.
     fn echo(&self, fname: &str, picked: &Selection, added: &[SubShape], skipped: usize) {
@@ -3584,6 +3605,7 @@ impl<K: Kernel> Ev<'_, K> {
                          again.",
                     ));
                 }
+                self.note_unchecked(a.call, &grown);
                 Ok(Value::Profile(Rc::new(grown), pl))
             }
             Op::Extrude | Op::Pad => {
@@ -3843,6 +3865,7 @@ impl<K: Kernel> Ev<'_, K> {
                              `part.faces(\">Z\").shell(2)`. Nothing was changed.",
                     )
                 })?;
+                self.note_unchecked(a.call, &walls);
                 self.changed(a.call, "`shell`", &part, &walls)?;
                 self.not_split(
                     a.call,
@@ -5035,7 +5058,10 @@ impl<K: Kernel> Ev<'_, K> {
         }
         let tool = k
             .sweep(&face, path.start, &path.segs)
-            .and_then(|s| k.tagged(&s, &self.stmt))
+            .and_then(|s| {
+                self.note_unchecked(a.call, &s);
+                k.tagged(&s, &self.stmt)
+            })
             .map_err(|e| {
                 err(
                     a.call,
@@ -5200,7 +5226,10 @@ impl<K: Kernel> Ev<'_, K> {
         let refs: Vec<&K::Shape> = secs.iter().map(|(f, _, _)| f.as_ref()).collect();
         let tool = k
             .loft(&refs, ruled)
-            .and_then(|s| k.tagged(&s, &self.stmt))
+            .and_then(|s| {
+                self.note_unchecked(a.call, &s);
+                k.tagged(&s, &self.stmt)
+            })
             .map_err(|e| {
                 err(
                     a.call,

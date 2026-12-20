@@ -64,7 +64,8 @@ fn check_lines(checks: &[Check]) -> String {
 const MAX_ECHOES: usize = 3;
 
 /// Token budget of the part observation with its selection echo; the echo fills only the
-/// room left. The `expect` and warning lines come on top: the program asks for them.
+/// room left. The `expect`, warning and note lines come on top: the program asks for them,
+/// or they say that a result was not fully checked.
 const OBSERVATION_BUDGET: usize = 150;
 
 /// Conservative token estimate: a punctuation char is 1 token, a letter run ceil(len/4), a
@@ -193,6 +194,7 @@ impl<'k, K: Kernel> Session<'k, K> {
             .warnings
             .iter()
             .map(|w| format!("\nwarning: {w}"))
+            .chain(model.notes.iter().map(|n| format!("\nnote: {n}")))
             .collect();
         let echoes = model.echoes.clone();
         let text = self.commit(Rc::new(State {

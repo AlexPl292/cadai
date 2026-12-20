@@ -140,6 +140,9 @@ pub struct Model<S> {
     pub density: Option<f64>,
     /// One echo per feature that took a selection, in program order.
     pub echoes: Vec<Echo>,
+    /// Short notes on what was not checked, one per source line, in program order:
+    /// `line 3: self-intersection check skipped (too slow)`.
+    pub notes: Vec<String>,
 }
 
 /// What a feature's selection picked, as observation text.

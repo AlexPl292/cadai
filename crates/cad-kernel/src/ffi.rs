@@ -136,6 +136,10 @@ pub(crate) mod bridge {
         fn is_valid(s: &Shape) -> Result<bool>;
         /// Largest tolerance of an edge or a vertex.
         fn shape_max_tolerance(s: &Shape) -> Result<f64>;
+        /// The self-intersection check of the op that made `s` did not finish or not run.
+        fn shape_self_check_skipped(s: &Shape) -> bool;
+        /// Budget in seconds of this thread's self-intersection checks; negative: default.
+        fn set_self_check_budget(seconds: f64);
 
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
         /// Faces (`faces = true`) or non-degenerated edges.

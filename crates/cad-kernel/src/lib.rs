@@ -480,8 +480,8 @@ pub enum ShellObstacle {
 /// offset2d) that run on this thread to `seconds`; `None` restores the default budgets.
 /// A budget of 0 stops every check at its first progress poll, so the result carries
 /// [`Kernel::self_check_skipped`].
-pub fn set_self_check_budget(_seconds: Option<f64>) {
-    todo!("T157")
+pub fn set_self_check_budget(seconds: Option<f64>) {
+    ffi::bridge::set_self_check_budget(seconds.map_or(-1.0, |s| s.max(0.0)));
 }
 
 /// The text a failed [`Kernel::shell`] adds when it finds no cause: a guess. A caller that
@@ -1305,8 +1305,8 @@ impl Kernel for OcctKernel {
             .map_err(|e| occt_err("max_tolerance".into(), e, ""))
     }
 
-    fn self_check_skipped(&self, _shape: &OcctShape) -> bool {
-        todo!("T157")
+    fn self_check_skipped(&self, shape: &OcctShape) -> bool {
+        ffi::bridge::shape_self_check_skipped(shape.inner())
     }
 
     fn tagged(&self, shape: &OcctShape, tag: &str) -> Result<OcctShape, KernelError> {
