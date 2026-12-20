@@ -177,6 +177,39 @@ fn export_step_round_trips() {
     }
 }
 
+/// T143: a STEP export re-reads the file and says so; `--no-step-check` skips that.
+#[test]
+fn export_step_reports_the_round_trip_check() {
+    let (out, o) = export("export_step_checked", "box.step", &[]);
+    assert_ok(&o);
+    let text = stdout(&o);
+    assert!(text.contains("re-read"), "the check is reported:\n{text}");
+    assert!(out.is_file());
+
+    let (out, o) = export("export_step_unchecked", "box.step", &["--no-step-check"]);
+    assert_ok(&o);
+    let text = stdout(&o);
+    assert!(text.contains("skipped"), "the skip is reported:\n{text}");
+    assert!(!text.contains("re-read"), "{text}");
+    assert!(out.is_file());
+
+    // Order of the options does not matter.
+    let (out, o) = export(
+        "export_png_unchecked",
+        "box.png",
+        &["--no-step-check", "--view", "top"],
+    );
+    assert_ok(&o);
+    assert!(out.is_file());
+}
+
+#[test]
+fn usage_names_the_step_check_option() {
+    let o = cad(&["help"]);
+    assert_ok(&o);
+    assert!(stdout(&o).contains("--no-step-check"), "{}", stdout(&o));
+}
+
 #[test]
 fn export_stl_is_a_closed_mesh_of_the_part() {
     let (out, o) = export("export_stl", "box.stl", &[]);

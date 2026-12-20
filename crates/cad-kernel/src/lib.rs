@@ -10,6 +10,7 @@ pub mod fault;
 mod ffi;
 pub mod occt;
 pub mod preview;
+pub mod step_check;
 
 /// Hooks for tests of the FFI safety net. Not part of the kernel API.
 #[doc(hidden)]

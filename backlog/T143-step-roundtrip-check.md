@@ -1,7 +1,7 @@
 ---
 id: T143
 title: STEP export round-trip check
-status: ready
+status: in-progress
 priority: 4
 depends: []
 ---

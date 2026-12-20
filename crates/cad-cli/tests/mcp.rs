@@ -267,6 +267,31 @@ fn export_writes_files_and_returns_inline_preview() {
     contains(&text, &["bottom", "front", "top", "right", "iso", "sheet"]);
 }
 
+/// T143: a STEP export re-reads the file and says so; `step_check: false` skips that.
+#[test]
+fn export_step_reports_the_round_trip_check() {
+    let d = out_dir("export_step_check");
+    let mut s = Server::initialized();
+    s.ok("eval", json!({"source": "result = box(10, 20, 30)"}));
+    let step = d.join("box.step");
+    let text = s.ok("export", json!({"path": step.to_str().unwrap()}));
+    contains(&text, &["re-read"]);
+    let text = s.ok(
+        "export",
+        json!({"path": step.to_str().unwrap(), "step_check": false}),
+    );
+    contains(&text, &["skipped"]);
+    assert!(!text.contains("re-read"), "{text}");
+    let r = s.request(
+        "tools/call",
+        json!({"name": "export",
+               "arguments": {"path": step.to_str().unwrap(), "step_check": "no"}}),
+    );
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+    let msg = r["error"]["message"].as_str().unwrap();
+    contains(msg, &["step_check", "boolean"]);
+}
+
 #[test]
 fn spec_returns_the_language_reference() {
     let mut s = Server::initialized();
