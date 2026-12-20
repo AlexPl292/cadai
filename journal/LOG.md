@@ -1911,3 +1911,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T177, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change.
+## 2026-12-21 T177 Joint fillet that build123d makes works in cadai (sphere + slab) — done
+- Selection: named by the parallel autopilot (`T177 base-green`, worktree w1); gate not run first.
+- Cause (evidence in the issue): cadai's shim, not OCCT. A plain `BRepFilletAPI_MakeFillet` on the 8 edges succeeds on Homebrew 7.9.3, local 8.0.2 and OCP 8.0.1 with the same topology: short degenerated cross edges split the top-rim round, one vertex at both ends, vertex tolerance 2.37 (edges ≤ 0.0065). The T095 guard counted that vertex tolerance as a gap. STEP round-trip of the result: 2e-8.
+- Approach: `face_gap` replaces `max_tolerance` in the fillet guard; it ignores only a cross-edge vertex's tolerance and measures its real gaps (3D ends vs cross-edge ends, pcurve ends per wire). A first, looser rule (any end meets another end) let T095's 5.6e8 vertex through and changed 30+ checks; dropped.
+- Checks b54788b (oracle `measure.py`: r=3 197477.15376701116, r=1 197306.76191301056; r=12 error). Red: r=3 and r=1 gave the mixed concave/convex error.
+- Test-fix 89b9c57 (rule 3, proof): T175's `mixed_fix_tried.rs` asserted that `sel.fillet(3)` and `sel.fillet(4)` fail on this repro; with the fix both are valid, and r=3 matches the independent build123d oracle (4.4e-7), so the premise is false. The checks moved to `chamfer` of the same edges, which runs the same `{fname}` diagnosis code: distance 4 gives the all-edges hint (the hinted statement is valid), 5 falls through (both fixes fail, checked as a precondition). Green on the base shim before the fix.
+- Built 7c92485. Gate green before the review and after the fix (31/31 evals).
+- Review: 2 minor, both confirmed. (1) the loose error message named only an off edge; now names both causes. (2) the test-fix proof belongs in the journal: this entry.
+- Follow-ups: none. The ModelMania 2003 effect shows in the next bench run.
+- Slips: one `sed -i` and one scripted file edit attempt (both denied by policy); a zsh unsplit `$T` ran no tests once.
+- No workflow change: the phases fit this task.
