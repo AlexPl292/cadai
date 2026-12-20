@@ -1693,3 +1693,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - T177 depends on T175: T175's checks use the same repro as a failing case; T177 moves them with a `test-fix:` commit.
 - Seen, no task: speaker-wall-mount shell volume 68.4 vs 80.8 cm³ in -1932; the build123d session added backing under the recesses, the cadai one did not. Agent choice, not an engine defect.
 - No workflow change.
+
+## 2026-12-20 Plan: T178
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Startable: T172, T174, T175 (in progress elsewhere); T173 and T176 wait on shared areas; T177 waits on T175; T158, T044–T047 blocked.
+- Inputs: no bench results newer than the T177 plan. Scan of every published cadai and build123d source (2026-12-18 … 2026-12-20-1932) for hand-computed numbers (6+ decimals): cadai 2008 P1 58, 2007 26, 2003 19, 2022 37, 2013 16; build123d 0–1 in the same years. build123d draws those arcs with `RadiusArc`/`CenterArc`/`TangentArc`; cadai has only `arc(through, to)`, so the agent computes each middle point. `pipe_elbow` (input 1.46×) writes `mid = bend * cos(45)` in every cadai run. → T178 (p3, cad-lang, grammar): `radius_arc(to, r, large)` and `tangent_arc(to)` (2D and `path3d`), analytic area checks.
+- Seen, no task: 2011 P1 cadai and build123d both nudge the Ø26 boss 0.001 off its tangent contact with the top; cadai's error hint says so. Same OCCT limit on both sides.
+- Seen, no task: 2022 P1 cadai samples ellipse sections into 8-point splines (266 long decimals); build123d builds the sections in a Python loop. One year only; no ellipse/loop task yet.
+- No workflow change.
