@@ -1493,7 +1493,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 ## 2026-12-20 T160 text-to-cad as a third bench backend (tasks suite) — done
 - Selection: named by the parallel autopilot (`T160 base-green`, worktree w1); gate not run first.
 - Research: text-to-cad v0.11.30 (`5ee29e3`): PyPI `cad` + an agent plugin (9 skills, ≈0.9k tokens of descriptions; `cad` SKILL.md ≈3.8k on use). Models are `@model` functions run by a cad server, with no `result` binding, so the session exports STEP and the oracle measures it. Install per session, not global: Claude uses `--plugin-dir`, and Codex gets `.agents/skills` in the job dir.
-- Split (rule 7, split 1): T163 (advantage/README per competitor), T164 (ModelMania for text-to-cad).
+- Split (rule 7, split 1): T165 (advantage/README per competitor), T164 (ModelMania for text-to-cad).
 - Checks 5b3115b: fake-agent harness (3 backends, PATH isolation with a mixed `cad` dir, missing STEP, parts, `--backends` errors, limit), advantage leaves other backends out, oracle STEP input. Red: no `--backends`, a foreign `cad` visible, an advantage error.
 - Built: `--backends`, `bench-text-to-cad.sh` (pinned, own dirs, warm-up), per-session PATH in `bench-agent.sh`, STEP measuring, `backend_version`. Also: before this task, build123d sessions saw cadai's `cad` (bench.sh put `target/debug` on every PATH); fixed.
 - Smoke without an agent: the real installer and a text-to-cad box → STEP → oracle 6000 mm³. My first smoke wrote ~690 MB into cad's default macOS dirs. I deleted them (all created 14:37 by that run), and the home now holds those dirs.

@@ -431,7 +431,7 @@ fn malformed_result_file_names_the_file() {
 #[test]
 fn rows_of_other_backends_are_left_out() {
     // T160: a run with a text-to-cad row reports the same cadai vs build123d numbers as the
-    // run without it (T163 adds the text-to-cad comparison).
+    // run without it (T165 adds the text-to-cad comparison).
     let pair = [
         task("cube", "cadai", true, [100, 10, 2, 1000]),
         task("cube", "build123d", true, [200, 20, 4, 3000]),

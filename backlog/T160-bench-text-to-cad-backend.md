@@ -16,7 +16,7 @@ text-to-cad is build123d plus a tuned agent harness, so it is the stronger basel
 it is the real claim for the README.
 
 This task is the first part (split in Research): the backend in the tasks suite. The
-advantage report against each competitor is T163; ModelMania for text-to-cad is T164.
+advantage report against each competitor is T165; ModelMania for text-to-cad is T164.
 
 ## Acceptance criteria
 - A third bench backend `text-to-cad`: the agent session gets text-to-cad installed at a
@@ -36,7 +36,7 @@ advantage report against each competitor is T163; ModelMania for text-to-cad is 
   task rows carry the backend, one row per task and backend in list order, the summary line
   counts every backend, and `--limit N` takes `N / <backend count>` units. A bad list gives
   a usage error. ModelMania with text-to-cad gives a clear error (T164).
-- The advantage report leaves text-to-cad rows out without an error (T163 reports them).
+- The advantage report leaves text-to-cad rows out without an error (T165 reports them).
 - Harness checks run with the fake agent (rule 9): three backends, PATH isolation, rows.
 
 ## Research
@@ -98,7 +98,7 @@ Rejected:
 - Vendoring the skills: the task asks for run-time install; it also needs the MIT notice.
 
 Split (rule 7; this is split 1 of the goal): the advantage report vs each backend and the
-README (T163); ModelMania sessions and their publication format for a third backend (T164).
+README (T165); ModelMania sessions and their publication format for a third backend (T164).
 
 Edge cases: a missing `.step` with a present `.py` (row error, source kept); a `--backends`
 list with an unknown name, a duplicate or no cadai (usage error: every report is cadai vs
@@ -127,4 +127,4 @@ Limits:
   git repo are not checked.
 - Codex sessions miss the plugin's MCP server.
 - A session killed at its timeout leaves its cad server running; the next session reuses it.
-- The advantage report and README do not show text-to-cad yet (T163). ModelMania: T164.
+- The advantage report and README do not show text-to-cad yet (T165). ModelMania: T164.
