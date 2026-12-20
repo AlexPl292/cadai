@@ -1,7 +1,7 @@
 ---
 id: T162
 title: Printability check - overhangs, thin walls, bed fit, best orientation
-status: in-progress
+status: done
 priority: 3
 depends: []
 touches: [cad-kernel, cad-lang]
@@ -65,4 +65,23 @@ Edge cases: a sphere touches the bed in a point, so its whole lower cap needs su
 0 < max_overhang < 90; bed sizes > 0.
 
 ## Result
-(empty)
+- Built: `printability(part, nozzle=0.4, max_overhang=45, bed=, up=)` (aliases
+  `print_check`, `printable`) returns a report value. Each call adds a block to the
+  observation: totals, up to 5 lines each of overhangs, bridges, thin walls and small
+  holes/pins, and bed fit. `expect(report, support_area=, overhang_area=, bridge_area=,
+  thin_walls=, small_holes=, small_pins=, fits_bed=, tol=)` checks it.
+- Kernel: `face_meshes` gives one outward mesh per face, in `faces()` order.
+- Accuracy:
+  - Planar faces are exact.
+  - Sphere R10: support 156.87 vs πR²/2 = 157.08 (−0.13 %); cap 183.81 vs 184.03. The
+    residual is the flat-triangle area deficit.
+  - Cones use a fitted slope, so a 45° cone passes the 45° limit.
+- Checks: 18 language checks (13 acceptance, 5 review) and 3 kernel checks.
+- Known limits:
+  - Only planar and coaxial-cylinder thin walls are found.
+  - Splines and tori use the triangle normal, so a face exactly at the limit can show a
+    small overhang.
+  - A bridge needs two facing vertical planar walls that span the face.
+  - Bed fit tries no turn about z.
+  - Coordinates are in the print frame (rotated when up ≠ +z).
+- `best_orientation` is T167.

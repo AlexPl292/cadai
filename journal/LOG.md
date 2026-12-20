@@ -1533,3 +1533,20 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review, 31/31 evals. Review: 2 minor, no change. (1) No check for a `cadai,text-to-cad` ModelMania run (advantage code handles it; written in Result). (2) The two-side `publish` wrapper is used only by tests (kept, harmless).
 - Slip: one Read of the whole journal to find its end (wasted context; `tail` was enough).
 - No workflow change: the phases fit this task.
+## 2026-12-20 T162 Printability check — done
+- Selection: named by the parallel autopilot (`T162 base-green`, worktree w2); gate not run first.
+- Split (rule 7, split 1): `best_orientation` → T167 (`depends: [T162]`).
+- Decision: `expect(printability(p), support_area=0)` with keywords instead of field access `printability(p).support_area`. Field access would need a grammar change (parser, EBNF, GBNF), and `expect(part, volume=...)` already uses keywords.
+- Checks 946e225: kernel `face_meshes` (3), language (13, analytic): box, T-shape, 45°/60° roofs, sphere cap, fin, small hole/pin, bed overflow, bridge, observation, expect, errors. Red: `todo!` stubs.
+- test-fix 2bf68b4: the outward-normal check on the sphere mesh asserted `> 0` for every triangle. The OCCT sphere mesh has 2 zero-area triangles at the poles (probe: 10106 outward, 0 inward, 2 with a zero cross product), and a zero-area triangle has no direction. The check now skips triangles without area. It still asserts that every triangle with area points outward.
+- Built 012b9dd: `Kernel::face_meshes` (shim), `eval/printability.rs`, `Model::printability`, observation block, EBNF and skill line.
+- Gate green before the review (31/31 evals).
+- Review: 3 major and 2 minor findings, all confirmed and fixed. Review checks a309777, red first:
+  - A shelf on two posts on one side was a "bridge". A bridge now needs two facing walls that span the face.
+  - A 45° cone failed the 45° limit (facet normals). Cones now use a slope fitted to the mesh, giving exact normals.
+  - Tube walls were not checked. Coaxial cylinder walls are now found.
+  - Fillets R0.1 counted as pins. Only full cylinders count now.
+  - `fits_bed=7` was accepted. It now gives an error.
+- Gate green after the fixes.
+- Slips: 2 empty heredocs (`cat > /tmp/...`, `cat >> /dev/null`); no repo file changed. A temporary probe test file was created and deleted with `rm`, and never committed.
+- No workflow change: the phases fit. The review found real gaps in the geometric heuristics, which the review-check rule handled well.
