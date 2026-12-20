@@ -1,7 +1,7 @@
 ---
 id: T165
 title: Advantage report and README block for cadai vs each competitor backend
-status: ready
+status: in-progress
 priority: 2
 depends: [T160]
 touches: [cad-evals, docs]
@@ -25,7 +25,26 @@ text-to-cad rows out. Beating text-to-cad is the stronger claim, so the report m
   did not run (skipped for that pair only).
 
 ## Research
-(empty)
+- Code: `evals/src/advantage.rs` pairs cadai with build123d only; T160 drops text-to-cad
+  rows. `bench/results/` holds no text-to-cad data yet; ModelMania files key years by
+  backend at the top level (`{"cadai": {"years"}, "build123d": {...}}`), so T164 will add
+  `"text-to-cad"` there.
+- Approach: read every backend of a unit, then build one pair report per competitor
+  (cadai vs B) with the same `Tally` code. The build123d pair stays in the top-level
+  `skipped`/`units`/`groups`; other backends go into `others: {<backend>: {skipped, units,
+  groups}}`, sides keyed `cadai` and `<backend>`. A unit that cadai and B both lack is not
+  part of that pair (a text-to-cad-only task is no build123d skip).
+- Markdown: the build123d sections stay first and unchanged; one section per other backend
+  follows (totals, units worst first, skipped).
+- README: the build123d table and bullets stay; one bullet line per other backend over the
+  `all` group (success counts, pairs, input/output tokens, tool calls, wall time ratios).
+  Without other backends the block is unchanged, so the committed README stays valid.
+- Rejected: one README table row per competitor with build123d in it too (duplicates the
+  build123d `all` row and changes the committed block); a fixed list of known backends
+  (the criterion says every backend found in the results).
+- Edge cases: a row without a backend name is an error naming the row; a ModelMania
+  backend without `years` is an error naming `<backend>.years`; success ratio stays null
+  when the competitor passes nothing.
 
 ## Result
 (empty)

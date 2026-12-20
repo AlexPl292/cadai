@@ -431,7 +431,8 @@ fn malformed_result_file_names_the_file() {
 #[test]
 fn rows_of_other_backends_are_left_out() {
     // T160: a run with a text-to-cad row reports the same cadai vs build123d numbers as the
-    // run without it (T165 adds the text-to-cad comparison).
+    // run without it. T165 adds the text-to-cad pair in `others` and after the build123d
+    // sections of the Markdown.
     let pair = [
         task("cube", "cadai", true, [100, 10, 2, 1000]),
         task("cube", "build123d", true, [200, 20, 4, 3000]),
@@ -442,7 +443,12 @@ fn rows_of_other_backends_are_left_out() {
     let mut rows = pair.to_vec();
     rows.push(task("cube", "text-to-cad", false, [50, 5, 1, 500]));
     fs::write(with.join("2026-01-01.json"), json!(rows).to_string()).unwrap();
-    assert_eq!(report(&with).unwrap(), report(&without).unwrap());
+    let (json_with, md_with) = report(&with).unwrap();
+    let (json_without, md_without) = report(&without).unwrap();
+    for key in ["runs", "skipped", "units", "groups"] {
+        assert_eq!(json_with[key], json_without[key], "{key}");
+    }
+    assert!(md_with.starts_with(&md_without), "{md_with}");
     fs::remove_dir_all(with).unwrap();
     fs::remove_dir_all(without).unwrap();
 }
