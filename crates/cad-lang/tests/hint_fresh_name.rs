@@ -3,7 +3,7 @@
 //! ...), and uses that same name in all its places.
 //!
 //! No geometric values: the checks are about hint text only. The models are the
-//! reproducers of the hints' own tasks (T087 yoke, T096 web and boss, T124 trimmed yoke,
+//! reproducers of the hints' own tasks (T087 yoke, T096 web and boss, T086 hub and arm,
 //! T103 pocket and spherical hub); the substrings of the regression guards are what the
 //! base commit gives for those inputs.
 
@@ -154,21 +154,16 @@ fn sliver_hint_with_o_free_is_unchanged() {
     );
 }
 
-/// T124 trimmed 2018 yoke: a selection that runs from concave into convex edges.
-const TRIMMED_YOKE: &str = "xb = 24 - 40 * tan(7)\n\
-    outer = polyline([[-xb, 0], [xb, 0], [24, 40], arc([0, 64], [-24, 40]), [-xb, 0]], plane=XZ)\n\
-    yt = 10 * cos(2)\n\
-    zt = 10 - 10 * sin(2)\n\
-    ytop = yt + (70 - zt) * tan(2)\n\
-    side = extrude(polyline([[-yt, zt], arc([0, 0], [yt, zt]), [ytop, 70], [-ytop, 70], [-yt, zt]], plane=YZ), 60, symmetric=true)\n\
-    arms = extrude(outer, 40, symmetric=true) & side\n\
-    hub = arms + cylinder(13, 27).move(0, 0, 40)\n\
+/// T086 reproducer: a selection that runs from concave into convex edges, where the two
+/// steps of the hint work (`edge_convexity.rs`, `two_stages_with_the_keys_match_the_oracle`).
+const MIXED: &str = "u = extrude(rect(48, 40, center=true, plane=XZ).move(0, 0, 20) + circle(24, at=[0, 40], plane=XZ), 22, symmetric=true)\n\
+    hub = u + cylinder(13, 27).move(0, 0, 40)\n\
     cut = hub - extrude(rect(22, 41, center=true, plane=XZ).move(0, 0, 19.5) + circle(11, at=[0, 40], plane=XZ), 40, symmetric=true)\n\
-    sel = cut.edges() - cut.edges(\">Z\")\n";
+    sel = cut.edges(created_by=hub) - cut.edges(\">Z\")\n";
 
 #[test]
 fn mixed_loop_hint_with_a_taken_uses_a2() {
-    let e = err(&format!("{TRIMMED_YOKE}a = 1\nresult = sel.fillet(2)\n"));
+    let e = err(&format!("{MIXED}a = 1\nresult = sel.fillet(2)\n"));
     assert!(
         e.message.contains("cannot change from concave to convex"),
         "the split error: {e}"
@@ -185,7 +180,7 @@ fn mixed_loop_hint_with_a_taken_uses_a2() {
 
 #[test]
 fn mixed_loop_hint_with_a_free_is_unchanged() {
-    let e = err(&format!("{TRIMMED_YOKE}result = sel.fillet(2)\n"));
+    let e = err(&format!("{MIXED}result = sel.fillet(2)\n"));
     assert!(
         e.hint.contains("`a = (<your selection> & cut.edges(concave=true)).fillet(2)`")
             && e.hint.contains("`(<the same selection on a> - a.edges(created_by=a) & a.edges(convex=true)).fillet(2)`"),

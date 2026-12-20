@@ -161,9 +161,14 @@ const YOKE: &str = "xb = 24 - 40 * tan(7)\n\
 
 const SPLIT: &str = "cannot change from concave to convex";
 
+/// On the T086 reproducer, where both steps of the hint work
+/// (`two_stages_with_the_keys_match_the_oracle`). On `YOKE` the second step fails, so the
+/// hint does not propose the two steps there (T175).
 #[test]
 fn mixed_loop_hint_uses_the_keys() {
-    let e = err(&format!("{YOKE}result = sel.fillet(2)\n"));
+    let e = err(&format!(
+        "{T086}sel = cut.edges(created_by=hub) - cut.edges(\">Z\")\nresult = sel.fillet(2)\n"
+    ));
     assert!(e.message.contains(SPLIT), "the split error: {e}");
     assert!(e.hint.contains("concave=true"), "{e}");
     assert!(e.hint.contains("convex=true"), "{e}");
