@@ -1,7 +1,7 @@
 ---
 id: T165
 title: Advantage report and README block for cadai vs each competitor backend
-status: in-progress
+status: done
 priority: 2
 depends: [T160]
 touches: [cad-evals, docs]
@@ -47,4 +47,13 @@ text-to-cad rows out. Beating text-to-cad is the stronger claim, so the report m
   when the competitor passes nothing.
 
 ## Result
-(empty)
+- `evals/src/advantage.rs`: one `PairSet` per competitor; the same tally code builds every
+  pair. build123d fills the top-level `skipped`/`units`/`groups` (unchanged). Other backends
+  go into `others.<backend>`, a Markdown section `# cadai vs <backend>`, and one README bullet
+  (`- <backend>: cadai p/s, <backend> p/s over N pairs; cadai / <backend> ratios: ...`).
+- Any backend name is accepted. A row without one is an error naming the row. A ModelMania
+  top-level key without `years` is an error naming `<backend>.years`.
+- An extra backend joins only the runs that have rows of it, so older runs list no skips.
+- Checks: `evals/tests/advantage_backends.rs` (6, hand sums). The real results give the same
+  `advantage.md` and README block; `advantage.json` gains `"others": {}`.
+- Limit: no text-to-cad data in `bench/results/` yet. ModelMania for text-to-cad is T164.
