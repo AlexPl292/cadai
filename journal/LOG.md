@@ -1849,3 +1849,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T176, T177, T178, T180; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base 2851f03 = bench run 2026-12-21-0009 (new): 8 tasks + speaker-wall-mount, ModelMania 2001–2004.
+- `bench_failures` and `mania_failures`: empty. ModelMania 2001–2004 pass on both backends; cadai input lower in 2001 (420k vs 527k), 2003 (521k vs 752k), 2004 (399k vs 768k), higher in 2002 (299k vs 221k: two `polyline` errors fixed by the agent, then several edit/eval rounds; agent mistakes, no engine defect seen).
+- T182 effect: most cadai sessions read the new skill (5239 chars); pipe_elbow, face_sketch_block, l_bracket_countersunk end in 2 calls (48.7–49.4k input vs build123d 60.9–94.7k). No `cad export ... .png` in any simple-task session. The 3–4-call sessions add `cat` of the task file, `cad spec`, or one failed eval (snapfit_box, `+`), not a preview.
+- speaker-wall-mount: cadai fails only the shell volume again (68.3 vs build123d 80.5 cm³; skeleton and full pass). Same as the -1932 triage: the prompt leaves the shell interior open; needs an owner decision, no task.
+- Backlog: ready T176, T177, T178, T180; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new gap. No STOP: the backlog is not empty.
+- No workflow change.
