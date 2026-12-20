@@ -86,6 +86,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    statement name as tag, so `created_by=<name>` selects them):
      fillet(part, edges, radius)     [round]   part.edges("|Z").fillet(3)
      chamfer(part, edges, distance)  [bevel]   part.edges(">Z").chamfer(1)   equal distances
+     max_fillet(part, edges, tol=0.01)  [max_radius]   part.edges("|Z").max_fillet()
+       a number: the largest radius that fillet takes for these edges, at most tol below the
+       limit (the kernel is tried; no working radius is an error). A failed fillet also says
+       "The largest radius that works here: R≈x" (or that none was found within 2 s).
      Seams (the line closing a cylinder face) and smooth edges (tangent faces) are skipped;
      a selection of only such edges is an error. When several edges fail, the error names
      the edges that fail alone (up to 200 edges are tried one by one); an edge that fails alone

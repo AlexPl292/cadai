@@ -2,6 +2,7 @@
 
 use std::f64::consts::TAU;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use cad_core::observe::{fixed, num};
 use cad_core::select::{self, Entity, Filter, Selection, Step};
@@ -2391,7 +2392,171 @@ impl<K: Kernel> Ev<'_, K> {
             slots,
             call: pos,
         };
-        self.apply(b.op, &args)
+        let out = self.apply(b.op, &args);
+        match out {
+            Err(e) if b.op == Op::Fillet => Err(self.with_largest_radius(&args, e)),
+            out => out,
+        }
+    }
+
+    /// The error `e` of a failed `fillet` with a sentence on the largest radius that works for
+    /// its sharp edges (see [`largest_working`]), or that none was found. Unchanged when the
+    /// fillet failed before the kernel ran (arguments, selection) or the run's time window
+    /// is used up.
+    fn with_largest_radius(&self, a: &Args<K::Shape>, mut e: LangError) -> LangError {
+        let (Ok(part), Ok((edges, src, _)), Ok(size)) = (a.shape(0), a.edges(1), a.num(2)) else {
+            return e;
+        };
+        if !Rc::ptr_eq(&src, &part) || !(size.is_finite() && size > 0.0) {
+            return e;
+        }
+        let Ok(joins) = self.k.edge_joins(&part) else {
+            return e;
+        };
+        let sharp = sharp_edges(&edges, &joins);
+        if sharp.indices.is_empty() {
+            return e;
+        }
+        let mut works = |r: f64| self.fillet_works(&part, &sharp.indices, r);
+        let found = largest_working(
+            &mut works,
+            size,
+            size / 1024.0,
+            &|lo| 0.01 * lo,
+            Some(NOTE_SEARCH_BUDGET),
+        );
+        let secs = NOTE_SEARCH_BUDGET.as_secs();
+        let note = match found {
+            Largest::Found {
+                radius,
+                complete: true,
+            } => format!(
+                "The largest radius that works here: R≈{}.",
+                sig2_down(radius)
+            ),
+            Largest::Found {
+                radius,
+                complete: false,
+            } => format!(
+                "The largest radius that works here: R≈{} or a little more (the search \
+                 stopped at its limit of {secs} s).",
+                sig2_down(radius)
+            ),
+            Largest::None { smallest } => format!(
+                "cadai could not find a radius that works here (tried from {} down to {}).",
+                short(size / 2.0),
+                sig2_down(smallest)
+            ),
+            Largest::OutOfTime { smallest } => format!(
+                "cadai could not find a radius that works here within {secs} s (tried from \
+                 {} down to {}).",
+                short(size / 2.0),
+                sig2_down(smallest)
+            ),
+            Largest::Stopped(_) => return e,
+        };
+        e.message = format!("{} {note}", e.message.trim_end());
+        e
+    }
+
+    /// Whether `fillet` of the edges `edges` of `part` with radius `r` works; `Err` when the
+    /// run's time window stopped it.
+    fn fillet_works(&self, part: &K::Shape, edges: &[usize], r: f64) -> Result<bool, KernelError> {
+        match self.k.fillet(part, edges, r, &self.stmt) {
+            Ok(_) => Ok(true),
+            Err(e) if e.is_deadline() => Err(e),
+            Err(_) => Ok(false),
+        }
+    }
+
+    /// `max_fillet(part, edges, tol)`: the largest radius that `fillet` takes for the sharp
+    /// edges of the selection, within `tol` below the limit.
+    fn max_fillet(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
+        let k = self.k;
+        let part = a.shape(0)?;
+        let (edges, src, edges_pos) = a.edges(1)?;
+        if !Rc::ptr_eq(&src, &part) {
+            return Err(err(
+                edges_pos,
+                format!(
+                    "the edges were selected from another shape ({}), but `max_fillet` \
+                     measures {}.",
+                    self.name_of(&src),
+                    self.name_of(&part)
+                ),
+                "Select edges of the part you measure: `part.edges(\">Z\").max_fillet()`.",
+            ));
+        }
+        let tol = a.num(2)?;
+        let tol_pos = a.slot(2).map_or(a.call, |s| s.1);
+        let kernel = |e: KernelError| kernel_err(a.call, "`max_fillet`", e);
+        let joins = k.edge_joins(&part).map_err(kernel)?;
+        let sharp = sharp_edges(&edges, &joins);
+        if sharp.indices.is_empty() {
+            return Err(no_corner_error(edges_pos, "max_fillet", &edges, &joins));
+        }
+        let bbox = k.metrics(&part).map_err(kernel)?.bbox;
+        let size = (0..3)
+            .map(|i| bbox.max[i] - bbox.min[i])
+            .fold(0.0, f64::max);
+        if !(tol.is_finite() && tol > 0.0) {
+            return Err(err(
+                tol_pos,
+                format!("`max_fillet` tol = {tol} is not a positive length."),
+                "Give the accuracy of the radius as a small positive length, e.g. \
+                 `part.edges(\">Z\").max_fillet(tol=0.01)`.",
+            ));
+        }
+        if tol < MAX_FILLET_MIN_TOL * size {
+            return Err(err(
+                tol_pos,
+                format!(
+                    "`max_fillet` tol = {} is finer than {MAX_FILLET_MIN_TOL} of the part size \
+                     {}; the kernel's own accuracy is coarser than that.",
+                    short(tol),
+                    short(size)
+                ),
+                format!("Use tol = {} or more.", short(MAX_FILLET_MIN_TOL * size)),
+            ));
+        }
+        let hi = 2.0 * size;
+        let mut works = |r: f64| self.fillet_works(&part, &sharp.indices, r);
+        if works(hi).map_err(kernel)? {
+            return Err(err(
+                a.call,
+                format!(
+                    "`max_fillet` in `{}`: {} round even with radius {}, twice the part size, \
+                     so there is no largest radius to find.",
+                    self.stmt,
+                    describe_selection(&sharp),
+                    short(hi)
+                ),
+                "Use the radius the design needs with `fillet`; these edges are no limit.",
+            ));
+        }
+        // Halving goes down to the finest tolerance, not to `tol`: a `tol` coarser than the
+        // limit must still find a radius that works.
+        let floor = MAX_FILLET_MIN_TOL * size;
+        match largest_working(&mut works, hi, floor, &|_| tol, None) {
+            Largest::Found { radius, .. } => Ok(Value::Num(radius)),
+            Largest::None { smallest } | Largest::OutOfTime { smallest } => Err(err(
+                a.call,
+                format!(
+                    "`max_fillet` in `{}`: no radius from {} up to {} rounds {}.",
+                    self.stmt,
+                    sig2_down(smallest),
+                    short(hi),
+                    describe_selection(&sharp)
+                ),
+                format!(
+                    "Run `fillet` on these edges with the radius you want: its error names the \
+                     cause (e.g. a tangent contact or a narrow face). Or select fewer edges: \
+                     `{}.max_fillet(<fewer edges>)`.",
+                    self.var_of(&part).unwrap_or("part")
+                ),
+            )),
+            Largest::Stopped(e) => Err(kernel(e)),
+        }
     }
 
     fn apply(&self, op: Op, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
@@ -3754,7 +3919,7 @@ impl<K: Kernel> Ev<'_, K> {
                 Ok(Value::Shape(Rc::new(drafted)))
             }
             Op::FullRound => self.full_round(a),
-            Op::MaxFillet => todo!("T145 max_fillet"),
+            Op::MaxFillet => self.max_fillet(a),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;
@@ -7803,6 +7968,85 @@ fn echo_line(
         line: format!("{out} {}", axes.join(" ")),
         short: out,
     }
+}
+
+/// Wall-clock limit of the search for the largest radius in a fillet error.
+const NOTE_SEARCH_BUDGET: Duration = Duration::from_secs(2);
+
+/// The finest `max_fillet` tolerance, as a fraction of the part size: it bounds the number of
+/// probes (about 2 × log2(1e6) ≈ 40).
+const MAX_FILLET_MIN_TOL: f64 = 1e-6;
+
+/// Outcome of [`largest_working`].
+enum Largest {
+    /// `radius` works. With `complete`, every radius from `radius + step(radius)` up fails.
+    Found { radius: f64, complete: bool },
+    /// No radius worked down to `smallest`, the last one tried.
+    None { smallest: f64 },
+    /// The budget ran out before a radius worked; `smallest` is the last one tried.
+    OutOfTime { smallest: f64 },
+    /// The run's time window stopped a probe.
+    Stopped(KernelError),
+}
+
+/// The largest radius below `hi` (which fails) for which `works` holds: halves from `hi`
+/// until one works, not below `floor`, then bisects until the gap to the smallest failing
+/// radius is at most `step(lo)`. Assumes that every radius below one that works works too.
+/// `budget` is checked between probes.
+fn largest_working(
+    works: &mut dyn FnMut(f64) -> Result<bool, KernelError>,
+    hi: f64,
+    floor: f64,
+    step: &dyn Fn(f64) -> f64,
+    budget: Option<Duration>,
+) -> Largest {
+    let start = Instant::now();
+    let out_of_time = || budget.is_some_and(|b| start.elapsed() >= b);
+    let mut hi = hi;
+    let mut r = hi / 2.0;
+    let mut smallest = hi;
+    let mut lo = loop {
+        if r < floor * (1.0 - 1e-12) {
+            return Largest::None { smallest };
+        }
+        if out_of_time() {
+            return Largest::OutOfTime { smallest };
+        }
+        match works(r) {
+            Err(e) => return Largest::Stopped(e),
+            Ok(true) => break r,
+            Ok(false) => {
+                smallest = r;
+                hi = r;
+                r /= 2.0;
+            }
+        }
+    };
+    while hi - lo > step(lo) {
+        if out_of_time() {
+            return Largest::Found {
+                radius: lo,
+                complete: false,
+            };
+        }
+        let mid = 0.5 * (lo + hi);
+        match works(mid) {
+            Err(e) => return Largest::Stopped(e),
+            Ok(true) => lo = mid,
+            Ok(false) => hi = mid,
+        }
+    }
+    Largest::Found {
+        radius: lo,
+        complete: true,
+    }
+}
+
+/// `v` (> 0) rounded down to 2 significant digits and written with all of them, also below
+/// the 4 decimals of [`short`]: 0.3984 → "0.39", 12.7 → "12", 0.0000384 → "0.000038".
+fn sig2_down(v: f64) -> String {
+    let decimals = (1 - v.log10().floor() as i32).max(0) as usize;
+    format!("{:.*}", decimals, round_down_2(v))
 }
 
 /// `v` (> 0) rounded down to 2 significant digits: 0.3984 → 0.39, 12.7 → 12.

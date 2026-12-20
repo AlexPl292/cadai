@@ -1,5 +1,6 @@
 # When a fillet, shell or draft fails
 
+- Do not guess radii: `r = part.edges("|Z").max_fillet()` is the largest radius that works for that selection (tol 0.01), and a failed fillet names it ("The largest radius that works here: R≈x").
 - "All edges R2": `part.edges().fillet(2)` skips seams and smooth (tangent) edges. If it fails, the error names the edges that fail alone and with the edges they meet; leave them out, fillet the rest, then those. Edges it says "work together with the selected edges they meet" (a pocket rim) stay in one selection.
 - Selection set ops: "all edges R2 except the hole edges" is `part.edges() - part.edges(created_by=bore)`, then `.fillet(2)`. Open top and bottom: `part.shell(part.faces(">Z") + part.faces("<Z"), 2)`.
 - A boss tangent to a face (a cross tube r13 with its axis 13 below the top) makes a tangent contact where fillets and `shell` fail at every size, so move it off by 0.001 (`.move(0, 0, -0.001)`) or hollow with a cavity cut `part - extrude(outline.offset2d(-t), h - t)`.
