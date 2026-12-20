@@ -40,7 +40,7 @@ You need Rust stable and OCCT (`brew install opencascade` on macOS). The full de
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 cad eval docs/img/bracket.cad
-cad export docs/img/bracket.cad bracket.step
+cad export docs/img/bracket.cad bracket.step   # re-reads the STEP and compares it with the part
 cad export docs/img/bracket.cad views.png --view sheet
 cad skills show cadai-modeling
 ```

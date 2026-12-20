@@ -266,7 +266,20 @@ impl<'k> Server<'k> {
             "export" => {
                 let path = string_arg(args, "path", name)?;
                 let view = string_arg(args, "view", name)?;
-                Ok(self.export(path.as_deref(), view.as_deref()))
+                let step_check = match args.get("step_check") {
+                    None | Some(Value::Null) => true,
+                    Some(Value::Bool(b)) => *b,
+                    Some(other) => {
+                        return Err((
+                            INVALID_PARAMS,
+                            format!(
+                                "tool `{name}`: argument `step_check` must be a boolean, \
+                                 got {other}."
+                            ),
+                        ))
+                    }
+                };
+                Ok(self.export(path.as_deref(), view.as_deref(), step_check))
             }
             "spec" => {
                 let skill = string_arg(args, "skill", name)?;
@@ -313,14 +326,20 @@ impl<'k> Server<'k> {
         crate::inspect(self.kernel, shape).map_err(|e| e.to_string())
     }
 
-    fn export(&self, path: Option<&str>, view: Option<&str>) -> Result<Vec<Output>, String> {
+    fn export(
+        &self,
+        path: Option<&str>,
+        view: Option<&str>,
+        step_check: bool,
+    ) -> Result<Vec<Output>, String> {
         let layout = crate::layout(view.unwrap_or("iso"))?;
         let model = self.session.model().ok_or_else(no_model)?;
         let shape = model.result();
         match path {
             Some(p) => {
-                crate::export_to(self.kernel, shape, Path::new(p), layout)?;
-                Ok(vec![Output::Text(format!("wrote {p}"))])
+                let report =
+                    crate::export_to(self.kernel, shape, Path::new(p), layout, step_check)?;
+                Ok(vec![Output::Text(report)])
             }
             None => crate::preview(self.kernel, shape, layout)
                 .map(|png| vec![Output::Image(png)])
@@ -499,12 +518,15 @@ fn tools() -> Value {
             "name": "export",
             "description": "Without `path`: return a PNG preview of the result part. With \
                 `path`: write the result part; format from the extension (.step/.stp, .stl, \
-                .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four).",
+                .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four). \
+                A STEP file is re-read and compared with the part; `step_check: false` skips \
+                that for very large parts.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
                     "view": {"type": "string", "enum": ["front", "top", "right", "iso", "sheet"]},
+                    "step_check": {"type": "boolean"},
                 },
             },
         },

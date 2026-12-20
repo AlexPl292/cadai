@@ -9,6 +9,7 @@ use std::time::Duration;
 use cad_core::observe::{fixed, num};
 use cad_kernel::deadline;
 use cad_kernel::preview::{encode_png, render, Layout, View};
+use cad_kernel::step_check::step_roundtrip;
 use cad_kernel::{export, Kernel, KernelError, Mesh, OcctKernel, SubShape};
 use cad_lang::Session;
 
@@ -110,9 +111,12 @@ usage: cad <command> [args] [--timeout <seconds>]
 commands:
   eval <file.cad>                     evaluate a model, print its observation
   inspect <file.cad>                  list the faces and edges of the result part with tags
-  export <file.cad> <out> [--view V]  write the result part; format from the extension:
+  export <file.cad> <out> [--view V] [--no-step-check]
+                                      write the result part; format from the extension:
                                       .step/.stp, .stl, .glb, .png (V: front, top, right,
-                                      iso, sheet; default iso)
+                                      iso, sheet; default iso). A STEP file is re-read and
+                                      compared with the part (validity, solids, volume,
+                                      bbox); --no-step-check skips that for very large parts
   spec [topic]                        print the language reference, or one section of it
                                       (a function name like fillet, or a section like selectors)
   skills list                         list the skills: how to model with cadai, step by step
@@ -187,22 +191,38 @@ pub fn preview<K: Kernel>(
     encode_png(&render(&mesh(kernel, shape)?, layout, PREVIEW_PX)?)
 }
 
-/// Writes `shape` to `path` in the format of its extension; `layout` applies to PNG.
+/// Writes `shape` to `path` in the format of its extension; `layout` applies to PNG. A STEP
+/// file is re-read and compared with `shape` unless `step_check` is false. Returns the
+/// report line (`wrote <path>`, plus the STEP check result).
 pub fn export_to<K: Kernel>(
     kernel: &K,
     shape: &K::Shape,
     path: &Path,
     layout: Layout,
-) -> Result<(), String> {
+    step_check: bool,
+) -> Result<String, String> {
     let format = Format::of(path)?;
     let r = match format {
-        Format::Step => kernel.export_step(shape, path),
-        Format::Stl => mesh(kernel, shape).and_then(|m| export::write_stl(&m, path)),
-        Format::Glb => mesh(kernel, shape).and_then(|m| export::write_glb(&m, path)),
+        Format::Step => kernel.export_step(shape, path).and_then(|()| {
+            if step_check {
+                step_roundtrip(kernel, shape, path)
+                    .map(|()| "; STEP re-read: valid, same solids, volume and bbox".to_string())
+            } else {
+                Ok("; STEP round-trip check skipped".to_string())
+            }
+        }),
+        Format::Stl => mesh(kernel, shape)
+            .and_then(|m| export::write_stl(&m, path))
+            .map(|()| String::new()),
+        Format::Glb => mesh(kernel, shape)
+            .and_then(|m| export::write_glb(&m, path))
+            .map(|()| String::new()),
         Format::Png => mesh(kernel, shape)
-            .and_then(|m| cad_kernel::preview::write_png(&m, layout, PREVIEW_PX, path)),
+            .and_then(|m| cad_kernel::preview::write_png(&m, layout, PREVIEW_PX, path))
+            .map(|()| String::new()),
     };
-    r.map_err(|e| e.to_string())
+    r.map(|note| format!("wrote {}{note}", path.display()))
+        .map_err(|e| e.to_string())
 }
 
 /// Faces and edges of `shape`, one line each: kind, tags, size, center, and the axis data
@@ -299,17 +319,29 @@ pub fn run(args: &[String]) -> i32 {
                 .map_err(|e| format!("{file}: {e}"))
         }),
         ["export", file, out, rest @ ..] => {
-            let view = match rest {
-                [] => Ok("iso"),
-                ["--view", v] => Ok(*v),
-                _ => return usage(&format!("unexpected arguments {rest:?}")),
-            };
-            view.and_then(layout).and_then(|lay| {
+            let mut view = "iso";
+            let mut step_check = true;
+            let mut opts = rest;
+            loop {
+                match opts {
+                    [] => break,
+                    ["--view", v, more @ ..] => {
+                        view = v;
+                        opts = more;
+                    }
+                    ["--no-step-check", more @ ..] => {
+                        step_check = false;
+                        opts = more;
+                    }
+                    _ => return usage(&format!("unexpected arguments {rest:?}")),
+                }
+            }
+            layout(view).and_then(|lay| {
                 Format::of(Path::new(out))?;
                 let (s, _) = load(&kernel, file)?;
                 let shape = s.model().expect("a model is committed").result();
-                export_to(&kernel, shape, Path::new(out), lay)?;
-                println!("wrote {out}");
+                let report = export_to(&kernel, shape, Path::new(out), lay, step_check)?;
+                println!("{report}");
                 Ok(())
             })
         }
