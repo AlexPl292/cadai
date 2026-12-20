@@ -1,15 +1,19 @@
 //! Host side of `scripts/bench.sh`.
 //!
 //! `bench_run measure-cad <model.cad>` prints the measurement JSON of a cadai model.
-//! `bench_run run <tasks|modelmania|all> --root <repo> --date <date> [--limit N]` runs the
-//! suites; the last stdout line is the summary. `--limit` caps the sessions of the run. Environment: `BENCH_AGENT` (claude|codex|fake),
+//! `bench_run check <suite> <backends>` checks the `run` arguments (before an install).
+//! `bench_run run <tasks|modelmania|all> --root <repo> --date <date> [--limit N]
+//! [--backends cadai,build123d[,text-to-cad]]` runs the suites; the last stdout line is the
+//! summary. `--limit` caps the sessions of the run. Environment: `BENCH_AGENT` (claude|codex|fake),
 //! `BENCH_AGENT_CMD`, `BENCH_MEASURE`, `BENCH_TIMEOUT` (seconds, default 900), `CODEX_HOME`
-//! (Codex session rollouts for per-call trace tokens, default `~/.codex`).
+//! (Codex session rollouts for per-call trace tokens, default `~/.codex`), `BENCH_T2C_HOME`
+//! (the text-to-cad install with its `version` pin).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use cad_evals::bench::{measure_cad, Config, Outcome};
+use cad_evals::bench::{check_suite, measure_cad, Config, Outcome};
+use cad_evals::Backend;
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
@@ -17,12 +21,17 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", measure_cad(file.as_ref())?);
             Ok(())
         }
+        [cmd, suite, backends] if cmd == "check" => {
+            check_suite(suite, &Backend::parse_list(backends)?).map(|_| ())
+        }
         [cmd, suite, rest @ ..] if cmd == "run" => {
             let (mut root, mut date, mut limit) = (None, None, None);
+            let mut backends = Backend::PAIR.to_vec();
             for pair in rest.chunks(2) {
                 match pair {
                     [k, v] if k == "--root" => root = Some(PathBuf::from(v)),
                     [k, v] if k == "--date" => date = Some(v.clone()),
+                    [k, v] if k == "--backends" => backends = Backend::parse_list(v)?,
                     [k, v] if k == "--limit" => {
                         limit = Some(v.parse().map_err(|_| format!("--limit: expected a count, got {v:?}"))?)
                     }
@@ -49,6 +58,8 @@ fn run(args: &[String]) -> Result<(), String> {
                     Some(home) => home.into(),
                     None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"),
                 },
+                backends,
+                t2c_home: std::env::var_os("BENCH_T2C_HOME").map(PathBuf::from),
             };
             match config.run(suite)? {
                 Outcome::Ran(summary) => println!("{summary}"),
@@ -56,7 +67,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: bench_run measure-cad <file.cad> | bench_run run <tasks|modelmania|all> --root <repo> --date <date> [--limit N]".into()),
+        _ => Err("usage: bench_run measure-cad <file.cad> | bench_run check <suite> <backends> | bench_run run <tasks|modelmania|all> --root <repo> --date <date> [--limit N] [--backends cadai,build123d[,text-to-cad]]".into()),
     }
 }
 

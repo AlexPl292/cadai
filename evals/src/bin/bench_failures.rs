@@ -7,7 +7,8 @@ fn failures(rows: &[Value]) -> Result<String, String> {
             .as_str()
             .ok_or_else(|| format!("report {}: check task name", index + 1))?;
         match row["backend"].as_str() {
-            Some("build123d") => continue,
+            // Only cadai failures are triaged; the competitor backends are the baseline.
+            Some("build123d" | "text-to-cad") => continue,
             Some("cadai") if task == "speaker-wall-mount" => continue,
             Some("cadai") => {}
             _ => return Err(format!("{task}: expected cadai or build123d backend")),

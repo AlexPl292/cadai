@@ -17,11 +17,22 @@ pub mod usage;
 
 /// Publish trusted host reports after checking the complete corpus sequence.
 pub fn publish_reports(root: &Path, dir: &Path, date: &str, rows: &[Value]) -> Result<(), String> {
+    publish_reports_for(root, &Backend::PAIR, dir, date, rows)
+}
+
+/// `publish_reports` for the sessions of `backends` (`benchmark_jobs_for`).
+pub fn publish_reports_for(
+    root: &Path,
+    backends: &[Backend],
+    dir: &Path,
+    date: &str,
+    rows: &[Value],
+) -> Result<(), String> {
     use std::io::Write;
     if date.is_empty() || date.contains(['/', '\\']) {
         return Err("supply a date without path separators".into());
     }
-    let jobs = benchmark_jobs(root)?;
+    let jobs = benchmark_jobs_for(root, backends)?;
     if rows.len() != jobs.len() {
         return Err(format!(
             "expected {} reports, got {}",
@@ -69,18 +80,51 @@ pub fn session_report(
     }))
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Backend {
     Cadai,
     Build123d,
+    /// build123d with the text-to-cad agent plugin and its `cad` command.
+    TextToCad,
 }
 
 impl Backend {
-    fn name(&self) -> &'static str {
+    /// The default bench pair.
+    pub const PAIR: [Backend; 2] = [Backend::Cadai, Backend::Build123d];
+
+    pub fn name(&self) -> &'static str {
         match self {
             Self::Cadai => "cadai",
             Self::Build123d => "build123d",
+            Self::TextToCad => "text-to-cad",
         }
+    }
+
+    /// Parses a `--backends` list: comma-separated names, cadai first (every report compares
+    /// cadai with another backend), no name twice.
+    pub fn parse_list(list: &str) -> Result<Vec<Backend>, String> {
+        let all = [Self::Cadai, Self::Build123d, Self::TextToCad];
+        let mut backends = Vec::new();
+        for name in list.split(',') {
+            let backend = all
+                .into_iter()
+                .find(|b| b.name() == name.trim())
+                .ok_or_else(|| {
+                    format!(
+                        "--backends: unknown backend {name:?}; use cadai, build123d or text-to-cad"
+                    )
+                })?;
+            if backends.contains(&backend) {
+                return Err(format!("--backends: {name} is listed twice"));
+            }
+            backends.push(backend);
+        }
+        if backends.first() != Some(&Self::Cadai) || backends.len() < 2 {
+            return Err(format!(
+                "--backends {list:?}: list cadai first and at least one other backend, e.g. cadai,build123d"
+            ));
+        }
+        Ok(backends)
     }
 }
 
@@ -91,8 +135,14 @@ pub struct Job {
     pub prompt: String,
 }
 
-/// Prepare paired sessions from a trusted corpus. Only prompt goes to the agent.
+/// Prepare paired sessions (cadai, build123d) from a trusted corpus. Only prompt goes to the
+/// agent.
 pub fn benchmark_jobs(root: &Path) -> Result<Vec<Job>, String> {
+    benchmark_jobs_for(root, &Backend::PAIR)
+}
+
+/// One session per task and backend, tasks in corpus order, backends in `backends` order.
+pub fn benchmark_jobs_for(root: &Path, backends: &[Backend]) -> Result<Vec<Job>, String> {
     let read =
         |path: &Path| fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
     let path = root.join("order.txt");
@@ -113,7 +163,7 @@ pub fn benchmark_jobs(root: &Path) -> Result<Vec<Job>, String> {
         if prompt.trim().is_empty() {
             return Err(format!("{}: expected nonblank prompt", source.display()));
         }
-        for backend in [Backend::Cadai, Backend::Build123d] {
+        for &backend in backends {
             jobs.push(Job {
                 task: name.to_owned(),
                 backend,

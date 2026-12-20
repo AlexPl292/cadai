@@ -1,8 +1,9 @@
 """Run a build123d script and print reference metrics as JSON.
 
-Usage: uv run measure.py <script.py> [--step <out.step>]
+Usage: uv run measure.py <script.py | part.step> [--step <out.step>]
 
 The script binds the part to the global `result` (a build123d Shape or a BuildPart).
+A `.step`/`.stp` input is read as a STEP file instead of run.
 Output keys: volume, area, bbox {min, max}, face_count, edge_count, vertex_count,
 is_valid, solids (solid count), face_types {GEOM_TYPE: count}.
 """
@@ -52,6 +53,23 @@ def load_result(script: Path):
             f"{script}: `result` has no solid; check that the part adds geometry"
         )
     return result
+
+
+def load_step(path: Path):
+    """The shape of a STEP file (an exported part, e.g. of a text-to-cad session)."""
+    from build123d import import_step
+
+    if not path.is_file():
+        raise OracleError(f"STEP file not found: {path}")
+    try:
+        # OCCT's reader prints its own progress; stdout carries only the metrics JSON.
+        with contextlib.redirect_stdout(sys.stderr):
+            shape = import_step(path)
+    except Exception as e:
+        raise OracleError(f"cannot read {path} as STEP: {e}") from e
+    if not shape.solids():
+        raise OracleError(f"STEP file {path} has no solid; export the part as a solid")
+    return shape
 
 
 def precise_volume(shape) -> float:
@@ -352,11 +370,14 @@ def metrics(shape) -> dict:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("script", type=Path, help="build123d script that sets `result`")
+    parser.add_argument("script", type=Path, help="build123d script that sets `result`, or a STEP file")
     parser.add_argument("--step", type=Path, help="also write the part as STEP here")
     args = parser.parse_args(argv)
     try:
-        shape = load_result(args.script)
+        if args.script.suffix.lower() in (".step", ".stp"):
+            shape = load_step(args.script)
+        else:
+            shape = load_result(args.script)
         if args.step is not None:
             from build123d import export_step
 

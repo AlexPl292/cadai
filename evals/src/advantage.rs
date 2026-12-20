@@ -14,6 +14,8 @@ use serde_json::{json, Map, Value};
 use crate::bench::row_passed;
 
 const BACKENDS: [&str; 2] = ["cadai", "build123d"];
+/// Bench backends that task rows may carry but this cadai vs build123d report leaves out.
+const OTHER_BACKENDS: [&str; 1] = ["text-to-cad"];
 const COSTS: [&str; 6] = [
     "input_tokens",
     "output_tokens",
@@ -168,6 +170,10 @@ impl Reader {
                 .as_str()
                 .ok_or_else(|| format!("{file}: row {index}: expected a task name"))?;
             let backend = row["backend"].as_str().unwrap_or_default();
+            // Other bench backends (text-to-cad) are not part of this pair report.
+            if OTHER_BACKENDS.contains(&backend) {
+                continue;
+            }
             let side = BACKENDS.iter().position(|b| *b == backend).ok_or_else(|| {
                 format!(
                     "{file}: row {index} ({task}): expected backend cadai or build123d, got {}",

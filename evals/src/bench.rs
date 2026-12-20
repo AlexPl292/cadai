@@ -18,7 +18,9 @@ use crate::mania_inputs::{self, Sessions};
 use crate::speaker_mount;
 use crate::trace;
 use crate::usage::{codex_usage, Usage};
-use crate::{benchmark_jobs, face_types_as_cadai, load_reference, score_solid, SolidMeasurement};
+use crate::{
+    benchmark_jobs_for, face_types_as_cadai, load_reference, score_solid, Backend, SolidMeasurement,
+};
 
 /// Measure the `result` of a cadai model file in the JSON shape of `oracle/measure.py`.
 pub fn measure_cad(path: &Path) -> Result<Value, String> {
@@ -112,13 +114,51 @@ pub struct Config {
     /// This program; `measure-cad` measures cadai models in a subprocess.
     pub measure_cad: PathBuf,
     pub timeout: Duration,
-    /// Session cap of the run. A unit (one task or one ModelMania year, both backends) takes
-    /// two sessions. Limited runs continue after the units of the previous limited run
+    /// Session cap of the run. A unit (one task or one ModelMania year) takes one session per
+    /// backend. Limited runs continue after the units of the previous limited run
     /// (`bench/results/cursor.json`) and publish partial results.
     pub limit: Option<usize>,
     pub date: String,
     /// Codex home with the session rollouts (`CODEX_HOME`, default `~/.codex`).
     pub codex_home: PathBuf,
+    /// Backends of each unit, cadai first (`--backends`, default cadai and build123d).
+    pub backends: Vec<Backend>,
+    /// The text-to-cad install (`BENCH_T2C_HOME`); its `version` file is the pin that every
+    /// text-to-cad row records as `backend_version`.
+    pub t2c_home: Option<PathBuf>,
+}
+
+/// Checks a suite name against the backends; returns (tasks, ModelMania) of the suite.
+/// `bench_run check` runs it before `bench.sh` installs a backend.
+pub fn check_suite(suite: &str, backends: &[Backend]) -> Result<(bool, bool), String> {
+    let (want_tasks, want_mania) = match suite {
+        "tasks" => (true, false),
+        "modelmania" => (false, true),
+        "all" => (true, true),
+        _ => {
+            return Err(format!(
+                "unknown suite {suite:?}; use tasks, modelmania or all"
+            ))
+        }
+    };
+    if want_mania && backends.contains(&Backend::TextToCad) {
+        return Err(format!(
+            "suite {suite}: the text-to-cad backend runs only the tasks suite (ModelMania for \
+             text-to-cad is task T164); use --suite tasks or leave text-to-cad out of --backends"
+        ));
+    }
+    Ok((want_tasks, want_mania))
+}
+
+/// The file the host measures and the file it keeps as the row `source`, for the model
+/// `stem` of `backend`. text-to-cad scripts do not bind `result`: the session exports the
+/// part as STEP beside the script.
+fn model_files(backend: Backend, stem: &str) -> (String, String) {
+    match backend {
+        Backend::Cadai => (format!("{stem}.cad"), format!("{stem}.cad")),
+        Backend::Build123d => (format!("{stem}.py"), format!("{stem}.py")),
+        Backend::TextToCad => (format!("{stem}.step"), format!("{stem}.py")),
+    }
 }
 
 /// Outcome of one run.
@@ -347,15 +387,20 @@ impl Config {
         }
     }
 
-    /// Measures `file` (`.cad` or `.py`) in a subprocess. Returns (valid, measurement, source).
+    /// Measures `file` (`.cad`, `.py` or `.step`) in a subprocess; `source_file` is the model
+    /// source the row keeps (the file itself, or the script of a STEP export). Returns (valid,
+    /// measurement, source).
     fn measure(
         &self,
         job: &JobDir,
-        file: &str,
+        (file, source_file): (&str, &str),
     ) -> Result<(bool, SolidMeasurement, String), (String, Option<String>)> {
         let path = job.work().join(file);
-        let source = fs::read_to_string(&path)
-            .map_err(|e| (format!("agent wrote no {file} ({e})"), None))?;
+        let source = fs::read_to_string(job.work().join(source_file));
+        if let Err(e) = fs::metadata(&path) {
+            return Err((format!("agent wrote no {file} ({e})"), source.ok()));
+        }
+        let source = source.map_err(|e| (format!("agent wrote no {source_file} ({e})"), None))?;
         let mut command = if file.ends_with(".cad") {
             let mut c = Command::new(&self.measure_cad);
             c.arg("measure-cad");
@@ -384,16 +429,7 @@ impl Config {
     /// (task rows) and `bench/results/modelmania-<date>.json`. Tasks come first, then
     /// ModelMania years. Returns `Err` after publishing what ran if the ModelMania data fails.
     pub fn run(&self, suite: &str) -> Result<Outcome, String> {
-        let (want_tasks, want_mania) = match suite {
-            "tasks" => (true, false),
-            "modelmania" => (false, true),
-            "all" => (true, true),
-            _ => {
-                return Err(format!(
-                    "unknown suite {suite:?}; use tasks, modelmania or all"
-                ))
-            }
-        };
+        let (want_tasks, want_mania) = check_suite(suite, &self.backends)?;
         let results = self.root.join("bench/results");
         let tasks_file = results.join(format!("{}.json", self.date));
         let mania_file = results.join(format!("modelmania-{}.json", self.date));
@@ -404,11 +440,11 @@ impl Config {
         }
         let corpus = self.root.join("bench/tasks");
         let jobs = if want_tasks {
-            benchmark_jobs(&corpus)?
+            benchmark_jobs_for(&corpus, &self.backends)?
         } else {
             Vec::new()
         };
-        let pairs: Vec<&[crate::Job]> = jobs.chunks(2).collect();
+        let pairs: Vec<&[crate::Job]> = jobs.chunks(self.backends.len()).collect();
         let mania = want_mania.then(|| self.mania_data());
         let mut units: Vec<Unit> = (0..pairs.len()).map(Unit::Task).collect();
         if let Some(Ok((_, bundles))) = &mania {
@@ -437,13 +473,14 @@ impl Config {
                 let passed = of.iter().filter(|r| row_passed(r)).count();
                 format!("{passed}/{}", of.len())
             };
-            summary.push(format!(
-                "tasks cadai {}, build123d {}",
-                count("cadai"),
-                count("build123d")
-            ));
+            let counts: Vec<String> = self
+                .backends
+                .iter()
+                .map(|b| format!("{} {}", b.name(), count(b.name())))
+                .collect();
+            summary.push(format!("tasks {}", counts.join(", ")));
             if rows.len() == jobs.len() {
-                crate::publish_reports(&corpus, &results, &self.date, &rows)?;
+                crate::publish_reports_for(&corpus, &self.backends, &results, &self.date, &rows)?;
             } else if !rows.is_empty() {
                 let bytes = serde_json::to_vec(&rows).map_err(|e| e.to_string())?;
                 write_new(&tasks_file, &bytes)?;
@@ -510,10 +547,12 @@ impl Config {
         let Some(limit) = self.limit else {
             return Ok((units.to_vec(), None));
         };
-        let count = limit / 2;
+        let sessions = self.backends.len();
+        let count = limit / sessions;
         if count == 0 {
             return Err(format!(
-                "--limit {limit}: supply at least 2 (one task or year with both backends)"
+                "--limit {limit}: supply at least {sessions} (one task or year with each of the \
+                 {sessions} backends)"
             ));
         }
         let path = self.root.join("bench/results/cursor.json");
@@ -541,11 +580,7 @@ impl Config {
     ) -> Result<Value, String> {
         let backend = job.backend.name();
         let unit = ("tasks", job.task.as_str(), backend);
-        let file = if backend == "cadai" {
-            "model.cad"
-        } else {
-            "model.py"
-        };
+        let (file, source_file) = model_files(job.backend, "model");
         eprintln!("bench: tasks {} ({backend})", job.task);
         let dir = JobDir::new(
             &job.task,
@@ -555,7 +590,7 @@ impl Config {
         if job.task == speaker_mount::TASK {
             let outputs = speaker_mount::outputs(&reference)?;
             let session = self.session(unit, &dir, (&outputs, &[]), traces);
-            return Ok(self.mount_row(job, &dir, file, &reference, session));
+            return Ok(self.mount_row(job, &dir, &source_file, &reference, session));
         }
         if let Some(parts) = crate::load_parts(&reference)? {
             let names: Vec<String> = parts.iter().map(|(n, _)| n.clone()).collect();
@@ -571,8 +606,9 @@ impl Config {
             "wall_ms": session.wall.as_millis() as u64, "source": null, "error": null,
         });
         self.add_usage(&mut row, &session.events, &mut errors);
+        self.add_version(&mut row, job.backend, &mut errors);
         if !session.timed_out {
-            match self.measure(&dir, file) {
+            match self.measure(&dir, (&file, &source_file)) {
                 Ok((valid, measured, source)) => {
                     row["source"] = json!(source);
                     match load_reference(&reference)
@@ -616,6 +652,30 @@ impl Config {
         }
     }
 
+    /// Sets `backend_version` on a text-to-cad row: the pin in `<t2c_home>/version`.
+    fn add_version(&self, row: &mut Value, backend: Backend, errors: &mut Vec<String>) {
+        if backend != Backend::TextToCad {
+            return;
+        }
+        let version = self
+            .t2c_home
+            .as_ref()
+            .ok_or_else(|| "set BENCH_T2C_HOME".to_owned())
+            .and_then(|home| {
+                let path = home.join("version");
+                fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))
+            });
+        match version {
+            Ok(v) => row["backend_version"] = json!(v.trim()),
+            Err(e) => {
+                row["backend_version"] = Value::Null;
+                errors.push(format!(
+                    "text-to-cad version: {e}; install it with scripts/bench-text-to-cad.sh"
+                ));
+            }
+        }
+    }
+
     /// The row of a multi-part task: each part's model file (`<name>.cad` or `<name>.py`)
     /// scored against its own reference. A row flag is true when it is true for every part;
     /// `parts` keeps the flags per part, and `source` joins the part files under a
@@ -629,7 +689,6 @@ impl Config {
     ) -> Value {
         const FLAGS: [&str; 4] = ["valid", "volume", "bbox", "face_types"];
         let backend = job.backend.name();
-        let ext = if backend == "cadai" { "cad" } else { "py" };
         let mut errors: Vec<String> = session.error.iter().cloned().collect();
         let mut row = json!({
             "task": job.task, "backend": backend,
@@ -638,21 +697,22 @@ impl Config {
             "wall_ms": session.wall.as_millis() as u64, "source": null, "error": null,
         });
         self.add_usage(&mut row, &session.events, &mut errors);
+        self.add_version(&mut row, job.backend, &mut errors);
         let mut sources = Vec::new();
         let mut scored = Vec::new();
         for (name, reference) in parts {
-            let file = format!("{name}.{ext}");
+            let (file, source_file) = model_files(job.backend, name);
             let mut part = json!({
                 "name": name, "valid": false, "volume": false, "bbox": false, "face_types": false,
             });
             if !session.timed_out {
-                let measured = self.measure(dir, &file);
+                let measured = self.measure(dir, (&file, &source_file));
                 let source = match &measured {
                     Ok((_, _, source)) => Some(source.clone()),
                     Err((_, source)) => source.clone(),
                 };
                 if let Some(source) = source {
-                    sources.push(format!("# {file}\n{source}"));
+                    sources.push(format!("# {source_file}\n{source}"));
                 }
                 match measured {
                     Ok((valid, measured, _)) => {
@@ -707,6 +767,7 @@ impl Config {
             "source": fs::read_to_string(dir.work().join(file)).ok(), "error": null,
         });
         self.add_usage(&mut row, &session.events, &mut errors);
+        self.add_version(&mut row, job.backend, &mut errors);
         if !session.timed_out {
             match speaker_mount::check(reference, &dir.work()) {
                 Ok(score) => {
@@ -842,7 +903,8 @@ impl Config {
             let volume_only = row["units"]["length"] == "mm"
                 && mania_inputs::answer(row, phase).is_ok_and(|a| a["quantity"] != "mass");
             if !session.timed_out {
-                match (self.measure(dir, &format!("{phase}.{ext}")), &density) {
+                let file = format!("{phase}.{ext}");
+                match (self.measure(dir, (&file, &file)), &density) {
                     (Ok((valid, measured, source)), Ok(density)) => {
                         result["source"] = json!(source);
                         result["volume_mm3"] = json!(measured.volume);

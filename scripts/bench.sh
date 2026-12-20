@@ -5,27 +5,36 @@
 # only bench/results/.
 #
 # Usage: [BENCH_AGENT=claude|codex|fake] scripts/bench.sh [--suite tasks|modelmania|all] [--limit N]
+#          [--backends LIST]
 #   --limit N   run at most N sessions in total. A unit (one task or one ModelMania year) takes
-#               two sessions (cadai, build123d). Each limited run continues after the units of
+#               one session per backend. Each limited run continues after the units of
 #               the previous one (bench/results/cursor.json) and publishes partial results.
+#   --backends  comma-separated, cadai first: cadai,build123d (default) or
+#               cadai,build123d,text-to-cad (tasks suite only). text-to-cad sessions use the
+#               pinned install of scripts/bench-text-to-cad.sh.
 # One run per day: a run is skipped when a result file of its date exists.
 # Environment: BENCH_TIMEOUT (s per session, default 900), BENCH_DATE (default today),
 #   BENCH_ROOT (repo with bench/, default this repo), BENCH_BIN (prebuilt bench_run),
 #   BENCH_MEASURE (build123d measurement program, default scripts/bench-measure.sh),
-#   BENCH_ADVANTAGE (report program, default `advantage` next to BENCH_BIN).
+#   BENCH_ADVANTAGE (report program, default `advantage` next to BENCH_BIN),
+#   BENCH_CADAI_BIN (dir of cadai's `cad` for cadai sessions, default target/debug),
+#   BENCH_T2C_HOME (text-to-cad install, default ~/.cache/cadai-bench/text-to-cad),
+#   BENCH_T2C_INSTALL (installer program, default scripts/bench-text-to-cad.sh).
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(dirname "$here")"
 root="${BENCH_ROOT:-$repo}"
-usage() { echo "bench.sh: $1. Usage: scripts/bench.sh [--suite tasks|modelmania|all] [--limit N]" >&2; exit 2; }
+usage() { echo "bench.sh: $1. Usage: scripts/bench.sh [--suite tasks|modelmania|all] [--limit N] [--backends cadai,build123d[,text-to-cad]]" >&2; exit 2; }
 
 suite=all
 limit=
+backends=
 while (($#)); do
   case "$1" in
     --suite) [[ $# -ge 2 ]] || usage "--suite needs a value"; suite="$2"; shift 2 ;;
     --limit) [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || usage "--limit needs a count"; limit="$2"; shift 2 ;;
+    --backends) [[ $# -ge 2 && -n "$2" ]] || usage "--backends needs a comma-separated list"; backends="$2"; shift 2 ;;
     *) usage "unexpected argument $1" ;;
   esac
 done
@@ -45,13 +54,23 @@ export BENCH_MEASURE="${BENCH_MEASURE:-$here/bench-measure.sh}"
 if [[ -z "${BENCH_BIN:-}" ]]; then
   (cd "$repo" && cargo build -q -p cad-evals -p cad-cli) || exit 1
   BENCH_BIN="$repo/target/debug/bench_run"
-  export PATH="$repo/target/debug:$PATH" # the `cad` command for cadai sessions
+fi
+# Each session puts only its own backend's `cad` on its PATH (bench-agent.sh).
+export BENCH_CADAI_BIN="${BENCH_CADAI_BIN:-$repo/target/debug}"
+export BENCH_T2C_HOME="${BENCH_T2C_HOME:-$HOME/.cache/cadai-bench/text-to-cad}"
+# The text-to-cad install (network) runs only for valid arguments. Fake-agent runs skip it
+# unless BENCH_T2C_INSTALL names a replacement installer (tests).
+if [[ ",$backends," == *,text-to-cad,* ]]; then
+  "$BENCH_BIN" check "$suite" "$backends" || exit 2
+  if [[ "$BENCH_AGENT" != fake || -n "${BENCH_T2C_INSTALL:-}" ]]; then
+    "${BENCH_T2C_INSTALL:-$here/bench-text-to-cad.sh}" "$BENCH_T2C_HOME" || exit 1
+  fi
 fi
 
 advantage="${BENCH_ADVANTAGE:-$(dirname "$BENCH_BIN")/advantage}"
 
 cd "$root" || exit 1
-"$BENCH_BIN" run "$suite" --root "$root" --date "$date" ${limit:+--limit "$limit"}
+"$BENCH_BIN" run "$suite" --root "$root" --date "$date" ${limit:+--limit "$limit"} ${backends:+--backends "$backends"}
 status=$?
 
 # The paired cadai vs build123d report over all published runs (bench/results/advantage.md),
