@@ -1,7 +1,7 @@
 ---
 id: T156
 title: Tag the round faces of tangent-propagated fillet edges
-status: in-progress
+status: done
 priority: 3
 depends: []
 ---
@@ -34,4 +34,8 @@ summary miss them. Found in T142:
   a box `|Z` fillet has 4 one-edge contours (count stays 4).
 
 ## Result
-(empty)
+- `finish_edge_feature` (`shim.cpp`) tags `Generated()` of every contour edge
+  (`NbContours`/`NbEdges`/`Edge`) and its vertices, not only of the picked edges.
+- Rounded-rect top loop, one picked edge: fillet tags 8 faces (4 cylinder + 4 torus), chamfer 8;
+  feature summary `r 8`. Box `|Z` fillet stays at 4.
+- Known limit: the `corner_fillet` fallback keeps its own tagging (not changed).

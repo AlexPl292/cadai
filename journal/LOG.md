@@ -1428,4 +1428,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Note: T125 never had a test commit (blocked in research); T134 now says so.
 - Follow-up: T158 (OCCT 8.1, blocked until tagged).
 - Duplicate id T157 after the rebase: master's T157 (self-intersection skipped notice) keeps it; this branch's follow-up is now T158 (file, journal and T146 references).
+## 2026-12-20 T156 Tag the round faces of tangent-propagated fillet edges — done
+- Selection: named by the parallel autopilot (`T156 base-green`, worktree w1); gate not run first.
+- Research: `finish_edge_feature` tagged only `Generated()` of the picked edges; OCCT adds tangent edges to the contour inside `Add`. Fix: walk `NbContours`/`NbEdges`/`Edge` after `Build`.
+- Checks b16f80d: `tangent_propagated_tags.rs` (3, analytic). Red first: 1 tagged face instead of 8 (fillet, chamfer).
+- Built ef8b3ec: contour-edge tagging in `shim.cpp` (fillet, chamfer and the open-shell path share it).
+- Gate green before the review (the reviewer's gate also green); 31/31 evals.
+- Review: 2 minor, not fixed: `contains("r 8")` would also match `r 80`; the chamfer check asserts only the count. Both checks are correct for the criteria (rule 3: no edit without a wrong check).
 - No workflow change: no waste from the workflow itself.
