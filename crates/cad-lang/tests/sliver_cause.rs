@@ -4,8 +4,8 @@
 //!
 //! Provenance: no measured values. The reproducer is the T124 yoke (`edge_convexity.rs`)
 //! with its two 7° profile kinks rounded R5 (`fillet2d`), which makes a 0.666-wide cylinder
-//! face at (±23.99, 0, 40.02). The split diagnosis is what the same selection gets without
-//! the kink rounds (`edge_convexity.rs`, `mixed_loop_hint_uses_the_keys`). The edges along
+//! face at (±23.99, 0, 40.02). The expected diagnosis is what the same selection gets without
+//! the kink rounds (the T124 yoke, evaluated in the test). The edges along
 //! the narrow faces round alone on the base commit (cad eval, valid, 1 solid).
 
 use std::sync::mpsc;
@@ -70,13 +70,23 @@ fn narrow_round_that_works_is_not_blamed() {
     }
 }
 
+/// The diagnosis is the one the same selection gets without the kink rounds.
 #[test]
 fn real_cause_is_the_split() {
     let e = err(&format!("{YOKE}result = sel.fillet(2)\n"));
-    assert!(
-        e.message.contains("cannot change from concave to convex"),
-        "the split diagnosis: {e}"
-    );
+    let sharp = YOKE.replace("outer0.fillet2d(5, at=[[24, 40], [-24, 40]])", "outer0");
+    assert_ne!(sharp, YOKE, "the kink rounds are removed");
+    let base = err(&format!("{sharp}result = sel.fillet(2)\n"));
+    for kind in [
+        "cannot change from concave to convex",
+        "Tried alone and with the selected edges they meet",
+    ] {
+        assert_eq!(
+            e.message.contains(kind),
+            base.message.contains(kind),
+            "`{kind}`: with the kink rounds: {e}\nwithout: {base}"
+        );
+    }
 }
 
 #[test]
