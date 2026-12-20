@@ -17,6 +17,7 @@ use crate::path3::{self, PathError};
 use crate::{Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, Pos, Program};
 
 mod checks;
+mod printability;
 mod thread;
 
 /// A `spline(...)` item of a polyline.
@@ -58,6 +59,8 @@ enum Value<S> {
     /// A list whose items are not all numbers, e.g. a list of points; each item keeps its
     /// source position.
     List(Vec<(Value<S>, Pos)>),
+    /// The 3D-print check of a part (`printability(...)`).
+    Printability(Rc<crate::Printability>),
 }
 
 impl<S> Clone for Value<S> {
@@ -76,6 +79,7 @@ impl<S> Clone for Value<S> {
             Value::Arc3(t, e) => Value::Arc3(*t, *e),
             Value::Path3(p) => Value::Path3(Rc::clone(p)),
             Value::List(items) => Value::List(items.clone()),
+            Value::Printability(p) => Value::Printability(Rc::clone(p)),
         }
     }
 }
@@ -96,6 +100,7 @@ impl<S> Value<S> {
             Value::Arc3(..) => "a 3D arc",
             Value::Path3(_) => "a 3D path",
             Value::List(_) => "a list",
+            Value::Printability(_) => "a printability report",
         }
     }
 }
@@ -357,6 +362,7 @@ enum Op {
     Draft,
     FullRound,
     MaxFillet,
+    Printability,
     Hole,
     Sqrt,
     Abs,
@@ -938,6 +944,29 @@ const BUILTINS: &[Builtin] = &[
         op: Op::MaxFillet,
     },
     Builtin {
+        names: &["printability", "print_check", "printable"],
+        params: &[
+            SHAPE,
+            p(&["nozzle", "nozzle_diameter"], Kind::Num, Default::Num(0.4)),
+            p(
+                &["max_overhang", "overhang", "overhang_angle"],
+                Kind::Num,
+                Default::Num(45.0),
+            ),
+            p(
+                &["bed", "bed_size", "build_volume"],
+                Kind::Vec3,
+                Default::Absent,
+            ),
+            p(
+                &["up", "up_direction", "build_direction"],
+                Kind::Vec3,
+                Default::Vec3([0.0, 0.0, 1.0]),
+            ),
+        ],
+        op: Op::Printability,
+    },
+    Builtin {
         names: &["hole", "drill"],
         params: &[
             SHAPE,
@@ -1226,6 +1255,8 @@ struct Ev<'k, K: Kernel> {
     /// Lines of the calls whose result's self-intersection check did not finish
     /// ([`Model::notes`]).
     unchecked: std::cell::RefCell<Vec<usize>>,
+    /// Reports of the `printability` calls so far ([`Model::printability`]).
+    prints: std::cell::RefCell<Vec<Rc<crate::Printability>>>,
 }
 
 /// A fillet or chamfer statement that succeeded. Its faces and edges carry `stmt` as tag.
@@ -1252,6 +1283,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         warnings: std::cell::RefCell::new(Vec::new()),
         echoes: std::cell::RefCell::new(Vec::new()),
         unchecked: std::cell::RefCell::new(Vec::new()),
+        prints: std::cell::RefCell::new(Vec::new()),
     };
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
@@ -1381,6 +1413,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             .iter()
             .map(|line| format!("line {line}: self-intersection check skipped (too slow)"))
             .collect(),
+        printability: ev.prints.into_inner(),
     })
 }
 
@@ -3943,6 +3976,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             Op::FullRound => self.full_round(a),
             Op::MaxFillet => self.max_fillet(a),
+            Op::Printability => self.printability(a),
             Op::Hole => self.hole(a),
             Op::Sqrt => {
                 let x = a.num(0)?;

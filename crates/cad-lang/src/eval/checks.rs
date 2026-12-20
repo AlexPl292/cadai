@@ -165,6 +165,14 @@ impl<K: Kernel> Ev<'_, K> {
         if let Value::Num(measured) = target {
             return expect_number(at, label, measured, positional.collect(), &keywords, usage);
         }
+        if let Value::Printability(report) = &target {
+            return super::printability::expect_printability(
+                at,
+                report,
+                positional.collect(),
+                &keywords,
+            );
+        }
         let Value::Shape(shape) = target else {
             return Err(err(
                 tpos,

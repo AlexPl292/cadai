@@ -901,6 +901,10 @@ pub trait Kernel {
     /// One triangle mesh per solid of `shape`, in the solids' order, each as `mesh` gives it.
     /// A shape without a solid gives one mesh of all its faces.
     fn mesh_solids(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError>;
+
+    /// One triangle mesh per face of `shape`, in the order of [`Kernel::faces`], each as
+    /// `mesh` gives it (linear deflection `tolerance`, triangles wound outward).
+    fn face_meshes(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError>;
 }
 
 /// Triangle mesh of a shape surface. Triangles wind counter-clockwise seen from outside, so
@@ -2253,6 +2257,10 @@ impl Kernel for OcctKernel {
         let raw = ffi::bridge::mesh_solids(shape.inner(), tolerance)
             .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
         Ok(raw.iter().map(Mesh::from_raw).collect())
+    }
+
+    fn face_meshes(&self, _shape: &OcctShape, _tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
+        todo!("T162: face_meshes")
     }
 }
 

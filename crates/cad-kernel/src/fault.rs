@@ -508,4 +508,8 @@ impl<K: Kernel> Kernel for Faulty<K> {
     fn mesh_solids(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
         self.inner.mesh_solids(shape, tolerance)
     }
+
+    fn face_meshes(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
+        self.inner.face_meshes(shape, tolerance)
+    }
 }

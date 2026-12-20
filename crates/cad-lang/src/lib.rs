@@ -143,6 +143,81 @@ pub struct Model<S> {
     /// Short notes on what was not checked, one per source line, in program order:
     /// `line 3: self-intersection check skipped (too slow)`.
     pub notes: Vec<String>,
+    /// One report per `printability(...)` call, in evaluation order.
+    pub printability: Vec<Rc<Printability>>,
+}
+
+/// The 3D-print check of one part (`printability(part, ...)`). Coordinates are in the print
+/// frame: the part turned so that `up` is +z; the bed is the plane at the part's lowest z.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Printability {
+    /// Position of the `printability` call.
+    pub pos: Pos,
+    /// Faces that overhang more than `max_overhang` from vertical, and bridges; largest
+    /// area first.
+    pub overhangs: Vec<Overhang>,
+    /// Walls thinner than 2 × nozzle.
+    pub thin_walls: Vec<ThinWall>,
+    /// Holes and pins with a diameter below the nozzle.
+    pub small_features: Vec<SmallFeature>,
+    /// Part size against the bed, when `bed=` is given.
+    pub bed: Option<BedFit>,
+    /// Shadow on the bed of the overhangs that need support (bridges excluded), mm².
+    pub support_area: f64,
+    /// Surface area of the overhangs that need support (bridges excluded), mm².
+    pub overhang_area: f64,
+    /// Surface area of the bridges, mm².
+    pub bridge_area: f64,
+    /// The report as observation lines, without a trailing line feed.
+    pub text: String,
+}
+
+/// The part of one face that needs support, or a bridge face.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overhang {
+    /// A horizontal face under which walls rise on two opposite sides.
+    pub bridge: bool,
+    /// Surface area of the region that overhangs, mm².
+    pub area: f64,
+    /// Shadow of that region on the bed, mm².
+    pub support: f64,
+    /// Largest angle from vertical in the region, degrees (90 = facing straight down).
+    pub worst_angle: f64,
+    /// Bounding box of the face.
+    pub bbox: cad_kernel::BBox,
+    /// Tags of the features that made the face.
+    pub tags: Vec<String>,
+}
+
+/// A wall between two parallel faces closer than 2 × nozzle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThinWall {
+    pub thickness: f64,
+    /// Bounding box of the two faces.
+    pub bbox: cad_kernel::BBox,
+}
+
+/// A cylindrical hole or pin with a diameter below the nozzle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SmallFeature {
+    /// A hole (material around it); else a pin.
+    pub hole: bool,
+    pub diameter: f64,
+    pub bbox: cad_kernel::BBox,
+}
+
+/// The part size in the print frame against the bed size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BedFit {
+    pub size: [f64; 3],
+    pub bed: [f64; 3],
+}
+
+impl BedFit {
+    /// Every size is at most the bed size on its axis.
+    pub fn fits(&self) -> bool {
+        (0..3).all(|i| self.size[i] <= self.bed[i] + 1e-9)
+    }
 }
 
 /// What a feature's selection picked, as observation text.
