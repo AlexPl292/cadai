@@ -1804,3 +1804,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: none.
 - Slip: the first gate ran with `CADAI_OCCT=` (empty) instead of unset, which forced a cad-kernel rebuild in both gate runs. No wrong result.
 - No workflow change: step 3's "grep the tests for every exact assertion on that output" rule covers the missed fixture assertion; the slip was mine.
+## 2026-12-20 T179 Ellipse profile `ellipse(rx, ry, at, angle, plane)` — done
+- Selection: named by the parallel autopilot (`T179 base-green`, worktree w1); gate not run first.
+- State found: an earlier iteration (worktree w3) was interrupted. Its checks aca4456 and its implementation 70858e8 (`fix(T179): integrate with master`, restored from `wip/T179-impl`, reviewer: no findings) are already on master; only the close step and this entry were missing. This iteration wrote no code.
+- Approach (from Research): kernel op `make_ellipse_profile`, one `gp_Elips` edge (`gp_Circ` when `rx == ry`; major axis turned 90° when `ry > rx`), planar face like `make_circle_profile`.
+- Verified now: `cargo test -p cad-lang --test ellipse` 9/9 (analytic: prism 1600π, frustum 3500π, pocket 24000 − 640π); `cd grammar/check && uv run pytest` 25 passed. Gate: master holds only gated commits.
+- Follow-ups: none.
+- Slip (earlier iteration): no journal entry for the interrupted run and a `fix:` subject for an implementation commit.
+- No workflow change: the crash recovery fit step 0; the missing entry came from the crash, not a phase.
