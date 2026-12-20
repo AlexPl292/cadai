@@ -1832,3 +1832,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T182, T176, T177, T178, T180; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change.
+## 2026-12-21 T182 Skill loop: preview only when the observation cannot confirm the part — done
+- Selection: named by the parallel autopilot (`T182 base-green`, worktree w4); gate not run first.
+- Approach: loop step 3 of `cadai-modeling` names when to preview (no `expect` with known sizes, `expect FAILED`, a feature whose position the numbers do not show); `expect ok` on the given sizes ends without a preview. `cadai-from-drawing` keeps its `--view sheet` comparison.
+- Checks 61698bc (`skills.rs`: `only when` on the `--view` loop line, `without a preview`, size ≤ base + 200, drawing skill has `--view sheet`). Red: the old line had no `only when`.
+- Test-fix 6a3245f (rule 3, proof): the base 5045 was the byte count (`wc -c`) of the file at 849a233; the check counts chars, and `git show 849a233:skills/cadai-modeling/SKILL.md | wc -m` = 5042. The wrong base let a +201 file pass.
+- Built 105c0dc. Size 5042 → 5239 chars; "(4 views)" dropped to fit. Gate green before the review and after the fix (31/31 evals).
+- Review: 1 major (the base above, confirmed, fixed), 1 minor ("4 views" lost; accepted, no budget).
+- Effect: measured by the next bench run (simple tasks, `tool_calls`, `input_tokens`).
+- Follow-ups: none.
+- Slip: I took the base size from `wc -c`, not a char count.
+- No workflow change: step 3 already says to count with a command; the slip was the wrong unit.
