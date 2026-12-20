@@ -1922,3 +1922,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: none. The ModelMania 2003 effect shows in the next bench run.
 - Slips: one `sed -i` and one scripted file edit attempt (both denied by policy); a zsh unsplit `$T` ran no tests once.
 - No workflow change: the phases fit this task.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 513d086 (previous plan); no commit and no bench result since the 2026-12-21-0009 run.
+- Backlog: ready T177, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- Workflow: this is the third plan in a row on the same base. Cause: `pick_task` prints an empty id when other workers hold every ready task (T177, T183), and that branch of `scripts/parallel-autopilot.sh` started a plan without the empty-plan guard of the `WAIT` branch. Fix: the empty branch now waits while other claims exist and the newest master commit is `docs: plan, no new task`. With no claims, it still plans (that plan writes STOP on an empty backlog).
