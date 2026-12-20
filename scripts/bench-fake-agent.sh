@@ -69,6 +69,31 @@ case "$BENCH_BACKEND" in
   cadai) command="cad skills show cadai-modeling" output="skill text" ;;
   *) command="bench-python model.py" output="ok" ;;
 esac
+# FAKE_AGENT_ROLLOUT (full|short|none): emit a Codex `thread.started` and write the session
+# rollout under CODEX_HOME. full: one API call after each of the two calls (cumulative input 30,
+# 65, 100); short: the file change is missing; none: no rollout file.
+if [[ -n "${FAKE_AGENT_ROLLOUT:-}" ]]; then
+  thread="fake-$BENCH_SUITE-$BENCH_BACKEND-$$"
+  printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"$thread\"}"
+  tokens() { printf '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":%s}}}}\n' "$1"; }
+  call() { printf '{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":"%s"}}\n' "$1"; }
+  output() { printf '{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"%s"}}\n' "$1"; }
+  item() { printf '{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"%s"}}}\n' "$1"; }
+  case "$FAKE_AGENT_ROLLOUT" in
+    full | short)
+      dir="${CODEX_HOME:?FAKE_AGENT_ROLLOUT needs CODEX_HOME}/sessions/2099/01/01"
+      mkdir -p "$dir"
+      {
+        printf '{"type":"session_meta","payload":{"id":"%s"}}\n' "$thread"
+        call a && item CommandExecution && output a && tokens 30
+        call b
+        [[ "$FAKE_AGENT_ROLLOUT" == short ]] || item FileChange
+        output b && tokens 65
+        tokens 100
+      } >"$dir/rollout-2099-01-01T00-00-00-$thread.jsonl"
+      ;;
+  esac
+fi
 printf '%s\n' '{"type":"turn.started"}' \
   "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc '$command'\",\"aggregated_output\":\"$output\",\"exit_code\":0,\"status\":\"completed\"}}" \
   '{"type":"item.completed","item":{"id":"item_1","type":"file_change","status":"completed"}}' \

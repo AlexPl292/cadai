@@ -502,6 +502,83 @@ fn trace_of_a_date_collects_both_suite_runs() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// T153: one tasks run with the fake agent's Codex rollout (`FAKE_AGENT_ROLLOUT`) in a temp
+/// `CODEX_HOME`. Returns the trace sessions, the task rows and the summary line.
+fn rollout_run(name: &str, rollout: &str) -> (Vec<Value>, Vec<Value>, String) {
+    let root = fixture(name);
+    let home = root.join("codex-home");
+    let out = bench(
+        &root,
+        &["--suite", "tasks"],
+        &[
+            ("FAKE_AGENT_ROLLOUT", rollout),
+            ("CODEX_HOME", home.to_str().unwrap()),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let trace = read(root.join(format!("bench/results/trace-{DATE}.json")));
+    let rows = read(root.join(format!("bench/results/{DATE}.json")));
+    let text = fs::read_to_string(root.join(format!("bench/results/trace-{DATE}.json"))).unwrap();
+    // The published trace names no host path.
+    assert!(!text.contains(home.to_str().unwrap()), "{text}");
+    fs::remove_dir_all(root).unwrap();
+    (
+        trace["sessions"].as_array().unwrap().clone(),
+        rows.as_array().unwrap().clone(),
+        last_line(&out),
+    )
+}
+
+#[test]
+fn codex_rollout_fills_trace_tokens() {
+    let (sessions, rows, summary) = rollout_run("rollout-full", "full");
+    assert_eq!(summary, "tasks cadai 1/1, build123d 1/1");
+    assert_eq!(sessions.len(), 2);
+    for (session, row) in sessions.iter().zip(&rows) {
+        assert!(session["error"].is_null(), "{session}");
+        // Fake rollout totals 30, 65, 100: the command (before 30) → 65, the file change
+        // (before 65) → 100.
+        let tokens: Vec<&Value> = session["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| &c["input_tokens"])
+            .collect();
+        assert_eq!(tokens, [&json!(65), &json!(100)], "{session}");
+        // The complete rollout ends at the row's session input.
+        assert_eq!(row["input_tokens"], 100, "{row}");
+        assert_eq!(tokens.last().copied(), Some(&row["input_tokens"]));
+    }
+}
+
+#[test]
+fn codex_rollout_missing_or_short_keeps_tokens_null() {
+    for (rollout, words) in [
+        ("none", ["no rollout", "fake-tasks-"]),
+        ("short", ["1 calls in the rollout", "2 completed calls"]),
+    ] {
+        let (sessions, rows, summary) = rollout_run(&format!("rollout-{rollout}"), rollout);
+        // The run does not fail, and the rows keep their usage.
+        assert_eq!(summary, "tasks cadai 1/1, build123d 1/1", "{rollout}");
+        for row in &rows {
+            assert_eq!(row["input_tokens"], 100, "{row}");
+        }
+        assert_eq!(sessions.len(), 2);
+        for session in &sessions {
+            let error = session["error"].as_str().unwrap_or_default();
+            for word in words {
+                assert!(error.contains(word), "{rollout} {word}: {session}");
+            }
+            let calls = session["calls"].as_array().unwrap();
+            assert_eq!(calls.len(), 2, "{session}");
+            assert!(
+                calls.iter().all(|c| c["input_tokens"].is_null()),
+                "{session}"
+            );
+        }
+    }
+}
+
 #[test]
 fn measurement_cannot_link_to_a_reference() {
     // FAKE_AGENT_MEASURE replaces the fake build123d measurement. A measurement that links to

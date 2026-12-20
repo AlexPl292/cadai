@@ -1,7 +1,7 @@
 ---
 id: T153
 title: Codex bench traces get per-call input tokens from the session rollout
-status: ready
+status: in-progress
 priority: 3
 depends: [T148]
 ---
@@ -25,7 +25,33 @@ a plan cannot see which call made the context grow. The Codex rollout file
 - Tested with the fake agent (rule 9: no live session in the iteration).
 
 ## Research
-(empty)
+- Data: 169 local `codex exec` rollouts (codex-cli 0.178.0, code mode), read for structure only.
+  The rollout has no `item_started`, only `event_msg` `item_completed` with item types
+  `CommandExecution`, `FileChange`, `CollabAgentToolCall` (and `McpToolCall`, `WebSearch` by the
+  same naming), plus untraced `ImageView`, `SubAgentActivity`, `Reasoning`, messages.
+  Exec stream ids (`item_N`) differ from rollout ids (`exec-<uuid>`): the join is by order.
+- Order of one API call k in the file: its tool call items (`custom_tool_call`/`function_call`),
+  the actions they run (`item_completed`), the tool outputs, then `token_count` k. Checked on all
+  169 files: no `token_count` while a tool call has no output yet. So `token_count` k closes
+  segment k, and an action in segment k is first seen by API call k+1: value = the next distinct
+  `token_count` total after the one that closes its segment.
+- A command that finishes after its call's output (unified exec, background process; 30 of 169
+  files) completes in a later segment; the segment rule gives the first call after its
+  completion, which is when its output can reach the model.
+- One file repeats a `token_count` with an unchanged total (no new call, `token_usage_record`
+  count shows it): a total equal to the previous one is skipped. `info: null` is skipped.
+- Join order: exec calls in order of their `item.completed` (the trace lists them by first
+  appearance; a long command can start before and complete after another). Only completed
+  calls join. Count mismatch or a type mismatch at a position → no values, `error` names it.
+- No `thread.started` (the plain fake agent stream) → no lookup, no error: the existing trace
+  checks keep their meaning. Rollout lookup: walk `sessions/*/*/*/` for a name ending
+  `-<thread>.jsonl` (the date dir is the local start date, so it is not derived).
+- `CODEX_HOME` comes from bench_run's environment (the agent inherits it), default `$HOME/.codex`.
+- Fake agent: `FAKE_AGENT_ROLLOUT=full|short|none` emits `thread.started` and writes a rollout
+  (full: matches its two calls; short: one action missing; none: no file) under `CODEX_HOME`.
+- Rejected: `token_usage_record` (has `response_id` and per-call usage, but is new in 0.178 and
+  the task names `token_count`); matching by command text (the trace must not keep text, and
+  file changes have none).
 
 ## Result
 (empty)

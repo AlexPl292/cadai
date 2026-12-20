@@ -5,7 +5,11 @@
 //! are sums of the fixture usage fields, written next to each value.
 
 use cad_evals::bench::claude_usage;
-use cad_evals::trace::{claude_trace, codex_trace, command_kind, markdown, summary, Call};
+use cad_evals::trace::{
+    claude_trace, codex_thread, codex_trace, command_kind, find_rollout, join_rollout, markdown,
+    summary, Call,
+};
+use cad_evals::usage::codex_usage;
 use serde_json::json;
 
 const CLAUDE: &str = include_str!("fixtures/claude-stream.jsonl");
@@ -259,4 +263,127 @@ fn trace_report_prints_the_table() {
         text.contains("| cadai | 2 | 8 | 3 | 6300 | 1010 | 131 |"),
         "{text}"
     );
+}
+
+/// T153: the rollout of the code-mode fixture session (thread `t2`).
+const ROLLOUT: &str = include_str!("fixtures/codex-rollout-t2.jsonl");
+
+/// The rollout with every line that contains `needle` replaced by `with` (`None`: dropped).
+fn edited(needle: &str, with: Option<&str>) -> String {
+    let lines: Vec<String> = ROLLOUT
+        .lines()
+        .filter_map(|l| match (l.contains(needle), with) {
+            (false, _) => Some(l.to_owned()),
+            (true, Some(w)) => Some(l.replace(needle, w)),
+            (true, None) => None,
+        })
+        .collect();
+    assert_ne!(
+        lines.join("\n"),
+        ROLLOUT.trim_end(),
+        "{needle} not in the fixture"
+    );
+    lines.join("\n")
+}
+
+#[test]
+fn codex_thread_is_the_thread_started_id() {
+    assert_eq!(codex_thread(CODEX_CODE_MODE).as_deref(), Some("t2"));
+    assert_eq!(codex_thread(CODEX).as_deref(), Some("t1"));
+    assert_eq!(codex_thread(r#"{"type":"turn.started"}"#), None);
+}
+
+#[test]
+fn rollout_fills_codex_tokens() {
+    let mut calls = codex_trace(CODEX_CODE_MODE).unwrap();
+    join_rollout(CODEX_CODE_MODE, ROLLOUT, &mut calls).unwrap();
+    // Distinct token_count totals of the fixture (info null and the repeated 30500 skipped):
+    // 15000, 30500, 46200, 62000, 77300, 92677. A call takes the total after the token_count
+    // that closes its segment: `cat` (before 15000) → 30500; file change and `cad eval` (before
+    // 30500) → 46200; spawn_agent (before 46200) → 62000; `pwd` completes after 62000, so the
+    // call closed by 77300 was already sent → 92677. ImageView and SubAgentActivity are no calls.
+    let tokens: Vec<Option<u64>> = calls.iter().map(|c| c.input_tokens).collect();
+    assert_eq!(
+        tokens,
+        [
+            Some(30500),
+            Some(46200),
+            Some(46200),
+            Some(62000),
+            Some(92677)
+        ]
+    );
+    // Complete rollout: the last value is the session input of the exec stream.
+    assert_eq!(
+        tokens.last().copied().flatten(),
+        Some(codex_usage(CODEX_CODE_MODE).unwrap().input)
+    );
+}
+
+#[test]
+fn rollout_call_without_a_later_api_call_has_no_tokens() {
+    // Without the last two token_count events, `pwd` has no API call after it.
+    let rollout = edited("77300", None);
+    let rollout: String = rollout
+        .lines()
+        .filter(|l| !l.contains("92677"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut calls = codex_trace(CODEX_CODE_MODE).unwrap();
+    join_rollout(CODEX_CODE_MODE, &rollout, &mut calls).unwrap();
+    let tokens: Vec<Option<u64>> = calls.iter().map(|c| c.input_tokens).collect();
+    assert_eq!(
+        tokens,
+        [Some(30500), Some(46200), Some(46200), Some(62000), None]
+    );
+}
+
+#[test]
+fn rollout_that_does_not_match_leaves_tokens_null() {
+    for (rollout, words) in [
+        // One call fewer than the five completed calls of the exec stream.
+        (
+            edited("CollabAgentToolCall", None),
+            ["4 calls in the rollout", "5 completed calls"],
+        ),
+        // Same count, but the second call is a command in the rollout and a file change in the
+        // exec stream.
+        (
+            edited(r#""FileChange""#, Some(r#""CommandExecution""#)),
+            ["call 2", "file_change"],
+        ),
+    ] {
+        let mut calls = codex_trace(CODEX_CODE_MODE).unwrap();
+        let error = join_rollout(CODEX_CODE_MODE, &rollout, &mut calls).unwrap_err();
+        for word in words {
+            assert!(error.contains(word), "{word}: {error}");
+        }
+        assert!(calls.iter().all(|c| c.input_tokens.is_none()), "{calls:?}");
+    }
+    let mut calls = codex_trace(CODEX_CODE_MODE).unwrap();
+    let error = join_rollout(CODEX_CODE_MODE, "not json", &mut calls).unwrap_err();
+    assert!(error.contains("line 1"), "{error}");
+}
+
+#[test]
+fn rollout_is_found_by_thread_under_codex_home() {
+    let home = std::env::temp_dir().join(format!("cadai-codex-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let day = home.join("sessions/2026/12/19");
+    std::fs::create_dir_all(&day).unwrap();
+    let path = day.join("rollout-2026-12-19T10-00-00-t2.jsonl");
+    std::fs::write(&path, ROLLOUT).unwrap();
+    // Another thread whose id ends with the same chars.
+    std::fs::write(day.join("rollout-2026-12-19T09-00-00-xt2.jsonl"), "").unwrap();
+    std::fs::create_dir_all(home.join("sessions/2026/12/18")).unwrap();
+    let found = find_rollout(&home, "t2");
+    let missing = find_rollout(&home, "t9");
+    let no_sessions = find_rollout(&home.join("nothing"), "t2");
+    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!(found.unwrap(), path);
+    for error in [missing.unwrap_err(), no_sessions.unwrap_err()] {
+        assert!(error.contains("no rollout"), "{error}");
+        // The published error names no host path.
+        assert!(!error.contains(home.to_str().unwrap()), "{error}");
+    }
 }

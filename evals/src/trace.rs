@@ -5,6 +5,7 @@
 //! prompt or model source.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -363,6 +364,27 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
             }
         })
         .collect())
+}
+
+/// The `thread_id` of the `thread.started` event of a Codex `exec --json` session.
+pub fn codex_thread(events: &str) -> Option<String> {
+    let _ = events;
+    todo!()
+}
+
+/// The rollout file of a Codex thread: `<codex_home>/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`.
+/// The error names the thread, not the path (traces are published).
+pub fn find_rollout(codex_home: &Path, thread: &str) -> Result<PathBuf, String> {
+    let _ = (codex_home, thread);
+    todo!()
+}
+
+/// Fills `input_tokens` of the calls of `codex_trace(events)` from the session rollout: the
+/// cumulative input of the first API call after each call completed. On an error no call
+/// changes.
+pub fn join_rollout(events: &str, rollout: &str, calls: &mut [Call]) -> Result<(), String> {
+    let _ = (events, rollout, calls);
+    todo!()
 }
 
 const SUMS: [&str; 6] = [
