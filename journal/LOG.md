@@ -1700,3 +1700,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Seen, no task: 2011 P1 cadai and build123d both nudge the Ø26 boss 0.001 off its tangent contact with the top; cadai's error hint says so. Same OCCT limit on both sides.
 - Seen, no task: 2022 P1 cadai samples ellipse sections into 8-point splines (266 long decimals); build123d builds the sections in a Python loop. One year only; no ellipse/loop task yet.
 - No workflow change.
+## 2026-12-20 T174 Bench traces record every program of a shell call — done
+- Selection: named by the parallel autopilot (`T174 base-green`, worktree w2); gate not run first.
+- Checks 79f2dc3: `trace.rs` (command programs, heredoc kind, trace field, program report, old traces), `bench_run.rs` fake calls get `programs`. Red: `todo!` stubs; the old kind took `cad spec` from a heredoc body.
+- Built fe3289d: redirect tokens and heredoc skipping in the trace tokenizer; `programs` on Bash and Codex command calls; `trace_report` program table.
+- Published traces (no `programs` yet): cadai 116 look-around calls (`pwd` 68), build123d 257 (`pwd` 29). The cause of cadai's trailing `pwd` shows from the next bench run.
+- Gate green before the review and after the fixes (31/31 evals).
+- Review: 3 minor. Fixed with review checks 7973a0d (red first): a backslash-newline hid the next command; a `#` comment leaked its first word. Kept by decision: writes outside the job dir also get the `>.<ext>` suffix, because absolute paths can point into the job dir and the trace does not know it; written in Research and `bench/README.md`.
+- Slip: the new tests were appended to `evals/tests/trace.rs` with a `cat >>` heredoc, not the edit tool. Content was the same; later edits used the edit tool.
+- No workflow change: the rule already forbids `>>`; the slip was mine.
