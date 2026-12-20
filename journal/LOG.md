@@ -1671,3 +1671,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Rejected: modelling a ModelMania year by hand (step 2 fallback). The bench covers every scorable year and all pass; the gap is tokens, and a solo session gives no token comparison.
 - Slip: one Read of the whole journal to find its end (`tail` was enough).
 - No workflow change.
+
+## 2026-12-20 Plan: T175
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Startable: T172, T174 (in progress elsewhere), T173 (shares cad-cli and docs with T172); T158, T044–T047 blocked. A new task had to touch another area.
+- Inputs: no bench results newer than the T173/T174 plan. All token levers found there (skill read, `cad spec`, `cad inspect`, `pwd`) sit in cad-cli, docs and cad-evals, which are taken.
+- Probe (scratch dir, step 2 fallback, on the worst recovery case): ModelMania 2003 cost cadai 27 evals. Its "ALL FILLETS R3" joins an arm to a sphere cut flush by the top plane. On a reduced model (sphere ∩ box + slab), a fillet of the joint edges gives the mixed concave/convex error. Its two-step hint fails at step 2, and every other order fails too; a fillet of all edges of the part works. The hint tries only step 1 ("not tried yet"). → T175 (p3, cad-lang): offer only a fix cadai ran, and name the all-edges fillet when it works.
+- Seen, no task: on a cruder 2003 approximation (wall + web with a 3 mm step), all-edges R1 fails in cadai and in build123d (same OCCT failure). The step was my own construction, not the drawing's, so it gives no evidence for a task.
+- No workflow change.
