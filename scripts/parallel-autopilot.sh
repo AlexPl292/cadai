@@ -301,8 +301,12 @@ worker() { # $1 = worker number
       fi
       task=PLAN
     fi
+    # No free task: other workers hold every ready task. While they run and the newest
+    # master commit is an empty plan, a new plan has no new evidence: wait for them.
     if [[ -z "$task" ]]; then
-      if [[ -e "$STATE/claims/PLAN" ]]; then
+      if [[ -e "$STATE/claims/PLAN" ]] ||
+        { [[ -n "$(ls "$STATE/claims")" ]] &&
+          [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]]; }; then
         unlock "$STATE/claim.lock"; sleep 300; continue
       fi
       task=PLAN
