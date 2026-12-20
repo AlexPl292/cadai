@@ -1678,3 +1678,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Probe (scratch dir, step 2 fallback, on the worst recovery case): ModelMania 2003 cost cadai 27 evals. Its "ALL FILLETS R3" joins an arm to a sphere cut flush by the top plane. On a reduced model (sphere ∩ box + slab), a fillet of the joint edges gives the mixed concave/convex error. Its two-step hint fails at step 2, and every other order fails too; a fillet of all edges of the part works. The hint tries only step 1 ("not tried yet"). → T175 (p3, cad-lang): offer only a fix cadai ran, and name the all-edges fillet when it works.
 - Seen, no task: on a cruder 2003 approximation (wall + web with a 3 mm step), all-edges R1 fails in cadai and in build123d (same OCCT failure). The step was my own construction, not the drawing's, so it gives no evidence for a task.
 - No workflow change.
+
+## 2026-12-20 Plan: T176
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Startable: T172, T174, T175 (in progress elsewhere), T173 (shares cad-cli and docs with T172); T158, T044–T047 blocked.
+- Inputs: no bench results newer than the T175 plan. `mania_failures` on 2026-12-20-1932: empty.
+- Trace of 2026-12-20-1932, ModelMania 2009 (official): cadai 19 calls / 468k input tokens, build123d 11 / ~271k. The cadai source builds the "6 wide across top, 4° draft" rib by hand: extruded web minus a lofted roof tool and its mirror. Probe (scratch dir): `draft` works on a flat-topped rib, but a planar neutral plane cannot give a constant top width under a stepped top; cadai has no rib feature (grep of `grammar/cad.ebnf`). → T176 (p3, cad-lang, cad-kernel, grammar): `rib(part, points, thickness, plane, draft)`, analytic checks for plain and drafted gussets and plate ribs.
+- T176 shares cad-lang with T175, so it waits; no free-area gap with evidence found (kernel/occt traces show no engine failure).
+- No workflow change.
