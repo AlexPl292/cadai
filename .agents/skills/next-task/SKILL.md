@@ -60,7 +60,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 
 ## 5. Verify
 
-1. Run `cargo fmt` first (an unformatted diff is the most common first-run red), then `scripts/gate.sh`. The gate takes more than 10 minutes: give its command a timeout of at least 30 minutes (a tool's 10-minute default kills it before the end). If the iteration changed `oracle/`, also run `cd oracle && uv run pytest` (not in the gate; it needs `uv`). If it changed the language syntax, `grammar/` or `crates/cad-lang/src/{lexer,parser}.rs`, also run `cd grammar/check && uv run pytest` (GBNF under llama.cpp). Treat their failure as red.
+1. Run `cargo fmt` first (an unformatted diff is the most common first-run red), then `scripts/gate.sh`. The gate takes more than 10 minutes (over 40 when parallel worktrees build at the same time): give its command a timeout of at least 90 minutes (a tool's 10-minute default kills it before the end). If the iteration changed `oracle/`, also run `cd oracle && uv run pytest` (not in the gate; it needs `uv`). If it changed the language syntax, `grammar/` or `crates/cad-lang/src/{lexer,parser}.rs`, also run `cd grammar/check && uv run pytest` (GBNF under llama.cpp). Treat their failure as red.
 2. On red: diagnose the root cause, fix, rerun. Budget: 6 fix cycles.
 3. Budget spent: revert the implementation (keep the test commit), set the task `blocked`, write the cause and what to try next in the task and the journal, commit `chore(TXXX): mark blocked`. End the iteration.
 
