@@ -430,7 +430,8 @@ fn loop_section(text: &str) -> String {
 }
 
 /// T182: in the modeling loop the preview is conditional; drawings keep it.
-/// Size limit: `skills/cadai-modeling/SKILL.md` is 5045 chars at commit 849a233, + 200 allowed.
+/// Size limit: `skills/cadai-modeling/SKILL.md` is 5042 chars (5045 bytes) at commit 849a233
+/// (`git show 849a233:skills/cadai-modeling/SKILL.md | wc -m`), + 200 allowed.
 #[test]
 fn modeling_loop_previews_only_when_the_observation_cannot_confirm() {
     let modeling = std::fs::read_to_string(skills_dir().join("cadai-modeling/SKILL.md")).unwrap();
@@ -442,7 +443,7 @@ fn modeling_loop_previews_only_when_the_observation_cannot_confirm() {
     assert!(view_line.contains("only when"), "{view_line}");
     assert!(section.contains("without a preview"), "{section}");
     assert!(
-        modeling.chars().count() <= 5045 + 200,
+        modeling.chars().count() <= 5042 + 200,
         "cadai-modeling grew to {} chars",
         modeling.chars().count()
     );
