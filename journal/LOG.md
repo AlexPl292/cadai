@@ -1812,3 +1812,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: none.
 - Slip (earlier iteration): no journal entry for the interrupted run and a `fix:` subject for an implementation commit.
 - No workflow change: the crash recovery fit step 0; the missing entry came from the crash, not a phase.
+
+## 2026-12-20 Plan: T182
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Open: T176, T177, T178, T180 (ready), T158 and T044–T047 (blocked). All open tasks have `area:` labels.
+- Inputs: bench run 2026-12-20-2310 (new since the last plan): 10 tasks + ModelMania 2025, 2026. Its trace has per-call programs for tasks for the first time; no `failed`/`diagnostics` yet (run started before T181 landed).
+- ModelMania 2025 P2 fails on both backends (cadai 2524.28 g, build123d 2520.48 g, official 2483.33 g); both passed in -2023 and -1926. Same misread of the hook geometry on both sides: ambiguous drawing / agent choice, not an engine defect. Probe (scratch dir): the cadai source with `edges().fillet(2)` fails with a precise diagnosis (two edges 1.906 apart, radius ≤ 0.953); build123d moved its tool by 1 µm for the same fillet. No task.
+- 2026: cadai passes both phases with fewer tokens (157.7k vs 200.0k).
+- Task gap: all 10 tasks pass on both sides. cadai sessions without a preview: 48.3–48.9k input, 2 calls (build123d 60.5–60.9k, 3). The 5 with `cad export ... .png` + `sips`, then `pwd` and an image read: 65.9–82.5k, 4–5 calls, each after `expect ok`. The skill `cadai-modeling` makes the preview a fixed loop step. → T182 (p2, cad-cli): preview only when the observation cannot confirm the part.
+- No workflow change.
