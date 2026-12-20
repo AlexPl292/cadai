@@ -1858,3 +1858,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T176, T177, T178, T180; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new gap. No STOP: the backlog is not empty.
 - No workflow change.
+## 2026-12-21 T176 Rib feature `rib(part, points, thickness, plane, draft, direction)` — done
+- Selection: named by the parallel autopilot (`T176 base-green`, worktree w1); gate not run first.
+- State found: checks 89721c8 (12 tests, `todo!` stub) from an earlier session; implementation missing. Resumed at phase 4.
+- Approach (Research): grow-and-trim. Kernel `rib_body` (draft 0: prism of the path-to-copy region; draft > 0: prisms of the path wire sewn with planar trapezoid ends) and `solids`; evaluator subtracts the part, keeps the pieces that hold the path, rejects a side that reaches past the part, tags and fuses. `make_profile`'s segment conversion moved to a shared `raw_segments`.
+- Built 53799d1. All 12 checks passed on the first run. Gate green before the review and after the fixes (31/31 evals).
+- Review: 1 major, 2 minor, all confirmed. (1) depth from named points only: an arc bulging past its points left a gap (38830.8 vs 39181.28). (2) turn-back checked only at named points. (3) one "never meets" message for leaks that do meet the part. Review checks b602e88 (red first); fixed by sampling arcs densely and naming the leak causes.
+- Follow-ups: T183 (p4, cad-lang): the same checks along spline pieces.
+- Slips: the stub of the test commit sat between `prism`'s doc comment and `prism`; moved. One `sed -i` attempt (denied by policy); edits done with the edit tool.
+- No workflow change: the phases fit this task.
