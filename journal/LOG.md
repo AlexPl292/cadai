@@ -1618,3 +1618,18 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor (a doc comment dropped "15° fails on stock"), confirmed and fixed in the same commit; gate rerun green.
 - Slips: two empty heredocs (`cat > /dev/null`); no repo file changed.
 - No workflow change: the phases fit this task.
+## 2026-12-20 T169 `cad slice` with PrusaSlicer and Bambu Studio — done
+- Selection: named by the parallel autopilot (`T169 base-green`, worktree w1); gate not run first.
+- Decision: installed PrusaSlicer 2.9.8 and Bambu Studio 02.09.02.65 with `brew install --cask`. The criteria need fixtures recorded on a machine with each slicer and one live slice per slicer; T166 split this task off because neither slicer was installed.
+- Research (live probes and the slicer source):
+  - Bambu Studio does not resolve `inherits`. cadai merges the preset chain from `Resources/profiles`.
+  - PrusaSlicer silently uses the default printer when the printer model is not installed in the datadir's `PrusaSlicer.ini`. cadai writes a datadir that installs every printer model.
+  - A 3MF input stays at the origin and is outside the bed. PrusaSlicer gets an STL instead.
+  - MK4 presets write binary G-code. cadai decodes it (heatshrink + MeatPack) to count the layers.
+- Checks c0059a4: 39 checks in `slice_backends.rs` with recorded fixtures, fake slicers and two live cubes. Red: the `todo!` stubs. In the same commit, the T166 override check names its binary `my-orca-slicer`, because the kind now comes from the name or `--help` (a criterion).
+- Slip: the first test commit picked up a stray `crates/cad-cli/cube.gcode` that a fake-slicer run wrote while the code was still a stub. Removed by amending the unpublished commit; the fake now refuses a relative `--output`.
+- Built 314886d. Live: Bambu 3.36 cm³ (+11.9 %), PrusaSlicer 3.10 cm³ (+3.1 %), 100 layers each.
+- Gate green before the review and after the fix (31/31 evals).
+- Review: 1 minor finding, confirmed. Bare Bambu console lines were joined into the error text. Review check 2901ade (red first); fixed in `parse_log`.
+- Follow-ups: none new. The MCP `slice` tool is T168.
+- No workflow change: the phases fit. The one problem (the stray file) came from a fake slicer that accepted a relative path.
