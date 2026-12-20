@@ -202,6 +202,25 @@ fn bad_arguments_are_clear_errors() {
     assert!(e.message.contains("bed"), "{e}");
 }
 
+/// Review check. Box 60 × 40 × 20 with four through holes r 3 along z. up = +x and
+/// up = −x are mirror images, so their support areas are equal. Each hole lies horizontal,
+/// and its roof strip within 45° of straight down needs support: 4 · L · 2r · sin 45° =
+/// 4 · 20 · 6 · 0.7071068 = 339.4113.
+#[test]
+fn mirror_orientations_measure_the_same_support() {
+    let o = orient(
+        "b = box(60, 40, 20)\n\
+         h = cylinder(3, 20)\n\
+         p = b - h.move(10, 10, 0) - h.move(50, 10, 0) - h.move(10, 30, 0) - h.move(50, 30, 0)\n\
+         o = best_orientation(p)\n",
+    );
+    let plus = candidate(&o, [1.0, 0.0, 0.0]).support_area;
+    let minus = candidate(&o, [-1.0, 0.0, 0.0]).support_area;
+    assert!(close(plus, 339.41125496954277, 1e-2), "{plus}");
+    assert!(close(minus, 339.41125496954277, 1e-2), "{minus}");
+    assert!(close(plus, minus, 1e-4), "+x {plus} vs -x {minus}");
+}
+
 #[test]
 fn observation_lists_the_candidates() {
     let mut s = Session::new(&OcctKernel);
