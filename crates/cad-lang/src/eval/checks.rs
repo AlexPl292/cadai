@@ -274,7 +274,7 @@ impl<K: Kernel> Ev<'_, K> {
 }
 
 /// The relative tolerance from a `tol=` value and its position (default [`DEFAULT_TOL`]).
-fn tolerance(tol: Option<(f64, Pos)>) -> Result<f64, LangError> {
+pub(super) fn tolerance(tol: Option<(f64, Pos)>) -> Result<f64, LangError> {
     match tol {
         None => Ok(DEFAULT_TOL),
         Some((t, _)) if t > 0.0 => Ok(t),

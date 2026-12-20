@@ -307,6 +307,7 @@ pub(crate) mod bridge {
         fn import_step(path: &str) -> Result<UniquePtr<Shape>>;
         fn mesh(s: &Shape, tolerance: f64) -> Result<RawMesh>;
         fn mesh_solids(s: &Shape, tolerance: f64) -> Result<Vec<RawMesh>>;
+        fn face_meshes(s: &Shape, tolerance: f64) -> Result<Vec<RawMesh>>;
 
         fn deadline_open(seconds: f64);
         fn deadline_close();

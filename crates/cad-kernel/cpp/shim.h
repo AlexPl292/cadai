@@ -279,6 +279,8 @@ RawMesh mesh(const Shape &s, double tolerance);
 // As `mesh`, one mesh per solid of `s`; a shape without a solid gives one mesh
 // of all its faces.
 rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance);
+// As `mesh`, one mesh per face of `s`, in the order of `sub_shapes(s, true)`.
+rust::Vec<RawMesh> face_meshes(const Shape &s, double tolerance);
 
 // The time window of this thread: long operations stop `seconds` after
 // deadline_open. deadline_close ends it and drops its recorded hit.

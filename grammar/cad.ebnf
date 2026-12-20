@@ -346,6 +346,16 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        or boss (full cylinder face, full circle edge; not a fillet or an arc) → from its axis, to a parallel axis (hole
        spacing) or to a planar face parallel to the axis (centre to edge); else the minimum
        distance (coaxial cylinders: the wall).
+     printability(part, nozzle=0.4, max_overhang=45, bed=[x, y, z], up=[0, 0, 1])
+                                                         [print_check, printable]
+       a 3D-print report (a value for expect; the observation prints it): faces overhanging
+       more than max_overhang degrees from vertical (area, worst angle, support = shadow on
+       the bed, location), bridges (a flat underside with walls on two opposite sides; no
+       support), walls thinner than 2 × nozzle (between parallel planar faces or coaxial
+       cylinders), full holes/pins thinner than the nozzle, bed fit.
+       The part prints with `up` as +z, on the bed at its lowest point. Check it with
+       expect(printability(p), support_area=0, overhang_area=, bridge_area=, thin_walls=0,
+       small_holes=0, small_pins=0, fits_bed=true, tol=0.001) (fits_bed needs bed=).
      material(part, name)  or  material(part, density=7.85, unit="g/cm3")   (part optional)
        sets the density (one per model); the observation then shows `mass 367.049 g` (mm, g).
        unit="kg/m3" also works. Names (case, spaces, - ignored; SOLIDWORKS library values):

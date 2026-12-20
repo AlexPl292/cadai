@@ -189,7 +189,12 @@ impl<'k, K: Kernel> Session<'k, K> {
             .collect();
         let snapshot =
             Snapshot::new(&model.result_name, metrics, &faces, &order).with_density(model.density);
-        let checks = check_lines(&model.checks);
+        let checks = check_lines(&model.checks)
+            + &model
+                .printability
+                .iter()
+                .map(|p| format!("\n{}", p.text))
+                .collect::<String>();
         let warnings: String = model
             .warnings
             .iter()

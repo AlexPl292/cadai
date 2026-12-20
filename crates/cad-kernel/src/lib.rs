@@ -2259,8 +2259,12 @@ impl Kernel for OcctKernel {
         Ok(raw.iter().map(Mesh::from_raw).collect())
     }
 
-    fn face_meshes(&self, _shape: &OcctShape, _tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
-        todo!("T162: face_meshes")
+    fn face_meshes(&self, shape: &OcctShape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
+        let op = format!("face_meshes(tolerance {tolerance:?})");
+        check_mesh_tolerance(&op, tolerance)?;
+        let raw = ffi::bridge::face_meshes(shape.inner(), tolerance)
+            .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
+        Ok(raw.iter().map(Mesh::from_raw).collect())
     }
 }
 

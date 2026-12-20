@@ -5624,4 +5624,19 @@ rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance) {
   });
 }
 
+rust::Vec<RawMesh> face_meshes(const Shape &s, double tolerance) {
+  return guarded_op("face_meshes", [&] {
+    const TopoDS_Shape shape = meshed_copy(s, tolerance);
+    // The copy has the structure of `s`, so its face map has the order of
+    // `sub_shapes(s, true)`.
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    rust::Vec<RawMesh> out;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      out.push_back(face_triangles(faces(i)));
+    }
+    return out;
+  });
+}
+
 } // namespace cadai
