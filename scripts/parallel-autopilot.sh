@@ -291,8 +291,11 @@ worker() { # $1 = worker number
     if ((n >= MAX_TASKS)) || stopped; then unlock "$STATE/claim.lock"; break; fi
     task="$(pick_task)"
     # A worker that waits on busy areas plans new tasks while the ready queue is short.
+    # It does not plan again while the newest master commit is a plan that added
+    # nothing: the evidence is the same until another commit (task, bench) lands.
     if [[ "$task" == WAIT ]]; then
       if [[ -e "$STATE/claims/PLAN" ]] ||
+        [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] ||
         (($(backlog_table | awk '$2 == "ready"' | wc -l) >= 2 * WORKERS)); then
         unlock "$STATE/claim.lock"; sleep 120; continue
       fi

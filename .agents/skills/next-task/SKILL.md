@@ -130,6 +130,7 @@ unresolved cadai defects the same first priority as ModelMania failures.
 2. Find the largest gap toward the goal. Prefer: failing benchmark cases > missing core features > robustness > polish.
    No fresh benchmark results: model one scorable ModelMania year yourself with `cad eval` in a scratch dir outside the repo (never commit the model: it is a solution). Every point where cadai blocks or misleads you is a candidate task.
 3. Write 1–5 tasks with acceptance criteria that are checkable by a machine, as new issues (Close step 3). Give each a `Depends on:` line and `area:` labels (`backlog/README.md`); split a goal so independent parts touch different areas when that is natural. Append a journal entry that lists the new ids; commit it as `docs: plan tasks TXXX-TYYY`.
+   If no gap has new evidence, add no task: write the reason in a journal entry and commit it with exactly the subject `docs: plan, no new task` (`scripts/parallel-autopilot.sh` reads this subject and does not plan again until another commit lands on master).
 4. Run `scripts/backlog-graph.sh`. Add missing `area:` labels to open tasks you can judge from their text.
 
 # Task finish checklist
