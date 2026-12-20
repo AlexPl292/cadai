@@ -1709,3 +1709,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor. Fixed with review checks 7973a0d (red first): a backslash-newline hid the next command; a `#` comment leaked its first word. Kept by decision: writes outside the job dir also get the `>.<ext>` suffix, because absolute paths can point into the job dir and the trace does not know it; written in Research and `bench/README.md`.
 - Slip: the new tests were appended to `evals/tests/trace.rs` with a `cat >>` heredoc, not the edit tool. Content was the same; later edits used the edit tool.
 - No workflow change: the rule already forbids `>>`; the slip was mine.
+
+## 2026-12-20 Plan: T179
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Startable before: T172, T174, T175 (in progress elsewhere); T173, T176, T178 wait on shared areas; T177 waits on T175.
+- Inputs: new run 2026-12-20-2205. `mania_failures`: 2017 P2, 2018 P2, 2022 P1 (cadai fails, build123d passes).
+  - 2022 P1 (official): cadai 127.74 g, build123d 128.94 g (pass). cadai approximated the elliptical underside with 9 hand-computed polyline sections of circle arcs; build123d lofted `Ellipse` sections. cadai has no ellipse profile (grep of `grammar/cad.ebnf`, `crates/cad-lang`). Second year in a row the agent samples this ellipse by hand. → T179 (p2, cad-lang, grammar, cad-kernel): `ellipse(rx, ry, at, angle, plane)`, analytic checks (prism, elliptic frustum loft, pocket).
+  - 2017 P2: cadai 158.21 g vs 164.27 g (confirmed community). 12 calls; the cadai rear pocket offsets each notch by the wall, the build123d one cuts the 3-notch case to the centre line. Drawing reading, not an engine defect (same reading slip as the T120 dry run).
+  - 2018 P2: cadai 188.58 g, build123d 188.84 g, answer 189.66 g; both short, build123d just inside tolerance. Both miss the same ~0.5 % (a fillet or pocket reading); no cadai error in the source. Agent/reading, no task.
+- No workflow change.
