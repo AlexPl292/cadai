@@ -310,6 +310,18 @@ pub fn score_solid(
     })
 }
 
+/// Score a single-part benchmark result against the task reference at `path`
+/// (`reference.json`). Face types compare after `face_types_as_cadai` normalization; they pass
+/// when they equal the oracle's, or any `accepted` map in the file that the optional
+/// `face_types_any` link (relative to `path`) names.
+pub fn score_reference(
+    _valid: bool,
+    _actual: &SolidMeasurement,
+    _path: &Path,
+) -> Result<SolidScore, String> {
+    todo!()
+}
+
 /// Score a ModelMania phase using same-unit quantities and a fractional tolerance.
 pub fn score_phase(
     valid: bool,

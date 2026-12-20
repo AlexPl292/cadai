@@ -45,17 +45,30 @@ def cylinder(r, z0, z1):
     return Pos(0, 0, z0) * Rot(0, 0, seam) * Cylinder(r, z1 - z0, align=ZMIN)
 
 
-screw = cylinder(r1, -2 * P, L + 2 * P) + tooth
-screw = screw & cylinder(R, -3 * P, L + 3 * P)
-groove = Cylinder(R + P, L, align=ZMIN) - screw
+untrimmed = cylinder(r1, -2 * P, L + 2 * P) + tooth
+screw = untrimmed & cylinder(R, -3 * P, L + 3 * P)
 
-body = Cylinder(R, L, align=ZMIN)
-body = body + Pos(0, 0, 12) * extrude(RegularPolygon(15, 6, major_radius=False), 8)
-body = body + Pos(0, 0, 20) * Cylinder(5.5, 25, align=ZMIN)
-for z in (27, 33, 39):
-    body = body + Pos(0, 0, z) * Cone(7, 5.5, 6, align=ZMIN)
-body = body - Pos(0, 0, -5) * Cylinder(4, 60, align=ZMIN)
-result = body - groove
+
+def adapter(start=0.0, trim=True):
+    """The adapter with the thread turned by `start` degrees about Z against the d24 body
+    cylinder (the prompt leaves the thread's start angle free; `start_angles.py` measures the
+    face types over it). `trim=False` cuts the groove with the screw not trimmed to R: the
+    same part, since the body cylinder trims the tooth. OCCT builds the trimmed screw from
+    about 345 to 180 degrees and the untrimmed one from about 90 to 330 degrees; outside its
+    range each gives an invalid solid or drops the tooth."""
+    turned = screw if trim else untrimmed
+    turned = Rot(0, 0, start) * turned if start else turned
+    groove = Cylinder(R + P, L, align=ZMIN) - turned
+    body = Cylinder(R, L, align=ZMIN)
+    body = body + Pos(0, 0, 12) * extrude(RegularPolygon(15, 6, major_radius=False), 8)
+    body = body + Pos(0, 0, 20) * Cylinder(5.5, 25, align=ZMIN)
+    for z in (27, 33, 39):
+        body = body + Pos(0, 0, z) * Cone(7, 5.5, 6, align=ZMIN)
+    body = body - Pos(0, 0, -5) * Cylinder(4, 60, align=ZMIN)
+    return body - groove
+
+
+result = adapter()
 
 # Analytic cross-check (evals/tests/hose_reference.rs repeats it):
 # A screw-invariant tooth has the same section area at every z, so its volume in a slab of

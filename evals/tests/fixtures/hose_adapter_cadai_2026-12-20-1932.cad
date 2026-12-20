@@ -1,0 +1,6 @@
+stud = threaded_rod("M24x2", 12)
+flange = extrude(regular_polygon(30, 6, across_flats=true, plane=XY.offset(12)), 8)
+neck = cylinder(5.5, 7).move(0, 0, 20)
+barb = cone(7, 5.5, 6).move(0, 0, 27)
+body = stud + flange + neck + barb.pattern_linear(Z, 3, 6)
+result = body - cylinder(4, 47).move(0, 0, -1)

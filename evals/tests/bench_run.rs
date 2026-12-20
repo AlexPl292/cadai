@@ -707,6 +707,7 @@ fn hose_adapter_runs_in_pairs() {
         "bench/tasks/hose_adapter_m24/reference.json",
         "evals/parts/hose_adapter_m24/expected.json",
         "evals/parts/hose_adapter_m24/oracle.py",
+        "evals/parts/hose_adapter_m24/start_angles.json",
     ] {
         let target = root.join(file);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
