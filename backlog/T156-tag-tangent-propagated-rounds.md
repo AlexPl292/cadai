@@ -1,7 +1,7 @@
 ---
 id: T156
 title: Tag the round faces of tangent-propagated fillet edges
-status: ready
+status: in-progress
 priority: 3
 depends: []
 ---
@@ -22,7 +22,16 @@ summary miss them. Found in T142:
 - A fillet without propagation keeps its count (box `|Z` edges: 4 faces).
 
 ## Research
-(empty)
+- Cause: `finish_edge_feature` (`shim.cpp`) tags only `Generated()` of the picked edges and
+  their vertices. OCCT adds the tangent edges to the contour inside `Add`, so they are not in
+  `picked`.
+- Approach: after `Build`, walk the maker's contours (`NbContours`, `NbEdges(i)`, `Edge(i, j)`,
+  on `BRepFilletAPI_LocalOperation`, so fillet and chamfer both have them) and tag
+  `Generated()` of every contour edge and its vertices.
+- Rejected: repeat `chain_from` (language side) in the kernel — duplicates OCCT's own
+  propagation and can disagree with it.
+- Edge cases: the `corner_fillet` fallback path builds its own result and tags (unchanged);
+  a box `|Z` fillet has 4 one-edge contours (count stays 4).
 
 ## Result
 (empty)
