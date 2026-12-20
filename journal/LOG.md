@@ -1820,3 +1820,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2026: cadai passes both phases with fewer tokens (157.7k vs 200.0k).
 - Task gap: all 10 tasks pass on both sides. cadai sessions without a preview: 48.3–48.9k input, 2 calls (build123d 60.5–60.9k, 3). The 5 with `cad export ... .png` + `sips`, then `pwd` and an image read: 65.9–82.5k, 4–5 calls, each after `expect ok`. The skill `cadai-modeling` makes the preview a fixed loop step. → T182 (p2, cad-cli): preview only when the observation cannot confirm the part.
 - No workflow change.
+
+## 2026-12-20 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base fb0c969 = the T182 plan; no bench result since then (latest still 2026-12-20-2310, triaged there).
+- Backlog: ready T182, T176, T177, T178, T180; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change.
