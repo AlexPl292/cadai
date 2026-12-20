@@ -1889,3 +1889,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T177, T180, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change.
+## 2026-12-21 T180 Hull with concave sides: `hull(items, radius=r)` — done
+- Selection: named by the parallel autopilot (`T180 base-green`, worktree w4); gate not run first.
+- Approach: gift-wrap order as before; per side the arc centre from a circle-circle intersection (radii R + r1, R + r2), three-point arcs into `make_profile`. No kernel change.
+- Checks fd01208 (12 tests): closed form and build123d areas agree to 1e-12 (equal 1123.383030780185, unequal 2346.594216663887, three bosses ×12 37900.26767522274). Red: unknown argument `radius`.
+- Test-fix 99da79d (rule 3, proof): the criterion's point case `hull([[0, 0], circle(10, at=[60, 0])], radius=80)` is self-crossing. Arc centre (1900/120, √(80² − p²) ≈ 78.42): the arc through the point dips to y ≈ −1.58 and crosses its mirror arc at (2p, 0); build123d builds the face but `is_valid` is False. The check now uses R 200 (p = −25/6, valid sharp corner, 598.0476069631147, build123d 598.0476069631189) and expects a "cross" error at R 80. The reviewer confirmed the proof.
+- Built 242b9a2. Gate green before the review and after the fix (31/31 evals).
+- Review: 2 minor, both confirmed. (1) the cut-into tolerance grew with R, so R 1e6 missed a 4.5e-4 cut; review check b9e6f93 (red first), fixed with the part-size tolerance. (2) this journal proof of the test-fix.
+- Follow-ups: none.
+- Slip: I appended the new hull code with a shell heredoc (`>>`), not the edit tool.
+- No workflow change: step 3 already says to verify oracle values; build123d's `is_valid` caught the wrong criterion only because I printed it. Same for the rule on `>>`: the slip was mine.
