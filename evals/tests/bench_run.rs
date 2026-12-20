@@ -1204,8 +1204,6 @@ fn backends_list_is_checked() {
         ),
         (vec!["--suite", "tasks", "--backends", ""], "--backends"),
         (vec!["--suite", "tasks", "--backends"], "--backends"),
-        (vec!["--suite", "all", "--backends", THREE], "T164"),
-        (vec!["--suite", "modelmania", "--backends", THREE], "T164"),
         // One unit with three backends takes three sessions.
         (
             vec!["--suite", "tasks", "--backends", THREE, "--limit", "2"],
@@ -1253,7 +1251,7 @@ fn the_install_runs_only_after_the_backends_are_checked() {
     env.push(("BENCH_T2C_INSTALL", installer.to_str().unwrap().into()));
     for args in [
         vec!["--suite", "tasks", "--backends", "cadai,cadai,text-to-cad"],
-        vec!["--suite", "all", "--backends", THREE],
+        vec!["--suite", "all", "--backends", "cadai,text-to-cad,freecad"],
     ] {
         let out = bench_with(&root, &args, &env);
         assert!(!out.status.success(), "{args:?}: {out:?}");
@@ -1266,22 +1264,253 @@ fn the_install_runs_only_after_the_backends_are_checked() {
 }
 
 #[test]
-fn modelmania_with_text_to_cad_fails_even_when_the_date_ran() {
-    // T160 review: the T164 error comes before the "result file exists" skip.
+fn modelmania_with_text_to_cad_skips_a_date_that_ran() {
+    // T164: a ModelMania run with text-to-cad on a published date is skipped, as with the
+    // default backends; the published file stays as it was.
     let root = fixture("t2c-skip");
     let tools = Tools::new("t2c-skip");
     let out = bench_with(&root, &["--suite", "modelmania"], &tools.env());
     assert!(out.status.success(), "{out:?}");
+    let path = root.join(format!("bench/results/modelmania-{DATE}.json"));
+    let before = fs::read(&path).unwrap();
+    let head = git(&root, &["rev-parse", "HEAD"]);
     let out = bench_with(
         &root,
         &["--suite", "modelmania", "--backends", THREE],
         &tools.env(),
     );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// T164: the three sides of a ModelMania publication.
+const SIDES: [&str; 3] = ["cadai", "build123d", "text-to-cad"];
+
+#[test]
+fn modelmania_runs_text_to_cad_as_a_third_side() {
+    // Fixture year 2099: density 1e-3 g/mm³; the fake agent's Phase 1 cube is 1000 mm³ = 1 g,
+    // its Phase 2 block 10 × 10 × 20 = 2000 mm³ = 2 g (the official answers).
+    let root = fixture("t2c-mania");
+    let tools = Tools::new("t2c-mania");
+    let prompt = root.with_extension("prompt.txt");
+    let mut env = tools.env();
+    env.push(("FAKE_AGENT_PROMPT_OUT", prompt.to_str().unwrap().into()));
+    let out = bench_with(&root, &["--suite", "modelmania", "--backends", THREE], &env);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "modelmania phase1 1/1, phase2 1/1");
+
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    let mut keys: Vec<&str> = mania
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|k| k.as_str())
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["build123d", "cadai", "text-to-cad"]);
+    let cads = [
+        tools.path("cadai/cad"),
+        String::new(),
+        tools.path("t2c/bin/cad"),
+    ];
+    for (backend, cad) in SIDES.iter().zip(&cads) {
+        let side = &mania[*backend];
+        assert_eq!(
+            side["summary"], "phase1 1/1, phase2 1/1",
+            "{backend}: {side}"
+        );
+        let year = &side["years"]["2099"];
+        assert_eq!(year["passed"], json!([true, true]), "{backend}: {year}");
+        assert_eq!(year["tier"], json!(["official", "official"]), "{backend}");
+        let report = &year["report"];
+        assert!(report["error"].is_null(), "{backend}: {report}");
+        assert_eq!(report["tokens"], 120, "{backend}");
+        assert_eq!(report["tool_calls"], 2, "{backend}");
+        for (phase, mass) in [("phase1", 1.0), ("phase2", 2.0)] {
+            assert_eq!(report[phase]["valid"], true, "{backend} {phase}");
+            let measured = report[phase]["mass_g"].as_f64().unwrap();
+            assert!(
+                (measured - mass).abs() < 1e-9,
+                "{backend} {phase}: {measured}"
+            );
+            let source = report[phase]["source"].as_str().unwrap();
+            assert_eq!(source_line(source, "cad"), cad, "{backend} {phase}");
+            assert!(source.contains("task.md"), "{backend}: {source}");
+            assert!(!source.contains("manifest.json"), "{backend}: {source}");
+        }
+    }
+    // Same shape on every side: the text-to-cad report has the keys of the build123d report,
+    // plus the pin.
+    let keys_of = |backend: &str| -> Vec<String> {
+        let mut k: Vec<String> = mania[backend]["years"]["2099"]["report"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| *k != "backend_version")
+            .cloned()
+            .collect();
+        k.sort();
+        k
+    };
+    assert_eq!(keys_of("text-to-cad"), keys_of("build123d"));
+    let t2c = &mania["text-to-cad"]["years"]["2099"]["report"];
+    assert_eq!(t2c["backend_version"], "cad 9.9.9, plugin abc123");
+    for backend in ["cadai", "build123d"] {
+        let report = &mania[backend]["years"]["2099"]["report"];
+        assert!(
+            report.get("backend_version").is_none(),
+            "{backend}: {report}"
+        );
+    }
+    // The source is the model script, not its STEP export.
+    for phase in ["phase1", "phase2"] {
+        let source = t2c[phase]["source"].as_str().unwrap();
+        assert!(source.contains("from cad import model"), "{source}");
+        assert!(!source.contains("ISO-10303-21"), "{source}");
+    }
+    // The last session (text-to-cad) is asked for both scripts and their STEP exports.
+    let text = fs::read_to_string(&prompt).unwrap();
+    for file in ["phase1.py", "phase1.step", "phase2.py", "phase2.step"] {
+        assert!(text.contains(file), "{file}: {text}");
+    }
+    assert!(text.contains("bench/modelmania/"), "{text}");
+
+    // One trace per session; the advantage report pairs cadai with text-to-cad on 2099.
+    let trace = read(root.join(format!("bench/results/trace-{DATE}.json")));
+    let traced: Vec<(&str, &str)> = trace["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["unit"].as_str().unwrap(), s["backend"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        traced,
+        [
+            ("2099", "cadai"),
+            ("2099", "build123d"),
+            ("2099", "text-to-cad")
+        ]
+    );
+    let advantage = read(root.join("bench/results/advantage.json"));
+    assert_eq!(advantage["skipped"], json!([]));
+    let other = &advantage["others"]["text-to-cad"];
+    assert_eq!(other["skipped"], json!([]), "{other}");
+    let units: Vec<&str> = other["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["unit"].as_str().unwrap())
+        .collect();
+    assert_eq!(units, ["2099 phase1", "2099 phase2"]);
+    let _ = fs::remove_file(prompt);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn all_suites_run_with_three_backends() {
+    let root = fixture("t2c-all");
+    let tools = Tools::new("t2c-all");
+    let out = bench_with(
+        &root,
+        &["--suite", "all", "--backends", THREE],
+        &tools.env(),
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        last_line(&out),
+        "tasks cadai 1/1, build123d 1/1, text-to-cad 1/1; modelmania phase1 1/1, phase2 1/1"
+    );
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    for backend in SIDES {
+        assert_eq!(
+            mania[backend]["years"]["2099"]["passed"],
+            json!([true, true]),
+            "{backend}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn modelmania_limit_takes_one_year_with_three_backends() {
+    // One year with three backends takes three sessions: --limit 2 is too small, 3 runs it.
+    let root = fixture("t2c-mania-limit");
+    let tools = Tools::new("t2c-mania-limit");
+    let args = |limit: &'static str| {
+        [
+            "--suite",
+            "modelmania",
+            "--backends",
+            THREE,
+            "--limit",
+            limit,
+        ]
+    };
+    let out = bench_with(&root, &args("2"), &tools.env());
     assert!(!out.status.success(), "{out:?}");
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("T164"),
+        String::from_utf8_lossy(&out.stderr).contains("--limit"),
         "{out:?}"
     );
+    let out = bench_with(&root, &args("3"), &tools.env());
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last_line(&out), "modelmania phase1 1/1, phase2 1/1");
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    assert_eq!(mania["text-to-cad"]["summary"], "phase1 1/1, phase2 1/1");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn modelmania_text_to_cad_without_a_step_export_fails_the_phase() {
+    let root = fixture("t2c-mania-nostep");
+    let tools = Tools::new("t2c-mania-nostep");
+    let mut env = tools.env();
+    env.push(("FAKE_AGENT_NO_STEP", "1".into()));
+    let out = bench_with(&root, &["--suite", "modelmania", "--backends", THREE], &env);
+    assert!(out.status.success(), "{out:?}");
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    let year = &mania["text-to-cad"]["years"]["2099"];
+    assert_eq!(year["passed"], json!([false, false]), "{year}");
+    let report = &year["report"];
+    let error = report["error"].as_str().unwrap();
+    for file in ["phase1.step", "phase2.step"] {
+        assert!(error.contains(&format!("agent wrote no {file}")), "{error}");
+    }
+    for phase in ["phase1", "phase2"] {
+        assert_eq!(report[phase]["valid"], false, "{report}");
+        // The script stays as the source.
+        let source = report[phase]["source"].as_str().unwrap();
+        assert!(source.contains("from cad import model"), "{source}");
+    }
+    // The other sides are unaffected (FAKE_AGENT_NO_STEP touches only text-to-cad).
+    for backend in ["cadai", "build123d"] {
+        assert_eq!(
+            mania[backend]["years"]["2099"]["passed"],
+            json!([true, true])
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn modelmania_text_to_cad_without_its_pin_is_an_error() {
+    // The pin comes from the install's `version` file; without it the report says so.
+    let root = fixture("t2c-mania-nopin");
+    let tools = Tools::new("t2c-mania-nopin");
+    fs::remove_file(tools.dir.join("t2c/version")).unwrap();
+    let out = bench_with(
+        &root,
+        &["--suite", "modelmania", "--backends", THREE],
+        &tools.env(),
+    );
+    assert!(out.status.success(), "{out:?}");
+    let mania = read(root.join(format!("bench/results/modelmania-{DATE}.json")));
+    let report = &mania["text-to-cad"]["years"]["2099"]["report"];
+    assert!(report["backend_version"].is_null(), "{report}");
+    let error = report["error"].as_str().unwrap();
+    assert!(error.contains("bench-text-to-cad.sh"), "{error}");
     fs::remove_dir_all(root).unwrap();
 }
 

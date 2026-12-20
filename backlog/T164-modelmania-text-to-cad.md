@@ -1,7 +1,7 @@
 ---
 id: T164
 title: ModelMania sessions for the text-to-cad bench backend
-status: ready
+status: in-progress
 priority: 3
 depends: [T160]
 touches: [cad-evals, bench]
@@ -23,7 +23,39 @@ ModelMania publication (`bench/results/modelmania-<date>.json`) has fixed `cadai
 - Fake-agent checks (rule 9) for a three-backend ModelMania run.
 
 ## Research
-(empty)
+State after T160/T165:
+- `check_suite` rejects ModelMania with text-to-cad (the T164 error). `run_years` loops over
+  a fixed `["cadai", "build123d"]` and `mania_inputs::publish` takes exactly two sides.
+- `mania_session` measures `<phase>.cad` / `<phase>.py`; text-to-cad needs `model_files`
+  (measure `<phase>.step` with `oracle/measure.py`, keep `<phase>.py` as `source`), as the
+  task rows do.
+- `bench-agent.sh` asks every ModelMania session for `phase1.<ext>`; text-to-cad must also be
+  asked for the STEP exports. The fake agent already writes `phase<N>.py` + `.step` there.
+- Readers: `advantage` reads every side of a ModelMania file (T165: `others.<backend>`);
+  `mania_failures` reads only `cadai.years`. Both already load files without a text-to-cad
+  side (existing tests use two-side files), so no reader change is needed.
+
+Approach:
+- One session per selected year and backend in `--backends` order. The publication gets one
+  side per backend of the run (`{cadai, build123d, text-to-cad}`), each from the same
+  `summarize`. `publish` becomes a list of `(backend, sessions)`.
+- Pin: a text-to-cad year report gets `backend_version` (from `<t2c_home>/version`, as task
+  rows); a missing pin is a report error, as for task rows.
+- Prompt: text-to-cad ModelMania sessions save `phase1.py` and export `phase1.step` (Phase 2
+  likewise).
+- Summary line keeps counting cadai (unchanged).
+
+Changed existing checks (the criteria remove the T164 error): `backends_list_is_checked`
+(two ModelMania cases), `modelmania_with_text_to_cad_fails_even_when_the_date_ran` (becomes:
+a run of a published date is skipped like for the other backends),
+`the_install_runs_only_after_the_backends_are_checked` (its `--suite all` case needs another
+invalid list).
+
+Rejected: a separate `modelmania-text-to-cad-<date>.json` file (readers would need a second
+lookup; one file keyed by backend already works for `advantage`).
+
+Edge cases: a missing `phase1.step` with `phase1.py` present (phase error, source kept); a
+`cadai,text-to-cad` run (no build123d side; `advantage` lists the build123d skips).
 
 ## Result
 (empty)
