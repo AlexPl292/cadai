@@ -97,17 +97,41 @@ task_touches() { # $1 = task id
   backlog_table | awk -v id="$1" '$1 == id && $4 != "-" { print $4 }'
 }
 
+LIMIT_RE='usage_limit_reached|rate_limit_exceeded|You.ve hit your'
+HANG_WAIT=${HANG_WAIT:-300} # seconds a session may stay alive after its final result
+
+# True if the session log holds its final event (claude: result, codex: turn.completed).
+session_finished() { # $1 = log
+  tail -n 3 "$1" 2>/dev/null | grep -qE '"type":"result"|"type":"turn\.completed"'
+}
+
 run_agent() { # $1 = agent, $2 = log, $3 = prompt for claude, $4 = prompt for codex
+  local pid status
   case "$1" in
     claude)
       claude -p "$3" --model "$MODEL" --permission-mode auto \
-        --output-format stream-json --verbose >"$2" 2>&1 ;;
+        --output-format stream-json --verbose >"$2" 2>&1 &
+      pid=$! ;;
     codex)
-      codex -p "$CODEX_PROFILE" exec --approve-for-me --json "$4" >"$2" 2>&1 ;;
+      codex -p "$CODEX_PROFILE" exec --approve-for-me --json "$4" >"$2" 2>&1 &
+      pid=$! ;;
     *) echo "unknown agent $1" >&2; return 1 ;;
   esac
-  local status=$?
-  if [[ $status -ne 0 ]] && grep -qiE "usage_limit_reached|rate_limit|usage limit" "$2"; then
+  # A session can stay alive after its final result; stop it after HANG_WAIT idle seconds.
+  local hung=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 30
+    if session_finished "$2" &&
+      (( $(date +%s) - $(stat -f %m "$2") > HANG_WAIT )); then
+      say "session still alive ${HANG_WAIT}s after its result, stopping it ($2)"
+      kill "$pid" 2>/dev/null
+      hung=1
+      break
+    fi
+  done
+  wait "$pid"; status=$?
+  [[ $hung -eq 1 ]] && return 0
+  if [[ $status -ne 0 ]] && tail -n 5 "$2" | grep -qE "$LIMIT_RE"; then
     return 3
   fi
   return $status

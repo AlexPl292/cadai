@@ -37,7 +37,8 @@ run_agent() { # $1 = agent, $2 = log; returns 0 ok, 1 failed, 3 usage limit
     *) echo "unknown agent $1" >&2; exit 2 ;;
   esac
   local status=$?
-  if grep -qiE "usage_limit_reached|rate_limit|usage limit" "$2" && [[ $status -ne 0 ]]; then
+  # Only the last lines: every claude log has rate_limit_event lines, and a task text can say "usage limit".
+  if [[ $status -ne 0 ]] && tail -n 5 "$2" | grep -qE "usage_limit_reached|rate_limit_exceeded|You.ve hit your"; then
     return 3
   fi
   return $status
