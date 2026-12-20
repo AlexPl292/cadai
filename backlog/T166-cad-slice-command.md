@@ -1,7 +1,7 @@
 ---
 id: T166
 title: `cad slice` to G-code through a slicer CLI
-status: in-progress
+status: done
 priority: 3
 depends: [T161]
 touches: [cad-cli]
@@ -71,4 +71,34 @@ filament, layers, warnings.
   `.json` but does not exist; output extension other than `.gcode.3mf` / `.gcode`.
 
 ## Result
-(empty)
+- `cad slice <file.cad> --printer P [--process Q] [--filament F]... -o <out.gcode.3mf|out.gcode>`
+  (`crates/cad-cli/src/slice.rs`). Slicer search: `CADAI_SLICER`, then `orca-slicer` /
+  `OrcaSlicer` on PATH, then `/Applications` and `~/Applications` OrcaSlicer.app. A preset
+  is a profile file (passed as given) or a system preset name (a `from: system` JSON). The
+  app's `.opc` bundles are linked into a temp `--datadir`. No print setting is added.
+- The slicer is a child process. Its output goes to files, it gets the `--timeout` window
+  (default 60 s), and it is killed when the window ends. The report gives time, filament
+  g/m/cm³, layers, presets, notes for a missing process or filament, and one line per
+  slicer warning. On a failure, cadai shows the exit status, the slicer errors, and a hint
+  to check the preset names.
+- Live (OrcaSlicer 2.5.4, X1C presets): 20 mm cube 29m 13s, 3.18 cm³, 100 layers. The model
+  gives 3005.9 mm³ (+5.7 %). Wall time of `cad slice` is about 2.4 s. The T-shaped part reports
+  its floating-cantilever warning.
+- Checks: 29 in `crates/cad-cli/tests/slice.rs`. They use fixtures recorded from
+  OrcaSlicer, a fake slicer for the CLI paths, and the live cube. 2 of them are review
+  checks.
+- Review: 1 major and 3 minor findings, all confirmed.
+  - Major: a profile file that `inherits` a system preset fails in the OrcaSlicer CLI, and
+    the hint was misleading. Fixed: the failure hint names the inherited preset, and the
+    help text says to use full profiles.
+  - Minor: an `-o` path in a missing directory was found only after slicing. Fixed: cadai
+    checks the directory before it slices.
+  - Minor: the slicer gets its own `--timeout` window. Now written in the help text.
+  - Minor: a timeout kills only the direct child, not its process group. Not changed,
+    because OrcaSlicer is one process.
+- Limits:
+  - OrcaSlicer only. PrusaSlicer and Bambu Studio are T167.
+  - One plate: `--slice 0` with the report of plate 1.
+  - The part keeps its 3MF placement, and the slicer may arrange it.
+  - Profile files with `inherits` do not load.
+  - No MCP tool yet: T168.

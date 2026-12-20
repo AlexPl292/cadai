@@ -1550,3 +1550,24 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green after the fixes.
 - Slips: 2 empty heredocs (`cat > /tmp/...`, `cat >> /dev/null`); no repo file changed. A temporary probe test file was created and deleted with `rm`, and never committed.
 - No workflow change: the phases fit. The review found real gaps in the geometric heuristics, which the review-check rule handled well.
+
+## 2026-12-20 T166 `cad slice` through the OrcaSlicer CLI — done
+- Selection: named by the parallel autopilot (`T166 base-green`, worktree w1). The gate was not run first.
+- Split (rule 7, split 1 of the goal): PrusaSlicer and Bambu Studio go to T167. Neither is installed here, so no live check could prove them.
+- Research (live probes, OrcaSlicer 2.5.4):
+  - System presets are packed `.opc` bundles. They resolve only as a `from: system` JSON with a `--datadir/system` that links the bundles.
+  - `--outputdir` must be absolute.
+  - Warnings appear only in the `--debug 2` log.
+  - `--export-statistics` gives all the numbers.
+- Checks 81660d6: 27 checks with recorded fixtures, a fake slicer and a live 20 mm cube. The cube is checked against an analytic infill model (3005.9 mm³ ±15 %, 100 layers). Red: `todo!` stubs and a usage error.
+- Built bd11cd6: `slice.rs` and the CLI command. The live cube gives 3.18 cm³ (+5.7 %), 100 layers, 29m 13s; `cad slice` takes about 2.4 s.
+- Review: 1 major and 3 minor findings, all confirmed. Review checks 2da082c, red first.
+  - Major: a profile file with `inherits` fails in the slicer, and the hint was misleading. Fixed: the hint names the inherited preset.
+  - Minor: an `-o` path in a missing directory. Fixed: cadai checks the directory before it slices.
+  - Minor: the slicer gets its own timeout window. Now written in the help text.
+  - Minor: a kill does not reach the process group. Recorded in Result; OrcaSlicer is one process.
+  - My first fix rejected inheriting files before the run. That would have broken a committed check whose file has `inherits: "x"`, so I moved the message to the failure hint.
+- Gate green before the review and after the fixes (31/31 evals).
+- Follow-ups: T167 (PrusaSlicer, Bambu Studio) and T168 (MCP `slice` tool).
+- Slips: one `sleep 1500` foreground wait, which the harness moved to the background. No file was edited by a script. The fixtures are byte copies (`cp`) of the recorded slicer output.
+- No workflow change: the phases fit this task.
