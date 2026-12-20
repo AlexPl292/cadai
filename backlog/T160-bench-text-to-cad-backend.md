@@ -1,7 +1,7 @@
 ---
 id: T160
 title: Bench backend text-to-cad (build123d + its agent skills) as a third competitor
-status: in-progress
+status: done
 priority: 2
 depends: []
 touches: [bench, cad-evals, oracle]
@@ -50,7 +50,8 @@ Install as the docs describe, but per session, not global:
   `codex plugin add ...`). A global plugin install would reach the cadai and build123d
   sessions too and change the owner's own agents. So: `scripts/bench-text-to-cad.sh`
   installs `cad==0.11.30` with `UV_TOOL_DIR`/`UV_TOOL_BIN_DIR` into a bench-owned home
-  (default `~/.cache/cadai-bench/text-to-cad-0.11.30`) and fetches the plugin files at the
+  (default `~/.cache/cadai-bench/text-to-cad`; a `version` file holds the pin, and a
+  different pin reinstalls) and fetches the plugin files at the
   pinned commit there (run-time install, nothing vendored, so no license notice needed;
   skills are MIT, `skills/*/LICENSE`).
 - Claude: `claude --plugin-dir <home>/plugin` loads the plugin for that session only (the
@@ -60,9 +61,13 @@ Install as the docs describe, but per session, not global:
   `cad mcp`); the `cad` CLI covers the same verbs.
 - Env per session: `DO_NOT_TRACK=1`, `CAD_TELEMETRY=0` (telemetry off, docs "What it
   sends"), `CAD_UPDATE_CHECK=0` (no self-update; a `cad==X` pin is also left alone).
-- The first model build fetches the kernel (OCP + build123d, ~620 MB). The installer runs
-  `cad --version` only; a warm-up build is left to the first session (its wall time pays
-  it once per home). Known cost, written in the result.
+- The first model build fetches the kernel (OCP + build123d; docs say ~620 MB, measured
+  686 MB in cad's cache). The installer builds one box, so no session pays the download.
+- cad keeps state, cache and server dirs in the user's default places (on macOS
+  `~/Library/Application Support/cad`, `cad-engine`, `~/Library/Caches/cad`); the env vars
+  `CAD_STATE_DIR`, `CAD_CACHE_DIR`, `CAD_ENGINE_DIR` move them into the home. A model
+  needs a running server (`cad server start`); `cad run` fails without one ("the cad
+  server is not running: run `cad server start`").
 - text-to-cad pins `build123d>=0.13.0,<0.14`; our build123d backend has 0.14. Same OCCT
   family; scoring is on the exported solid, so the version gap only changes what the agent
   can call.
@@ -100,4 +105,26 @@ list with an unknown name, a duplicate or no cadai (usage error: every report is
 another backend); the inherited PATH with a `cad` in the same dir as the agent CLI.
 
 ## Result
-(empty)
+Built (tasks suite):
+- `bench.sh --backends cadai,build123d,text-to-cad` (default unchanged). `bench_run check`
+  validates the list and suite before any install. Unit = one session per backend; the
+  summary counts every backend.
+- `scripts/bench-text-to-cad.sh`: pins `cad 0.11.30` + plugin commit `5ee29e3`. Installs
+  into `~/.cache/cadai-bench/text-to-cad` (state, cache, engine dirs inside), runs a
+  warm-up box, is idempotent, and refuses a foreign non-empty dir. A real run: 8.7 s
+  install, plus a 39 s first build that fetches the 686 MB kernel.
+- `bench-agent.sh`: per-session PATH (dirs with a `cad` dropped, other programs linked),
+  Claude `--plugin-dir`, Codex `.agents/skills` link, telemetry/update off, server stop
+  after the agent.
+- Host: text-to-cad measured from `<stem>.step` via `oracle/measure.py` (new STEP input),
+  `source` = `<stem>.py`, `backend_version` = the pin. `advantage` and `bench_failures`
+  skip text-to-cad rows.
+- Smoke (no agent): a text-to-cad `@step` box 10×20×30 → oracle 6000 mm³, 6 planes.
+
+Limits:
+- No live agent session ran (rule 9). The first `bench.sh` run with text-to-cad is the
+  real proof: the Claude plugin load and the Codex `.agents/skills` discovery outside a
+  git repo are not checked.
+- Codex sessions miss the plugin's MCP server.
+- A session killed at its timeout leaves its cad server running; the next session reuses it.
+- The advantage report and README do not show text-to-cad yet (T163). ModelMania: T164.
