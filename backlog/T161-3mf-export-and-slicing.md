@@ -30,7 +30,9 @@ reports what an agent needs: print time, filament, layers, warnings.
 - Sending to a printer is out of scope: the user starts the print.
 
 ## Research
-(empty)
+- Owner's machine (2026-12-20): OrcaSlicer 2.5.4 installed by Homebrew cask; CLI binary
+  `/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer` (`--help` works headless). Look
+  there when `CADAI_SLICER` is unset and nothing is on PATH.
 
 ## Result
 (empty)
