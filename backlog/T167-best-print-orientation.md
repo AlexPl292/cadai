@@ -1,7 +1,7 @@
 ---
 id: T167
 title: best_orientation - pick the print orientation with the least support
-status: in-progress
+status: done
 priority: 3
 depends: [T162]
 touches: [cad-lang, grammar]
@@ -66,4 +66,22 @@ Analytic checks (`crates/cad-lang/tests/best_orientation.rs`, formulas there):
   a sphere → no flat face error.
 
 ## Result
-(empty)
+- Built: `best_orientation(part, nozzle=0.4, max_overhang=45, bed=)` (aliases
+  `print_orientation`, `best_print_orientation`) returns the `up` vector. Each call adds an
+  observation block: the pick, then every stable candidate (up, support, overhang, height,
+  bed fit, tags of the face on the bed). `Model::orientations` holds the results.
+- Shared with `printability`: argument checks (`print_params`) and the overhang loop
+  (`overhangs`; edge concavity is computed only when a downward face needs the bridge test).
+- Review fix: a mirror pair (box with 4 holes, up ±x) measured 337.78 vs 338.26 mm²
+  (0.14 %, above the 0.1 % tie band). Cause: the chord mesh (0.3 rad angular step).
+  `mesh_overhang` now splits each sphere/cylinder/cone triangle 4 × 4 with nodes on the
+  exact surface. Now equal within 1e-4; sphere R10 support 157.071 vs πR²/2 = 157.080
+  (−0.006 %, was −0.13 %); the T stem 212.097 vs 212.132.
+- Checks: 10 language checks (9 acceptance, 1 review).
+- Known limits:
+  - Only planar part faces are candidates (no hull facets across gaps, no resting on a
+    curved face).
+  - Each candidate turns, measures and meshes the whole part (~1 s for a 48-sided prism,
+    from the review probe). The centre of mass is recomputed per candidate.
+  - Stability uses the mesh centre of mass; a case with the centre exactly on the
+    support border is not decided reliably.

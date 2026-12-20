@@ -1570,4 +1570,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review and after the fixes (31/31 evals).
 - Follow-ups: T169 (PrusaSlicer, Bambu Studio) and T168 (MCP `slice` tool).
 - Slips: one `sleep 1500` foreground wait, which the harness moved to the background. No file was edited by a script. The fixtures are byte copies (`cp`) of the recorded slicer output.
+## 2026-12-20 T167 best_orientation — done
+- Selection: named by the parallel autopilot (`T167 base-green`, worktree w2); gate not run first.
+- Research: the kernel has no centre-of-mass query. It comes from the outward face meshes (divergence theorem), so no shim change. A candidate is a planar face direction whose face is the lowest in that frame, with the centre of mass over the convex hull of the contact faces.
+- Decision: the T162 T-shape (box stem) lies flat on its profile face with support 0 and height 10, which beats "bar on the bed". The T167 T-shape check therefore uses a round stem. Its 6 candidates have analytic supports: 0, 1000 − 25π, and 4 × 212.13.
+- Decision: with `bed=`, a candidate that fits wins over one that does not, before support and height are compared. The criteria name `bed=` but give no rule for it.
+- Checks 0fc2900: 9 language checks. Red: `todo!` stub.
+- Gate green before the review (31/31 evals).
+- Review: 2 minor findings.
+  1. Mirror orientations differed by 0.14 % in support, above the 0.1 % tie band. Confirmed. Review check ca780fb, red first. A single mesh deflection did not fix it; the cause was the 0.3 rad chord mesh. Fix: curved-face triangles are split 4 × 4 onto the exact surface. Side effect: the T162 sphere support error drops from −0.13 % to −0.006 %.
+  2. Per-candidate cost (~1 s for a 48-sided prism). Not changed; written in Result as a known limit.
+- Gate green after the fix (31/31).
+- Slips: one `sed -i` on the task status, denied by auto mode, then done with Edit. One foreground `sleep` that hit the 10-minute limit; I stopped it.
 - No workflow change: the phases fit this task.
