@@ -1730,3 +1730,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Slip: one Bash call held a stray `sed -i` on `/dev/null` (no-op); auto mode denied it, no file changed.
 - Follow-ups: none.
 - No workflow change: the phases fit. Grepping the tests for the changed message (step 3 rule) would have found the 4 yoke checks earlier; they were found by the first gate run instead.
+## 2026-12-20 T172 `cad inspect --part/--select` — done
+- Selection: named by the parallel autopilot (`T172 base-green`, worktree w1); gate not run first.
+- Approach: `cad_lang::select_part` evaluates one selector call on the part with the language's own selector code; `SelectError::no_match` turns an empty pick into a zero count in this mode only. CLI and MCP share `cad_cli::inspect_part`, so their text is equal by construction.
+- Checks 851d661 (`inspect_select.rs`, golden `l_bracket_countersunk`): picks and ids from `cad_lang::eval` of `result.<SEL>`, totals from `Kernel::faces`/`edges`. Red: `inspect` rejected the new arguments. One planned selector (`edge(... min_z=44 ...)`) matched 2 edges in the language; changed to `radius=2.25` before the commit.
+- Built c251ca9. Golden bracket: full inspect 6286 chars, `faces(type="cone")` 3 lines.
+- Gate green before the review and after the fixes (31/31 evals).
+- Review: 3 minor. (1) A set expression got "must start with faces(...)"; (2) `faces(result, ">Z")` got the "write a literal" hint. Both confirmed; review check 846700f (red first), fixed. (3) `Faces(...)` is accepted: language dispatch is case-insensitive; no change.
+- Follow-ups: none.
+- Slips: none.
+- No workflow change: the phases fit this task.
