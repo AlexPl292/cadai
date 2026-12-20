@@ -2,10 +2,12 @@
 //!
 //! A trace lists, per tool call of the main agent, its kind, the size in chars of its input and
 //! output, the cumulative input tokens of the API call after it, and for shell calls the kind of
-//! every program of the command line. It holds no command text, prompt or model source.
+//! every program of the command line, whether it failed, and for `cad` and failed build123d runs
+//! the level and operation of each message. It holds no command text, prompt or model source.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 
@@ -74,30 +76,270 @@ impl Call {
         if let Some(programs) = &self.programs {
             value["programs"] = json!(programs);
         }
+        if let Some(failed) = self.failed {
+            value["failed"] = json!(failed);
+        }
+        if let Some(diagnostics) = &self.diagnostics {
+            value["diagnostics"] = diagnostics
+                .iter()
+                .map(|d| json!({"level": d.level, "op": d.op}))
+                .collect();
+        }
         value
     }
 }
 
-/// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
-/// `warning:` (warning).
-pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
-    todo!("{output}")
+/// The language reference; its built-ins comment names the operations a message can name.
+const GRAMMAR: &str = include_str!("../../grammar/cad.ebnf");
+
+/// Operators cadai names in messages (`-` (difference) in ...).
+const OPERATORS: [&str; 5] = ["+", "-", "&", "*", "/"];
+
+/// Words that start a parser or lexer message.
+const SYNTAX_STARTS: [&str; 4] = ["expected", "unexpected", "unterminated", "malformed"];
+
+fn is_identifier(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Diagnostic of a failed `bench-python` call: the exception class of the last traceback line.
+/// Built-in names of the language, lower-case: in the built-ins comment of `grammar/cad.ebnf`,
+/// every identifier right before `(` and the aliases in `[a, b]` right after a signature's `)`.
+fn builtin_names() -> &'static HashSet<String> {
+    static NAMES: OnceLock<HashSet<String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let start = GRAMMAR.find("(* Built-ins").unwrap_or(GRAMMAR.len());
+        let section = &GRAMMAR[start..];
+        let section = &section[..section.find("*)").unwrap_or(section.len())];
+        let bytes = section.as_bytes();
+        let mut names = HashSet::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let begin = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                if bytes.get(i) == Some(&b'(') {
+                    names.insert(section[begin..i].to_lowercase());
+                }
+                continue;
+            }
+            if b.is_ascii_digit() {
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b')' {
+                let rest = &section[i + 1..];
+                // The list may wrap to the next line (`pattern_circular`).
+                let list = rest.trim_start_matches([' ', '\n']);
+                if list.len() < rest.len() && list.starts_with('[') {
+                    if let Some(end) = list.find(']') {
+                        let items: Vec<&str> = list[1..end].split(',').map(str::trim).collect();
+                        if items.iter().all(|s| is_identifier(s)) {
+                            names.extend(items.iter().map(|s| s.to_lowercase()));
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        names
+    })
+}
+
+/// The message after a `line L, col C: ` location, else the whole text.
+fn message_text(text: &str) -> &str {
+    let mut from = 0;
+    while let Some(at) = text[from..].find("line ") {
+        let rest = &text[from + at + "line ".len()..];
+        let digits = |s: &str| s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let n = digits(rest);
+        if n > 0 {
+            if let Some(after) = rest[n..].strip_prefix(", col ") {
+                let m = digits(after);
+                if let Some(message) = after[m..].strip_prefix(": ").filter(|_| m > 0) {
+                    return message;
+                }
+            }
+        }
+        from += at + "line ".len();
+    }
+    text.trim_start()
+}
+
+/// The operation a cadai message names: `syntax`, `unknown-name`, the first backticked word
+/// when it is an operator or a built-in name, else `other`.
+fn message_op(message: &str) -> String {
+    if SYNTAX_STARTS.iter().any(|s| message.starts_with(s)) {
+        return "syntax".into();
+    }
+    if message.starts_with("unknown function") || message.starts_with("unknown name") {
+        return "unknown-name".into();
+    }
+    let word = message
+        .split_once('`')
+        .and_then(|(_, rest)| rest.split_once('`'))
+        .map(|(word, _)| word);
+    match word {
+        Some(w) if OPERATORS.contains(&w) => w.into(),
+        Some(w) => {
+            let name = w
+                .trim_end_matches("(...)")
+                .trim_end_matches('(')
+                .to_lowercase();
+            if builtin_names().contains(&name) {
+                name
+            } else {
+                "other".into()
+            }
+        }
+        None => "other".into(),
+    }
+}
+
+/// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
+/// `warning:` (warning), in order. Only the level and the operation are kept (`message_op`).
+pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (level, rest) = match (line.strip_prefix("cad:"), line.strip_prefix("warning:")) {
+                (Some(rest), _) => ("error", rest),
+                (_, Some(rest)) => ("warning", rest),
+                _ => return None,
+            };
+            Some(Diagnostic::new(level, &message_op(message_text(rest))))
+        })
+        .collect()
+}
+
+/// A Python exception class name as allowed in a trace.
+fn is_exception_class(s: &str) -> bool {
+    let named = s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    named
+        && ["Error", "Exception", "Failure", "NotDone"]
+            .iter()
+            .any(|end| s.ends_with(end))
+}
+
+/// Diagnostic of a failed `bench-python` call: the exception class of the last traceback (its
+/// first unindented line after the `Traceback` header, up to `:`), or `other` when there is no
+/// traceback or the class is not an allowed name (`is_exception_class`).
 pub fn python_diagnostic(output: &str) -> Diagnostic {
-    todo!("{output}")
+    let class = output
+        .rfind("Traceback (most recent call last):")
+        .and_then(|at| {
+            output[at..]
+                .lines()
+                .skip(1)
+                .find(|l| !l.is_empty() && !l.starts_with(char::is_whitespace))
+        })
+        .map(|line| line.split(':').next().unwrap_or_default().trim())
+        .filter(|class| is_exception_class(class));
+    Diagnostic::new("error", class.unwrap_or("other"))
+}
+
+/// A program that runs the `cad` CLI (`cad`, `cad eval`, `cad eval>.txt`).
+fn is_cad(program: &str) -> bool {
+    program == "cad" || program.starts_with("cad ") || program.starts_with("cad>")
+}
+
+/// Diagnostics of a shell call with `programs` and the given output: cadai's messages for a
+/// `cad` call, the exception class for a failed `bench-python` call, else `None`.
+fn diagnose(programs: &[String], failed: Option<bool>, output: &str) -> Option<Vec<Diagnostic>> {
+    if programs.iter().any(|p| is_cad(p)) {
+        Some(cad_diagnostics(output))
+    } else if failed == Some(true) && programs.iter().any(|p| p.starts_with("bench-python")) {
+        Some(vec![python_diagnostic(output)])
+    } else {
+        None
+    }
 }
 
 /// Per-backend failed calls and calls per `(level, op)` over trace files:
-/// `{backend: {failed, diagnostics: {"<level> <op>": calls}}}`.
+/// `{backend: {failed, diagnostics: {"<level> <op>": calls}}}`. A call counts once per distinct
+/// `(level, op)`. Calls without `failed` or `diagnostics` (older traces) count nowhere.
 pub fn diagnostic_summary(traces: &[Value]) -> Result<Value, String> {
-    todo!("{}", traces.len())
+    let mut totals: BTreeMap<String, (u64, BTreeMap<String, u64>)> = BTreeMap::new();
+    for (t, trace) in traces.iter().enumerate() {
+        let sessions = trace["sessions"]
+            .as_array()
+            .ok_or_else(|| format!("trace {}: expected a `sessions` array", t + 1))?;
+        for (s, session) in sessions.iter().enumerate() {
+            let at = |what: &str| format!("trace {} session {}: expected {what}", t + 1, s + 1);
+            let backend = session["backend"].as_str().ok_or_else(|| at("`backend`"))?;
+            let calls = session["calls"]
+                .as_array()
+                .ok_or_else(|| at("a `calls` array"))?;
+            let (failed, counts) = totals.entry(backend.to_owned()).or_default();
+            for (c, call) in calls.iter().enumerate() {
+                let at = |what: &str| at(&format!("{what} in call {}", c + 1));
+                match &call["failed"] {
+                    Value::Null => {}
+                    Value::Bool(f) => *failed += u64::from(*f),
+                    _ => return Err(at("a boolean `failed`")),
+                }
+                let shape = || at("`diagnostics` as a list of {level, op} strings");
+                let items = match &call["diagnostics"] {
+                    Value::Null => continue,
+                    Value::Array(items) => items,
+                    _ => return Err(shape()),
+                };
+                let mut seen = HashSet::new();
+                for item in items {
+                    let (Some(level), Some(op)) = (item["level"].as_str(), item["op"].as_str())
+                    else {
+                        return Err(shape());
+                    };
+                    let key = format!("{level} {op}");
+                    if seen.insert(key.clone()) {
+                        *counts.entry(key).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(Value::Object(
+        totals
+            .into_iter()
+            .map(|(backend, (failed, counts))| {
+                (backend, json!({"failed": failed, "diagnostics": counts}))
+            })
+            .collect(),
+    ))
 }
 
-/// The diagnostic summary as a Markdown table, one row per backend.
+/// The diagnostic summary as a Markdown table, one row per backend; diagnostics with the most
+/// calls first, ties by name.
 pub fn diagnostic_markdown(summary: &Value) -> String {
-    todo!("{summary}")
+    let mut out =
+        String::from("| backend | failed calls | calls per diagnostic |\n|---|---|---|\n");
+    if let Some(backends) = summary.as_object() {
+        for (backend, sums) in backends {
+            let mut counts: Vec<(&String, u64)> = sums["diagnostics"]
+                .as_object()
+                .map(|d| {
+                    d.iter()
+                        .map(|(k, v)| (k, v.as_u64().unwrap_or(0)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+            let cells: Vec<String> = counts.iter().map(|(k, n)| format!("{k} {n}")).collect();
+            out.push_str(&format!(
+                "| {backend} | {} | {} |\n",
+                sums["failed"],
+                cells.join(", ")
+            ));
+        }
+    }
+    out
 }
 
 #[derive(Debug, PartialEq)]
@@ -397,6 +639,20 @@ fn json_chars(value: &Value) -> usize {
     }
 }
 
+/// Text of a Claude `tool_result` content: a string, or its text blocks one per line.
+fn result_text(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
 /// Chars of a Claude `tool_result` content: a string, or the text of its blocks.
 fn result_chars(content: &Value) -> usize {
     match content {
@@ -484,7 +740,13 @@ pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
                 for block in blocks.iter().filter(|b| b["type"] == "tool_result") {
                     let call = block["tool_use_id"].as_str().and_then(|id| by_id.get(id));
                     if let Some(&i) = call {
-                        calls[i].output_chars = result_chars(&block["content"]);
+                        let call = &mut calls[i];
+                        call.output_chars = result_chars(&block["content"]);
+                        call.failed = block["is_error"].as_bool();
+                        if let Some(programs) = &call.programs {
+                            let output = result_text(&block["content"]);
+                            call.diagnostics = diagnose(programs, call.failed, &output);
+                        }
                     }
                 }
             }
@@ -561,16 +823,25 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
                     0,
                 ),
             };
-            let programs =
-                (text("type") == "command_execution").then(|| command_programs(text("command")));
+            let command = text("type") == "command_execution";
+            let programs = command.then(|| command_programs(text("command")));
+            let failed = item["exit_code"]
+                .as_i64()
+                .filter(|_| command)
+                .map(|code| code != 0);
+            // An item still in progress has no output yet.
+            let diagnostics = programs
+                .as_deref()
+                .filter(|_| item["status"] != "in_progress")
+                .and_then(|p| diagnose(p, failed, text("aggregated_output")));
             Call {
                 kind,
                 input_chars,
                 output_chars,
                 input_tokens: None,
                 programs,
-                failed: None,
-                diagnostics: None,
+                failed,
+                diagnostics,
             }
         })
         .collect())

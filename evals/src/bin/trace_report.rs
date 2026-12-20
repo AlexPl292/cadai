@@ -1,6 +1,7 @@
 //! `trace_report <trace.json>...` prints per-backend sums of bench session traces
 //! (`bench/results/trace-<date>.json`): calls, evals, chars read from docs and other tool output;
-//! then the calls of each program and the look-around calls (no cad/bench-python run, no write).
+//! then the calls of each program and the look-around calls (no cad/bench-python run, no write);
+//! then the failed calls and the calls per diagnostic (`<level> <op>`).
 
 fn run(paths: &[String]) -> Result<String, String> {
     if paths.is_empty() {
@@ -11,11 +12,15 @@ fn run(paths: &[String]) -> Result<String, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
         traces.push(serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?);
     }
-    use cad_evals::trace::{markdown, program_markdown, program_summary, summary};
+    use cad_evals::trace::{
+        diagnostic_markdown, diagnostic_summary, markdown, program_markdown, program_summary,
+        summary,
+    };
     Ok(format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         markdown(&summary(&traces)?),
-        program_markdown(&program_summary(&traces)?)
+        program_markdown(&program_summary(&traces)?),
+        diagnostic_markdown(&diagnostic_summary(&traces)?)
     ))
 }
 
