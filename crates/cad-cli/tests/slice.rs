@@ -15,8 +15,8 @@ use std::process::{Command, Output as ProcOutput};
 use std::time::Instant;
 
 use cad_cli::slice::{
-    default_locations, find_slicer, parse_log, parse_statistics, prepare, report, Log, Output,
-    Presets, Slicer, Stats,
+    default_locations, find_slicer, parse_log, parse_statistics, prepare, report, Kind, Log,
+    Output, Presets, Slicer, Stats,
 };
 use serde_json::{json, Value};
 
@@ -66,7 +66,8 @@ fn all_presets() -> Presets {
 #[test]
 fn the_override_wins_over_path_and_locations() {
     let d = dir("override");
-    let own = d.join("my-slicer");
+    // T169: the kind comes from the name (or `--help`), so the override has a slicer name.
+    let own = d.join("my-orca-slicer");
     touch(&own, "");
     let on_path = d.join("bin/orca-slicer");
     touch(&on_path, "");
@@ -212,6 +213,7 @@ fn slicer_with_profiles(d: &Path) -> Slicer {
     touch(&profiles.join("BBL/cli_config.json"), "{}");
     Slicer {
         exe: d.join("OrcaSlicer"),
+        kind: Kind::Orca,
         profiles: Some(profiles),
     }
 }
@@ -298,6 +300,7 @@ fn profile_files_are_passed_as_given_and_missing_presets_are_left_out() {
     );
     let slicer = Slicer {
         exe: d.join("orca-slicer"),
+        kind: Kind::Orca,
         profiles: None,
     };
     let presets = Presets {
@@ -333,6 +336,7 @@ fn a_missing_profile_file_is_a_clear_error() {
     touch(&input, "3mf");
     let slicer = Slicer {
         exe: d.join("orca-slicer"),
+        kind: Kind::Orca,
         profiles: None,
     };
     let missing = d.join("nope/printer.json");

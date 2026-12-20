@@ -30,11 +30,67 @@ const JOB_3MF: &str = "out.gcode.3mf";
 const PLATE_GCODE: &str = "plate_1.gcode";
 const PLATE_STATS: &str = "plate_1.statistics.json";
 
+/// The slicers `cad slice` can run, in search order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Orca,
+    Bambu,
+    Prusa,
+}
+
+impl Kind {
+    /// All kinds in search order.
+    pub const ALL: [Kind; 3] = [Kind::Orca, Kind::Bambu, Kind::Prusa];
+}
+
+/// The kind of the slicer `exe`: from its file name, else from its `--help` output.
+pub fn kind_of(exe: &Path) -> Result<Kind, String> {
+    let _ = exe;
+    todo!()
+}
+
+/// The first installed slicer of `kind`: on `path_var`, else in `locations`.
+pub fn find_slicer_of(
+    kind: Kind,
+    path_var: Option<&OsStr>,
+    locations: &[PathBuf],
+) -> Option<Slicer> {
+    let _ = (kind, path_var, locations);
+    todo!()
+}
+
+/// The system preset `name` of `ty` (`machine`, `process`, `filament`) from the Bambu Studio
+/// presets in `profiles`, with its `inherits` chain merged in.
+pub fn bambu_preset(profiles: &Path, ty: &str, name: &str) -> Result<Value, String> {
+    let _ = (profiles, ty, name);
+    todo!()
+}
+
+/// Statistics and slicer version from the header of a Bambu Studio G-code file.
+pub fn parse_bambu_gcode(text: &str) -> Result<(Stats, Option<String>), String> {
+    let _ = text;
+    todo!()
+}
+
+/// Statistics and slicer version from a PrusaSlicer G-code file (text or binary).
+pub fn parse_prusa_gcode(bytes: &[u8]) -> Result<(Stats, Option<String>), String> {
+    let _ = bytes;
+    todo!()
+}
+
+/// Warnings and errors from the PrusaSlicer console output.
+pub fn parse_prusa_output(text: &str) -> Log {
+    let _ = text;
+    todo!()
+}
+
 /// An installed slicer CLI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slicer {
     /// The executable.
     pub exe: PathBuf,
+    /// Which slicer it is.
+    pub kind: Kind,
     /// The directory with the slicer's packed system presets (`<Vendor>.opc`), if found
     /// next to the executable.
     pub profiles: Option<PathBuf>,
@@ -55,7 +111,11 @@ impl Slicer {
             .find(|d| bundles(d).is_some_and(|b| !b.is_empty()))
             .map(|d| std::fs::canonicalize(&d).unwrap_or(d))
         });
-        Slicer { exe, profiles }
+        Slicer {
+            exe,
+            kind: Kind::Orca,
+            profiles,
+        }
     }
 
     fn name(&self) -> String {
@@ -132,6 +192,8 @@ pub enum Output {
     GcodeThreeMf,
     /// `.gcode`: plain G-code.
     Gcode,
+    /// `.bgcode`: binary G-code (PrusaSlicer).
+    Bgcode,
 }
 
 impl Output {
@@ -205,6 +267,9 @@ pub fn prepare(
     input: &Path,
     output: Output,
 ) -> Result<Vec<OsString>, String> {
+    if slicer.kind != Kind::Orca {
+        todo!()
+    }
     let io = |p: &Path, e: std::io::Error| format!("cannot prepare `{}`: {e}", p.display());
     let mut settings = vec![preset_file(
         &presets.printer,
@@ -573,7 +638,7 @@ pub fn slice<K: Kernel>(
     let stats = parse_statistics(&stats)?;
     let produced = work.join(OUT_DIR).join(match output {
         Output::GcodeThreeMf => JOB_3MF,
-        Output::Gcode => PLATE_GCODE,
+        Output::Gcode | Output::Bgcode => PLATE_GCODE,
     });
     std::fs::copy(&produced, out).map_err(|e| {
         format!(

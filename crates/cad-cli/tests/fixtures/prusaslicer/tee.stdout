@@ -1,0 +1,19 @@
+[2026-12-20 20:41:45.076480] [0x0000000207839300] [error]   flatten_configbundle_hierarchy: The preset Prusament Resin Model Transparent Clear @0.1 SL1S inherits an unknown preset "*legacy_slow*"
+10 => Processing triangulated mesh
+20 => Generating perimeters
+30 => Preparing infill
+45 => Making infill
+65 => Searching support spots
+69 => Alert if supports needed
+print warning: Detected print stability issues:
+
+tee.stl
+Floating bridge anchors, Low bed adhesion, Loose extrusions, Long bridging extrusions
+
+Consider enabling supports.
+Also consider enabling brim.
+88 => Estimating curled extrusions
+89 => Calculating overhanging perimeters
+88 => Generating skirt and brim
+90 => Exporting G-code to /tmp/t169/ptee.gcode
+Slicing result exported to /tmp/t169/ptee.gcode

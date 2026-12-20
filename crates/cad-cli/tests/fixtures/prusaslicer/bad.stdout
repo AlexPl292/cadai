@@ -1,0 +1,5 @@
+[2026-12-20 20:42:04.752962] [0x0000000207839300] [error]   flatten_configbundle_hierarchy: The preset Prusament Resin Model Transparent Clear @0.1 SL1S inherits an unknown preset "*legacy_slow*"
+Error while loading config from profiles: 
+Printer profile 'No Such Printer 0.4 nozzle' wasn't found.
+Print profile '0.20mm SPEED @MK4 0.4' wasn't found.
+Material profile 'Prusament PLA @PG' wasn't found.

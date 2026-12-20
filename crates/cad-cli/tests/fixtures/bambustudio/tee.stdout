@@ -1,0 +1,3 @@
+[2026-12-20 20:42:41.081270] [0x0000000207839300] [warning] [BambuStudio.cpp:1917 run] cli mode, Current BambuStudio Version 02.09.02.65
+[2026-12-20 20:42:41.083371] [0x0000000207839300] [warning] [BambuStudio.cpp:4605 run] no filament colors found in projects
+[2026-12-20 20:42:41.093650] [0x0000000207839300] [warning] [BambuStudio.cpp:8177 run] plate 1: found NON_CRITICAL slicing warnings: It seems object Object_1 has floating cantilever. Please re-orient the object or enable support generation.
