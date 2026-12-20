@@ -1793,3 +1793,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: none.
 - Slips: none.
 - No workflow change: the phases fit this task.
+## 2026-12-20 T181 Bench traces record failed calls and the failing operation — done
+- Selection: named by the parallel autopilot (`T181 base-green`, worktree w4); gate not run first.
+- Approach: `failed` from Claude `is_error` / Codex exit code; `diagnostics` per `cad:`/`warning:` line of a cad call, op from the first backticked word against the built-ins of `grammar/cad.ebnf` (parsed at compile time) and `+ - & * /`; `syntax`, `unknown-name`, `other`. Failed `bench-python`: class of the last traceback, allowlisted pattern.
+- Checks e79744b (8 tests, outputs copied from real `cad eval` and oracle OCP runs; `bench_run.rs` fake trace). Red: `todo!` stubs and missing keys.
+- Test-fix 803cf85 (rule 3, proof): the criterion gives every cad call a diagnostics list; the Claude fixture's `cad skills show` call (output "...") is a cad call, so its expected Call needs `diagnostics: []`. The test commit missed this existing assertion.
+- Built 875adfd. Gate green before the review and after the fixes (31/31 evals).
+- Review: 3 minor, all confirmed. (1) doc line of `result_chars` moved onto `result_text`: fixed. (2) `[circular_pattern, polar_pattern]` wraps to the next line and was not read: review check 0e92485 (red first), fixed. (3) test-fix proof belongs in the journal: this entry.
+- Published traces have no new keys yet (report: 0 failed); the data comes with the next bench run.
+- Follow-ups: none.
+- Slip: the first gate ran with `CADAI_OCCT=` (empty) instead of unset, which forced a cad-kernel rebuild in both gate runs. No wrong result.
+- No workflow change: step 3's "grep the tests for every exact assertion on that output" rule covers the missed fixture assertion; the slip was mine.
