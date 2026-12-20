@@ -56,7 +56,7 @@ fn notes(obs: &str) -> Vec<&str> {
 }
 
 const ELBOW: &str = "a = box(5, 5, 5)\n\
-    t = sweep(circle(2), path3d([[0, 0, 0], [0, 0, 10], arc([1.4645, 0, 13.5355], [5, 0, 15]), \
+    t = sweep(circle(2), path3d([[0, 0, 0], [0, 0, 10], arc([5 - 5 * cos(45), 0, 10 + 5 * sin(45)], [5, 0, 15]), \
     [15, 0, 15]]))\n";
 const LOFT: &str = "l = loft([rect(20, 20, center=true), rect(12, 12, center=true, \
     plane=XY.offset(10)), rect(16, 16, center=true, plane=XY.offset(20))])\n";
