@@ -284,3 +284,24 @@ fn grammar_documents_both_items() {
         "path3d text lacks tangent_arc: {sweep}"
     );
 }
+
+// ---- review checks ------------------------------------------------------------------------
+
+#[test]
+fn repeated_point_before_a_3d_tangent_arc_names_the_real_cause() {
+    let e = err(
+        "result = sweep(circle(2), path3d([[0, 0, 0], [0, 0, 10], [0, 0, 10], \
+                 tangent_arc([10, 0, 20])]))\n",
+    );
+    let text = format!("{} {}", e.message, e.hint).to_lowercase();
+    assert!(
+        !text.contains("lies on the line"),
+        "blames the tangent line: {e}"
+    );
+    assert!(
+        ["repeat", "same", "no direction"]
+            .iter()
+            .any(|w| text.contains(w)),
+        "does not name the repeated point: {e}"
+    );
+}
