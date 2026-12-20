@@ -16,8 +16,14 @@
 //! - Unequal circles r 10 at 0 and r 20 at (70, 0), R 80: centres (3000/140, ±√(90² − a²)),
 //!   a = (70² + 90² − 100²)/(2·70) = 21.428571428571427; construction 2346.594216663887;
 //!   build123d 2346.594216663889.
-//! - Point (0, 0) and circle r 10 at (60, 0), R 80: construction with r1 = 0 (no sector at
-//!   the point): 355.5246430039367; build123d volume 355.5246430039381.
+//! - Point (0, 0) and circle r 10 at (60, 0), R 200: construction with r1 = 0 (no sector at
+//!   the point), centres (p, ±h), p = (60² + 200² − 210²)/120 = −25/6 < 0, so both arcs
+//!   leave the point outward (a sharp corner): 598.0476069631147; build123d volume
+//!   598.0476069631189, valid.
+//! - The same with R 80 crosses itself: p = 1900/120 > 0, h = √(80² − p²) ≈ 78.42, so the
+//!   arc about (p, h) through the point dips to y = h − 80 ≈ −1.58 below the centre line,
+//!   and its mirror arc crosses it at (2p, 0). build123d builds that face but reports it
+//!   invalid.
 //! - Three bosses (ModelMania 2013 layout) r 10 at 0, r 20 at (70, 0), r 10 at (92, −36),
 //!   R 80, extruded 12: build123d volume 37900.26767522274 (the same build123d construction
 //!   with the three arc centres); the construction gives 12 · 3158.3556396018953.
@@ -131,9 +137,12 @@ fn three_bosses() {
 #[test]
 fn point_item() {
     assert_close(
-        area("hull([[0, 0], circle(10, at=[60, 0])], radius=80)"),
-        355.5246430039367,
+        area("hull([[0, 0], circle(10, at=[60, 0])], radius=200)"),
+        598.0476069631147,
     );
+    // Too small a radius at a point: the arcs through it cross.
+    let e = err("result = extrude(hull([[0, 0], circle(10, at=[60, 0])], radius=80), 1)\n");
+    assert_mentions(&e, &["hull", "radius", "cross"]);
 }
 
 #[test]
