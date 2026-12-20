@@ -156,3 +156,48 @@ fn many_selections_keep_the_observation_in_budget() {
     assert!(lines >= 1, "the latest selection is echoed:\n{obs}");
     mentions(echo(&obs, "result"), &["chamfer"]);
 }
+
+// ---- review checks ------------------------------------------------------------------------
+
+/// A plate with 30 holes: its observation alone nearly fills the 150-token budget.
+fn holes(count: usize) -> String {
+    let mut src = String::from("p0 = box(400, 20, 5)\n");
+    for i in 1..=count {
+        src.push_str(&format!(
+            "p{i} = p{} - cylinder(r=2, h=5).move({}, 10, 0)\n",
+            i - 1,
+            i * 12
+        ));
+    }
+    src
+}
+
+#[test]
+fn the_newest_selection_is_echoed_when_the_observation_is_full() {
+    // Failed `expect` lines take the rest of the budget.
+    let obs = observe(&format!(
+        "{}r = p30.fillet(p30.edges(\"|Z\", type=\"line\"), 0.5)\n\
+         expect(r, volume=1, area=1, bbox=[1, 1, 1])\n",
+        holes(30)
+    ));
+    mentions(echo(&obs, "r"), &["fillet", "4 edges"]);
+}
+
+#[test]
+fn draft_outline_and_full_round_selections_are_echoed() {
+    // `#Z` of the box: its 4 side faces, x 0..40 y 0..20 z 0..10.
+    let obs = observe(&format!("{BOX}r = b.faces(\"#Z\").draft(5, XY)\n"));
+    mentions(
+        echo(&obs, "r"),
+        &["draft", "4 faces", "x 0..40", "y 0..20", "z 0..10"],
+    );
+    // The top face of the box, at z = 10.
+    let obs = observe(&format!("{BOX}r = extrude(b.face(\">Z\").outline(), 5)\n"));
+    mentions(echo(&obs, "r"), &["outline", "1 face", "z=10"]);
+    // The top face of a 40 × 4 × 10 rib, at z = 10.
+    let obs = observe("b = box(40, 4, 10)\nr = b.face(\">Z\").full_round()\n");
+    mentions(
+        echo(&obs, "r"),
+        &["full_round", "1 face", "x 0..40", "y 0..4", "z=10"],
+    );
+}
