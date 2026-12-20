@@ -89,4 +89,4 @@ Done; the default stays OCCT 7.9.3 (Homebrew).
   7.9.3 and 8.0.2.
 - Known limits: the 8.0.2 gate is not in `scripts/gate.sh` (needs the local build); an
   old `third_party/occt/install` must be rebuilt with the script (build.rs names it).
-- Follow-up: T157 (OCCT 8.1, blocked until tagged).
+- Follow-up: T158 (OCCT 8.1, blocked until tagged).

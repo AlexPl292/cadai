@@ -1426,5 +1426,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Built 0d1cb17: `build-occt.sh [VERSION]`, `third_party/occt/<version>/`, `CADAI_OCCT_VERSION` in build.rs, README, parallel autopilot copies per-version installs.
 - Gate green on Homebrew (28/28 evals); kernel checks green on local 7.9.3 and 8.0.2. Review: no code findings; one staging note (8.0.2 patch timestamps), fixed in the commit.
 - Note: T125 never had a test commit (blocked in research); T134 now says so.
-- Follow-up: T157 (OCCT 8.1, blocked until tagged).
+- Follow-up: T158 (OCCT 8.1, blocked until tagged).
+- Duplicate id T157 after the rebase: master's T157 (self-intersection skipped notice) keeps it; this branch's follow-up is now T158 (file, journal and T146 references).
 - No workflow change: no waste from the workflow itself.
