@@ -558,6 +558,11 @@ pub trait Kernel {
     /// `a ∪ b`.
     fn union(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
 
+    /// Union of all `shapes` in one boolean run, with the checks of `union`. Many disjoint
+    /// copies (a pattern) fuse much faster this way than one by one. An empty list is an
+    /// error.
+    fn union_all(&self, shapes: &[&Self::Shape]) -> Result<Self::Shape, KernelError>;
+
     /// `a − b`. An empty result is an error.
     fn difference(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
 
@@ -1234,6 +1239,10 @@ impl Kernel for OcctKernel {
 
     fn union(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
         self.boolean(BooleanOp::Union, a, b, None)
+    }
+
+    fn union_all(&self, _shapes: &[&OcctShape]) -> Result<OcctShape, KernelError> {
+        todo!("T144: union_all")
     }
 
     fn difference(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {

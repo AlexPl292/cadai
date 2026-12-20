@@ -142,6 +142,18 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.union(a, b)
     }
 
+    /// The faults of a plain `union`; a union that keeps its first operand keeps the first
+    /// shape.
+    fn union_all(&self, shapes: &[&Self::Shape]) -> Result<Self::Shape, KernelError> {
+        self.booleans_fail("union", None)?;
+        if self.is(Fault::UnionKeepsFirst) || self.is(Fault::PlainUnionKeepsFirst) {
+            if let Some(first) = shapes.first() {
+                return self.copy(first);
+            }
+        }
+        self.inner.union_all(shapes)
+    }
+
     fn difference(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError> {
         self.booleans_fail("difference", None)?;
         if self.is(Fault::PlainDifferenceFails) {

@@ -1,9 +1,10 @@
 ---
 id: T144
 title: One boolean for a whole pattern
-status: ready
+status: in-progress
 priority: 4
 depends: []
+touches: [cad-kernel, cad-lang]
 ---
 
 ## Goal
@@ -18,7 +19,29 @@ patterns (T056) should cut or fuse all copies in one multi-tool boolean.
   explain in Research why not). Existing pattern checks stay green.
 
 ## Research
-(empty)
+- Today: a pattern cuts once already (`plate - tool`). The slow part is the tool: `pattern`
+  (eval.rs) fuses copy i into the growing result, so copy-by-copy work grows with the count
+  (quadratic). The plate cut is one boolean with a compound of all copies.
+- Measured before (release CLI / debug test): 20×20 grid tool 2.1 s / 4.74 s; grid plate
+  3.6 s / 7.24 s; plate with a row of 400 holes 35.7 s / over the 60 s kernel window.
+- Approach: kernel `union_all(&[shapes])` = one `BRepAlgoAPI_Fuse` with the first shape as the
+  argument and the others as tools, through the same shim path as `boolean_op` (seam split
+  retry, UnifySameDomain, tags of every operand). `pattern` calls it once and takes the result
+  only if its volume is `count × V(copy)` within one copy's tolerance (a lost copy shows).
+  Otherwise (copies overlap, or the run fails) it falls back to the copy-by-copy ladder with
+  its checks and retries. A spent time window stops at once.
+- Prototype: grid tool 0.4 s / 0.54 s (8.8× in the test); row plate 2.2 s CLI (16×); grid plate
+  2.3 s / 2.96 s (2.4×). Why not 5× for the grid plate: after the change, the profile is the
+  plate cut (one boolean in both versions, ~0.2 s) and `BRepCheck_Analyzer` on the result,
+  whose top face has 400 inner wires (`BRepCheck_Face::OrientationOfWires` classifies wire
+  pairs): the shim checks the General Fuse and the merged result, then `checked_or` and
+  `metrics` check it again (~0.26 s each). So the grid plate limit is 5 s (old 7.24 s), and the
+  5× limits sit on the grid tool (0.95 s = 4.74 / 5) and the row plate (7 s vs 35.7 s).
+- Rejected: one compound of all copies as a single tool (General Fuse does not intersect
+  sub-shapes of one argument, so overlapping copies would stay unfused); pairwise tree
+  reduction (log depth, but still ~n booleans with their checks).
+- Overlapping copies (e.g. a polar pattern of touching blades) pay one extra union before the
+  fallback; their old cost is unchanged otherwise.
 
 ## Result
 (empty)
