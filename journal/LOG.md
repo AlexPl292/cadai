@@ -1416,4 +1416,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor. Confirmed and fixed: `item.updated` events shifted call positions (review check af8b861, red first). Kept: `HOME` and `CODEX_HOME` both unset gives a relative `.codex` (honest "no rollout" error; written as a limit).
 - Gate green before the review and after the fix; 31/31 evals.
 - Slips: one empty `cat > /dev/null` heredoc in a Bash call; one `git stash` of the implementation to commit the review check, undone at once (the check must be red against the implementation, so I committed only the test file instead). No repo file edited by a script.
+
+## 2026-12-20 T146 Evaluate OCCT 8.0.x through the local build — done
+- Selection: T146 named by the parallel autopilot (`base-green`, worktree w3). Gate not run first.
+- Research: newest tag `V8_0_2` (2026-11-22), no 8.1. Homebrew still 7.9.3; the oracle runs OCCT 8.0.1. 8.0 moved the sources, so the marker patch needs a per-version copy. A scratch 8.0.2 build (into the final dir, so the real script reran incrementally).
+- Shim breaks on 8.0.2: a removed header (version-neutral fix), `Standard_Failure` no longer Transient (`ExceptionType`/`what`), no `Jump` (`ErrorHandler::Abort` with `Standard_ProgramError`). Both behind `OCC_VERSION_HEX`.
+- 8.0.2 results: evals 28/28; tests 1146 pass, 3 real regressions (T096 sliver fillet: two web edges that 7.9.3 rounds fail), 2 expected `occt_build` fails under `OCCT_PREFIX`. T125: 6 programs identical on both (2/6). Decision: stay on 7.9.3.
+- Checks a8709f4: `occt_build.rs` (8; per-version queue and path, pins, unknown version). Red: no queues, no pins, script stub. The script stub (args → exit 2) kept the red run from starting a real build.
+- Built 0d1cb17: `build-occt.sh [VERSION]`, `third_party/occt/<version>/`, `CADAI_OCCT_VERSION` in build.rs, README, parallel autopilot copies per-version installs.
+- Gate green on Homebrew (28/28 evals); kernel checks green on local 7.9.3 and 8.0.2. Review: no code findings; one staging note (8.0.2 patch timestamps), fixed in the commit.
+- Note: T125 never had a test commit (blocked in research); T134 now says so.
+- Follow-up: T157 (OCCT 8.1, blocked until tagged).
 - No workflow change: no waste from the workflow itself.
