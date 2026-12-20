@@ -191,3 +191,19 @@ fn the_advice_scales_with_the_boss_radius() {
         assert!(OcctKernel.is_valid(m.result()).unwrap());
     }
 }
+
+/// T159 review check: on the patched build (patch 0003) the side that meets the boss at
+/// 5.1° rounds; the result is valid with largest tolerance <= 1e-3.
+#[test]
+fn a_5_degree_junction_rounds_on_the_patched_build() {
+    let info = cad_kernel::occt::info();
+    if !(info.patched && info.version == "7.9.3") {
+        eprintln!("skipped: needs the patched OCCT 7.9.3 (CADAI_OCCT=local), linked {info:?}");
+        return;
+    }
+    let m = eval(&OcctKernel, &plate_on_boss(25.0, 0.1))
+        .unwrap_or_else(|e| panic!("r 25, inset 0.1: expected a solid: {e}"));
+    assert!(OcctKernel.is_valid(m.result()).unwrap(), "valid");
+    let tol = OcctKernel.max_tolerance(m.result()).expect("tolerance");
+    assert!(tol <= 1e-3, "largest tolerance {tol}");
+}
