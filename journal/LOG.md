@@ -1899,3 +1899,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: none.
 - Slip: I appended the new hull code with a shell heredoc (`>>`), not the edit tool.
 - No workflow change: step 3 already says to verify oracle values; build123d's `is_valid` caught the wrong criterion only because I printed it. Same for the rule on `>>`: the slip was mine.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 27336cb (T180 closed); no bench result since the 2026-12-21-0009 run (2851f03, triaged in an earlier plan entry). T178 and T180 effects need the next bench run.
+- Backlog: ready T177, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change.
