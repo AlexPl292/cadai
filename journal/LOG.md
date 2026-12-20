@@ -1867,3 +1867,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Follow-ups: T183 (p4, cad-lang): the same checks along spline pieces.
 - Slips: the stub of the test commit sat between `prism`'s doc comment and `prism`; moved. One `sed -i` attempt (denied by policy); edits done with the edit tool.
 - No workflow change: the phases fit this task.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 167e39a (T176 closed); no bench result since the 2026-12-21-0009 run (triaged in the plan entry above).
+- Backlog: ready T177, T178, T180, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change.
