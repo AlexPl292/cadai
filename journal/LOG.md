@@ -1883,3 +1883,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Effect: measured by the next bench run (pipe_elbow tokens, 6+-decimal numbers in ModelMania sources).
 - Follow-ups: none.
 - No workflow change: the phases fit this task.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 18da688 (T178 closed); no bench result since the 2026-12-21-0009 run (triaged in an earlier plan entry). T178's effect needs the next bench run.
+- Backlog: ready T177, T180, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change.
