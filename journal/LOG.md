@@ -1553,7 +1553,7 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 
 ## 2026-12-20 T166 `cad slice` through the OrcaSlicer CLI — done
 - Selection: named by the parallel autopilot (`T166 base-green`, worktree w1). The gate was not run first.
-- Split (rule 7, split 1 of the goal): PrusaSlicer and Bambu Studio go to T167. Neither is installed here, so no live check could prove them.
+- Split (rule 7, split 1 of the goal): PrusaSlicer and Bambu Studio go to T169. Neither is installed here, so no live check could prove them.
 - Research (live probes, OrcaSlicer 2.5.4):
   - System presets are packed `.opc` bundles. They resolve only as a `from: system` JSON with a `--datadir/system` that links the bundles.
   - `--outputdir` must be absolute.
@@ -1568,6 +1568,6 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Minor: a kill does not reach the process group. Recorded in Result; OrcaSlicer is one process.
   - My first fix rejected inheriting files before the run. That would have broken a committed check whose file has `inherits: "x"`, so I moved the message to the failure hint.
 - Gate green before the review and after the fixes (31/31 evals).
-- Follow-ups: T167 (PrusaSlicer, Bambu Studio) and T168 (MCP `slice` tool).
+- Follow-ups: T169 (PrusaSlicer, Bambu Studio) and T168 (MCP `slice` tool).
 - Slips: one `sleep 1500` foreground wait, which the harness moved to the background. No file was edited by a script. The fixtures are byte copies (`cp`) of the recorded slicer output.
 - No workflow change: the phases fit this task.

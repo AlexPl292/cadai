@@ -18,7 +18,7 @@ filament, layers, warnings.
   finds the OrcaSlicer CLI (env `CADAI_SLICER` overrides), passes
   only profiles the user gives or the slicer's own system presets, never invents settings.
   Output observation: estimated time, filament grams/metres, layer count, slicer warnings.
-  (PrusaSlicer and Bambu Studio: split to T167.)
+  (PrusaSlicer and Bambu Studio: split to T169.)
 - No slicer installed: a clear error that names the supported slicers and how to install
   them. The slicer runs as an external process with a timeout (T138 style), never in-process.
 - Checks: argument building and output parsing with recorded slicer output fixtures; one live
@@ -32,7 +32,7 @@ filament, layers, warnings.
   there when `CADAI_SLICER` is unset and nothing is on PATH.
 - Split from T161 (T161 does the 3MF export). The slicer reads the 3MF that `cad export`
   writes (`cad_cli::export_to` with a `.3mf` path).
-- Split (rule 7, split 1 of this goal): PrusaSlicer and Bambu Studio go to T167. Neither is
+- Split (rule 7, split 1 of this goal): PrusaSlicer and Bambu Studio go to T169. Neither is
   installed here, their CLIs differ (PrusaSlicer: `--export-gcode`, `.ini`/profile names;
   Bambu Studio: plain JSON profiles), and no live check could prove them.
 - Probes with OrcaSlicer 2.5.4 (20 mm cube from `cad export cube.cad cube.3mf`):
@@ -97,7 +97,7 @@ filament, layers, warnings.
   - Minor: a timeout kills only the direct child, not its process group. Not changed,
     because OrcaSlicer is one process.
 - Limits:
-  - OrcaSlicer only. PrusaSlicer and Bambu Studio are T167.
+  - OrcaSlicer only. PrusaSlicer and Bambu Studio are T169.
   - One plate: `--slice 0` with the report of plate 1.
   - The part keeps its 3MF placement, and the slicer may arrange it.
   - Profile files with `inherits` do not load.

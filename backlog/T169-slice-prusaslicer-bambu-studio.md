@@ -1,5 +1,5 @@
 ---
-id: T167
+id: T169
 title: `cad slice` with PrusaSlicer and Bambu Studio
 status: ready
 priority: 5
