@@ -1,6 +1,14 @@
-//! `cad slice`: G-code from a part through an installed slicer CLI (OrcaSlicer), run as a
-//! child process with a time limit. cadai passes only the presets the user names (system
-//! presets by name, or profile files) and never adds print settings of its own.
+//! `cad slice`: G-code from a part through an installed slicer CLI (OrcaSlicer, Bambu Studio
+//! or PrusaSlicer), run as a child process with a time limit. cadai passes only the presets
+//! the user names (system presets by name, or profile files) and never adds print settings
+//! of its own.
+
+mod bambu;
+mod bgcode;
+mod prusa;
+
+pub use bambu::{bambu_preset, parse_bambu_gcode};
+pub use prusa::{parse_prusa_gcode, parse_prusa_output};
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -12,15 +20,16 @@ use cad_kernel::preview::{Layout, View};
 use cad_kernel::Kernel;
 use serde_json::{json, Value};
 
-/// Executable names of the OrcaSlicer CLI on PATH.
-const CLI_NAMES: [&str; 2] = ["orca-slicer", "OrcaSlicer"];
-
 /// The error when no slicer is found.
-const NO_SLICER: &str = "no slicer found. `cad slice` supports OrcaSlicer (more slicers are \
-     planned). Install it: macOS `brew install --cask orcaslicer`; Linux and Windows \
-     https://github.com/OrcaSlicer/OrcaSlicer/releases. cadai looks for `orca-slicer` or \
-     `OrcaSlicer` on PATH and for /Applications/OrcaSlicer.app. Hint: set CADAI_SLICER to the \
-     slicer executable if it is somewhere else.";
+const NO_SLICER: &str = "no slicer found. `cad slice` runs OrcaSlicer, Bambu Studio or \
+     PrusaSlicer (searched in that order). Install one: OrcaSlicer: macOS `brew install --cask \
+     orcaslicer`, Linux and Windows https://github.com/OrcaSlicer/OrcaSlicer/releases; Bambu \
+     Studio: macOS `brew install --cask bambu-studio`, Linux and Windows \
+     https://github.com/bambulab/BambuStudio/releases; PrusaSlicer: macOS `brew install --cask \
+     prusaslicer`, Linux and Windows https://github.com/prusa3d/PrusaSlicer/releases. cadai \
+     looks on PATH for `orca-slicer`, `OrcaSlicer`, `bambu-studio`, `BambuStudio`, \
+     `prusa-slicer` and `PrusaSlicer`, and for the macOS apps in /Applications and \
+     ~/Applications. Hint: set CADAI_SLICER to the slicer executable if it is somewhere else.";
 
 /// File names inside the work directory.
 const LOG: &str = "slicer.log";
@@ -29,6 +38,9 @@ const OUT_DIR: &str = "out";
 const JOB_3MF: &str = "out.gcode.3mf";
 const PLATE_GCODE: &str = "plate_1.gcode";
 const PLATE_STATS: &str = "plate_1.statistics.json";
+
+/// The time `--help` may take when it identifies a slicer binary.
+const HELP_LIMIT: Duration = Duration::from_secs(20);
 
 /// The slicers `cad slice` can run, in search order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,47 +53,114 @@ pub enum Kind {
 impl Kind {
     /// All kinds in search order.
     pub const ALL: [Kind; 3] = [Kind::Orca, Kind::Bambu, Kind::Prusa];
+
+    /// The product name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Orca => "OrcaSlicer",
+            Kind::Bambu => "Bambu Studio",
+            Kind::Prusa => "PrusaSlicer",
+        }
+    }
+
+    /// Executable names of the CLI on PATH.
+    fn cli_names(self) -> [&'static str; 2] {
+        match self {
+            Kind::Orca => ["orca-slicer", "OrcaSlicer"],
+            Kind::Bambu => ["bambu-studio", "BambuStudio"],
+            Kind::Prusa => ["prusa-slicer", "PrusaSlicer"],
+        }
+    }
+
+    /// The CLI inside the macOS app, relative to an Applications directory.
+    fn app(self) -> &'static str {
+        match self {
+            Kind::Orca => "OrcaSlicer.app/Contents/MacOS/OrcaSlicer",
+            Kind::Bambu => "BambuStudio.app/Contents/MacOS/BambuStudio",
+            Kind::Prusa => "PrusaSlicer.app/Contents/MacOS/PrusaSlicer",
+        }
+    }
+
+    /// The kind a binary name or a `--help` line names, if any.
+    fn named_in(text: &str) -> Option<Kind> {
+        let t = text.to_ascii_lowercase();
+        if t.contains("orca") {
+            Some(Kind::Orca)
+        } else if t.contains("bambu") {
+            Some(Kind::Bambu)
+        } else if t.contains("prusa") {
+            Some(Kind::Prusa)
+        } else {
+            None
+        }
+    }
+
+    /// Whether `dir` holds the system presets of this slicer: packed `<Vendor>.opc` bundles
+    /// (OrcaSlicer), `<Vendor>.json` indexes next to `<Vendor>/` (Bambu Studio), or
+    /// `<Vendor>.ini` bundles (PrusaSlicer).
+    fn has_presets(self, dir: &Path) -> bool {
+        match self {
+            Kind::Orca => bundles(dir).is_some_and(|b| !b.is_empty()),
+            Kind::Bambu => !bambu::vendor_indexes(dir).is_empty(),
+            Kind::Prusa => !prusa::vendor_bundles(dir).is_empty(),
+        }
+    }
 }
 
-/// The kind of the slicer `exe`: from its file name, else from its `--help` output.
+/// The kind of the slicer `exe`: from its file name, else from the first line of its
+/// `--help` output.
 pub fn kind_of(exe: &Path) -> Result<Kind, String> {
-    let _ = exe;
-    todo!()
+    let name = exe.file_name().unwrap_or_default().to_string_lossy();
+    if let Some(k) = Kind::named_in(&name) {
+        return Ok(k);
+    }
+    let help = help_line(exe);
+    help.as_deref().and_then(Kind::named_in).ok_or_else(|| {
+        format!(
+            "cannot tell which slicer `{}` is: neither its name nor the first line of its \
+                 `--help` output ({}) names OrcaSlicer, Bambu Studio or PrusaSlicer. Hint: \
+                 `cad slice` runs only these three slicers; give the executable of one of them.",
+            exe.display(),
+            help.as_deref()
+                .map_or("none".to_string(), |h| format!("`{h}`"))
+        )
+    })
 }
 
-/// The first installed slicer of `kind`: on `path_var`, else in `locations`.
-pub fn find_slicer_of(
-    kind: Kind,
-    path_var: Option<&OsStr>,
-    locations: &[PathBuf],
-) -> Option<Slicer> {
-    let _ = (kind, path_var, locations);
-    todo!()
-}
-
-/// The system preset `name` of `ty` (`machine`, `process`, `filament`) from the Bambu Studio
-/// presets in `profiles`, with its `inherits` chain merged in.
-pub fn bambu_preset(profiles: &Path, ty: &str, name: &str) -> Result<Value, String> {
-    let _ = (profiles, ty, name);
-    todo!()
-}
-
-/// Statistics and slicer version from the header of a Bambu Studio G-code file.
-pub fn parse_bambu_gcode(text: &str) -> Result<(Stats, Option<String>), String> {
-    let _ = text;
-    todo!()
-}
-
-/// Statistics and slicer version from a PrusaSlicer G-code file (text or binary).
-pub fn parse_prusa_gcode(bytes: &[u8]) -> Result<(Stats, Option<String>), String> {
-    let _ = bytes;
-    todo!()
-}
-
-/// Warnings and errors from the PrusaSlicer console output.
-pub fn parse_prusa_output(text: &str) -> Log {
-    let _ = text;
-    todo!()
+/// The first non-empty line `exe --help` prints, or `None` if it cannot run or takes longer
+/// than [`HELP_LIMIT`].
+fn help_line(exe: &Path) -> Option<String> {
+    let work = WorkDir::new().ok()?;
+    let out_path = work.0.join("help.txt");
+    let out = File::create(&out_path).ok()?;
+    let err = out.try_clone().ok()?;
+    let mut child = Command::new(exe)
+        .arg("--help")
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < HELP_LIMIT => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let text = std::fs::read(&out_path).ok()?;
+    String::from_utf8_lossy(&text)
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string)
 }
 
 /// An installed slicer CLI.
@@ -91,29 +170,34 @@ pub struct Slicer {
     pub exe: PathBuf,
     /// Which slicer it is.
     pub kind: Kind,
-    /// The directory with the slicer's packed system presets (`<Vendor>.opc`), if found
-    /// next to the executable.
+    /// The directory with the slicer's system presets, if found next to the executable.
     pub profiles: Option<PathBuf>,
 }
 
 impl Slicer {
-    /// The slicer at `exe`, with the system presets of its install if they are found.
-    fn at(exe: PathBuf) -> Slicer {
+    /// The slicer `kind` at `exe`, with the system presets of its install if they are found.
+    fn at(exe: PathBuf, kind: Kind) -> Slicer {
         let real = std::fs::canonicalize(&exe).unwrap_or_else(|_| exe.clone());
+        let share = match kind {
+            Kind::Orca => "OrcaSlicer",
+            Kind::Bambu => "BambuStudio",
+            Kind::Prusa => "PrusaSlicer",
+        };
         let profiles = real.parent().and_then(|bin| {
             [
                 bin.join("../Resources/profiles"),
                 bin.join("resources/profiles"),
                 bin.join("../resources/profiles"),
-                bin.join("../share/OrcaSlicer/resources/profiles"),
+                bin.join(format!("../share/{share}/resources/profiles")),
+                bin.join(format!("../share/{share}/profiles")),
             ]
             .into_iter()
-            .find(|d| bundles(d).is_some_and(|b| !b.is_empty()))
+            .find(|d| kind.has_presets(d))
             .map(|d| std::fs::canonicalize(&d).unwrap_or(d))
         });
         Slicer {
             exe,
-            kind: Kind::Orca,
+            kind,
             profiles,
         }
     }
@@ -134,19 +218,46 @@ fn bundles(dir: &Path) -> Option<Vec<PathBuf>> {
     Some(found)
 }
 
-/// Places where an OrcaSlicer install puts its CLI when it is not on PATH.
+/// Places where the slicer installs put their CLI when it is not on PATH, in search order.
 pub fn default_locations() -> Vec<PathBuf> {
-    let app = "Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer";
-    let mut l = vec![Path::new("/").join(app)];
-    if let Some(home) = std::env::var_os("HOME") {
-        l.push(Path::new(&home).join(app));
+    let home = std::env::var_os("HOME");
+    let mut l = Vec::new();
+    for kind in Kind::ALL {
+        l.push(Path::new("/Applications").join(kind.app()));
+        if let Some(home) = &home {
+            l.push(Path::new(home).join("Applications").join(kind.app()));
+        }
     }
     l
 }
 
+/// The first installed slicer of `kind`: one of its CLI names in `path_var` (a PATH value),
+/// else the first existing file of `locations` whose name is of `kind`.
+pub fn find_slicer_of(
+    kind: Kind,
+    path_var: Option<&OsStr>,
+    locations: &[PathBuf],
+) -> Option<Slicer> {
+    let on_path = path_var
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|d| !d.as_os_str().is_empty())
+        .flat_map(|d| kind.cli_names().map(|n| d.join(n)));
+    let installed = locations
+        .iter()
+        .filter(|p| {
+            Kind::named_in(&p.file_name().unwrap_or_default().to_string_lossy()) == Some(kind)
+        })
+        .cloned();
+    on_path
+        .chain(installed)
+        .find(|p| p.is_file())
+        .map(|p| Slicer::at(p, kind))
+}
+
 /// Finds the slicer: `override_exe` (the value of `CADAI_SLICER`) if given, else the first
-/// `orca-slicer` or `OrcaSlicer` in `path_var` (a PATH value), else the first existing
-/// file of `locations`.
+/// installed OrcaSlicer, Bambu Studio, PrusaSlicer (in that order; each on `path_var`, a
+/// PATH value, else in `locations`).
 pub fn find_slicer(
     override_exe: Option<&OsStr>,
     path_var: Option<&OsStr>,
@@ -163,17 +274,12 @@ pub fn find_slicer(
                 exe.display()
             ));
         }
-        return Ok(Slicer::at(exe));
+        let kind = kind_of(&exe).map_err(|e| format!("CADAI_SLICER: {e}"))?;
+        return Ok(Slicer::at(exe, kind));
     }
-    let on_path = path_var
+    Kind::ALL
         .into_iter()
-        .flat_map(std::env::split_paths)
-        .filter(|d| !d.as_os_str().is_empty())
-        .flat_map(|d| CLI_NAMES.map(|n| d.join(n)));
-    on_path
-        .chain(locations.iter().cloned())
-        .find(|p| p.is_file())
-        .map(Slicer::at)
+        .find_map(|k| find_slicer_of(k, path_var, locations))
         .ok_or_else(|| NO_SLICER.to_string())
 }
 
@@ -204,35 +310,53 @@ impl Output {
             Ok(Output::GcodeThreeMf)
         } else if name.ends_with(".gcode") {
             Ok(Output::Gcode)
+        } else if name.ends_with(".bgcode") {
+            Ok(Output::Bgcode)
         } else {
             Err(format!(
                 "cannot slice to `{}`: the output name must end in .gcode.3mf (print job \
-                 with the G-code inside) or .gcode (plain G-code)",
+                 with the G-code inside; OrcaSlicer, Bambu Studio), .gcode (plain G-code) or \
+                 .bgcode (binary G-code; PrusaSlicer)",
                 path.display()
             ))
         }
     }
 }
 
-/// The file to pass for preset `value` of `ty` (`machine`, `process`, `filament`): an
-/// existing file as given (made absolute), else a new file `file` that names the system
-/// preset `value`. `option` names the command-line option in errors.
-fn preset_file(value: &str, ty: &str, file: PathBuf, option: &str) -> Result<PathBuf, String> {
+/// `value` as a profile file: `Some` absolute path of an existing file, `None` for a
+/// system preset name, an error for a missing file with a profile extension. `option`
+/// names the command-line option in errors.
+fn profile_file(value: &str, option: &str) -> Result<Option<PathBuf>, String> {
     let given = Path::new(value);
     if given.is_file() {
         return std::path::absolute(given)
+            .map(Some)
             .map_err(|e| format!("{option}: cannot resolve the path `{value}`: {e}"));
     }
-    if value.to_ascii_lowercase().ends_with(".json") {
+    let lower = value.to_ascii_lowercase();
+    if lower.ends_with(".json") || lower.ends_with(".ini") {
         return Err(format!(
             "{option}: the profile file `{value}` does not exist. Hint: give an existing \
-             profile JSON file, or the exact name of a system preset of the slicer."
+             profile file, or the exact name of a system preset of the slicer."
         ));
     }
+    Ok(None)
+}
+
+/// The file to pass to OrcaSlicer for preset `value` of `ty` (`machine`, `process`,
+/// `filament`): an existing file as given, else a new file `file` that names the system
+/// preset `value`.
+fn orca_preset_file(value: &str, ty: &str, file: PathBuf, option: &str) -> Result<PathBuf, String> {
+    if let Some(given) = profile_file(value, option)? {
+        return Ok(given);
+    }
     let preset = json!({"type": ty, "name": value, "from": "system", "inherits": ""});
-    std::fs::write(&file, format!("{preset}\n"))
-        .map_err(|e| format!("cannot write `{}`: {e}", file.display()))?;
+    write(&file, &format!("{preset}\n"))?;
     Ok(file)
+}
+
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    std::fs::write(path, text).map_err(|e| format!("cannot write `{}`: {e}", path.display()))
 }
 
 fn join_paths(paths: &[PathBuf]) -> OsString {
@@ -256,10 +380,23 @@ fn link(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::copy(from, to).map(|_| ())
 }
 
-/// Prepares the slicer run in the directory `work` (absolute) for the 3MF `input`: writes
-/// one preset file per preset name, links the system presets into `work/data/system`, and
-/// returns the slicer arguments. The slicer writes its files into `work/out` and its log to
-/// `work/slicer.log`.
+fn io_error(p: &Path, e: std::io::Error) -> String {
+    format!("cannot prepare `{}`: {e}", p.display())
+}
+
+/// The error for a binary G-code output with a slicer that cannot write it.
+fn no_bgcode(kind: Kind) -> String {
+    format!(
+        "{} cannot write binary G-code (.bgcode); only PrusaSlicer can. Hint: slice to \
+         .gcode.3mf (print job) or .gcode (plain G-code).",
+        kind.label()
+    )
+}
+
+/// Prepares the slicer run in the directory `work` (absolute) for the part file `input`
+/// (3MF for OrcaSlicer and Bambu Studio, STL for PrusaSlicer): writes the preset files and
+/// data directory the slicer needs, and returns the slicer arguments. The slicer writes its
+/// files into `work/out`; OrcaSlicer writes its log to `work/slicer.log`.
 pub fn prepare(
     slicer: &Slicer,
     presets: &Presets,
@@ -267,18 +404,31 @@ pub fn prepare(
     input: &Path,
     output: Output,
 ) -> Result<Vec<OsString>, String> {
-    if slicer.kind != Kind::Orca {
-        todo!()
+    match slicer.kind {
+        Kind::Orca => prepare_orca(slicer, presets, work, input, output),
+        Kind::Bambu => bambu::prepare(slicer, presets, work, input, output),
+        Kind::Prusa => prusa::prepare(slicer, presets, work, input, output),
     }
-    let io = |p: &Path, e: std::io::Error| format!("cannot prepare `{}`: {e}", p.display());
-    let mut settings = vec![preset_file(
+}
+
+fn prepare_orca(
+    slicer: &Slicer,
+    presets: &Presets,
+    work: &Path,
+    input: &Path,
+    output: Output,
+) -> Result<Vec<OsString>, String> {
+    if output == Output::Bgcode {
+        return Err(no_bgcode(slicer.kind));
+    }
+    let mut settings = vec![orca_preset_file(
         &presets.printer,
         "machine",
         work.join("printer.json"),
         "--printer",
     )?];
     if let Some(process) = &presets.process {
-        settings.push(preset_file(
+        settings.push(orca_preset_file(
             process,
             "process",
             work.join("process.json"),
@@ -290,7 +440,7 @@ pub fn prepare(
         .iter()
         .enumerate()
         .map(|(i, f)| {
-            preset_file(
+            orca_preset_file(
                 f,
                 "filament",
                 work.join(format!("filament_{}.json", i + 1)),
@@ -299,7 +449,7 @@ pub fn prepare(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let out_dir = work.join(OUT_DIR);
-    std::fs::create_dir_all(&out_dir).map_err(|e| io(&out_dir, e))?;
+    std::fs::create_dir_all(&out_dir).map_err(|e| io_error(&out_dir, e))?;
 
     let mut args: Vec<OsString> = vec![
         "--debug".into(),
@@ -311,10 +461,10 @@ pub fn prepare(
         // The slicer resolves system preset names only in the bundles of `<datadir>/system`.
         let data = work.join("data");
         let system = data.join("system");
-        std::fs::create_dir_all(&system).map_err(|e| io(&system, e))?;
+        std::fs::create_dir_all(&system).map_err(|e| io_error(&system, e))?;
         for b in bundles(profiles).unwrap_or_default() {
             let to = system.join(b.file_name().unwrap_or_default());
-            link(&b, &to).map_err(|e| io(&to, e))?;
+            link(&b, &to).map_err(|e| io_error(&to, e))?;
         }
         args.extend(["--datadir".into(), data.into()]);
     }
@@ -350,7 +500,7 @@ pub struct Stats {
     pub weight_g: f64,
 }
 
-/// Reads the slicer's `plate_<N>.statistics.json`.
+/// Reads OrcaSlicer's `plate_<N>.statistics.json`.
 pub fn parse_statistics(text: &str) -> Result<Stats, String> {
     let v: Value = serde_json::from_str(text)
         .map_err(|e| format!("cannot read the slicer statistics: {e}"))?;
@@ -382,6 +532,25 @@ pub fn parse_statistics(text: &str) -> Result<Stats, String> {
     })
 }
 
+/// A time written as `1d 2h 3m 4s` (any of the parts, in this order) in seconds.
+fn parse_dhms(text: &str) -> Option<f64> {
+    let mut total = 0.0;
+    let mut any = false;
+    for part in text.split_whitespace() {
+        let (num, unit) = part.split_at(part.len().checked_sub(1)?);
+        let n: f64 = num.parse().ok()?;
+        total += n * match unit {
+            "d" => 86400.0,
+            "h" => 3600.0,
+            "m" => 60.0,
+            "s" => 1.0,
+            _ => return None,
+        };
+        any = true;
+    }
+    any.then_some(total)
+}
+
 /// What the slicer log says.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Log {
@@ -393,7 +562,30 @@ pub struct Log {
     pub errors: Vec<String>,
 }
 
-/// Reads the slicer log (`--debug 2 --logfile`).
+/// `line` without a leading Boost.Log prefix (`[time] [thread] [level] [place] `), and
+/// whether it had one.
+fn strip_log_prefix(line: &str) -> (bool, &str) {
+    let mut rest = line;
+    let mut groups = 0;
+    while groups < 4 {
+        let Some(after) = rest.strip_prefix('[') else {
+            break;
+        };
+        let Some(end) = after.find(']') else {
+            break;
+        };
+        rest = after[end + 1..].trim_start();
+        groups += 1;
+    }
+    if groups >= 3 {
+        (true, rest)
+    } else {
+        (false, line)
+    }
+}
+
+/// Reads the log of OrcaSlicer (`--debug 2 --logfile`) or the console output of Bambu
+/// Studio (`--debug 2`, Boost.Log lines).
 pub fn parse_log(text: &str) -> Log {
     enum Kind {
         Warning,
@@ -408,7 +600,12 @@ pub fn parse_log(text: &str) -> Log {
     }
     let mut log = Log::default();
     let mut record: Option<(Kind, String)> = None;
+    // In console output (Boost.Log lines) a line without the prefix is other program output,
+    // not the continuation of a log record.
+    let mut console = false;
     for line in text.lines().map(str::trim) {
+        let (prefixed, line) = strip_log_prefix(line);
+        console |= prefixed;
         if let Some(rest) = line.strip_prefix("cli mode, Current ") {
             push(&mut log, record.take());
             log.version = Some(rest.replacen(" Version ", " ", 1));
@@ -420,7 +617,10 @@ pub fn parse_log(text: &str) -> Log {
             push(&mut log, record.take());
             let t = line.split_once(": ").map_or(line, |(_, t)| t);
             record = Some((Kind::Error, t.trim().to_string()));
-        } else if !line.is_empty() {
+        } else if prefixed {
+            // Another log record ends the open one.
+            push(&mut log, record.take());
+        } else if !line.is_empty() && !console {
             if let Some((_, t)) = record.as_mut() {
                 t.push(' ');
                 t.push_str(line);
@@ -496,10 +696,13 @@ struct WorkDir(PathBuf);
 
 impl WorkDir {
     fn new() -> Result<WorkDir, String> {
+        static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!("cadai-slice-{}-{nanos}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("cadai-slice-{}-{nanos}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("cannot create the work directory `{}`: {e}", dir.display()))?;
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
@@ -539,6 +742,15 @@ fn inheriting_files(presets: &Presets) -> Vec<(&'static str, &str, String)> {
         .collect()
 }
 
+/// The last 20 non-empty lines of the slicer console output, each as `slicer: <line>`.
+fn console_tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(20)..]
+        .iter()
+        .map(|l| format!("\nslicer: {l}"))
+        .collect()
+}
+
 /// Slices `shape` with `slicer` and `presets` into `out`; the slicer gets `limit` of wall
 /// time. Returns the observation.
 pub fn slice<K: Kernel>(
@@ -563,7 +775,11 @@ pub fn slice<K: Kernel>(
     }
     let work = WorkDir::new()?;
     let work = work.0.as_path();
-    let input = work.join("part.3mf");
+    // PrusaSlicer keeps the position of a 3MF object but places a mesh file on the bed.
+    let input = work.join(match slicer.kind {
+        Kind::Prusa => "part.stl",
+        Kind::Orca | Kind::Bambu => "part.3mf",
+    });
     crate::export_to(kernel, shape, &input, Layout::Single(View::Iso), false)?;
     let args = prepare(slicer, presets, work, &input, output)?;
 
@@ -600,46 +816,68 @@ pub fn slice<K: Kernel>(
             Err(e) => return Err(format!("cannot wait for the slicer: {e}")),
         }
     };
-    let log = parse_log(&std::fs::read_to_string(work.join(LOG)).unwrap_or_default());
+    let console =
+        String::from_utf8_lossy(&std::fs::read(&stdout_path).unwrap_or_default()).into_owned();
+    let mut log = match slicer.kind {
+        Kind::Orca => parse_log(&std::fs::read_to_string(work.join(LOG)).unwrap_or_default()),
+        Kind::Bambu => parse_log(&console),
+        Kind::Prusa => parse_prusa_output(&console),
+    };
     if !status.success() {
         let mut msg = format!("the slicer `{}` failed ({status}).", slicer.name());
         if log.errors.is_empty() {
-            let text = std::fs::read_to_string(&stdout_path).unwrap_or_default();
-            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-            for l in &lines[lines.len().saturating_sub(20)..] {
-                msg.push_str(&format!("\nslicer: {l}"));
-            }
+            msg.push_str(&console_tail(&console));
         }
         for e in &log.errors {
             msg.push_str(&format!("\nslicer error: {e}"));
         }
         msg.push_str(&format!(
-            "\nHint: check the presets ({}). The slicer ignores a name that is not one of \
-             its system presets (exact name, as in its preset lists) and then fails on its \
-             built-in settings.",
-            preset_list(presets)
+            "\nHint: check the presets ({}): each must be the exact name of a system preset \
+             of {} (as in its preset lists) or a profile file.",
+            preset_list(presets),
+            slicer.kind.label()
         ));
-        for (option, file, parent) in inheriting_files(presets) {
-            msg.push_str(&format!(
-                "\nHint: the profile file `{file}` inherits the system preset `{parent}`; \
-                 the slicer CLI cannot load a profile that inherits. Pass `{option} \
-                 \"{parent}\"`, or a full profile without `inherits`."
-            ));
+        if slicer.kind == Kind::Orca {
+            msg.push_str(
+                " The slicer ignores a name that is not one of its system presets and then \
+                 fails on its built-in settings.",
+            );
+            for (option, file, parent) in inheriting_files(presets) {
+                msg.push_str(&format!(
+                    "\nHint: the profile file `{file}` inherits the system preset `{parent}`; \
+                     the slicer CLI cannot load a profile that inherits. Pass `{option} \
+                     \"{parent}\"`, or a full profile without `inherits`."
+                ));
+            }
         }
         return Err(msg);
     }
-    let stats_path = work.join(OUT_DIR).join(PLATE_STATS);
-    let stats = std::fs::read_to_string(&stats_path).map_err(|e| {
-        format!(
-            "the slicer finished but wrote no statistics (`{PLATE_STATS}`): {e}. Hint: \
-             `cad slice` needs an OrcaSlicer with --export-statistics (2.5 or newer)."
-        )
-    })?;
-    let stats = parse_statistics(&stats)?;
-    let produced = work.join(OUT_DIR).join(match output {
-        Output::GcodeThreeMf => JOB_3MF,
-        Output::Gcode | Output::Bgcode => PLATE_GCODE,
-    });
+    let out_files = work.join(OUT_DIR);
+    let (stats, produced) = match slicer.kind {
+        Kind::Orca => {
+            let stats = std::fs::read_to_string(out_files.join(PLATE_STATS)).map_err(|e| {
+                format!(
+                    "the slicer finished but wrote no statistics (`{PLATE_STATS}`): {e}. \
+                     Hint: `cad slice` needs an OrcaSlicer with --export-statistics (2.5 or \
+                     newer)."
+                )
+            })?;
+            (parse_statistics(&stats)?, plate_output(&out_files, output))
+        }
+        Kind::Bambu => {
+            let gcode = gcode_output(&out_files.join(PLATE_GCODE), &console)?;
+            let (stats, version) = parse_bambu_gcode(&String::from_utf8_lossy(&gcode))?;
+            log.version = log.version.or(version);
+            (stats, plate_output(&out_files, output))
+        }
+        Kind::Prusa => {
+            let produced = prusa::output_file(work, output);
+            let gcode = gcode_output(&produced, &console)?;
+            let (stats, version) = parse_prusa_gcode(&gcode)?;
+            log.version = version.or(log.version);
+            (stats, produced)
+        }
+    };
     std::fs::copy(&produced, out).map_err(|e| {
         format!(
             "cannot write `{}` from the slicer output `{}`: {e}",
@@ -648,4 +886,23 @@ pub fn slice<K: Kernel>(
         )
     })?;
     Ok(report(&stats, &log, presets, out))
+}
+
+/// The file OrcaSlicer or Bambu Studio writes for `output` into `out_files`.
+fn plate_output(out_files: &Path, output: Output) -> PathBuf {
+    out_files.join(match output {
+        Output::GcodeThreeMf => JOB_3MF,
+        Output::Gcode | Output::Bgcode => PLATE_GCODE,
+    })
+}
+
+/// The G-code file the slicer wrote, or an error with its console output.
+fn gcode_output(path: &Path, console: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|_| {
+        format!(
+            "the slicer finished but wrote no G-code.{} Hint: the part may be outside the \
+             printer's bed, or empty for the slicer; check its size against the printer.",
+            console_tail(console)
+        )
+    })
 }

@@ -120,13 +120,17 @@ commands:
                                       compared with the part (validity, solids, volume,
                                       bbox); --no-step-check skips that for very large parts
   slice <file.cad> --printer P [--process Q] [--filament F]... -o <out>
-                                      slice the result part with OrcaSlicer into G-code;
-                                      P, Q, F: exact system preset names of the slicer or
-                                      profile JSON files (full, no `inherits`); out:
-                                      .gcode.3mf (print job) or .gcode. Prints time,
-                                      filament, layers, warnings. The slicer: CADAI_SLICER,
-                                      else orca-slicer on PATH, else the macOS app. The
-                                      slicer run gets its own --timeout window
+                                      slice the result part into G-code with OrcaSlicer,
+                                      Bambu Studio or PrusaSlicer; P, Q, F: exact system
+                                      preset names of the slicer or profile files (JSON,
+                                      full, no `inherits`; PrusaSlicer: .ini, and names
+                                      only as a full set P, Q, F); out: .gcode.3mf (print
+                                      job; not PrusaSlicer), .gcode, or .bgcode (binary;
+                                      PrusaSlicer). Prints time, filament, layers,
+                                      warnings. The slicer: CADAI_SLICER, else the first
+                                      of OrcaSlicer, Bambu Studio, PrusaSlicer on PATH or
+                                      as a macOS app. The slicer run gets its own
+                                      --timeout window
   spec [topic]                        print the language reference, or one section of it
                                       (a function name like fillet, or a section like selectors)
   skills list                         list the skills: how to model with cadai, step by step
@@ -397,7 +401,7 @@ pub fn run(args: &[String]) -> i32 {
                 return usage("`slice` needs --printer <system preset name or profile file>");
             };
             let Some(out) = out else {
-                return usage("`slice` needs -o <out.gcode.3mf or out.gcode>");
+                return usage("`slice` needs -o <out.gcode.3mf, out.gcode or out.bgcode>");
             };
             if let Err(e) = slice::Output::of(Path::new(out)) {
                 return usage(&e);
