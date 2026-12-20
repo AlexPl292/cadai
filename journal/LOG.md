@@ -1583,3 +1583,18 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green after the fix (31/31).
 - Slips: one `sed -i` on the task status, denied by auto mode, then done with Edit. One foreground `sleep` that hit the 10-minute limit; I stopped it.
 - No workflow change: the phases fit this task.
+
+## 2026-12-20 T159 Rim fillet across a 2°, 4° or 15° kink — done (15° infeasible, follow-up T164)
+- Selection: named by the parallel autopilot (`T159 base-green`, worktree w3); gate not run first. The worktree's local OCCT had only patch 0001; rebuilt from the queue first.
+- Debug path: C++ reproducer on cadai's STEP of `p` with `getenv`-gated prints in ChFi3d (scratch, in `src/`, reset by the build script).
+- Cause 2°/4° (1): `ChFi3d::IsTangentFaces` takes a kink under 0.1 rad as G1, so one stripe runs across it (tol ≈ r·angle). Cause (2): the cylinder × torus corner curve on the arc-end side ends at the torus seam inside the trimmed U range; GeomInt (ElSLib, U in [0, 2π)) cuts the line 0.0031 short → tol 4.7e-3.
+- 15°: no ChFi3d defect. The pocket floor is 0.641 wide, r = 2 needs 2.607; largest radius 0.4918 (analytic; cadai reports R≈0.48). A wider floor rounds at r = 2. No OCCT patch can meet that criterion; cadai's kink diagnosis misnames it → T164.
+- Oracle: stock OCP 8.0.1 has no exact side at 2°/4° (both loose) → mirror symmetry, rim independence, validity.
+- Checks 7179dcd: `rim_shallow_kink_fillet.rs` (3). Red on the 0001+0002 build: tol 0.0733 / 0.1466. The 15° check passes before the fix (it covers the existing diagnosis on the patched build, as the criterion asks).
+- Built: patch 0003 (tolerance argument, default 0.025 rad, BRepOffset keeps 0.1; seam-shift retry in `ComputeCurves`). README table row.
+- First patched gate red: `hint_fresh_name.rs` (T096 sliver hint). Two causes: the seam rotation on every GeomInt call changed T096's boss/web fillet slightly; 0.01 rad was below the 0.0121 rad tangency of T096's approximated fillet faces. Fix: rotate only as a retry for a short line; default 0.025 rad.
+- Second patched gate red: `tangent_junction.rs` `the_advice_scales_with_the_boss_radius`. test-fix 4ac5921, proof: the r = 25, inset 0.1 plate meets the boss at acos(24.9 / 25) = 5.1° < 0.1 rad, so the asserted fillet failure is the stock defect that patch 0003 fixes; on the patched build the fillet gives a valid solid, largest tolerance 1.2e-7, faces only planes and cylinders. The error check now runs only on stock OCCT; a `--no-fail-fast` run showed no other failure.
+- Gate green with `CADAI_OCCT=local` (31/31 evals); Homebrew gate green before the commit.
+- Review: 4 findings, all confirmed. Result states the 15° part as not met (rule 6); this entry holds the test-fix proof; review check 9fde350 (red on the queue without 0003) asserts the 5.1° round on the patched build; the README merge-marker removal is named in the commit and Result.
+- Slips: one denied `sed -i` on a scratch file in `/tmp`; one heredoc that wrote a scratch `.sh` in `/tmp`. No repo file edited by a script.
+- Workflow: the gate stops at the first failing test target, so the first two red runs each showed one failure. A `--no-fail-fast` run lists all; see the skill change.
