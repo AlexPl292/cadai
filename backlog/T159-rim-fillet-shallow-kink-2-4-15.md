@@ -97,7 +97,7 @@ fixes both causes (see Research). With the patched build:
 across its 75° edge needs 2.607 of it; the largest radius is 0.4918. A wider floor rounds
 at 15° with r = 2. The check `rim_across_a_15_degree_kink_gives_the_largest_radius` asserts
 the error with R ≤ 0.4918 on every build. cadai's error blames the kink and hints at a kink
-round that does not help: follow-up T164.
+round that does not help: follow-up T170.
 Known limits:
 - Kinks under 0.025 rad (1.4°) keep the stock behaviour: one stripe, a loose edge of about
   r·angle (0.037 at 1°, r = 2).

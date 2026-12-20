@@ -1598,3 +1598,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 4 findings, all confirmed. Result states the 15° part as not met (rule 6); this entry holds the test-fix proof; review check 9fde350 (red on the queue without 0003) asserts the 5.1° round on the patched build; the README merge-marker removal is named in the commit and Result.
 - Slips: one denied `sed -i` on a scratch file in `/tmp`; one heredoc that wrote a scratch `.sh` in `/tmp`. No repo file edited by a script.
 - Workflow: the gate stops at the first failing test target, so the first two red runs each showed one failure. A `--no-fail-fast` run lists all; see the skill change.
+- Duplicate task id after the rebase: master added T164 (ModelMania for text-to-cad). This branch's fillet-diagnosis follow-up is now T170 (`backlog/T170-fillet-diagnosis-narrow-face-not-kink.md`). The T159 entry above says T164 for it; read it as T170.
