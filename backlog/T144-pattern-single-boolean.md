@@ -1,7 +1,7 @@
 ---
 id: T144
 title: One boolean for a whole pattern
-status: in-progress
+status: done
 priority: 4
 depends: []
 touches: [cad-kernel, cad-lang]
@@ -44,4 +44,14 @@ patterns (T056) should cut or fuse all copies in one multi-tool boolean.
   fallback; their old cost is unchanged otherwise.
 
 ## Result
-(empty)
+- Built (d5df9bf): `Kernel::union_all` (shim `union_all` + `ShapeList`; `boolean_shapes` now takes
+  argument and tool lists, the two-shape form wraps it). `pattern` fuses all copies in one run
+  and keeps the copy-by-copy ladder as the fallback for overlapping copies or a failed run.
+- Numbers (debug test / release CLI, before → after): grid tool 4.74 → 0.54 s / 2.1 → 0.4 s;
+  row plate of 400 holes over 60 s → passes / 35.7 → 2.2 s; grid plate 7.24 → 2.96 s /
+  3.6 → 2.3 s.
+- Checks: `cad-kernel/tests/union_all.rs` (6), `cad-lang/tests/pattern_single_boolean.rs` (3).
+  Gate green, 31/31 evals.
+- Limits: the grid plate is 2.4× faster, not 5× (Research: the plate cut and repeated
+  `BRepCheck_Analyzer` runs dominate) → T163. The grid-tool limit 0.95 s has a ~1.7× margin over
+  the single-thread time; heavy parallel load could push it over (review note).

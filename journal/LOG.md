@@ -1481,3 +1481,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review, 31/31 evals (the reviewer's gate was also green). Review: 2 minor findings, both confirmed and fixed in this entry and the Result: the test-fix proof in the journal, and timing rests on measured numbers.
 - Slips: 3 Bash calls with empty `cat > /dev/null` heredocs or a no-op `python3 -` heredoc. None of them changed a file.
 - No workflow change: the skill already covers the rounded-number kink in the test input (“Rounded numbers leave a small kink” hint). I did not check my own input against it.
+
+## 2026-12-20 T144 One boolean for a whole pattern — done
+- Selection: named by the parallel autopilot (`T144 base-green`, worktree w3); gate not run first.
+- Research: the plate cut was already one boolean; the pattern tool fused copy i into the growing result (quadratic). Measured before: grid tool 2.1 s CLI / 4.74 s test, grid plate 3.6 / 7.24 s, row of 400 holes 35.7 s / over the 60 s window.
+- Prototype first (to measure the after-times for the limits), then set aside; checks 632a12f: kernel `union_all` (6, `todo!` stub), language (3, timed). Red: `todo!`, times over the limits, row on the deadline.
+- Built d5df9bf: one General Fuse with all copies; `pattern` keeps it only at `count × V(copy)`, else the old ladder. Grid tool 8.8× faster, row 16×, grid plate 2.4× (the cut and up to 4 `BRepCheck_Analyzer` runs on a 400-wire face dominate; written in Research) → follow-up T163.
+- Gate green (31/31 evals). Review: 1 minor: the 0.95 s grid-tool limit has a small margin under parallel gates. Not changed (rule 3; both gates passed); recorded in Result, T163 adds margin.
+- Slips: a few no-op Bash calls (empty heredocs, an `awk` dry run that wrote to `/dev/null`). One tagged `git stash` of the stub, applied by SHA and dropped. No repo file edited by a script.
+- No workflow change: phases fit; measuring a prototype before setting a time limit worked and is allowed by the task text.
