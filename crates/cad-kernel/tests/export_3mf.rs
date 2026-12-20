@@ -17,7 +17,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use cad_kernel::export::write_3mf;
-use cad_kernel::{Kernel, OcctKernel, OcctShape};
+use cad_kernel::{Kernel, Mesh, OcctKernel, OcctShape};
 
 const K: OcctKernel = OcctKernel;
 /// Linear deflection for the mesh checks, mm.
@@ -373,4 +373,30 @@ fn missing_directory_is_a_clear_error() {
         assert!(text.contains(w), "error must contain {w:?}: {text}");
     }
     assert!(!path.exists());
+}
+
+// ---------- review checks ----------
+
+/// An open mesh (a tetrahedron without one face) never ends up as a silent open `model`
+/// object: either `write_3mf` fails, or every object it wrote is closed (3MF core §4.1).
+#[test]
+fn open_mesh_is_never_written_as_an_open_model_object() {
+    let open = Mesh {
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [0.0, 0.0, 10.0],
+        ],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2]],
+    };
+    let path = out_dir("open").join("open.3mf");
+    match write_3mf(&[open], &path) {
+        Err(_) => assert!(!path.exists(), "no file on error"),
+        Ok(()) => {
+            for o in read_3mf(&path).objects {
+                o.assert_closed_and_oriented(&format!("object {}", o.id));
+            }
+        }
+    }
 }
