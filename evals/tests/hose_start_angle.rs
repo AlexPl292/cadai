@@ -96,8 +96,9 @@ fn every_oracle_start_angle_map_scores_true() {
 fn the_build123d_session_model_with_a_b_spline_crest_scores_false() {
     // The build123d source of the same run (fixture hose_adapter_build123d_2026-12-20-1932.py),
     // measured with oracle/measure.py: BSPLINE 3, CONE 3, CYLINDER 9, PLANE 13. It sweeps the
-    // crest flat with the flanks, so the crest is a B-spline, not the d24 cylinder the prompt
-    // names; no start angle gives that.
+    // crest flat with the flanks: the crest band has the right geometry (area pi*24*12*0.25/2,
+    // radius 12), but its surface is a B-spline, not an analytic cylinder. No start angle gives
+    // that map; the exact face-type score counts surface types, so it stays false.
     let actual = reference_with(counts(&[
         ("BSPLINE", 3),
         ("CONE", 3),
