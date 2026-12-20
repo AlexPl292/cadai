@@ -117,6 +117,8 @@ pub struct Config {
     /// (`bench/results/cursor.json`) and publish partial results.
     pub limit: Option<usize>,
     pub date: String,
+    /// Codex home with the session rollouts (`CODEX_HOME`, default `~/.codex`).
+    pub codex_home: PathBuf,
 }
 
 /// Outcome of one run.
@@ -272,14 +274,23 @@ impl Config {
             Err((e, t)) => (Some(format!("agent: {e}")), t),
         };
         let events = fs::read_to_string(&out).unwrap_or_default();
-        let calls = match self.agent.as_str() {
-            "claude" => trace::claude_trace(&events),
-            _ => trace::codex_trace(&events),
+        let (calls, trace_error) = match self.agent.as_str() {
+            "claude" => match trace::claude_trace(&events) {
+                Ok(calls) => (calls, None),
+                Err(e) => (Vec::new(), Some(e)),
+            },
+            _ => match trace::codex_trace(&events) {
+                Ok(mut calls) => {
+                    let error = self.join_rollout(&events, &mut calls).err();
+                    (calls, error.map(|e| format!("rollout: {e}")))
+                }
+                Err(e) => (Vec::new(), Some(e)),
+            },
         };
         traces.push(json!({
             "suite": suite, "unit": unit, "backend": backend,
-            "calls": calls.as_ref().map_or(Vec::new(), |c| c.iter().map(trace::Call::to_json).collect()),
-            "error": calls.err(),
+            "calls": calls.iter().map(trace::Call::to_json).collect::<Vec<_>>(),
+            "error": trace_error,
         }));
         Session {
             events,
@@ -287,6 +298,18 @@ impl Config {
             error,
             timed_out,
         }
+    }
+
+    /// Fills the per-call input tokens of a Codex session from its rollout under `codex_home`.
+    /// A stream without `thread.started` (no Codex thread) is left as it is.
+    fn join_rollout(&self, events: &str, calls: &mut [trace::Call]) -> Result<(), String> {
+        let Some(thread) = trace::codex_thread(events) else {
+            return Ok(());
+        };
+        let path = trace::find_rollout(&self.codex_home, &thread)?;
+        let rollout = fs::read_to_string(&path)
+            .map_err(|e| format!("read the rollout of thread {thread}: {}", e.kind()))?;
+        trace::join_rollout(events, &rollout, calls)
     }
 
     /// Writes the session traces of this run to `trace-<date>.json`, after the other sessions of

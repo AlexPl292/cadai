@@ -3,7 +3,8 @@
 //! `bench_run measure-cad <model.cad>` prints the measurement JSON of a cadai model.
 //! `bench_run run <tasks|modelmania|all> --root <repo> --date <date> [--limit N]` runs the
 //! suites; the last stdout line is the summary. `--limit` caps the sessions of the run. Environment: `BENCH_AGENT` (claude|codex|fake),
-//! `BENCH_AGENT_CMD`, `BENCH_MEASURE`, `BENCH_TIMEOUT` (seconds, default 900).
+//! `BENCH_AGENT_CMD`, `BENCH_MEASURE`, `BENCH_TIMEOUT` (seconds, default 900), `CODEX_HOME`
+//! (Codex session rollouts for per-call trace tokens, default `~/.codex`).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -44,6 +45,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 timeout: Duration::from_secs(timeout),
                 limit,
                 date: date.ok_or("supply --date <YYYY-MM-DD>")?,
+                codex_home: match std::env::var_os("CODEX_HOME") {
+                    Some(home) => home.into(),
+                    None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"),
+                },
             };
             match config.run(suite)? {
                 Outcome::Ran(summary) => println!("{summary}"),

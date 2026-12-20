@@ -29,7 +29,8 @@ pub struct Call {
     pub input_chars: usize,
     pub output_chars: usize,
     /// Session input tokens (cumulative, cache reads and writes included) through the first API
-    /// call after this call. `None` when the log has no per-call usage (Codex) or no call follows.
+    /// call after this call. `None` when no call follows, or for Codex when its rollout does not
+    /// join (`join_rollout`).
     pub input_tokens: Option<u64>,
 }
 
@@ -292,19 +293,22 @@ pub fn claude_trace(events: &str) -> Result<Vec<Call>, String> {
     Ok(calls)
 }
 
+/// Codex exec stream item types that are traced calls.
+const CODEX_TRACED: [&str; 5] = [
+    "command_execution",
+    "file_change",
+    "mcp_tool_call",
+    "web_search",
+    "collab_tool_call",
+];
+
 /// Trace of one Codex `exec --json` session.
 ///
 /// Lists the actions (commands, file changes, MCP and collab calls, web searches), not the
 /// `tool_call` items that wrap them in code mode. Items count once by id; the completed
-/// version wins. The log has no per-call usage, so `input_tokens` is `None`.
+/// version wins. The log has no per-call usage, so `input_tokens` is `None`; `join_rollout`
+/// fills it from the session rollout.
 pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
-    const TRACED: [&str; 5] = [
-        "command_execution",
-        "file_change",
-        "mcp_tool_call",
-        "web_search",
-        "collab_tool_call",
-    ];
     let mut order: Vec<String> = Vec::new();
     let mut items: HashMap<String, Value> = HashMap::new();
     for (index, line) in events.lines().enumerate() {
@@ -322,7 +326,7 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
         let (Some(kind), Some(id)) = (item["type"].as_str(), item["id"].as_str()) else {
             continue;
         };
-        if !TRACED.contains(&kind) {
+        if !CODEX_TRACED.contains(&kind) {
             continue;
         }
         if !items.contains_key(id) {
@@ -368,23 +372,138 @@ pub fn codex_trace(events: &str) -> Result<Vec<Call>, String> {
 
 /// The `thread_id` of the `thread.started` event of a Codex `exec --json` session.
 pub fn codex_thread(events: &str) -> Option<String> {
-    let _ = events;
-    todo!()
+    events
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| event["type"] == "thread.started")
+        .and_then(|event| event["thread_id"].as_str().map(str::to_owned))
 }
 
 /// The rollout file of a Codex thread: `<codex_home>/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`.
 /// The error names the thread, not the path (traces are published).
 pub fn find_rollout(codex_home: &Path, thread: &str) -> Result<PathBuf, String> {
-    let _ = (codex_home, thread);
-    todo!()
+    let suffix = format!("-{thread}.jsonl");
+    let children = |dir: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .map(|entries| entries.filter_map(|e| e.ok().map(|e| e.path())).collect())
+            .unwrap_or_default()
+    };
+    let mut dirs = vec![codex_home.join("sessions")];
+    for _ in 0..3 {
+        dirs = dirs
+            .iter()
+            .flat_map(|d| children(d))
+            .filter(|p| p.is_dir())
+            .collect();
+    }
+    dirs.iter()
+        .flat_map(|d| children(d))
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&suffix))
+        })
+        .ok_or_else(|| format!("no rollout-*-{thread}.jsonl under $CODEX_HOME/sessions"))
+}
+
+/// Exec stream item type of a rollout `item_completed` item type, for the traced calls.
+fn exec_item_type(rollout_type: &str) -> Option<&'static str> {
+    Some(match rollout_type {
+        "CommandExecution" => "command_execution",
+        "FileChange" => "file_change",
+        "McpToolCall" => "mcp_tool_call",
+        "WebSearch" => "web_search",
+        "CollabAgentToolCall" => "collab_tool_call",
+        _ => return None,
+    })
 }
 
 /// Fills `input_tokens` of the calls of `codex_trace(events)` from the session rollout: the
 /// cumulative input of the first API call after each call completed. On an error no call
 /// changes.
+///
+/// A `token_count` event closes one API call, after the actions it started and their outputs.
+/// So an action completed before the k-th distinct total is first seen by call k+1. A total
+/// equal to the previous one repeats a call and is skipped. Calls join in completion order;
+/// only completed calls of the exec stream join.
 pub fn join_rollout(events: &str, rollout: &str, calls: &mut [Call]) -> Result<(), String> {
-    let _ = (events, rollout, calls);
-    todo!()
+    // Rollout: (exec item type, distinct totals before it) per action, and the distinct totals.
+    let mut actions: Vec<(&str, usize)> = Vec::new();
+    let mut totals: Vec<u64> = Vec::new();
+    for (index, line) in rollout.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let entry: Value =
+            serde_json::from_str(line).map_err(|e| format!("rollout line {}: {e}", index + 1))?;
+        let payload = &entry["payload"];
+        match payload["type"].as_str() {
+            Some("token_count") => {
+                let total = payload["info"]["total_token_usage"]["input_tokens"].as_u64();
+                if let Some(total) = total.filter(|t| totals.last() != Some(t)) {
+                    totals.push(total);
+                }
+            }
+            Some("item_completed") => {
+                if let Some(kind) = payload["item"]["type"].as_str().and_then(exec_item_type) {
+                    actions.push((kind, totals.len()));
+                }
+            }
+            _ => {}
+        }
+    }
+    // Exec stream: traced item ids by first appearance (the order of `codex_trace`), and
+    // (type, position) of the items in order of their first `item.completed`.
+    let mut order: Vec<String> = Vec::new();
+    let mut completed: Vec<(String, usize)> = Vec::new();
+    for line in events.lines() {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if event["type"] != "item.started" && event["type"] != "item.completed" {
+            continue;
+        }
+        let item = &event["item"];
+        let (Some(kind), Some(id)) = (item["type"].as_str(), item["id"].as_str()) else {
+            continue;
+        };
+        if !CODEX_TRACED.contains(&kind) {
+            continue;
+        }
+        let position = order.iter().position(|i| i == id).unwrap_or_else(|| {
+            order.push(id.to_owned());
+            order.len() - 1
+        });
+        if event["type"] == "item.completed" && !completed.iter().any(|(_, p)| *p == position) {
+            completed.push((kind.to_owned(), position));
+        }
+    }
+    if order.len() != calls.len() {
+        return Err(format!(
+            "{} traced calls, {} in the exec stream; input_tokens left null",
+            calls.len(),
+            order.len()
+        ));
+    }
+    if actions.len() != completed.len() {
+        return Err(format!(
+            "{} calls in the rollout, {} completed calls in the exec stream; input_tokens left null",
+            actions.len(),
+            completed.len()
+        ));
+    }
+    for (n, ((rollout_kind, _), (exec_kind, _))) in actions.iter().zip(&completed).enumerate() {
+        if rollout_kind != exec_kind {
+            return Err(format!(
+                "call {} is a {exec_kind} in the exec stream but a {rollout_kind} in the rollout; input_tokens left null",
+                n + 1
+            ));
+        }
+    }
+    for ((_, before), (_, position)) in actions.iter().zip(&completed) {
+        calls[*position].input_tokens = totals.get(before + 1).copied();
+    }
+    Ok(())
 }
 
 const SUMS: [&str; 6] = [
