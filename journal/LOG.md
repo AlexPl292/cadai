@@ -1873,3 +1873,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T177, T178, T180, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change.
+## 2026-12-21 T178 Path arcs by radius and by tangency: `radius_arc`, `tangent_arc` — done
+- Selection: named by the parallel autopilot (`T178 base-green`, worktree w4); gate not run first.
+- Approach: both items resolve to three-point arcs when the path is built (`Args::path`, `Args::path3`); no new kernel segment kind. Start tangent of a `tangent_arc`: line direction, `path3::tangents` for arcs, new kernel call `spline_end_direction` (D1 of the same interpolated spline) for splines.
+- Checks 4758cdf (19 tests, analytic areas, Pappus elbow, error positions counted with `awk`). Red: unknown function. No stub needed: the checks are source strings.
+- Built 12aeeb7. All checks passed on the first run; the first gate failed only on clippy `neg_cmp_op_on_partial_ord`. Gate green before the review and after the fix (31/31 evals); GBNF check 25 passed.
+- Review: 2 minor. (1) confirmed: a repeated point before a 3D `tangent_arc` blamed the tangent line; review check 2845f3e (red first), fixed with a no-direction error and point coordinates in the 3D message. (2) the spline check asserts only the bbox: accepted, it still fails on a wrong end direction.
+- Docs: sweep corner hint, `path3d` grammar text and the skill's `features.md` now show `tangent_arc` instead of a `cos(45)` middle point (the pipe_elbow pattern). `SKILL.md` unchanged: 3 chars left in its budget.
+- Effect: measured by the next bench run (pipe_elbow tokens, 6+-decimal numbers in ModelMania sources).
+- Follow-ups: none.
+- No workflow change: the phases fit this task.
