@@ -1782,3 +1782,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Inputs: no bench result since the previous plan (latest still 2026-12-20-2205). Backlog unchanged: ready T179, T173, T176, T177, T178, T180, T181; all have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change: a `workflow:` commit right after a no-task plan is a one-off; this commit restores the guard's subject on master.
+## 2026-12-20 T173 `cad spec <function>` prints one entry; several topics — done
+- Selection: named by the parallel autopilot (`T173 base-green`, worktree w1); gate not run first.
+- Approach: an entry is a 5-space line of a built-ins section up to the next line indented ≤ 5; the T131 lookup order now runs per entry. Output: section header + entry + `more: cad spec <section>`. Several topics resolve first, then print once each.
+- Checks d6aa76a (`spec_entries.rs`, MCP `spec_topics_match_the_cli`). Red: 7 of 8 (the section check is a guard). `thread_docs.rs` asked `cad spec thread` for `threaded_rod(`; it now asks both topics in one call and `threads` (criterion changes that output).
+- Test-fix f116731 (rule 3, proof): `group` and `sweep` are function names and section names. The criterion "a section name prints the whole section, byte-identical" and the same commit's `section_names_print_the_whole_section` (sweep) forbid a `more:` line there; the every-function check demanded one. It now requires no `more:` line for those names.
+- Built 98689b0. Sizes: polyline 264, spline 627, fillet2d 571, hull 698 chars (5415 before).
+- Gate green before the review and after the fixes (31/31 evals).
+- Review: 3 minor, all confirmed. (1) test-fix proof missing in the journal: this entry. (2) the section-name branch checked only "no `more:`": `group` added to the section check (3755d46; the suggested `out == spec(name)` compares a call with itself). (3) MCP `topic: 5` said "must be a string": review check 3755d46 (red first), the error now names both forms.
+- Follow-ups: none.
+- Slips: none.
+- No workflow change: the phases fit this task.
