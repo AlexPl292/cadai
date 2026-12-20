@@ -1444,9 +1444,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cause, 2 periodic-parameter defects: (1) `ChFi3d_IntTraces` picks the far root of line × circle traces when the order of the roots is unlucky → the loose edge of T125; (2) `PerformTwoCornerbyInter` clamps a window on a periodic pcurve next to the seam → empty → fill-patch fallback on the other side (the 7.8e-6 mirror asymmetry of T125/T127).
 - Expected value: T125's planned one-rim value came from the fill patch (defect 2). Stock OCP 8.0.1 takes the exact path on the −x rim of the reversed-arc profile: 49496.04041285896. The reviewer rebuilt the model in build123d and got the same value to 4e-14.
 - Checks c2a13b5: `rim_arc_end_fillet.rs` (3, patched build only). Red on the local build without the fix (kink error). test-fix 2d327cb: T127's two 7° error checks skip on the patched build (proof: the rim rounds there with the oracle volume); unchanged on stock OCCT.
-- Built 1583957: patch 0002 + README table. 7° and 10° fixed, 0° made symmetric; 2°/4° loose and 15° no result are unchanged from stock → T158.
+- Built 1583957: patch 0002 + README table. 7° and 10° fixed, 0° made symmetric; 2°/4° loose and 15° no result are unchanged from stock → T159.
 - Gate green with `CADAI_OCCT=local` (31/31 evals). Reviewer: gate green on both builds.
-- Review: 3 minor, all confirmed, doc-only fixes: the autopilot gates skip the fix's checks (README note); T158 named the wrong file for the taper model; no kink-diagnosis check runs on the patched build (T158 criterion).
+- Review: 3 minor, all confirmed, doc-only fixes: the autopilot gates skip the fix's checks (README note); T159 named the wrong file for the taper model; no kink-diagnosis check runs on the patched build (T159 criterion).
 - T125 set to done (patched build only, note in the file).
 - Slip: one denied `sed -i` on a `/tmp` scratch file; no repo file edited that way.
 - No workflow change. Open point: the autopilot never gates on the patched build, so a later queue patch can break this fix unseen (README note; a loop change needs a decision on the default build).
+- Integration (rebase onto master after T146): patch 0002 moved to `third_party/occt/7.9.3/patches/` (master's per-version queues); README merged (version sections + patch table with a queue column). Duplicate id T158: master's T158 (OCCT 8.1 evaluation) keeps it; this branch's follow-up is now T159 (file, T134 and journal references). The T134 checks and the T127 skip now also need version 7.9.3, because only that queue has patch 0002. Gate green.

@@ -78,4 +78,4 @@ Known limits:
   7° rim still fails with T127's kink diagnosis, and T127's error checks still hold there.
 - T125's planned one-rim value (49496.426) came from a fill-patch fallback. The checks use
   the exact rolling-ball value.
-- 2°, 4° (loose tolerance) and 15° (no result) still fail: follow-up T158.
+- 2°, 4° (loose tolerance) and 15° (no result) still fail: follow-up T159.

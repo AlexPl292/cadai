@@ -20,9 +20,11 @@
 use cad_kernel::{occt, Kernel, OcctKernel};
 use cad_lang::eval;
 
-/// True on the patched OCCT, where the 7° rim rounds and no kink error is expected.
+/// True on a patched build whose queue has patch 0002 (only 7.9.3), where the 7° rim rounds
+/// and no kink error is expected.
 fn kink_fixed_in_occt() -> bool {
-    let patched = occt::info().patched;
+    let info = occt::info();
+    let patched = info.patched && info.version == "7.9.3";
     if patched {
         eprintln!("skipped: the patched OCCT rounds the 7° rim (T134)");
     }

@@ -43,12 +43,14 @@ fn model(profile: &str, round: &str) -> String {
     )
 }
 
+/// True on a patched build whose queue has patch 0002 (only `third_party/occt/7.9.3/patches`).
 fn patched() -> bool {
     let info = occt::info();
-    if !info.patched {
-        eprintln!("skipped: needs the patched OCCT (CADAI_OCCT=local), linked {info:?}");
+    let fixed = info.patched && info.version == "7.9.3";
+    if !fixed {
+        eprintln!("skipped: needs the patched OCCT 7.9.3 (CADAI_OCCT=local), linked {info:?}");
     }
-    info.patched
+    fixed
 }
 
 fn check(profile: &str, round: &str, expected: f64) {
