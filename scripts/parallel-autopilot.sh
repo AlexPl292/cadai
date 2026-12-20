@@ -289,8 +289,13 @@ worker() { # $1 = worker number
     n=$(cat "$STATE/started")
     if ((n >= MAX_TASKS)) || stopped; then unlock "$STATE/claim.lock"; break; fi
     task="$(pick_task)"
+    # A worker that waits on busy areas plans new tasks while the ready queue is short.
     if [[ "$task" == WAIT ]]; then
-      unlock "$STATE/claim.lock"; sleep 120; continue
+      if [[ -e "$STATE/claims/PLAN" ]] ||
+        (($(backlog_table | awk '$2 == "ready"' | wc -l) >= 2 * WORKERS)); then
+        unlock "$STATE/claim.lock"; sleep 120; continue
+      fi
+      task=PLAN
     fi
     if [[ -z "$task" ]]; then
       if [[ -e "$STATE/claims/PLAN" ]]; then
