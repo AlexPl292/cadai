@@ -1,7 +1,7 @@
 ---
 id: T157
 title: Tell the agent when the self-intersection check ran out of time
-status: in-progress
+status: done
 priority: 4
 depends: [T140]
 ---
@@ -43,4 +43,16 @@ analyzer does not poll the budget and runs for minutes. The note should cover th
   hint (too long; wrong meaning).
 
 ## Result
-(empty)
+- Built: `Shape::self_check_skipped` in the shim (set when `reject_self_intersection` spends
+  its budget, and on every helix sweep); `Kernel::self_check_skipped`; test hook
+  `cad_kernel::set_self_check_budget` (thread-local). The language records one note per line
+  for sweep/sweep_add/sweep_cut, loft*, shell and offset2d; `Session::eval` appends
+  `note: line N: self-intersection check skipped (too slow)` (18 tokens).
+- Checks: kernel 5 (`self_check_skipped.rs`), language 5 (`self_check_note.rs`).
+- Time (release, best of 5; T140 values in brackets): `square_round_transition` 0.174 s
+  (0.174), `tube_elbow_plate` 0.199 s (0.196), `shelled_box` 0.110 s (0.116),
+  `offset_pocket_link` 0.111 s, `snapfit_box` 0.135 s. Same as before within noise; the
+  change adds one bool read per op. No dedicated check for timing: this rests on these
+  numbers and the green gate. No golden part gets a note.
+- Known limits: `thread`/`threaded_rod` get no note (see Research: turns cannot touch, the
+  volume check covers the result). The flag sits only on the direct kernel result.

@@ -1470,3 +1470,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review and after the fixes (31/31 evals; ~51 min with parallel worktrees). GBNF checks green (grammar reference line added).
 - Slips: one empty `cat > /dev/null` heredoc plus a no-op `python3` heredoc in one Bash call; one Bash call with a stray `sed -i` on `/dev/null` (denied by auto mode). No repo file edited by a script.
 - No workflow change: the phases fit this task; the waste was my own stray commands.
+## 2026-12-20 T157 Note when the self-intersection check is skipped — done
+- Selection: named by the parallel autopilot (`T157 base-green`, worktree w3); gate not run first.
+- Research: the shim knows when `TimeBudget` is spent. It sets a flag on the result `Shape`, and a helix sweep sets it without a check. The language reads the flag before `tagged`. Budget hook: `thread_local`, because ops run on the caller's thread.
+- Decision: `thread`/`threaded_rod` get no note. The tooth is at most 0.89 P wide (< P), and the ISO volume check covers the result. With a note, the hose golden diff observation goes from 141 to ~158 tokens, over the 150 budget. A user `sweep` along `helix(...)` gets the note.
+- Checks 7d691e7: kernel 5, language 5. Red: `todo!` stubs.
+- test-fix 7d43fcf: my elbow program used a rounded arc point `[1.4645, 0, 13.5355]`. That left a 0.0013° kink, so the `path3d` tangency guard rejected the program before any sweep ran (the error text proves it). The exact point `5 - 5 * cos(45), 10 + 5 * sin(45)` is tangent. The check asserts the same thing as before.
+- Built 19d9c12: the shim flag, FFI, `Kernel::self_check_skipped`, `Model::notes`, and the note line in the session.
+- Time on the golden evals equals the T140 values within noise (e.g. loft 0.174 s, sweep 0.199 s vs 0.196 s). No golden part gets a note.
+- Gate green before the review, 31/31 evals (the reviewer's gate was also green). Review: 2 minor findings, both confirmed and fixed in this entry and the Result: the test-fix proof in the journal, and timing rests on measured numbers.
+- Slips: 3 Bash calls with empty `cat > /dev/null` heredocs or a no-op `python3 -` heredoc. None of them changed a file.
+- No workflow change: the skill already covers the rounded-number kink in the test input (“Rounded numbers leave a small kink” hint). I did not check my own input against it.
