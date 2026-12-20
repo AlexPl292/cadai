@@ -1511,3 +1511,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green (31/31 evals). Review: 2 minor, no code change needed. (1) The T160 check edit above should have its reason in the journal: done here. (2) A long doc-comment line: wrapped.
 - Slips: one no-op `cat > /dev/null` heredoc plus `awk` to `/dev/null`; no file changed. The first close commit missed this entry (an ambiguous edit failed); added in a second commit.
 - No workflow change: the phases fit this task.
+## 2026-12-20 T161 3MF export — done
+- Selection: named by the parallel autopilot (`T161 base-green`, worktree w2); gate not run first.
+- Split (rule 7): 3MF export stays in T161. `cad slice` through a slicer CLI is the new T163 (`depends: [T161]`).
+- Research: the language has no `export(...)`, so 3MF goes through `cad export` and the MCP tool. `mesh` keeps face-local nodes, so the writer welds equal points. Without that, the mesh is not manifold (3MF core §4.1). The zip container is written by hand (`flate2` + `crc32fast`, both in the lock already). lib3mf 2.5.0 is the reference reader.
+- Checks 52b8588: kernel 4 (own ZIP/OPC/3MF reader, analytic volume/bbox with the A·d bound), CLI 3 (lib3mf through `uv`), MCP 1, `3mf` in the 2 unknown-extension checks. Oracle `read_3mf.py` + 4 pytest checks. Red: `todo!` stubs, unknown extension.
+- Built: `Kernel::mesh_solids` (shim), `export::write_3mf`, `Format::ThreeMf`, help and MCP text.
+- Review: 1 minor finding, confirmed and fixed. An open mesh was written as a `model` object without an error. Review check bbc5a40 (red first). Fix: `write_3mf` rejects a body that is not closed and oriented.
+- Gate green before the review (31/31 evals) and after the fix. Oracle pytest: 31/31.
+- Slips: 2 Bash calls with an empty `cat > /dev/null` heredoc. 1 empty `>>` heredoc on a test file, which failed (wrong cwd), so no change. No repo file was edited by a script.
+- No workflow change: the split rule and the review-check rule fit this task.

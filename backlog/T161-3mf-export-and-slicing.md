@@ -1,7 +1,7 @@
 ---
 id: T161
 title: 3MF export (slicer input)
-status: in-progress
+status: done
 priority: 3
 depends: []
 touches: [cad-kernel, cad-cli, oracle]
@@ -49,4 +49,16 @@ T163, which reads this 3MF.
   welding (not manifold, slicers repair or reject it).
 
 ## Result
-(empty)
+- `cad export part.cad part.3mf` and the MCP `export` tool write a 3MF package: OPC zip
+  (deflate, hand-written container, `flate2` + `crc32fast`), `unit="millimeter"`, one
+  `type="model"` object and build item per solid.
+- Kernel: `Kernel::mesh_solids` (shim `mesh_solids`: one triangulated copy, faces walked per
+  `TopAbs_SOLID`); `export::write_3mf` welds equal points per object and rejects a mesh that is
+  not closed and oriented (review fix), an empty list and a missing directory.
+- Oracle: `oracle/read_3mf.py` (lib3mf 2.5.0) + self-test on a hand-written tetrahedron.
+- Checks: kernel 5 (own ZIP/OPC/3MF reader), CLI 3 (lib3mf via `uv`), MCP 1, plus `3mf` in the
+  two unknown-extension checks. Sphere + cone part: 1140 vertices, 2276 triangles, Euler
+  characteristic 2, lib3mf `IsManifoldAndOriented` true.
+- Limits: vertices are written in full f64 text (lib3mf and slicers read them as f32); no
+  colours or materials; without `uv` on PATH the CLI checks skip the lib3mf read (they say so).
+  `cad slice` is T163.
