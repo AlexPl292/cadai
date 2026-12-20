@@ -1,7 +1,7 @@
 ---
 id: T145
 title: max_fillet(edges) and the largest radius in fillet errors
-status: in-progress
+status: done
 priority: 4
 depends: []
 ---
@@ -43,4 +43,17 @@ kernel, with the deadline of T138 when it exists) and say it.
   that works even at 2 × part size is an error naming that.
 
 ## Result
-(empty)
+- Built: `max_fillet(part, edges, tol=0.01)` (aliases `max_radius`, `largest_fillet`; also
+  `edges.max_fillet()`). Halves from 2 × part size down to 1e-6 × part size, then bisects to
+  `tol`; returns a radius that works, at most `tol` below the limit. Errors: tol ≤ 0 or finer
+  than 1e-6 × part size, no sharp edge, no working radius, works even at 2 × part size.
+- Every failed `fillet` (kernel reached) ends its message with "The largest radius that works
+  here: R≈x." (2 significant digits, rounded down; bisection to 1 %, probes r/2 … r/1024,
+  2 s wall clock) or "cadai could not find a radius that works here (...)".
+- Numbers: box edge (w = 10) → 9.99–10; slot end (w = 10) → 4.99–5; four box edges → 5.
+  `max_fillet.rs`: 15 checks (13 + 2 review checks).
+- Review: 3 minor, all fixed: misplaced doc comment; radii below 5e-5 printed as "R≈0" (now
+  2 significant digits); a `tol` coarser than the limit tried no radius (halving floor is now
+  independent of `tol`).
+- Known limits: assumes a radius below one that works works too; no `max_chamfer`; a single
+  probe can only be cut short by the run's time window, not by the 2 s note budget.

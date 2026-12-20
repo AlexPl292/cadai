@@ -1460,3 +1460,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green before the review and after the fixes, 31/31 evals.
 - Slip: the probe edited the tolerance constants in place to 1e-13 and back (edit tool); not committed.
 - Workflow change: none. The blocker came from putting a tolerance into a stub module in the test commit; the skill already covers it (rule 3), I missed it.
+
+## 2026-12-20 T145 max_fillet and the largest radius in fillet errors — done
+- Selection: named by the parallel autopilot (`T145 base-green`, worktree w2); gate not run first.
+- Research: `cad eval` probes gave the limits (box edge R9.9999 works / R10 fails; slot end R4.9999 / R5; T074 contact fails down to 0.003). No nested shorter T138 window exists, so the note search checks a 2 s wall clock between probes.
+- Checks e45ba67: `max_fillet.rs` (13, analytic). Red: `todo!` stub, no note in fillet errors.
+- Built 813b0da: `max_fillet` builtin (halving + bisection on the kernel); `fillet` errors get the note through one wrapper after `apply` (no change inside the fillet diagnosis code).
+- Review: 3 minor, all confirmed and fixed. Review checks a83498a (red first): `tol` coarser than the limit found no radius; a tiny limit printed as "R≈0". Doc comment of `round_down_2` moved back.
+- Gate green before the review and after the fixes (31/31 evals; ~51 min with parallel worktrees). GBNF checks green (grammar reference line added).
+- Slips: one empty `cat > /dev/null` heredoc plus a no-op `python3` heredoc in one Bash call; one Bash call with a stray `sed -i` on `/dev/null` (denied by auto mode). No repo file edited by a script.
+- No workflow change: the phases fit this task; the waste was my own stray commands.
