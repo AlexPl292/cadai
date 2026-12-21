@@ -2198,3 +2198,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Effect: measured by the next bench run (cadai sessions whose first call is `cad skills show` alone or `cat` alone; 58 of 120 before).
 - Follow-ups: none.
 - No workflow change.
+
+## 2026-12-21 Plan: no new task, STOP
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 89aa7e9 (T187 closed); no bench result since the 2026-12-21-0342 run, which earlier plans triaged.
+- Evidence: unchanged. Worst units and cost levers in `advantage.md` are covered: speaker-wall-mount (T051 triage), 2009/2022 P1 (T184, T179 done), 2013 P1 (agent-side), skill read round (T187 done), fillet error rounds (T185 causes need the next run), skill card at its size limit.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task; `STOP: backlog empty`. Next step for the operator: run `scripts/bench.sh` to measure T185–T187, then restart the autopilot.
+- No workflow change.
