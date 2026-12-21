@@ -42,13 +42,18 @@ done
 # Per backend: the model file extension, the export the host measures (`step`: a STEP file
 # beside each model script), the tool text, and the backend's own `cad` dir.
 step=""
+read_all=""
 case "$BENCH_BACKEND" in
   cadai)
     ext=cad
-    tool="cadai, a CAD engine with its own model language. Read the skill first: \`cad skills show cadai-modeling\`; \`cad spec <function>\` gives the reference of one function. The model binds the final part to \`result\`."
+    # The prompt opens with one shell call for the task and its skills: each extra call
+    # re-sends the context.
     if [[ "$BENCH_SUITE" == modelmania ]]; then
-      tool="$tool For the drawing, read \`cad skills show cadai-from-drawing\`."
+      read_all="Read the task, the skill \`cad skills show cadai-modeling\` and the drawing skill \`cad skills show cadai-from-drawing\` in one shell call: \`cat bench/modelmania/task.md; cad skills show cadai-modeling; cad skills show cadai-from-drawing\`."
+    else
+      read_all="Read the task and the skill \`cad skills show cadai-modeling\` in one shell call: \`cat prompt.md; cad skills show cadai-modeling\`."
     fi
+    tool="cadai, a CAD engine with its own model language. \`cad spec <function>\` gives the reference of one function. The model binds the final part to \`result\`."
     export PATH="${BENCH_CADAI_BIN:-$(dirname "$here")/target/debug}:$session_path"
     ;;
   build123d)
@@ -111,7 +116,7 @@ case "$BENCH_SUITE" in
     ;;
   *) echo "bench-agent: unknown BENCH_SUITE $BENCH_SUITE" >&2; exit 2 ;;
 esac
-prompt="$task Use $tool Units are mm. Work only in this directory. The host measures your saved files; you do not need to report numbers."
+prompt="${read_all:+$read_all }$task Use $tool Units are mm. Work only in this directory. The host measures your saved files; you do not need to report numbers."
 
 agent() {
   case "$BENCH_AGENT" in
