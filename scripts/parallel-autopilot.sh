@@ -281,7 +281,9 @@ new_since_bench() {
   local last
   last="$(git log -1 --format=%H --grep='^chore(bench)' master)"
   [[ -n "$last" ]] || return 0
-  git log --format=%s "$last..master" | grep -qvE '^docs: plan'
+  # No grep -q: it exits at the first match, git log can then die on SIGPIPE, and
+  # pipefail turns that into a false result.
+  [[ -n "$(git log --format=%s "$last..master" | grep -vE '^docs: plan')" ]]
 }
 
 run_bench() {
