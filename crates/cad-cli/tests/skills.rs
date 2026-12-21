@@ -527,3 +527,99 @@ fn modeling_skill_names_every_feature_builtin() {
         "cadai-modeling never names: {missing:?}"
     );
 }
+
+/// Hole keywords the card must name. Provenance: the task criteria; each must be a
+/// parameter in `cad spec hole` (checked below).
+const HOLE_KEYWORDS: &[&str] = &[
+    "depth=",
+    "cbore_diameter=",
+    "cbore_depth=",
+    "csk_diameter=",
+    "csk_angle=",
+];
+
+/// The one SKILL.md line that names `hole(` with every keyword of `HOLE_KEYWORDS`.
+fn hole_keyword_line(skill: &str) -> Option<String> {
+    skill
+        .lines()
+        .find(|l| names_call(l, "hole") && HOLE_KEYWORDS.iter().all(|k| l.contains(k)))
+        .map(str::to_string)
+}
+
+/// T186: one card line names `hole(` with its depth, counterbore and countersink keywords.
+#[test]
+fn modeling_card_names_hole_keywords() {
+    let skill = modeling_file("SKILL.md");
+    assert!(
+        hole_keyword_line(&skill).is_some(),
+        "no SKILL.md line holds `hole(` and all of {HOLE_KEYWORDS:?}"
+    );
+}
+
+/// T186: every `name=` keyword on the hole line is a parameter in `cad spec hole`.
+#[test]
+fn hole_line_keywords_are_spec_parameters() {
+    let skill = modeling_file("SKILL.md");
+    let line = hole_keyword_line(&skill).expect("the hole keyword line");
+    let out = cad(&["spec", "hole"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let spec = text(&out.stdout);
+    let signature = spec
+        .lines()
+        .skip_while(|l| !l.trim_start().starts_with("hole("))
+        .take_while(|l| !l.contains("[drill]"))
+        .chain(spec.lines().filter(|l| l.contains("[drill]")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let words: Vec<&str> = signature
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut names = Vec::new();
+    for (i, _) in line.match_indices('=') {
+        let name: String = line[..i]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        if !name.is_empty() {
+            names.push(name);
+        }
+    }
+    assert!(!names.is_empty(), "no keywords on: {line}");
+    for n in &names {
+        assert!(
+            words.contains(&n.as_str()),
+            "`{n}=` is not a parameter of `hole(` in `cad spec hole`:\n{signature}"
+        );
+    }
+}
+
+/// T186: the language card block evaluates to a valid solid and shows a counterbored
+/// `hole(`. The card block is the only runnable `hole(` example in SKILL.md.
+#[test]
+fn card_hole_example_is_a_valid_solid() {
+    let skill = modeling_file("SKILL.md");
+    let start = skill.find("```\n").expect("a code block") + 4;
+    let block = &skill[start..start + skill[start..].find("```").expect("block end")];
+    assert!(
+        block
+            .lines()
+            .any(|l| names_call(l, "hole") && l.contains("cbore_diameter=")),
+        "the card block has no counterbored `hole(`:\n{block}"
+    );
+    let dir = std::env::temp_dir().join(format!("cadai-skills-card-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("card.cad");
+    std::fs::write(&file, block).unwrap();
+    let out = cad(&["eval", file.to_str().unwrap()]);
+    let stdout = text(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("valid, 1 solid"),
+        "card block does not give a valid solid:\n{stdout}{}",
+        text(&out.stderr)
+    );
+}
