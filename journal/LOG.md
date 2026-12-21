@@ -1964,3 +1964,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: T184 in progress (other worker); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - Why the empty-plan guard of 268643d did not stop this plan: the running `scripts/parallel-autopilot.sh` (started 2026-12-20 23:43) predates that commit (01:59); bash parsed the old `worker` function at start. The guard works after the next restart of the outer loop. No workflow change.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base f31c0be (previous empty plan); no commit and no bench result since the 2026-12-21-0205 run.
+- Backlog: T184 in progress (other worker); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change: same cause as the previous entry (old `worker` function in the running outer loop).
