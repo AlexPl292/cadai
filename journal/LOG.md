@@ -2234,3 +2234,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Effect: the next bench run shows `error polyline/<cause>` counts; the next Plan picks the remedy (e.g. auto-close for `open-path`).
 - Follow-ups: none.
 - Retro: I appended the tests with a shell heredoc `>>`, against the skill's edit-tool rule; the content was the same. No workflow change: the rule is already explicit.
+
+## 2026-12-21 Plan: no new task, STOP
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 802d84d (T188 closed); newest bench run is 2026-12-21-1817, which the previous plan triaged.
+- Evidence: unchanged. Cost levers in `advantage.md` are covered: polyline error causes (T188 done, counts need the next run), fillet error causes (T185, spread over many causes), skill read round (T187 done).
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task; `STOP: backlog empty`. T188 landed after the newest bench results, so the loop runs the bench and plans again on the T188 counts.
+- No workflow change.
