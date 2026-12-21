@@ -2261,4 +2261,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Evidence: unchanged. T188 polyline cause counts need the next bench run; fillet causes (T185) spread over many causes; skill read round (T187) done.
 - Backlog: ready T189 (p1), T190 (p2, waits for T189); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T189 and T190 are open.
+## 2026-12-22 T189 Preview PNG: CAD-viewport look — done
+- Trigger: parallel autopilot `T189 base-green` (worktree w1); gate not run first. Resumed after the test commits 1b368c2 and 65264f5 (test-fix: the hidden-edge point (0,10,10) projected onto a visible edge).
+- Built 984e1ab:
+  - `Kernel::edge_lines` and `mesh_with_edges`: B-rep edge polylines from `PolygonOnTriangulation` of the same triangulation, with seams left out.
+  - `preview::render_part`: neutral grey, key + fill + ambient light (0.4/0.1/0.5), smooth shading with corner normals limited to 30° creases, edge and silhouette lines, 3×3 supersampling, one thread per view.
+  - The CLI uses `render_part`.
+- Line visibility: the depth test uses the farthest depth of the 3×3 samples at the line point. Without it, the surface just inside a cylinder silhouette is nearer to the eye than the slack allows, and it hides the silhouette.
+- Timing, m6_bolt sheet render: 47.8 → 69.2 ms (1.45×).
+- Gate: the first run was red. `session.rs` golden budget: `revolve` hit the 60 s deadline after 555 s wall under parallel-worktree load. This is unrelated to the preview. The rerun was green (31/31 evals).
+- Review: 3 minor findings. The issue's Research weights were out of date, so Result now holds the final weights. Memory per view: about 250 MB for the CLI sheet; written in Result as a limit. Result items: filled.
+- Follow-ups: none. T190 (browser viewer) can start.
 - No workflow change.
