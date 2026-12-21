@@ -2280,3 +2280,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: T190 (p2, browser viewer) in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T190 is open.
 - No workflow change.
+## 2026-12-22 T190 Browser viewer `cad view` — done
+- Trigger: parallel autopilot `T190 base-green` (worktree w1); gate not run first. Base 69efeca.
+- Approach: `std::net` HTTP server, no new crate. The main thread owns the kernel, reads the file every 100 ms and re-evaluates on change; request threads read stored JSON text only. Page `view.html`: in-house WebGL 1, same look as `render_part` (grey, 0.5/0.4/0.1 lights, 30° creases, dark edges), orthographic, Z up.
+- Routes: `/` page, `/model` JSON (bbox, triangles, positions, indices, edges; 422 `{"error"}` after a failed eval), `/status`.
+- Guards: loopback bind only (exit 1 with a hint); Host header must be localhost/127.0.0.1/[::1], else 403.
+- Checks 0d751fe: triangle count = `cad export` STL, bbox = `cad eval`, edge count = `cad inspect` (notch part without seams), reload < 1 s, error JSON, bind and Host refusals, help and README. Red on the `todo!()` stub.
+- Built 0d24eb3. Checked by hand in headless Chrome (SwiftShader): part renders, error banner shows.
+- Gate: green twice (before and after the review fix); 31/31 evals.
+- Review: 3 minor. Exit code of a non-loopback bind: the plan said 2, code gives 1; plan text fixed (like other command errors). Key `F` with Shift/Caps: fixed (`toLowerCase`). No automatic check of the page behavior: written as a limit in Result.
+- Spec/skill: unchanged; no file lists commands, and a skill line costs tokens in every bench session.
+- Follow-ups: none.
+- Retro: a test that panics inside its `serve` helper left the `cad view` child running; it held the stdout pipe of `cargo test | grep`, and the command hung until the 10-minute tool limit. Small cost, one-off; no workflow change. I also created the stub `view.rs` with a shell heredoc, against the edit-tool rule; the rule is already explicit.
