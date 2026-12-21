@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>cad view</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; font: 13px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  #bar { position: fixed; top: 8px; left: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+  #bar button { font: inherit; padding: 3px 8px; border: 1px solid #c4c8cf; border-radius: 4px;
+    background: #f6f7f9; color: #20232a; cursor: pointer; }
+  #bar button:hover { background: #e8eaee; }
+  #hint { position: fixed; bottom: 8px; left: 8px; color: #6b7079; }
+  #err { position: fixed; top: 44px; left: 8px; right: 8px; display: none; white-space: pre-wrap;
+    padding: 8px 10px; border: 1px solid #e0a0a0; border-radius: 4px; background: #fff3f3;
+    color: #8a1c1c; font: 12px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bar">
+  <button data-view="fit" title="F">Fit</button>
+  <button data-view="front" title="1">Front</button>
+  <button data-view="back" title="2">Back</button>
+  <button data-view="top" title="3">Top</button>
+  <button data-view="bottom" title="4">Bottom</button>
+  <button data-view="left" title="5">Left</button>
+  <button data-view="right" title="6">Right</button>
+  <button data-view="iso" title="7">Iso</button>
+</div>
+<div id="err"></div>
+<div id="hint">drag: rotate · right drag or shift drag: pan · wheel: zoom</div>
+<script>
+"use strict";
+// Same look as the PNG preview of `cad export --view`: grey part, key + fill light over
+// ambient, smooth normals up to 30° creases, dark B-rep edge lines, orthographic camera, Z up.
+const PART = [208 / 255, 211 / 255, 216 / 255];
+const EDGE = [32 / 255, 35 / 255, 40 / 255];
+const CREASE_COS = Math.cos(30 * Math.PI / 180);
+
+const canvas = document.getElementById("c");
+const errBox = document.getElementById("err");
+const gl = canvas.getContext("webgl", { antialias: true });
+if (!gl) {
+  errBox.textContent = "This browser has no WebGL.";
+  errBox.style.display = "block";
+  throw new Error("no WebGL");
+}
+
+function shader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+const surface = program(`
+  attribute vec3 p; attribute vec3 n;
+  uniform mat4 mvp; uniform mat3 rot;
+  varying vec3 vn;
+  void main() { vn = rot * n; gl_Position = mvp * vec4(p, 1.0); }`, `
+  precision mediump float;
+  varying vec3 vn;
+  uniform vec3 part;
+  void main() {
+    vec3 n = normalize(vn);
+    if (!gl_FrontFacing) n = -n;
+    // View space: x right, y up, z toward the eye.
+    float key = max(dot(n, normalize(vec3(-0.3, 0.5, 1.0))), 0.0);
+    float fill = max(dot(n, normalize(vec3(0.6, -0.3, 1.0))), 0.0);
+    gl_FragColor = vec4(part * (0.5 + 0.4 * key + 0.1 * fill), 1.0);
+  }`);
+const lines = program(`
+  attribute vec3 p; uniform mat4 mvp;
+  void main() { gl_Position = mvp * vec4(p, 1.0); }`, `
+  precision mediump float; uniform vec3 color;
+  void main() { gl_FragColor = vec4(color, 1.0); }`);
+
+// Geometry on the GPU.
+let tri = null, edge = null, box = null;
+
+function buffer(data) {
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  return b;
+}
+
+// Triangles without indices, with one normal per corner: the mean of the normals of the
+// triangles at the same point that differ from this triangle's normal by less than 30°.
+function surfaceArrays(pos, idx, size) {
+  const nt = idx.length / 3;
+  const fn = new Float64Array(nt * 3);
+  for (let t = 0; t < nt; t++) {
+    const a = idx[3 * t] * 3, b = idx[3 * t + 1] * 3, c = idx[3 * t + 2] * 3;
+    const u = [pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]];
+    const v = [pos[c] - pos[a], pos[c + 1] - pos[a + 1], pos[c + 2] - pos[a + 2]];
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    fn[3 * t] = n[0] / l; fn[3 * t + 1] = n[1] / l; fn[3 * t + 2] = n[2] / l;
+  }
+  // Points at the same place (to 1e-7 of the part size) share a group.
+  const q = (size || 1) * 1e-7;
+  const groups = new Map();
+  const groupOf = new Int32Array(pos.length / 3);
+  for (let i = 0; i < pos.length / 3; i++) {
+    const k = Math.round(pos[3 * i] / q) + "," + Math.round(pos[3 * i + 1] / q) + "," +
+      Math.round(pos[3 * i + 2] / q);
+    let g = groups.get(k);
+    if (g === undefined) { g = groups.size; groups.set(k, g); }
+    groupOf[i] = g;
+  }
+  const around = Array.from({ length: groups.size }, () => []);
+  for (let t = 0; t < nt; t++) {
+    for (let j = 0; j < 3; j++) around[groupOf[idx[3 * t + j]]].push(t);
+  }
+  const p = new Float32Array(nt * 9), n = new Float32Array(nt * 9);
+  for (let t = 0; t < nt; t++) {
+    for (let j = 0; j < 3; j++) {
+      const i = idx[3 * t + j], o = 9 * t + 3 * j;
+      p[o] = pos[3 * i]; p[o + 1] = pos[3 * i + 1]; p[o + 2] = pos[3 * i + 2];
+      let s = [0, 0, 0];
+      for (const u of around[groupOf[i]]) {
+        const d = fn[3 * u] * fn[3 * t] + fn[3 * u + 1] * fn[3 * t + 1] + fn[3 * u + 2] * fn[3 * t + 2];
+        if (d >= CREASE_COS) { s[0] += fn[3 * u]; s[1] += fn[3 * u + 1]; s[2] += fn[3 * u + 2]; }
+      }
+      n[o] = s[0]; n[o + 1] = s[1]; n[o + 2] = s[2];
+    }
+  }
+  return { p, n };
+}
+
+function upload(m) {
+  const size = Math.hypot(m.bbox.max[0] - m.bbox.min[0], m.bbox.max[1] - m.bbox.min[1],
+    m.bbox.max[2] - m.bbox.min[2]);
+  const s = surfaceArrays(m.positions, m.indices, size);
+  let segs = 0;
+  for (const e of m.edges) segs += Math.max(e.length / 3 - 1, 0);
+  const ep = new Float32Array(segs * 6);
+  let o = 0;
+  for (const e of m.edges) {
+    for (let i = 0; i + 5 < e.length; i += 3) {
+      for (let k = 0; k < 6; k++) ep[o++] = e[i + k];
+    }
+  }
+  if (tri) { gl.deleteBuffer(tri.p); gl.deleteBuffer(tri.n); }
+  if (edge) gl.deleteBuffer(edge.p);
+  tri = { p: buffer(s.p), n: buffer(s.n), count: s.p.length / 3 };
+  edge = { p: buffer(ep), count: ep.length / 3 };
+  box = m.bbox;
+}
+
+// Camera: screen axes `r` (right), `u` (up), `e` (toward the eye); `t` the point at the
+// screen center; `h` half the screen height in model units.
+const VIEWS = {
+  front: [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
+  back: [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+  top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  bottom: [[1, 0, 0], [0, -1, 0], [0, 0, -1]],
+  left: [[0, -1, 0], [0, 0, 1], [-1, 0, 0]],
+  right: [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+  iso: [[Math.SQRT1_2, Math.SQRT1_2, 0], [-1 / Math.sqrt(6), 1 / Math.sqrt(6), 2 / Math.sqrt(6)],
+    [1 / Math.sqrt(3), -1 / Math.sqrt(3), 1 / Math.sqrt(3)]],
+};
+const cam = { r: VIEWS.iso[0], u: VIEWS.iso[1], e: VIEWS.iso[2], t: [0, 0, 0], h: 1 };
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const add = (a, b, k) => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+// `v` turned by `angle` around the unit axis `k` (Rodrigues).
+function turn(v, k, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), kv = cross(k, v), d = dot(k, v) * (1 - c);
+  return [v[0] * c + kv[0] * s + k[0] * d, v[1] * c + kv[1] * s + k[1] * d, v[2] * c + kv[2] * s + k[2] * d];
+}
+
+function aspect() { return canvas.width / Math.max(canvas.height, 1); }
+
+function fit() {
+  if (!box) return;
+  const lo = box.min, hi = box.max;
+  const c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  let w = 0, ht = 0;
+  for (let i = 0; i < 8; i++) {
+    const p = [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]];
+    const d = add(p, c, -1);
+    w = Math.max(w, Math.abs(dot(d, cam.r)));
+    ht = Math.max(ht, Math.abs(dot(d, cam.u)));
+  }
+  cam.t = c;
+  cam.h = Math.max(ht, w / aspect(), 1e-6) * 1.15;
+  draw();
+}
+
+function setView(name) {
+  if (name === "fit") return fit();
+  const v = VIEWS[name];
+  cam.r = v[0]; cam.u = v[1]; cam.e = v[2];
+  fit();
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(1, 1, 1, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!tri) return;
+  const lo = box.min, hi = box.max;
+  const depth = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 2 + 1 +
+    Math.abs(dot(add(cam.t, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], -1), cam.e));
+  const sx = 1 / (cam.h * aspect()), sy = 1 / cam.h, sz = -1 / depth;
+  const { r, u, e, t } = cam;
+  // Column-major: clip = (r·(p−t)·sx, u·(p−t)·sy, −e·(p−t)/depth, 1).
+  const mvp = new Float32Array([
+    r[0] * sx, u[0] * sy, e[0] * sz, 0,
+    r[1] * sx, u[1] * sy, e[1] * sz, 0,
+    r[2] * sx, u[2] * sy, e[2] * sz, 0,
+    -dot(r, t) * sx, -dot(u, t) * sy, -dot(e, t) * sz, 1,
+  ]);
+  const rot = new Float32Array([r[0], u[0], e[0], r[1], u[1], e[1], r[2], u[2], e[2]]);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.enable(gl.POLYGON_OFFSET_FILL);
+  gl.polygonOffset(1, 1);
+
+  gl.useProgram(surface);
+  gl.uniformMatrix4fv(gl.getUniformLocation(surface, "mvp"), false, mvp);
+  gl.uniformMatrix3fv(gl.getUniformLocation(surface, "rot"), false, rot);
+  gl.uniform3fv(gl.getUniformLocation(surface, "part"), PART);
+  const sp = gl.getAttribLocation(surface, "p"), sn = gl.getAttribLocation(surface, "n");
+  gl.bindBuffer(gl.ARRAY_BUFFER, tri.p);
+  gl.enableVertexAttribArray(sp);
+  gl.vertexAttribPointer(sp, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tri.n);
+  gl.enableVertexAttribArray(sn);
+  gl.vertexAttribPointer(sn, 3, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, tri.count);
+  gl.disableVertexAttribArray(sn);
+
+  gl.useProgram(lines);
+  gl.uniformMatrix4fv(gl.getUniformLocation(lines, "mvp"), false, mvp);
+  gl.uniform3fv(gl.getUniformLocation(lines, "color"), EDGE);
+  const lp = gl.getAttribLocation(lines, "p");
+  gl.bindBuffer(gl.ARRAY_BUFFER, edge.p);
+  gl.enableVertexAttribArray(lp);
+  gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.LINES, 0, edge.count);
+}
+
+// Mouse: left drag orbits (around Z and the screen right axis), right or shift drag pans,
+// the wheel zooms at the cursor.
+let drag = null;
+canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
+canvas.addEventListener("pointerdown", (ev) => {
+  drag = { x: ev.clientX, y: ev.clientY, pan: ev.button === 2 || ev.button === 1 || ev.shiftKey };
+  canvas.setPointerCapture(ev.pointerId);
+  canvas.style.cursor = "grabbing";
+});
+canvas.addEventListener("pointerup", () => { drag = null; canvas.style.cursor = "grab"; });
+canvas.addEventListener("pointermove", (ev) => {
+  if (!drag) return;
+  const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+  drag.x = ev.clientX; drag.y = ev.clientY;
+  if (drag.pan) {
+    const k = 2 * cam.h / canvas.clientHeight;
+    cam.t = add(add(cam.t, cam.r, -dx * k), cam.u, dy * k);
+  } else {
+    const z = [0, 0, 1], a = -dx * 0.008, b = -dy * 0.008;
+    cam.r = turn(cam.r, z, a); cam.u = turn(cam.u, z, a); cam.e = turn(cam.e, z, a);
+    cam.u = turn(cam.u, cam.r, b); cam.e = turn(cam.e, cam.r, b);
+    cam.e = unit(cam.e); cam.r = unit(cross(cam.u, cam.e)); cam.u = cross(cam.e, cam.r);
+  }
+  draw();
+});
+canvas.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const nx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+  const ny = 1 - ((ev.clientY - rect.top) / rect.height) * 2;
+  const h2 = cam.h * Math.exp(ev.deltaY * 0.0015);
+  cam.t = add(add(cam.t, cam.r, nx * aspect() * (cam.h - h2)), cam.u, ny * (cam.h - h2));
+  cam.h = h2;
+  draw();
+}, { passive: false });
+document.getElementById("bar").addEventListener("click", (ev) => {
+  const v = ev.target.dataset && ev.target.dataset.view;
+  if (v) setView(v);
+});
+const KEYS = { f: "fit", 1: "front", 2: "back", 3: "top", 4: "bottom", 5: "left", 6: "right", 7: "iso" };
+window.addEventListener("keydown", (ev) => {
+  const v = KEYS[ev.key.toLowerCase()];
+  if (v) setView(v);
+});
+window.addEventListener("resize", draw);
+
+// Live reload: poll /status; fetch /model when the version changes. On an error the last
+// good model stays.
+let shown = -1;
+function showError(text) {
+  errBox.textContent = text || "";
+  errBox.style.display = text ? "block" : "none";
+}
+async function poll() {
+  try {
+    const st = await (await fetch("/status", { cache: "no-store" })).json();
+    if (st.version !== shown) {
+      const m = await (await fetch("/model", { cache: "no-store" })).json();
+      shown = m.version;
+      if (m.error) {
+        showError(m.error);
+      } else {
+        const first = !tri;
+        upload(m);
+        showError("");
+        if (first) setView("iso"); else draw();
+      }
+    }
+  } catch (e) {
+    showError("cad view is not reachable: " + e.message);
+    shown = -1;
+  }
+  setTimeout(poll, 300);
+}
+draw();
+poll();
+</script>
+</body>
+</html>

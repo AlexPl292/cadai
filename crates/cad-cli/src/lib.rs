@@ -249,6 +249,12 @@ commands:
   spec [topic]...                     print the language reference, or parts of it: a
                                       function's entry (fillet) or a section (selectors);
                                       several topics in one call: cad spec polyline sweep
+  view <file.cad> [--port N] [--no-open]
+                                      serve a 3D viewer of the result part on
+                                      http://127.0.0.1:N/ (default 8317, 0: any free port)
+                                      and open it in the browser: drag to rotate, right
+                                      drag to pan, wheel to zoom. Reloads when the file
+                                      changes. GET /model: JSON mesh and edges
   skills list                         list the skills: how to model with cadai, step by step
   skills show <name> [file]           print a skill (SKILL.md, or one of its files)
   mcp                                 run the MCP server on stdin/stdout";

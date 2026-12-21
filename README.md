@@ -43,7 +43,10 @@ cad eval docs/img/bracket.cad
 cad export docs/img/bracket.cad bracket.step   # re-reads the STEP and compares it with the part
 cad export docs/img/bracket.cad views.png --view sheet
 cad skills show cadai-modeling
+cad view docs/img/bracket.cad   # 3D viewer in the browser; reloads when the file changes
 ```
+
+`cad view` serves on 127.0.0.1 only (`--port N`, `--no-open`). The page turns, pans and zooms the part and has fit, the six standard views and iso. `GET /model` gives the part as JSON: `bbox`, `triangles`, `positions` and `indices` (flat), `edges` (one xyz polyline per B-rep edge, seams left out); after an evaluation error, status 422 and `{"error": ...}`, while the page keeps the last good part.
 
 ### MCP server for Claude Code and Codex
 
