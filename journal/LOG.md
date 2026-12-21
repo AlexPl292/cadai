@@ -2182,3 +2182,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - → T187 (p2, bench + cad-cli tests): the cadai prompt asks for the skill and the task in one call; other backends' prompts unchanged; token budgets unchanged.
 - Checked, no lever: ModelMania extra cost is mostly more eval/fix rounds (fillet errors are the top diagnostic, 81 calls; T185 causes need the next run); the skill card is at its size limit (5241/5242).
 - Backlog: ready T187; blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base f93f9bd (plan T187); no bench result since the 2026-12-21-0342 run, which the two previous plans triaged.
+- Evidence: unchanged. The cost levers in `advantage.md` are covered: skill read round (T187), fillet error rounds (T185 causes need the next run), skill card at its size limit.
+- Backlog: ready T187; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: T187 is ready.
+- No workflow change.
