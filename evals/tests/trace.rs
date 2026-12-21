@@ -1123,6 +1123,10 @@ m = max_fillet(e)
 /// 0.0005` at c39fd41 (a deadline cannot be reproduced reliably in a test).
 const FILLET_TIMEOUT: &str = "Exit code 1\ncad: tog4.cad: line 2, col 19: the kernel did not finish `fillet` within the time limit of 0.0005 s of this run (stopped after 0.001 s; `fillet` ran 0 s). Way out: a smaller size, fewer edges per call (round the long chains first), or round before the booleans that make complex edges. To allow more time: `--timeout <seconds>` on the `cad` command, or the MCP `eval` argument `timeout`. Hint: Follow the way out in the message, or raise the time limit.";
 
+/// The `shallow-kink` case of [`CAUSE_CASES`], run with `cad eval kink.cad` at c39fd41 on the
+/// Homebrew OCCT.
+const FILLET_KINK: &str = "Exit code 1\ncad: kink.cad: line 7, col 14: `fillet` in `result` failed on 12 edges [line (length 20.1502) at (-22.7722, -6, 30), line (length 12) at (-21.5443, 0, 20), line (length 20.1502) at (-22.7722, 6, 30), line (length 20.1502) at (22.7722, 6, 30), line (length 12) at (21.5443, 0, 20), line (length 20.1502) at (22.7722, -6, 30), and 6 more]: the selected edges cross a shallow convex kink of the part, where two faces meet at a small angle (kink 7° at (-24, -6, 40), 7° at (-24, 6, 40)). The rounds on the two sides of such a kink cannot meet at that corner, so no radius helps. The largest radius that works here: R≈0.35. Hint: Round that kink of the part first, with a radius larger than this one: in the 2D profile, `<profile>.fillet2d(5, at=[[-24, 40]])` (corners in XZ plane coordinates), or with a `fillet` of the kink edges before the cut that makes these edges. Then `fillet` these edges again.";
+
 /// The output of `cad eval m.cad` for a program that fails: `cad: m.cad: <error>`.
 fn cad_error(kernel: &impl cad_kernel::Kernel, src: &str) -> String {
     match cad_lang::eval(kernel, src) {
@@ -1149,11 +1153,12 @@ fn every_fillet_error_branch_gives_its_cause() {
     assert!(!keys.contains(&"other"), "`other` is the fallback, no key");
     let mut wrong = Vec::new();
     for (key, src) in CAUSE_CASES {
-        if key == "shallow-kink" && kink_rounds() {
-            eprintln!("skipped `shallow-kink`: the patched OCCT rounds the 7° rim");
-            continue;
-        }
-        let output = cad_error(&cad_kernel::OcctKernel, src);
+        // The patched OCCT rounds the 7° rim: there the copied output stands in.
+        let output = if key == "shallow-kink" && kink_rounds() {
+            FILLET_KINK.to_owned()
+        } else {
+            cad_error(&cad_kernel::OcctKernel, src)
+        };
         let got = cad_diagnostics(&output);
         let op = if key == "no-radius" || key == "bad-tol" {
             "max_fillet"
