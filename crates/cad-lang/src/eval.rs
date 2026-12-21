@@ -6047,8 +6047,8 @@ impl<K: Kernel> Ev<'_, K> {
         let y_dir = cross3(pl.normal, pl.x_dir);
         let global =
             |u: [f64; 2]| add3(pl.origin, add3(scale3(pl.x_dir, u[0]), scale3(y_dir, u[1])));
-        // Points along the path in order (every named point, arcs sampled densely), and
-        // points inside its pieces.
+        // Points along the path in order (every named point, arcs and splines sampled
+        // densely), and points inside its pieces.
         let mut named = vec![start];
         let mut inner = Vec::new();
         let mut from = start;
@@ -6060,7 +6060,10 @@ impl<K: Kernel> Ev<'_, K> {
                     inner.push(*through);
                 }
                 Segment::Spline { through, .. } => {
-                    named.extend(through.iter().copied());
+                    named.extend(
+                        k.spline_samples(from, s, 128)
+                            .map_err(|e| kernel_err(a.call, what, e))?,
+                    );
                     inner.extend(through.iter().copied());
                 }
             }

@@ -3779,6 +3779,23 @@ rust::Vec<double> spline_end_direction(std::array<double, 2> start,
   });
 }
 
+rust::Vec<double> spline_samples(std::array<double, 2> start,
+                                 const RawSegment &seg, std::uint32_t n) {
+  return guarded([&] {
+    const gp_Ax3 ax;
+    const Handle(Geom_BSplineCurve) c = spline_of(ax, start, seg);
+    const double t0 = c->FirstParameter();
+    const double t1 = c->LastParameter();
+    rust::Vec<double> out;
+    for (std::uint32_t i = 1; i < n; ++i) {
+      const gp_Pnt p = c->Value(t0 + (t1 - t0) * i / n);
+      out.push_back(p.X());
+      out.push_back(p.Y());
+    }
+    return out;
+  });
+}
+
 std::unique_ptr<Shape> rib_body(const RawPlane &plane,
                                 std::array<double, 2> start,
                                 rust::Slice<const RawSegment> segments,

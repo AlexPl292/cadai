@@ -225,6 +225,9 @@ pub(crate) mod bridge {
         ) -> Result<UniquePtr<Shape>>;
         /// Unit end direction [u, v] of the spline segment `seg` (kind 2) from `start`.
         fn spline_end_direction(start: [f64; 2], seg: &RawSegment) -> Result<Vec<f64>>;
+        /// Points [u0, v0, u1, v1, ...] of the spline segment `seg` (kind 2) from `start` at
+        /// the parameters i/n, i = 1..n-1.
+        fn spline_samples(start: [f64; 2], seg: &RawSegment, n: u32) -> Result<Vec<f64>>;
         /// Rib growth body along an open path (see `Kernel::rib_body`).
         fn rib_body(
             plane: &RawPlane,

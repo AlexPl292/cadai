@@ -351,6 +351,15 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.spline_end_direction(from, seg)
     }
 
+    fn spline_samples(
+        &self,
+        from: [f64; 2],
+        seg: &Segment,
+        n: u32,
+    ) -> Result<Vec<[f64; 2]>, KernelError> {
+        self.inner.spline_samples(from, seg, n)
+    }
+
     fn rib_body(
         &self,
         plane: &Plane,
