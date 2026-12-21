@@ -924,15 +924,12 @@ fn trace_report_prints_the_diagnostic_table() {
 // T185: the cause of fillet, chamfer and `max_fillet` errors. Each program below gives the
 // error branch of `crates/cad-lang/src/eval.rs` that the T185 Research names for its key; most
 // come from the cad-lang tests of that branch. The test evaluates them with cadai and formats
-// the error as `cad eval` prints it (`cad: <file>: <error>`).
+// the error as `cad eval` prints it (`cad: <file>: <error>`). The "selected from another
+// shape" error has no case: its first backticked word is the user's variable, so its op is
+// `other` (T181) and it gets no cause.
 
 /// The cad-lang test of this program and the cause key it gives.
-const CAUSE_CASES: [(&str, &str); 20] = [
-    // edge_features.rs
-    (
-        "other-shape",
-        "a = box(10, 10, 10)\nb = box(5, 5, 5)\nr = a.fillet(b.edges(), 1)\n",
-    ),
+const CAUSE_CASES: [(&str, &str); 19] = [
     // fillet_diagnosis.rs: a seam alone.
     (
         "no-sharp-edge",
