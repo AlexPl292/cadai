@@ -957,6 +957,16 @@ pub trait Kernel {
     /// One triangle mesh per face of `shape`, in the order of [`Kernel::faces`], each as
     /// `mesh` gives it (linear deflection `tolerance`, triangles wound outward).
     fn face_meshes(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError>;
+
+    /// Polylines of the edges of `shape` for drawing, one per edge: the edge points of the
+    /// `mesh` triangulation with the same `tolerance`, so they lie on the mesh borders. Seam
+    /// edges (an edge closed on its face, e.g. the seam of a cylinder) and degenerated edges
+    /// are left out.
+    fn edge_lines(
+        &self,
+        shape: &Self::Shape,
+        tolerance: f64,
+    ) -> Result<Vec<Vec<[f64; 3]>>, KernelError>;
 }
 
 /// Triangle mesh of a shape surface. Triangles wind counter-clockwise seen from outside, so
@@ -2376,6 +2386,14 @@ impl Kernel for OcctKernel {
         let raw = ffi::bridge::face_meshes(shape.inner(), tolerance)
             .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
         Ok(raw.iter().map(Mesh::from_raw).collect())
+    }
+
+    fn edge_lines(
+        &self,
+        _shape: &OcctShape,
+        _tolerance: f64,
+    ) -> Result<Vec<Vec<[f64; 3]>>, KernelError> {
+        todo!()
     }
 }
 

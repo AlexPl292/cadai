@@ -555,4 +555,12 @@ impl<K: Kernel> Kernel for Faulty<K> {
     fn face_meshes(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
         self.inner.face_meshes(shape, tolerance)
     }
+
+    fn edge_lines(
+        &self,
+        shape: &Self::Shape,
+        tolerance: f64,
+    ) -> Result<Vec<Vec<[f64; 3]>>, KernelError> {
+        self.inner.edge_lines(shape, tolerance)
+    }
 }

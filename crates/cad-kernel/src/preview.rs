@@ -98,6 +98,17 @@ pub fn render(mesh: &Mesh, layout: Layout, cell_px: u32) -> Result<Image, Kernel
     }
 }
 
+/// Renders `mesh` with the B-rep edge polylines `edges` (from `Kernel::edge_lines`) drawn as
+/// lines; every view cell is `cell_px × cell_px` pixels.
+pub fn render_part(
+    _mesh: &Mesh,
+    _edges: &[Vec<[f64; 3]>],
+    _layout: Layout,
+    _cell_px: u32,
+) -> Result<Image, KernelError> {
+    todo!()
+}
+
 /// Encodes `image` as an 8-bit RGB PNG. The same image gives the same bytes.
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, KernelError> {
     let err = |e: png::EncodingError| KernelError {
