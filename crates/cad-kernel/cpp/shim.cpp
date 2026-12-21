@@ -373,11 +373,23 @@ struct Window {
   std::string hit;
 };
 thread_local Window window;
+// A probe inside the window (deadline::Probe on the Rust side): each long
+// operation gets at most `call_limit_s`, a stop is not recorded in the
+// window's hit, and after the first stop every further long operation of the
+// probe fails at once.
+struct Probe {
+  bool open = false;
+  double call_limit_s = 0.0;
+  bool stopped = false;
+};
+thread_local Probe probe;
 // Depth of timed() calls on this thread: a nested long operation runs under
 // the watchdog of the outer one.
 thread_local int timed_depth = 0;
-// The operation whose next call spins inside its guard (testing::inject_hang).
+// The operation whose call number `injected_skip + 1` from now spins inside its
+// guard (testing::inject_hang_at).
 thread_local std::string injected_hang;
+thread_local std::size_t injected_skip = 0;
 
 // Marks a deadline error for the Rust side (KernelError::is_deadline).
 constexpr const char *DEADLINE_MARK = "the kernel did not finish `";
@@ -439,10 +451,25 @@ UserError window_error(const std::string &op, double op_s, const char *way) {
                     seconds_text(op_s) + " s). Way out: " + way +
                     " To allow more time: `--timeout <seconds>` on the `cad` "
                     "command, or the MCP `eval` argument `timeout`.";
-  if (window.hit.empty()) {
+  if (probe.open) {
+    probe.stopped = true;
+  } else if (window.hit.empty()) {
     window.hit = msg;
   }
   return UserError(msg);
+}
+
+// True when this call of `op` is the injected hang (testing::inject_hang_at).
+bool take_injected_hang(const std::string &op) {
+  if (injected_hang.empty() || injected_hang != op) {
+    return false;
+  }
+  if (injected_skip > 0) {
+    --injected_skip;
+    return false;
+  }
+  injected_hang.clear();
+  return true;
 }
 
 [[noreturn]] void spin_forever() {
@@ -458,18 +485,25 @@ UserError window_error(const std::string &op, double op_s, const char *way) {
 // starts. Without a window, or inside another timed(), `f` just runs.
 template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
   using R = decltype(f());
-  const bool spin = !injected_hang.empty() && injected_hang == op;
-  if (timed_depth > 0 || !window.open) {
-    if (spin && window.open) {
+  if (!window.open) {
+    return f();
+  }
+  const bool spin = take_injected_hang(op);
+  if (timed_depth > 0) {
+    if (spin) {
       spin_forever();
     }
     return f();
   }
-  if (spin) {
-    injected_hang.clear();
-  }
   const Clock::time_point start = Clock::now();
-  const double remaining = seconds_between(start, window.end);
+  double remaining = seconds_between(start, window.end);
+  if (probe.open) {
+    if (probe.stopped) {
+      remaining = 0.0;
+    } else {
+      remaining = std::min(remaining, probe.call_limit_s);
+    }
+  }
   if (remaining <= 0.0) {
     throw window_error(op, 0.0, way_out(op));
   }
@@ -5831,8 +5865,24 @@ void deadline_open(double seconds) {
 
 void deadline_close() {
   window = Window();
+  probe = Probe();
   injected_hang.clear();
+  injected_skip = 0;
 }
+
+bool deadline_probe_open(double call_limit_seconds) {
+  if (!window.open || probe.open) {
+    return false;
+  }
+  probe.open = true;
+  probe.call_limit_s = call_limit_seconds;
+  probe.stopped = false;
+  return true;
+}
+
+bool deadline_probe_stopped() { return probe.stopped; }
+
+void deadline_probe_close() { probe = Probe(); }
 
 bool deadline_is_open() { return window.open; }
 
@@ -5842,7 +5892,10 @@ rust::String deadline_take_hit() {
   return rust::String(hit);
 }
 
-void test_inject_hang(rust::Str op) { injected_hang = std::string(op); }
+void test_inject_hang(rust::Str op, std::size_t nth) {
+  injected_hang = std::string(op);
+  injected_skip = nth - 1;
+}
 
 bool signal_handlers_installed() {
   return OSD::SignalMode() == OSD_SignalMode_Set;

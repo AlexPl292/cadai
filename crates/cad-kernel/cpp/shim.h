@@ -329,8 +329,17 @@ bool deadline_is_open();
 // The message of the first operation stopped in the window ("" if none); the
 // next call returns "".
 rust::String deadline_take_hit();
-// Test hook: the next call of the long operation `op` spins inside its guard.
-void test_inject_hang(rust::Str op);
+// Opens a probe inside the open window: each long operation gets at most
+// `call_limit_seconds`, its stop is not the window's hit, and after one stop
+// every further long operation fails at once. False (nothing opened) without a
+// window or inside another probe.
+bool deadline_probe_open(double call_limit_seconds);
+// True when a long operation was stopped in the open probe.
+bool deadline_probe_stopped();
+void deadline_probe_close();
+// Test hook: call number `nth` (1 = the next) of the long operation `op`
+// spins inside its guard.
+void test_inject_hang(rust::Str op, std::size_t nth);
 
 // Test hook: calls a virtual method through a null handle inside guarded().
 void test_null_handle_deref();

@@ -37,14 +37,18 @@ pub mod testing {
             crate::deadline::OPS.contains(&op),
             "`{op}` is not a long operation"
         );
-        crate::ffi::bridge::test_inject_hang(op);
+        inject_hang_at(op, 1);
     }
 
     /// Makes the `nth` call (1 = the next one) of the long kernel operation `op` on this
     /// thread spin inside its deadline guard. `op` is a name of [`crate::deadline::OPS`].
     pub fn inject_hang_at(op: &str, nth: usize) {
-        let _ = (op, nth);
-        todo!()
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        assert!(nth >= 1, "calls count from 1");
+        crate::ffi::bridge::test_inject_hang(op, nth);
     }
 }
 
@@ -111,6 +115,38 @@ pub mod deadline {
         fn drop(&mut self) {
             if self.owner {
                 crate::ffi::bridge::deadline_close();
+            }
+        }
+    }
+
+    /// Trial operations inside the active window (e.g. the diagnosis of a failed fillet):
+    /// each long operation gets at most `call_limit`, its stop is not the window's hit
+    /// ([`take_hit`]), and after one stop every further long operation of the probe fails
+    /// at once with a deadline error. The probe ends when the value is dropped. Without a
+    /// window, or inside another probe, it changes nothing.
+    pub struct Probe {
+        owner: bool,
+        _thread: PhantomData<*const ()>,
+    }
+
+    impl Probe {
+        pub fn start(call_limit: Duration) -> Probe {
+            Probe {
+                owner: crate::ffi::bridge::deadline_probe_open(call_limit.as_secs_f64()),
+                _thread: PhantomData,
+            }
+        }
+
+        /// True when a long operation was stopped in this probe.
+        pub fn stopped(&self) -> bool {
+            self.owner && crate::ffi::bridge::deadline_probe_stopped()
+        }
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if self.owner {
+                crate::ffi::bridge::deadline_probe_close();
             }
         }
     }

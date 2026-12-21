@@ -2695,6 +2695,9 @@ impl<K: Kernel> Ev<'_, K> {
         if sharp.indices.is_empty() {
             return e;
         }
+        // A trial that hangs in the kernel ends the search (`Largest::Stopped`) without
+        // using up the run's time window.
+        let _probe = deadline::Probe::start(PROBE_CALL_MIN);
         let mut works = |r: f64| self.fillet_works(&part, &sharp.indices, r);
         let found = largest_working(
             &mut works,
@@ -3035,6 +3038,7 @@ impl<K: Kernel> Ev<'_, K> {
                         k.chamfer(&part, indices, size, &self.stmt)
                     }
                 };
+                let started = Instant::now();
                 let e = match edge_feature(&sharp.indices) {
                     Ok(s) => {
                         self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
@@ -3074,154 +3078,158 @@ impl<K: Kernel> Ev<'_, K> {
                     self.stmt,
                     describe_selection(&sharp)
                 );
-                // A contact or a sliver is the cause only if a much smaller size fails too.
-                let small_fails = std::cell::OnceCell::new();
-                let small_fails = || {
-                    *small_fails.get_or_init(|| {
-                        let small = size / 10.0;
-                        if op == Op::Fillet {
-                            k.fillet(&part, &sharp.indices, small, &self.stmt).is_err()
-                        } else {
-                            k.chamfer(&part, &sharp.indices, small, &self.stmt).is_err()
+                // The trial calls of the diagnosis run in a probe: a trial that hangs in the
+                // kernel ends the diagnosis, and the error is the failure itself.
+                let probe = deadline::Probe::start(probe_limit(started.elapsed()));
+                let diagnosis = (|| {
+                    // A contact or a sliver is the cause only if a much smaller size fails too.
+                    let small_fails = std::cell::OnceCell::new();
+                    let small_fails = || {
+                        *small_fails.get_or_init(|| {
+                            let small = size / 10.0;
+                            if op == Op::Fillet {
+                                k.fillet(&part, &sharp.indices, small, &self.stmt).is_err()
+                            } else {
+                                k.chamfer(&part, &sharp.indices, small, &self.stmt).is_err()
+                            }
+                        })
+                    };
+                    let found = contacts_on_chains(k, &part, &sharp.indices);
+                    let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
+                    if !contacts.is_empty() && small_fails() {
+                        let fails = |idx: &[usize]| edge_feature(idx).is_err();
+                        if let Some(e) = self.contact_at_earlier_round(
+                            a.call, &head, &part, &sharp, &contacts, &fails, fname, size_name, size,
+                        ) {
+                            return Err(e);
                         }
-                    })
-                };
-                let found = contacts_on_chains(k, &part, &sharp.indices);
-                let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
-                if !contacts.is_empty() && small_fails() {
-                    let fails = |idx: &[usize]| edge_feature(idx).is_err();
-                    if let Some(e) = self.contact_at_earlier_round(
-                        a.call, &head, &part, &sharp, &contacts, &fails, fname, size_name, size,
-                    ) {
-                        return Err(e);
-                    }
-                    return Err(err(
-                        a.call,
-                        format!(
-                            "{head}: the selected edges run into a {}. There two faces touch \
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "{head}: the selected edges run into a {}. There two faces touch \
                              with the same normal (e.g. a cylinder tangent to a plane face), \
                              and a {fname} cannot end or pass there.",
-                            describe_contacts(&contacts)
-                        ),
-                        format!(
-                            "No {size_name} helps here. {}; then `{fname}` again.",
-                            contact_way_out(&found, &k.faces(&part).unwrap_or_default())
-                        ),
-                    ));
-                }
-                let junctions = junctions_on_chains(k, &part, &sharp.indices);
-                let flush: Vec<[f64; 3]> = junctions
-                    .iter()
-                    .filter(|j| j.flush)
-                    .map(|j| j.point)
-                    .collect();
-                if !flush.is_empty() && small_fails() {
-                    return Err(err(
-                        a.call,
-                        format!(
-                            "{head}: the selected edges run into a {}. There a cut face lies \
+                                describe_contacts(&contacts)
+                            ),
+                            format!(
+                                "No {size_name} helps here. {}; then `{fname}` again.",
+                                contact_way_out(&found, &k.faces(&part).unwrap_or_default())
+                            ),
+                        ));
+                    }
+                    let junctions = junctions_on_chains(k, &part, &sharp.indices);
+                    let flush: Vec<[f64; 3]> = junctions
+                        .iter()
+                        .filter(|j| j.flush)
+                        .map(|j| j.point)
+                        .collect();
+                    if !flush.is_empty() && small_fails() {
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "{head}: the selected edges run into a {}. There a cut face lies \
                              on the same plane as an outer face and faces the other way (e.g. \
                              a window cut up to a plate top that also cuts a wall rising from \
                              the plate), so a convex edge on the outer face continues into a \
                              concave edge of the cut face, and a {fname} cannot change from \
                              convex to concave.",
-                            describe_points("tangent junction", &flush)
-                        ),
-                        format!(
-                            "No {size_name} helps here. Move the end of the cut past that \
+                                describe_points("tangent junction", &flush)
+                            ),
+                            format!(
+                                "No {size_name} helps here. Move the end of the cut past that \
                              plane by at least twice the {size_name} (the cutting box's top \
                              face 2 × {size_name} above the plate top), or {fname} only the \
                              edges on the outer face and leave the edges of the cut face out \
                              (e.g. `part.edges(created_by=cut, min_z=..., max_x=...)` with \
                              range keys that keep the rim on the outer face); then `{fname}` \
                              again."
-                        ),
-                    ));
-                }
-                if !junctions.is_empty() && small_fails() {
-                    let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
-                    return Err(err(
-                        a.call,
-                        format!(
-                            "{head}: the selected edges run into a {}. There a convex edge \
+                            ),
+                        ));
+                    }
+                    if !junctions.is_empty() && small_fails() {
+                        let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "{head}: the selected edges run into a {}. There a convex edge \
                              continues smoothly into a concave edge, because a face meets \
                              another one tangentially or nearly so (e.g. the side of an arm \
                              drawn as the hull of a boss circle runs into the boss wall), and \
                              a {fname} cannot change from convex to concave.",
-                            describe_points("tangent junction", &points)
-                        ),
-                        format!(
-                            "No {size_name} helps here, and a nudge of 0.001 does not either. \
+                                describe_points("tangent junction", &points)
+                            ),
+                            format!(
+                                "No {size_name} helps here, and a nudge of 0.001 does not either. \
                              Make the face that meets the boss narrower on each side by 1% \
                              of the boss radius, at least 0.1, so that it meets the boss wall \
                              at a clear angle (e.g. the hull circle `circle(r - max(0.1, \
                              0.01 * r), ...)` at the boss); then `{fname}` again."
-                        ),
-                    ));
-                }
-                // Concave and convex selected edges that meet, when the concave ones work
-                // alone: one fillet cannot change from concave to convex. Kept with the part
-                // after the concave edges.
-                let split = std::cell::OnceCell::new();
-                let split = || {
-                    split
-                        .get_or_init(|| {
-                            mixed_convexity(k, &part, &sharp).and_then(|m| {
-                                let idx: Vec<usize> =
-                                    m.concave.iter().map(|&i| sharp.indices[i]).collect();
-                                edge_feature(&idx).ok().map(|first| (m, first))
+                            ),
+                        ));
+                    }
+                    // Concave and convex selected edges that meet, when the concave ones work
+                    // alone: one fillet cannot change from concave to convex. Kept with the part
+                    // after the concave edges.
+                    let split = std::cell::OnceCell::new();
+                    let split = || {
+                        split
+                            .get_or_init(|| {
+                                mixed_convexity(k, &part, &sharp).and_then(|m| {
+                                    let idx: Vec<usize> =
+                                        m.concave.iter().map(|&i| sharp.indices[i]).collect();
+                                    edge_feature(&idx).ok().map(|first| (m, first))
+                                })
                             })
-                        })
-                        .as_ref()
-                };
-                let mut slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
-                if !slivers.is_empty() && split().is_some() {
-                    // A narrow face is often rounded over fine; the edges along it fail here
-                    // because their chains run into edges of the other convexity.
-                    slivers.clear();
-                }
-                if !slivers.is_empty() && small_fails() {
-                    // A sliver is the cause only if the selected edges along it fail alone,
-                    // with the size and with a tenth of it (a narrow profile round across a
-                    // shallow kink is often rounded over fine).
-                    let feature_fails = |idx: &[usize], s: f64| {
-                        if op == Op::Fillet {
-                            k.fillet(&part, idx, s, &self.stmt).is_err()
-                        } else {
-                            k.chamfer(&part, idx, s, &self.stmt).is_err()
-                        }
+                            .as_ref()
                     };
-                    let mut tried: Vec<(Vec<usize>, bool)> = Vec::new();
-                    slivers.retain(|s| {
-                        if s.along.len() == sharp.indices.len() {
-                            return true;
-                        }
-                        if let Some((_, fails)) = tried.iter().find(|(a, _)| *a == s.along) {
-                            return *fails;
-                        }
-                        let fails = !s.along.is_empty()
-                            && feature_fails(&s.along, size)
-                            && feature_fails(&s.along, size / 10.0);
-                        tried.push((s.along.clone(), fails));
-                        fails
-                    });
-                }
-                if !slivers.is_empty() && small_fails() {
-                    // The latest earlier round that made one of the slivers.
-                    let round = self.rounds.borrow().iter().rev().find_map(|r| {
-                        slivers
-                            .iter()
-                            .any(|s| s.tags.contains(&r.stmt))
-                            .then(|| self.round_names(r))
-                            .map(|names| (r.fname, names))
-                    });
-                    if let Some((round_fname, (maker, input))) = round {
-                        let strips = if slivers.len() == 1 {
-                            "That strip is a face"
-                        } else {
-                            "Such a strip is a face"
+                    let mut slivers = slivers_on_chains(k, &part, &sharp.indices, size / 2.0);
+                    if !slivers.is_empty() && split().is_some() {
+                        // A narrow face is often rounded over fine; the edges along it fail here
+                        // because their chains run into edges of the other convexity.
+                        slivers.clear();
+                    }
+                    if !slivers.is_empty() && small_fails() {
+                        // A sliver is the cause only if the selected edges along it fail alone,
+                        // with the size and with a tenth of it (a narrow profile round across a
+                        // shallow kink is often rounded over fine).
+                        let feature_fails = |idx: &[usize], s: f64| {
+                            if op == Op::Fillet {
+                                k.fillet(&part, idx, s, &self.stmt).is_err()
+                            } else {
+                                k.chamfer(&part, idx, s, &self.stmt).is_err()
+                            }
                         };
-                        return Err(err(
+                        let mut tried: Vec<(Vec<usize>, bool)> = Vec::new();
+                        slivers.retain(|s| {
+                            if s.along.len() == sharp.indices.len() {
+                                return true;
+                            }
+                            if let Some((_, fails)) = tried.iter().find(|(a, _)| *a == s.along) {
+                                return *fails;
+                            }
+                            let fails = !s.along.is_empty()
+                                && feature_fails(&s.along, size)
+                                && feature_fails(&s.along, size / 10.0);
+                            tried.push((s.along.clone(), fails));
+                            fails
+                        });
+                    }
+                    if !slivers.is_empty() && small_fails() {
+                        // The latest earlier round that made one of the slivers.
+                        let round = self.rounds.borrow().iter().rev().find_map(|r| {
+                            slivers
+                                .iter()
+                                .any(|s| s.tags.contains(&r.stmt))
+                                .then(|| self.round_names(r))
+                                .map(|names| (r.fname, names))
+                        });
+                        if let Some((round_fname, (maker, input))) = round {
+                            let strips = if slivers.len() == 1 {
+                                "That strip is a face"
+                            } else {
+                                "Such a strip is a face"
+                            };
+                            return Err(err(
                             a.call,
                             format!(
                                 "{head}: the selected edges run along a {}. {strips} that \
@@ -3241,85 +3249,87 @@ impl<K: Kernel> Ev<'_, K> {
                                 o = self.fresh_name("o")
                             ),
                         ));
-                    }
-                    return Err(err(
-                        a.call,
-                        format!(
-                            "{head}: the selected edges run along a {}. Such a strip is left \
+                        }
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "{head}: the selected edges run along a {}. Such a strip is left \
                              where a cut wall passes just past the tangent line of a smooth \
                              face (a wall that grazes a profile fillet), and a {fname} cannot \
                              run over it.",
-                            describe_slivers(&slivers)
-                        ),
-                        format!(
+                                describe_slivers(&slivers)
+                            ),
+                            format!(
                             "No {size_name} helps here. Move the cut wall so that it stays off \
                              the tangent line (back onto the flat face, e.g. by 0.2) or crosses it \
                              clearly (by 0.5 or more); then `{fname}` again."
                         ),
-                    ));
-                }
-                let apart = (op == Op::Fillet)
-                    .then(|| {
-                        edges_two_radii_apart(&sharp, size, |p, q, d| {
-                            self.full_round_face_between(&part, p, q, d)
+                        ));
+                    }
+                    let apart = (op == Op::Fillet)
+                        .then(|| {
+                            edges_two_radii_apart(&sharp, size, |p, q, d| {
+                                self.full_round_face_between(&part, p, q, d)
+                            })
                         })
-                    })
-                    .flatten();
-                if let Some(apart) = apart {
-                    return Err(err(
-                        a.call,
-                        format!(
-                            "{head}: {e} The {apart} are {} apart, twice the {size_name}: the \
+                        .flatten();
+                    if let Some(apart) = apart {
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "{head}: {e} The {apart} are {} apart, twice the {size_name}: the \
                              two rounds would use up the whole face between them.",
-                            short(2.0 * size)
-                        ),
-                        format!(
-                            "For a half round across that face (a rib or wall top), use \
+                                short(2.0 * size)
+                            ),
+                            format!(
+                                "For a half round across that face (a rib or wall top), use \
                              `full_round` on the face instead: `part.face(\">Z\").full_round()`. \
                              Otherwise use a {size_name} below {}.",
-                            short(size)
-                        ),
-                    ));
-                }
-                if let Some(e) = self.overlapping_fillets(a.call, &head, &part, &sharp, op, size) {
-                    return Err(e);
-                }
-                if let Some((
-                    MixedConvexity {
-                        concave,
-                        convex,
-                        meets,
-                    },
-                    first,
-                )) = split()
-                {
-                    let pick = |list: &[usize]| Selection {
-                        entity: sharp.entity,
-                        indices: list.iter().map(|&i| sharp.indices[i]).collect(),
-                        items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
-                    };
-                    let feature_on = |shape: &K::Shape, idx: &[usize]| {
-                        if op == Op::Fillet {
-                            k.fillet(shape, idx, size, &self.stmt)
-                        } else {
-                            k.chamfer(shape, idx, size, &self.stmt)
-                        }
-                    };
-                    let lead = format!(
-                        "`{fname}` in `{}` failed on {} edges: the selected edges run from \
+                                short(size)
+                            ),
+                        ));
+                    }
+                    if let Some(e) =
+                        self.overlapping_fillets(a.call, &head, &part, &sharp, op, size)
+                    {
+                        return Err(e);
+                    }
+                    if let Some((
+                        MixedConvexity {
+                            concave,
+                            convex,
+                            meets,
+                        },
+                        first,
+                    )) = split()
+                    {
+                        let pick = |list: &[usize]| Selection {
+                            entity: sharp.entity,
+                            indices: list.iter().map(|&i| sharp.indices[i]).collect(),
+                            items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
+                        };
+                        let feature_on = |shape: &K::Shape, idx: &[usize]| {
+                            if op == Op::Fillet {
+                                k.fillet(shape, idx, size, &self.stmt)
+                            } else {
+                                k.chamfer(shape, idx, size, &self.stmt)
+                            }
+                        };
+                        let lead = format!(
+                            "`{fname}` in `{}` failed on {} edges: the selected edges run from \
                          concave edges (inner corners, e.g. a hub wall meeting an arm) into \
                          convex edges (outer corners, e.g. the hub wall ending at a cut), and \
                          one {fname} cannot change from concave to convex. They meet: {}.",
-                        self.stmt,
-                        sharp.indices.len(),
-                        describe_points("junction", meets),
-                    );
-                    // The second step as the hint describes it: the convex edges again on the
-                    // result of the first step.
-                    let again = convex_edges_on(k, &part, &pick(convex).indices, first);
-                    let two_steps_work = !again.is_empty() && feature_on(first, &again).is_ok();
-                    if two_steps_work {
-                        return Err(err(
+                            self.stmt,
+                            sharp.indices.len(),
+                            describe_points("junction", meets),
+                        );
+                        // The second step as the hint describes it: the convex edges again on the
+                        // result of the first step.
+                        let again = convex_edges_on(k, &part, &pick(convex).indices, first);
+                        let two_steps_work = !again.is_empty() && feature_on(first, &again).is_ok();
+                        if two_steps_work {
+                            return Err(err(
                             a.call,
                             format!(
                                 "{lead} The concave edges work as one selection: {}. Then the \
@@ -3340,142 +3350,85 @@ impl<K: Kernel> Ev<'_, K> {
                                 a = self.fresh_name("a")
                             ),
                         ));
-                    }
-                    // The same size on every sharp edge of the part, when that works.
-                    let all: Vec<usize> = (0..joins.len())
-                        .filter(|&i| joins[i] == EdgeJoin::Sharp)
-                        .collect();
-                    let mut selected = sharp.indices.clone();
-                    selected.sort_unstable();
-                    selected.dedup();
-                    let works = self
-                        .var_of(&part)
-                        .filter(|_| all != selected && feature_on(&part, &all).is_ok());
-                    if let Some(p) = works {
-                        return Err(err(
-                            a.call,
-                            format!(
-                                "{lead} The two-step way (the concave edges first, then the \
+                        }
+                        // The same size on every sharp edge of the part, when that works.
+                        let all: Vec<usize> = (0..joins.len())
+                            .filter(|&i| joins[i] == EdgeJoin::Sharp)
+                            .collect();
+                        let mut selected = sharp.indices.clone();
+                        selected.sort_unstable();
+                        selected.dedup();
+                        let works = self
+                            .var_of(&part)
+                            .filter(|_| all != selected && feature_on(&part, &all).is_ok());
+                        if let Some(p) = works {
+                            return Err(err(
+                                a.call,
+                                format!(
+                                    "{lead} The two-step way (the concave edges first, then the \
                                  convex edges on that result) does not work here. A {fname} \
                                  of the same {size_name} on all sharp edges of `{p}` works."
-                            ),
-                            format!(
-                                "Apply `{fname}` to all edges of the part in one statement: \
+                                ),
+                                format!(
+                                    "Apply `{fname}` to all edges of the part in one statement: \
                                  `{p}.edges().{fname}({s})` (cadai ran it; the result is \
                                  valid).",
-                                s = short(size)
+                                    s = short(size)
+                                ),
+                            ));
+                        }
+                    }
+                    if let Some(e) = self.narrow_side_wall(a.call, &part, &sharp, op, size) {
+                        return Err(e);
+                    }
+                    let fails_with = |idx: &[usize], s: f64| {
+                        if op == Op::Fillet {
+                            k.fillet(&part, idx, s, &self.stmt).is_err()
+                        } else {
+                            k.chamfer(&part, idx, s, &self.stmt).is_err()
+                        }
+                    };
+                    if let Some(e) = self.round_end_walls(
+                        a.call,
+                        &head,
+                        &part,
+                        &sharp,
+                        &fails_with,
+                        fname,
+                        size_name,
+                        size,
+                    ) {
+                        return Err(e);
+                    }
+                    if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
+                        let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
+                            format!(
+                                " cadai tries edges one by one only for up to {MAX_EDGE_PROBES} \
+                             edges; select fewer to see which edges fail."
+                            )
+                        } else {
+                            String::new()
+                        };
+                        return Err(err(
+                            a.call,
+                            format!("{head}: {e}{untried}"),
+                            format!(
+                                "Change the {size_name} or the edge selection as the message \
+                             says, e.g. `part.edges(\"|Z\").{fname}(1)`."
                             ),
                         ));
                     }
-                }
-                if let Some(e) = self.narrow_side_wall(a.call, &part, &sharp, op, size) {
-                    return Err(e);
-                }
-                let fails_with = |idx: &[usize], s: f64| {
-                    if op == Op::Fillet {
-                        k.fillet(&part, idx, s, &self.stmt).is_err()
-                    } else {
-                        k.chamfer(&part, idx, s, &self.stmt).is_err()
-                    }
-                };
-                if let Some(e) = self.round_end_walls(
-                    a.call,
-                    &head,
-                    &part,
-                    &sharp,
-                    &fails_with,
-                    fname,
-                    size_name,
-                    size,
-                ) {
-                    return Err(e);
-                }
-                if sharp.indices.len() == 1 || sharp.indices.len() > MAX_EDGE_PROBES {
-                    let untried = if sharp.indices.len() > MAX_EDGE_PROBES {
-                        format!(
-                            " cadai tries edges one by one only for up to {MAX_EDGE_PROBES} \
-                             edges; select fewer to see which edges fail."
-                        )
-                    } else {
-                        String::new()
-                    };
-                    return Err(err(
-                        a.call,
-                        format!("{head}: {e}{untried}"),
-                        format!(
-                            "Change the {size_name} or the edge selection as the message \
-                             says, e.g. `part.edges(\"|Z\").{fname}(1)`."
-                        ),
-                    ));
-                }
-                let failing: Vec<usize> = (0..sharp.indices.len())
-                    .filter(|&i| edge_feature(&sharp.indices[i..=i]).is_err())
-                    .collect();
-                // An edge that fails alone may work with the selected edges it meets (a
-                // fillet that cannot end on it, but runs on through it). Such an edge is
-                // not a culprit.
-                let mut alone = Vec::new();
-                let mut with_neighbours = Vec::new();
-                if !failing.is_empty() {
-                    // Without end points every edge is its own group: the culprits are then
-                    // the edges that fail alone.
-                    let group = sharp
-                        .indices
-                        .iter()
-                        .map(|&i| k.edge_ends(&part, i).map(|[a, b]| [a.point, b.point]))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map(|ends| connected_groups(&ends))
-                        .unwrap_or_else(|_| (0..sharp.indices.len()).collect());
-                    let mut group_works = std::collections::HashMap::new();
-                    for &f in &failing {
-                        let members: Vec<usize> = (0..sharp.indices.len())
-                            .filter(|&i| group[i] == group[f])
-                            .collect();
-                        if members.len() == 1 {
-                            alone.push(f);
-                            continue;
-                        }
-                        let whole = *group_works.entry(group[f]).or_insert_with(|| {
-                            let idx: Vec<usize> =
-                                members.iter().map(|&i| sharp.indices[i]).collect();
-                            edge_feature(&idx).is_ok()
-                        });
-                        let works = whole || {
-                            let idx: Vec<usize> = members
-                                .iter()
-                                .filter(|&&i| i == f || !failing.contains(&i))
-                                .map(|&i| sharp.indices[i])
-                                .collect();
-                            // Equal to the whole group (already failed) when f is its only
-                            // failing edge.
-                            idx.len() > 1 && idx.len() < members.len() && edge_feature(&idx).is_ok()
-                        };
-                        if works {
-                            with_neighbours.push(f);
-                        } else {
-                            alone.push(f);
-                        }
-                    }
-                }
-                let pick = |list: &[usize]| Selection {
-                    entity: sharp.entity,
-                    indices: list.iter().map(|&i| sharp.indices[i]).collect(),
-                    items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
-                };
-                let needs = if with_neighbours.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        " These fail alone but work together with the selected edges they \
-                         meet; keep them in one selection: {}.",
-                        describe_items(&pick(&with_neighbours), MAX_EDGE_PROBES, true)
-                    )
-                };
-                if op == Op::Fillet {
-                    // A kink is a cause only if the connected selected edges through it
-                    // (its rim) fail on their own.
-                    let mut kinks = shallow_kinks(k, &part, &sharp);
-                    if !kinks.is_empty() {
+                    let failing: Vec<usize> = (0..sharp.indices.len())
+                        .filter(|&i| edge_feature(&sharp.indices[i..=i]).is_err())
+                        .collect();
+                    // An edge that fails alone may work with the selected edges it meets (a
+                    // fillet that cannot end on it, but runs on through it). Such an edge is
+                    // not a culprit.
+                    let mut alone = Vec::new();
+                    let mut with_neighbours = Vec::new();
+                    if !failing.is_empty() {
+                        // Without end points every edge is its own group: the culprits are then
+                        // the edges that fail alone.
                         let group = sharp
                             .indices
                             .iter()
@@ -3483,30 +3436,89 @@ impl<K: Kernel> Ev<'_, K> {
                             .collect::<Result<Vec<_>, _>>()
                             .map(|ends| connected_groups(&ends))
                             .unwrap_or_else(|_| (0..sharp.indices.len()).collect());
-                        let mut group_fails = std::collections::HashMap::new();
-                        kinks.retain(|q| {
-                            q.at.iter().any(|&i| {
-                                *group_fails.entry(group[i]).or_insert_with(|| {
-                                    let idx: Vec<usize> = (0..sharp.indices.len())
-                                        .filter(|&j| group[j] == group[i])
-                                        .map(|j| sharp.indices[j])
-                                        .collect();
-                                    edge_feature(&idx).is_err()
-                                })
-                            })
-                        });
+                        let mut group_works = std::collections::HashMap::new();
+                        for &f in &failing {
+                            let members: Vec<usize> = (0..sharp.indices.len())
+                                .filter(|&i| group[i] == group[f])
+                                .collect();
+                            if members.len() == 1 {
+                                alone.push(f);
+                                continue;
+                            }
+                            let whole = *group_works.entry(group[f]).or_insert_with(|| {
+                                let idx: Vec<usize> =
+                                    members.iter().map(|&i| sharp.indices[i]).collect();
+                                edge_feature(&idx).is_ok()
+                            });
+                            let works = whole || {
+                                let idx: Vec<usize> = members
+                                    .iter()
+                                    .filter(|&&i| i == f || !failing.contains(&i))
+                                    .map(|&i| sharp.indices[i])
+                                    .collect();
+                                // Equal to the whole group (already failed) when f is its only
+                                // failing edge.
+                                idx.len() > 1
+                                    && idx.len() < members.len()
+                                    && edge_feature(&idx).is_ok()
+                            };
+                            if works {
+                                with_neighbours.push(f);
+                            } else {
+                                alone.push(f);
+                            }
+                        }
                     }
-                    if !kinks.is_empty() {
-                        return Err(self.shallow_kink_error(a.call, &sharp, &kinks, size));
-                    }
-                }
-                if alone.is_empty() {
-                    let works = if with_neighbours.is_empty() {
-                        "works alone"
-                    } else {
-                        "works alone or with the selected edges it meets"
+                    let pick = |list: &[usize]| Selection {
+                        entity: sharp.entity,
+                        indices: list.iter().map(|&i| sharp.indices[i]).collect(),
+                        items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
                     };
-                    return Err(err(
+                    let needs = if with_neighbours.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " These fail alone but work together with the selected edges they \
+                         meet; keep them in one selection: {}.",
+                            describe_items(&pick(&with_neighbours), MAX_EDGE_PROBES, true)
+                        )
+                    };
+                    if op == Op::Fillet {
+                        // A kink is a cause only if the connected selected edges through it
+                        // (its rim) fail on their own.
+                        let mut kinks = shallow_kinks(k, &part, &sharp);
+                        if !kinks.is_empty() {
+                            let group = sharp
+                                .indices
+                                .iter()
+                                .map(|&i| k.edge_ends(&part, i).map(|[a, b]| [a.point, b.point]))
+                                .collect::<Result<Vec<_>, _>>()
+                                .map(|ends| connected_groups(&ends))
+                                .unwrap_or_else(|_| (0..sharp.indices.len()).collect());
+                            let mut group_fails = std::collections::HashMap::new();
+                            kinks.retain(|q| {
+                                q.at.iter().any(|&i| {
+                                    *group_fails.entry(group[i]).or_insert_with(|| {
+                                        let idx: Vec<usize> = (0..sharp.indices.len())
+                                            .filter(|&j| group[j] == group[i])
+                                            .map(|j| sharp.indices[j])
+                                            .collect();
+                                        edge_feature(&idx).is_err()
+                                    })
+                                })
+                            });
+                        }
+                        if !kinks.is_empty() {
+                            return Err(self.shallow_kink_error(a.call, &sharp, &kinks, size));
+                        }
+                    }
+                    if alone.is_empty() {
+                        let works = if with_neighbours.is_empty() {
+                            "works alone"
+                        } else {
+                            "works alone or with the selected edges it meets"
+                        };
+                        return Err(err(
                         a.call,
                         format!(
                             "{head}: {e} Every edge {works} with {size_name} {}; the edges \
@@ -3519,33 +3531,49 @@ impl<K: Kernel> Ev<'_, K> {
                              edges that meet in a closed loop (a pocket rim) in one group."
                         ),
                     ));
+                    }
+                    if let Some(e) = self.ledge_at_edge_ends(a.call, &part, &pick(&alone), op, size)
+                    {
+                        return Err(e);
+                    }
+                    let rest = sharp.indices.len() - alone.len();
+                    let others = if rest == 0 || rest == with_neighbours.len() {
+                        ""
+                    } else if with_neighbours.is_empty() {
+                        " The other edges work alone."
+                    } else {
+                        " The other edges work alone or with the selected edges they meet."
+                    };
+                    Err(err(
+                        a.call,
+                        format!(
+                            "`{fname}` in `{}` failed on {} edges. Tried alone and with the \
+                         selected edges they meet, these fail with {size_name} {}: {}.\
+                         {others}{needs}",
+                            self.stmt,
+                            sharp.indices.len(),
+                            short(size),
+                            describe_items(&pick(&alone), MAX_EDGE_PROBES, true)
+                        ),
+                        format!(
+                            "Leave the failing edges out (narrow the selector with `min_x=`... or \
+                         `created_by=`), {fname} the rest first, then the failing ones with a \
+                         smaller {size_name}."
+                        ),
+                    ))
+                })();
+                if !probe.stopped() {
+                    return diagnosis;
                 }
-                if let Some(e) = self.ledge_at_edge_ends(a.call, &part, &pick(&alone), op, size) {
-                    return Err(e);
-                }
-                let rest = sharp.indices.len() - alone.len();
-                let others = if rest == 0 || rest == with_neighbours.len() {
-                    ""
-                } else if with_neighbours.is_empty() {
-                    " The other edges work alone."
-                } else {
-                    " The other edges work alone or with the selected edges they meet."
-                };
                 Err(err(
                     a.call,
                     format!(
-                        "`{fname}` in `{}` failed on {} edges. Tried alone and with the \
-                         selected edges they meet, these fail with {size_name} {}: {}.\
-                         {others}{needs}",
-                        self.stmt,
-                        sharp.indices.len(),
-                        short(size),
-                        describe_items(&pick(&alone), MAX_EDGE_PROBES, true)
+                        "{head}: {e} cadai stopped its search for the cause: a trial \
+                         `{fname}` on some of these edges ran too long in the kernel."
                     ),
                     format!(
-                        "Leave the failing edges out (narrow the selector with `min_x=`... or \
-                         `created_by=`), {fname} the rest first, then the failing ones with a \
-                         smaller {size_name}."
+                        "Change the {size_name} or the edge selection as the message says, \
+                         e.g. `part.edges(\"|Z\").{fname}(1)`."
                     ),
                 ))
             }
@@ -8980,6 +9008,15 @@ fn stopped_in<T>(out: Result<T, LangError>, pos: Pos) -> Result<T, LangError> {
     e.hint = DEADLINE_HINT.to_string();
     Err(e)
 }
+
+/// The time one trial call of a fillet or chamfer diagnosis may take, from the time the
+/// failed call took: ten times as long, at least [`PROBE_CALL_MIN`].
+fn probe_limit(failed_call: Duration) -> Duration {
+    (failed_call * 10).max(PROBE_CALL_MIN)
+}
+
+/// The shortest time limit of one trial call after a failed operation.
+const PROBE_CALL_MIN: Duration = Duration::from_secs(5);
 
 const DEADLINE_HINT: &str = "Follow the way out in the message, or raise the time limit.";
 
