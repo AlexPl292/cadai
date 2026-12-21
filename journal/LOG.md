@@ -2173,3 +2173,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task. No ready task and the plan adds nothing: `STOP: backlog empty`. The outer loop runs the bench only every `BENCH_EVERY` integrated tasks, so more plans would see the same evidence. Next step for the operator: run `scripts/bench.sh`, then restart the autopilot.
 - No workflow change.
+
+## 2026-12-21 Plan: T187
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 6d8772f: the Plan now treats every cost ratio above 1 as standing evidence once the failing cases are triaged. No new bench run since 2026-12-21-0342 (triaged).
+- Evidence: `advantage.md` totals: input tokens 1.16 (tasks 1.09, ModelMania 1.18), tool calls 1.16; output tokens 0.94. Input tokens grow with the number of API rounds: each round re-sends the context (~17k tokens in a task session).
+- Where cadai rounds go (all `trace-*.json`): 58 of 120 cadai sessions run `cad skills show` alone as the first call (tasks 28/54, ModelMania 30/66); 43 then `cat` the task as a second call. build123d has no skill read, so it reads the task in its first call. Example 2026-12-21-0253 `filleted_plate`: cadai 65.5k / 3 calls vs build123d 60.7k / 2; cadai sessions that batch skill + `cat` take 2 calls (48.5k).
+- Cause: the cadai tool text in `scripts/bench-agent.sh` says "Read the skill first".
+- → T187 (p2, bench + cad-cli tests): the cadai prompt asks for the skill and the task in one call; other backends' prompts unchanged; token budgets unchanged.
+- Checked, no lever: ModelMania extra cost is mostly more eval/fix rounds (fillet errors are the top diagnostic, 81 calls; T185 causes need the next run); the skill card is at its size limit (5241/5242).
+- Backlog: ready T187; blocked T158, T044–T047. All open tasks have `area:` labels.
