@@ -296,6 +296,22 @@ run_bench() {
   push_master
 }
 
+# An idle worker runs the bench when the newest master commit is a plan that found no new
+# evidence and tasks landed after the newest bench results. Returns 0 only when it ran.
+idle_bench() {
+  [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] || return 1
+  mkdir "$STATE/bench.lock" 2>/dev/null || return 1
+  local ran=1
+  lock "$STATE/integrate.lock"
+  if new_since_bench; then
+    run_bench
+    ran=0
+  fi
+  unlock "$STATE/integrate.lock"
+  rmdir "$STATE/bench.lock"
+  return $ran
+}
+
 worker() { # $1 = worker number
   local k="$1" wt="$WT_ROOT/w$1" stall=0 task n log claude_prompt codex_prompt want_bench
   setup_worktree "$k" || { say "w$k: worktree setup failed"; return 1; }
@@ -311,7 +327,7 @@ worker() { # $1 = worker number
       if [[ -e "$STATE/claims/PLAN" ]] ||
         [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] ||
         (($(backlog_table | awk '$2 == "ready"' | wc -l) >= 2 * WORKERS)); then
-        unlock "$STATE/claim.lock"; sleep 120; continue
+        unlock "$STATE/claim.lock"; idle_bench || sleep 120; continue
       fi
       task=PLAN
     fi
@@ -321,7 +337,7 @@ worker() { # $1 = worker number
       if [[ -e "$STATE/claims/PLAN" ]] ||
         { [[ -n "$(ls "$STATE/claims")" ]] &&
           [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]]; }; then
-        unlock "$STATE/claim.lock"; sleep 300; continue
+        unlock "$STATE/claim.lock"; idle_bench || sleep 300; continue
       fi
       task=PLAN
     fi
