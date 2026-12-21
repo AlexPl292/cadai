@@ -2025,3 +2025,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: T185 in progress (other worker); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change: the outer loop still plans after an empty plan; restart it to load the guard of 268643d.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base e23c373 (previous empty plan); no commit and no bench result since the 2026-12-21-0253 run.
+- Backlog: T185 in progress (other worker); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change: same cause as the previous entry (restart the outer loop to load the guard of 268643d).
