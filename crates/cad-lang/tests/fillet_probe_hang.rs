@@ -68,7 +68,15 @@ fn the_reproducer_reports_the_fillet_failure_not_a_timeout() {
     let (e, _) = failed(REPRODUCER, Duration::from_secs(10), None);
     // `fillet` of line 14 is at col 13 (awk index).
     assert_eq!((e.line, e.col), (14, 13), "position: {e}");
-    assert!(!e.message.contains("did not finish"), "{e}");
+    assert_not_deadline(&e);
+}
+
+/// Not the deadline message. A plain kernel failure may say "BRepFilletAPI_MakeFillet did
+/// not finish" (OCCT's `IsDone()` is false); the deadline message starts with "the kernel did
+/// not finish" and names the time limit.
+fn assert_not_deadline(e: &LangError) {
+    assert!(!e.message.contains("the kernel did not finish"), "{e}");
+    assert!(!e.message.contains("time limit"), "{e}");
 }
 
 /// A box whose four vertical edges cannot take a fillet of 6 (the faces are 10 wide). The
@@ -88,7 +96,7 @@ fn a_hanging_diagnosis_probe_gives_the_fillet_failure() {
     );
     // `fillet` of line 2 is at col 7 (awk index).
     assert_eq!((e.line, e.col), (2, 7), "position: {e}");
-    assert!(!e.message.contains("did not finish"), "{e}");
+    assert_not_deadline(&e);
 }
 
 #[test]
@@ -96,5 +104,5 @@ fn a_hang_in_the_users_own_fillet_is_still_a_deadline_error() {
     let limit = Duration::from_secs(1);
     let (e, _) = failed(TOO_BIG, limit, Some(("fillet", 1)));
     assert_eq!((e.line, e.col), (2, 7), "position: {e}");
-    assert!(e.message.contains("did not finish"), "{e}");
+    assert!(e.message.contains("the kernel did not finish"), "{e}");
 }
