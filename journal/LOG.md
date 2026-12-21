@@ -2312,3 +2312,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Built 49c170c. Gate green (31/31 evals). Review: 2 minor findings. Journal proof for the test-fix: this entry. The `<file>: ` prefix stays when a `cad:` line has no location: not reachable today, written as a limit in Result.
 - Follow-ups: none.
 - Retro: I appended the new tests with a shell heredoc `>>` again (third iteration in a row). The rule is explicit; no workflow change. The test-fix came from deriving a message from one format string without checking the callers that extend it. For expected messages, grep for appends to `e.message`.
+
+## 2026-12-22 Plan: T193
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 95caabd; new bench run 2026-12-22-0107 (ModelMania 2009–2021, 12 years).
+- Result: cadai P1 10/11 + P2 3/3, build123d P1 10/11 + P2 1/3. Worst input-token pairs: 2009 596k vs 254k (24 calls, many fillet errors: T191/T185 area), 2011 398k vs 213k, 2013 380k vs 232k.
+- `mania_failures`: 2015 P1 (cadai 14977 mm³, answer 16482.9; build123d exact). The cadai source centres the R5 "full round" cylinders on the 90° wedge sides, so each window is 5 mm wider per side; build123d offsets the sides inward by 5. Agent reading, no engine defect, no task.
+- Trace: `error polyline/open-path` in 6 of 12 cadai sessions (2013, 2016–2019, 2021), the largest cadai diagnostic; 2 more in -0018. This is the evidence the T188 entry waited for, and it reverses the early decision "`polyline` must be closed explicitly". → T193 (p2, cad-lang + grammar + cad-evals + bench): `polyline` closes itself with a straight side; the `open-path` trace key goes away.
+- Backlog: ready T191 (p1), T193 (p2), T192 (p3); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
