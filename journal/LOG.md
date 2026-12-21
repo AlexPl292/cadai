@@ -2304,3 +2304,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `fillet/other` is the largest bucket and the trace cannot say which message it is (T185 found no real program for the known `other` messages). → T192 (p3, cad-evals + bench): a privacy-safe message template for `cause: other`.
 - Backlog: ready T191, T192; T190 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+## 2026-12-22 T192 Trace keeps a message template for cause `other` — done
+- Trigger: parallel autopilot `T192 base-green` (worktree w4); gate not run first. Base df5c5e7.
+- Approach: `Diagnostic.template`, set only for cause `other`. `message_template` takes the text before ` Hint: `. Backticked spans become `` `_` ``. Nested `[...]`/`(...)` groups become `[_]`/`(_)`. Numbers become `#`. The result is cut to 200 chars. Separate `template_summary`/`template_markdown`, so the `diagnostic_summary` shape stays as it is. `trace_report` prints a 4th table.
+- Checks f1e30e0: rules on a crafted message (nesting, decimals, exponent, 200-char cut); privacy on 2 real outputs (fault-kernel unchanged fillet, `polygon` near 1e308 → OCCT `StdFail_NotDone`) on the Claude and Codex paths; the fault-kernel fillet template; report counts and order; README. Two existing `other` assertions now expect the template. Red on the `todo!()` stub.
+- Test-fix a2eff64: the expected fault-kernel fillet template came from the `Eval::changed` format string. The fillet error path appends the note "The largest radius that works here: R≈{}." (`Largest::Found`, eval.rs) before ` Hint: `. The criterion takes the whole text before ` Hint: `, so the note belongs in the template. Proof: the cadai output of that test shows the note before the hint.
+- Built 49c170c. Gate green (31/31 evals). Review: 2 minor findings. Journal proof for the test-fix: this entry. The `<file>: ` prefix stays when a `cad:` line has no location: not reachable today, written as a limit in Result.
+- Follow-ups: none.
+- Retro: I appended the new tests with a shell heredoc `>>` again (third iteration in a row). The rule is explicit; no workflow change. The test-fix came from deriving a message from one format string without checking the callers that extend it. For expected messages, grep for appends to `e.message`.
