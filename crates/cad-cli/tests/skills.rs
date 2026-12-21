@@ -451,3 +451,79 @@ fn modeling_loop_previews_only_when_the_observation_cannot_confirm() {
         std::fs::read_to_string(skills_dir().join("cadai-from-drawing/SKILL.md")).unwrap();
     assert!(drawing.contains("--view sheet"), "{drawing}");
 }
+
+fn modeling_file(rel: &str) -> String {
+    std::fs::read_to_string(skills_dir().join("cadai-modeling").join(rel)).unwrap()
+}
+
+/// `name(` occurs in `text` as a call: no letter, digit or `_` right before it.
+fn names_call(text: &str, name: &str) -> bool {
+    let call = format!("{name}(");
+    text.match_indices(&call).any(|(i, _)| {
+        !text[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
+/// T184: the language card leads to `rib` and shows its drafted form on the same line.
+#[test]
+fn modeling_card_names_rib_with_draft() {
+    let skill = modeling_file("SKILL.md");
+    assert!(names_call(&skill, "rib"), "SKILL.md never names `rib(`");
+    assert!(
+        skill
+            .lines()
+            .any(|l| names_call(l, "rib") && l.contains("draft=")),
+        "no SKILL.md line holds both `rib(` and `draft=`"
+    );
+}
+
+/// T184: `references/features.md` has a rib entry with the growth direction.
+#[test]
+fn features_reference_has_a_rib_entry() {
+    let features = modeling_file("references/features.md");
+    assert!(
+        names_call(&features, "rib"),
+        "features.md never names `rib(`"
+    );
+    assert!(
+        features.contains("direction="),
+        "features.md has no `direction=`"
+    );
+}
+
+/// T184: every feature builtin with its own `cad spec` topic is named as a call in the
+/// modeling skill (SKILL.md or a file in `references/`). Provenance of the list: the task
+/// criteria; `cad spec` must know each name.
+#[test]
+fn modeling_skill_names_every_feature_builtin() {
+    const FEATURES: &[&str] = &[
+        "rib",
+        "full_round",
+        "draft",
+        "thread",
+        "hull",
+        "loft",
+        "sweep",
+        "shell",
+        "hole",
+    ];
+    let out = cad(&[&["spec"][..], FEATURES].concat());
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let texts: Vec<String> = skill_files("cadai-modeling")
+        .iter()
+        .filter(|f| f.as_str() == "SKILL.md" || f.starts_with("references/"))
+        .map(|f| modeling_file(f))
+        .collect();
+    let missing: Vec<&str> = FEATURES
+        .iter()
+        .copied()
+        .filter(|n| !texts.iter().any(|t| names_call(t, n)))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "cadai-modeling never names: {missing:?}"
+    );
+}
