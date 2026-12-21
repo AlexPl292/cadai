@@ -2205,3 +2205,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task; `STOP: backlog empty`. Next step for the operator: run `scripts/bench.sh` to measure T185–T187, then restart the autopilot.
 - No workflow change.
+
+## 2026-12-21 Plan: T188
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base e1b1eba = bench run 2026-12-21-1734 (new, ModelMania only, 12 years).
+- Result: cadai 11/11 + 7/7, build123d 8/11 + 4/7. `mania_failures` lists none. build123d fails 2018 (measure segfault, exit 139), 2019, 2026. No cadai failure to triage.
+- T187 effect: every cadai session opens with one combined `cat` + `cad skills show` call (12/12).
+- Cost: `advantage.md` totals still above 1 (all: input tokens 1.19, tool calls 1.19). Worst cadai session 2018: 32 calls, 1.05M input tokens (build123d 16 / 237k), 11 evals with fillet errors.
+- T185 causes (cadai calls): fillet/edges-fail-alone 9, fail-together 5, contact-at-earlier-round 3, tangent-junction 3, others 1–2 each. Spread over many causes; no single fillet lever yet.
+- Second largest: `error polyline` in 7 of 12 cadai sessions (7 calls), mostly the first eval; runs -0009/-0205/-0253/-0342 show 2–6 sessions each. The trace has no message text, so the mistake (open path, crossing sides, arc misuse, ...) is unknown. The open path is a known convention gap (journal: `polyline` closes explicitly), but reversing that decision needs evidence.
+- → T188 (p2, cad-evals + bench): the trace records a `cause` for `polyline`/`polygon` errors, like T185 for fillets. The next Plan picks the remedy from the counts.
+- Backlog: ready T188; blocked T158, T044–T047. All open tasks have `area:` labels.
