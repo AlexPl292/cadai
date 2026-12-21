@@ -2061,3 +2061,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T185; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change: same cause as the six previous entries (restart the outer loop to load the guard of 268643d).
+
+## 2026-12-21 Plan: T186
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 2676d71 = bench run 2026-12-21-0327 (new): 12 tasks, no ModelMania.
+- Failures: `bench_failures` lists none; cadai and build123d 12/12.
+- Cost: `hole_plate` cadai 82.9k input tokens / 4 calls vs build123d 61.3k / 3, the same in run -0009. Trace: both cadai sessions ran `cad spec hole` only to read the counterbore/countersink keywords, which the skill card does not name. `hole_plate` is the worst passing tasks unit in `advantage.md` (input ratio 1.36).
+- → T186 (p2, cad-cli): the skill card names `hole(` `depth=`, `cbore_diameter=`, `cbore_depth=`, `csk_diameter=`, `csk_angle=` within the 5242-char limit.
+- Backlog: ready T186, T185; blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
