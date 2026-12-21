@@ -1945,3 +1945,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Other units: 2017 P2 and 2018 P1/P2 pass for cadai, fail for build123d.
 - Backlog: ready T184, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 4b5a45a (plan T184); no bench result since the 2026-12-21-0205 run, which that plan triaged.
+- Backlog: ready T184; blocked T158, T044–T047.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change.
