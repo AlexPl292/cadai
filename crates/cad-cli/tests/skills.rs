@@ -479,6 +479,23 @@ fn cadai_sessions_read_the_task_and_skill_in_one_call() {
     no_skill_alone_first(&p);
 }
 
+/// T187 review: the one-call read is the first thing a cadai prompt asks for, before any
+/// sentence that names a task read alone.
+#[test]
+fn cadai_prompt_opens_with_the_one_call_read() {
+    for (suite, read) in [
+        ("tasks", "cat prompt.md"),
+        ("modelmania", "cat bench/modelmania/task.md"),
+    ] {
+        let p = bench_prompt(suite, "cadai");
+        let first = p.split(". ").next().unwrap_or_default();
+        assert!(
+            first.contains(read) && first.contains("cad skills show cadai-modeling"),
+            "{suite}: first sentence {first:?}\n{p}"
+        );
+    }
+}
+
 /// T187: other backends keep their prompt. Expected texts: `scripts/bench-agent.sh` at the base
 /// commit f93f9bd (fake agent, no BENCH_OUTPUTS/BENCH_PARTS, `FAKE_AGENT_PROMPT_OUT`).
 #[test]
