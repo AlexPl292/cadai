@@ -2292,3 +2292,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Spec/skill: unchanged; no file lists commands, and a skill line costs tokens in every bench session.
 - Follow-ups: none.
 - Retro: a test that panics inside its `serve` helper left the `cad view` child running; it held the stdout pipe of `cargo test | grep`, and the command hung until the 10-minute tool limit. Small cost, one-off; no workflow change. I also created the stub `view.rs` with a shell heredoc, against the edit-tool rule; the rule is already explicit.
+
+## 2026-12-22 Plan: T191, T192
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 70661c7 = bench run 2026-12-22-0018 (new, ModelMania only, 6 years).
+- Result: cadai 4/6 + 1/2, build123d 4/6 + 2/2. Input tokens cadai/build123d 3.98M/2.65M (1.50); worst 2007 (1.04M vs 422k, 37 calls) and 2003 (924k vs 565k).
+- `mania_failures`: 2002 P1, 2008 P1+P2.
+  - 2002: both backends fail (cadai 158943 mm³, build123d 160251, community answer ~168394). Same reading on both, as triaged on 2026-12-19: agent/drawing reading, no task.
+  - 2008: cadai 396.85 g, build123d 394.17 g (answer 394.28). Earlier runs gave both backends 396.4–396.9 g; this is run-to-run variance in reading the drawing, no cadai error. No task.
+- First fillet cause counts (T185): `fillet/other` 10, `tangent-junction` 7, `edges-fail-alone` 6, `timeout` 6. Polyline causes (T188): `crosses-itself` 2, `open-path` 2, `polygon` 2: small, no remedy yet.
+- Timeout root cause, reproduced on a fragment of the 2007 cadai model: OCCT fails the user's fillet fast (oracle: 0.005 s), then the diagnosis probe in `contact_at_earlier_round` calls a fillet that hangs (one call ran 603 s under `--timeout 580`; stack sample). `stopped_in` replaces the diagnosis with the deadline message, whose way out (smaller size, fewer edges) does not fit. → T191 (p1, cad-lang + cad-kernel).
+- `fillet/other` is the largest bucket and the trace cannot say which message it is (T185 found no real program for the known `other` messages). → T192 (p3, cad-evals + bench): a privacy-safe message template for `cause: other`.
+- Backlog: ready T191, T192; T190 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
