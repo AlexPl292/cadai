@@ -2160,3 +2160,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Effect: measured by the next bench run (`hole_plate` cadai session with no `cad spec` call).
 - Follow-ups: none. SKILL.md has 1 char of budget left; the next card addition needs a trim or a larger limit.
 - No workflow change.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base d9add82 (previous empty plan); no commit and no bench result since the 2026-12-21-0342 run, which that plan triaged.
+- Backlog: ready T186; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, same evidence. No STOP: the backlog is not empty.
+- No workflow change.
