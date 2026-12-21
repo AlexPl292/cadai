@@ -2224,3 +2224,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Decision: no task, no new gap. No STOP: T188 is ready.
 - Backlog: ready T188; blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+## 2026-12-21 T188 Trace records the cause of polyline and polygon errors — done
+- Trigger: parallel autopilot `T188 base-green` (worktree w2); gate not run first.
+- Approach: a second allowlist `PROFILE_CAUSES` next to the fillet `CAUSES`; `message_cause` picks it by op; match on the text before ` Hint: `. 12 keys: open-path, crosses-itself, touches-itself, no-area, too-few-points, starts-with-arc, point-3d, straight-sides-only, repeated-point, straight-arc, unknown-argument, too-many-arguments.
+- Finding: `tangent_arc`, `radius_arc` and `spline` item errors already carry their own op (first backticked word), so the trace tells them apart without a cause.
+- Checks 6b06ba2: 17 real `cad eval` programs, one or more per key; privacy (variable name and number absent); README lists every key; red on the `todo!()` stub. The `trace_report` check is green on the base by design: the report code already prints `<op>/<cause>`.
+- Built 90365c4. Gate green (31/31 evals). Review: no findings.
+- Limits: non-finite coordinates, type errors (op `other`), rare shim messages and BRepCheck failures give `other` or no cause.
+- Effect: the next bench run shows `error polyline/<cause>` counts; the next Plan picks the remedy (e.g. auto-close for `open-path`).
+- Follow-ups: none.
+- Retro: I appended the tests with a shell heredoc `>>`, against the skill's edit-tool rule; the content was the same. No workflow change: the rule is already explicit.
