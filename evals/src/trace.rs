@@ -3,7 +3,8 @@
 //! A trace lists, per tool call of the main agent, its kind, the size in chars of its input and
 //! output, the cumulative input tokens of the API call after it, and for shell calls the kind of
 //! every program of the command line, whether it failed, and for `cad` and failed build123d runs
-//! the level and operation of each message. It holds no command text, prompt or model source.
+//! the level and operation of each message (with a fixed cause key for fillet and chamfer
+//! errors). It holds no command text, prompt or model source.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -75,9 +76,73 @@ impl Diagnostic {
     }
 }
 
+/// Operations whose messages get a cause.
+const CAUSE_OPS: [&str; 3] = ["fillet", "chamfer", "max_fillet"];
+
+/// Cause keys of fillet, chamfer and `max_fillet` messages, in match order, each with fixed
+/// phrases of cadai's message texts (`crates/cad-lang/src/eval.rs`, the kernel's
+/// `edge_feature`). The first key with a phrase in the message wins; no match gives `other`.
+const CAUSES: [(&str, &[&str]); 20] = [
+    // A deadline can end any branch.
+    ("timeout", &["the kernel did not finish `"]),
+    ("no-sharp-edge", &["and no edge with a corner to"]),
+    ("contact-at-earlier-round", &["There a face that"]),
+    ("tangent-contact", &["two faces touch with the same normal"]),
+    (
+        "flush-cut-junction",
+        &["a cut face lies on the same plane as an outer face"],
+    ),
+    (
+        "tangent-junction",
+        &["a convex edge continues smoothly into a concave edge"],
+    ),
+    ("sliver-from-round", &["a round becomes this narrow"]),
+    (
+        "sliver-from-cut",
+        &["Such a strip is left where a cut wall passes"],
+    ),
+    (
+        "face-two-radii-wide",
+        &["the two rounds would use up the whole face between them"],
+    ),
+    (
+        "overlapping-rounds",
+        &["each edge works alone, but the edges"],
+    ),
+    ("mixed-convexity", &["cannot change from concave to convex"]),
+    ("narrow-side-face", &["and runs off its far edge"]),
+    (
+        "end-wall",
+        &["the selected edges are open chains, and each"],
+    ),
+    (
+        "shallow-kink",
+        &["the selected edges cross a shallow convex"],
+    ),
+    ("fail-together", &["the edges fail only all together"]),
+    ("narrow-end-face", &[": they end on "]),
+    (
+        "edges-fail-alone",
+        &["Tried alone and with the selected edges they meet"],
+    ),
+    ("no-radius", &[": no radius from "]),
+    ("bad-tol", &["is not a positive length", "is finer than"]),
+    ("kernel", &["OCCT raised "]),
+];
+
 /// The cause keys of fillet, chamfer and `max_fillet` messages, in match order.
 pub fn fillet_causes() -> Vec<&'static str> {
-    todo!()
+    CAUSES.iter().map(|(key, _)| *key).collect()
+}
+
+/// The cause of a fillet, chamfer or `max_fillet` message: the first key of [`CAUSES`] whose
+/// phrases occur in the message (the text before ` Hint: `), else `other`.
+fn fillet_cause(message: &str) -> &'static str {
+    let message = message.split_once(" Hint: ").map_or(message, |(m, _)| m);
+    CAUSES
+        .iter()
+        .find(|(_, phrases)| phrases.iter().any(|p| message.contains(p)))
+        .map_or("other", |(key, _)| key)
 }
 
 impl Call {
@@ -97,7 +162,13 @@ impl Call {
         if let Some(diagnostics) = &self.diagnostics {
             value["diagnostics"] = diagnostics
                 .iter()
-                .map(|d| json!({"level": d.level, "op": d.op}))
+                .map(|d| {
+                    let mut item = json!({"level": d.level, "op": d.op});
+                    if let Some(cause) = &d.cause {
+                        item["cause"] = json!(cause);
+                    }
+                    item
+                })
                 .collect();
         }
         value
@@ -217,7 +288,8 @@ fn message_op(message: &str) -> String {
 }
 
 /// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
-/// `warning:` (warning), in order. Only the level and the operation are kept (`message_op`).
+/// `warning:` (warning), in order. Only the level, the operation (`message_op`) and, for the
+/// ops of [`CAUSE_OPS`], the cause key (`fillet_cause`) are kept.
 pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
     output
         .lines()
@@ -227,7 +299,13 @@ pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
                 (_, Some(rest)) => ("warning", rest),
                 _ => return None,
             };
-            Some(Diagnostic::new(level, &message_op(message_text(rest))))
+            let message = message_text(rest);
+            let op = message_op(message);
+            Some(if CAUSE_OPS.contains(&op.as_str()) {
+                Diagnostic::with_cause(level, &op, fillet_cause(message))
+            } else {
+                Diagnostic::new(level, &op)
+            })
         })
         .collect()
 }
@@ -277,9 +355,10 @@ fn diagnose(programs: &[String], failed: Option<bool>, output: &str) -> Option<V
     }
 }
 
-/// Per-backend failed calls and calls per `(level, op)` over trace files:
-/// `{backend: {failed, diagnostics: {"<level> <op>": calls}}}`. A call counts once per distinct
-/// `(level, op)`. Calls without `failed` or `diagnostics` (older traces) count nowhere.
+/// Per-backend failed calls and calls per diagnostic over trace files:
+/// `{backend: {failed, diagnostics: {"<level> <op>[/<cause>]": calls}}}`. A call counts once
+/// per distinct key. Calls without `failed` or `diagnostics` (older traces) count nowhere;
+/// diagnostics without `cause` (older traces, other ops) count as `<level> <op>`.
 pub fn diagnostic_summary(traces: &[Value]) -> Result<Value, String> {
     let mut totals: BTreeMap<String, (u64, BTreeMap<String, u64>)> = BTreeMap::new();
     for (t, trace) in traces.iter().enumerate() {
@@ -300,7 +379,7 @@ pub fn diagnostic_summary(traces: &[Value]) -> Result<Value, String> {
                     Value::Bool(f) => *failed += u64::from(*f),
                     _ => return Err(at("a boolean `failed`")),
                 }
-                let shape = || at("`diagnostics` as a list of {level, op} strings");
+                let shape = || at("`diagnostics` as a list of {level, op, cause?} strings");
                 let items = match &call["diagnostics"] {
                     Value::Null => continue,
                     Value::Array(items) => items,
@@ -312,7 +391,11 @@ pub fn diagnostic_summary(traces: &[Value]) -> Result<Value, String> {
                     else {
                         return Err(shape());
                     };
-                    let key = format!("{level} {op}");
+                    let key = match &item["cause"] {
+                        Value::Null => format!("{level} {op}"),
+                        Value::String(cause) => format!("{level} {op}/{cause}"),
+                        _ => return Err(shape()),
+                    };
                     if seen.insert(key.clone()) {
                         *counts.entry(key).or_default() += 1;
                     }

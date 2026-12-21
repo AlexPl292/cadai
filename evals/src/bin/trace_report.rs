@@ -1,7 +1,8 @@
 //! `trace_report <trace.json>...` prints per-backend sums of bench session traces
 //! (`bench/results/trace-<date>.json`): calls, evals, chars read from docs and other tool output;
 //! then the calls of each program and the look-around calls (no cad/bench-python run, no write);
-//! then the failed calls and the calls per diagnostic (`<level> <op>`).
+//! then the failed calls and the calls per diagnostic (`<level> <op>`, with `/<cause>` for
+//! fillet, chamfer and `max_fillet` messages).
 
 fn run(paths: &[String]) -> Result<String, String> {
     if paths.is_empty() {
