@@ -2273,3 +2273,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor findings. The issue's Research weights were out of date, so Result now holds the final weights. Memory per view: about 250 MB for the CLI sheet; written in Result as a limit. Result items: filled.
 - Follow-ups: none. T190 (browser viewer) can start.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 69efeca (T189 closed); newest bench run is still 2026-12-21-1817, triaged.
+- Evidence: unchanged. T188 polyline cause counts need the next bench run; fillet causes (T185) spread over many causes; skill read round (T187) done.
+- Backlog: T190 (p2, browser viewer) in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T190 is open.
+- No workflow change.
