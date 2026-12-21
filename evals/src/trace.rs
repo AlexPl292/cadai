@@ -3,8 +3,8 @@
 //! A trace lists, per tool call of the main agent, its kind, the size in chars of its input and
 //! output, the cumulative input tokens of the API call after it, and for shell calls the kind of
 //! every program of the command line, whether it failed, and for `cad` and failed build123d runs
-//! the level and operation of each message (with a fixed cause key for fillet and chamfer
-//! errors). It holds no command text, prompt or model source.
+//! the level and operation of each message (with a fixed cause key for fillet, chamfer,
+//! polyline and polygon errors). It holds no command text, prompt or model source.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -55,7 +55,8 @@ pub struct Diagnostic {
     /// A built-in name, an operator, `syntax`, `unknown-name`, a Python exception class or
     /// `other`.
     pub op: String,
-    /// For `fillet`, `chamfer` and `max_fillet`: a key of [`fillet_causes`] or `other`.
+    /// For `fillet`, `chamfer` and `max_fillet`: a key of [`fillet_causes`] or `other`; for
+    /// `polyline` and `polygon`: a key of [`profile_causes`] or `other`.
     pub cause: Option<String>,
 }
 
@@ -76,7 +77,7 @@ impl Diagnostic {
     }
 }
 
-/// Operations whose messages get a cause.
+/// Operations whose messages get a cause from [`CAUSES`].
 const CAUSE_OPS: [&str; 3] = ["fillet", "chamfer", "max_fillet"];
 
 /// Cause keys of fillet, chamfer and `max_fillet` messages, in match order, each with fixed
@@ -135,19 +136,64 @@ pub fn fillet_causes() -> Vec<&'static str> {
     CAUSES.iter().map(|(key, _)| *key).collect()
 }
 
+/// Operations whose messages get a cause from [`PROFILE_CAUSES`].
+const PROFILE_OPS: [&str; 2] = ["polyline", "polygon"];
+
+/// Cause keys of `polyline` and `polygon` messages, in match order, each with fixed phrases of
+/// cadai's message texts (`crates/cad-lang/src/eval.rs`, the kernel's `make_profile`). The
+/// first key with a phrase in the message wins; no match gives `other`.
+const PROFILE_CAUSES: [(&str, &[&str]); 12] = [
+    ("open-path", &["the path is open:"]),
+    ("crosses-itself", &["the profile path crosses itself"]),
+    ("touches-itself", &["the path touches itself"]),
+    (
+        "no-area",
+        &[
+            "all points of the path lie on one line",
+            "the profile has zero area",
+        ],
+    ),
+    (
+        "too-few-points",
+        &[
+            "needs at least 3 points",
+            "a closed profile needs at least 2",
+        ],
+    ),
+    ("starts-with-arc", &["path starts with"]),
+    (
+        "point-3d",
+        &["draws a 2D profile; it got", "must have 2 numbers [x, y]"],
+    ),
+    ("straight-sides-only", &["has straight sides only"]),
+    ("repeated-point", &["starts and ends at the same point"]),
+    ("straight-arc", &["has its three points on a line"]),
+    ("unknown-argument", &["has no argument `"]),
+    ("too-many-arguments", &["takes at most"]),
+];
+
 /// The cause keys of `polyline` and `polygon` messages, in match order.
 pub fn profile_causes() -> Vec<&'static str> {
-    todo!()
+    PROFILE_CAUSES.iter().map(|(key, _)| *key).collect()
 }
 
-/// The cause of a fillet, chamfer or `max_fillet` message: the first key of [`CAUSES`] whose
-/// phrases occur in the message (the text before ` Hint: `), else `other`.
-fn fillet_cause(message: &str) -> &'static str {
+/// The cause of a message of `op`: the first key of its allowlist ([`CAUSES`] for
+/// [`CAUSE_OPS`], [`PROFILE_CAUSES`] for [`PROFILE_OPS`]) whose phrases occur in the message
+/// (the text before ` Hint: `), else `other`. `None` for other ops.
+fn message_cause(op: &str, message: &str) -> Option<&'static str> {
+    let causes: &[(&str, &[&str])] = if CAUSE_OPS.contains(&op) {
+        &CAUSES
+    } else if PROFILE_OPS.contains(&op) {
+        &PROFILE_CAUSES
+    } else {
+        return None;
+    };
     let message = message.split_once(" Hint: ").map_or(message, |(m, _)| m);
-    CAUSES
+    let key = causes
         .iter()
         .find(|(_, phrases)| phrases.iter().any(|p| message.contains(p)))
-        .map_or("other", |(key, _)| key)
+        .map_or("other", |(key, _)| key);
+    Some(key)
 }
 
 impl Call {
@@ -294,7 +340,7 @@ fn message_op(message: &str) -> String {
 
 /// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
 /// `warning:` (warning), in order. Only the level, the operation (`message_op`) and, for the
-/// ops of [`CAUSE_OPS`], the cause key (`fillet_cause`) are kept.
+/// ops of [`CAUSE_OPS`] and [`PROFILE_OPS`], the cause key (`message_cause`) are kept.
 pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
     output
         .lines()
@@ -306,10 +352,9 @@ pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
             };
             let message = message_text(rest);
             let op = message_op(message);
-            Some(if CAUSE_OPS.contains(&op.as_str()) {
-                Diagnostic::with_cause(level, &op, fillet_cause(message))
-            } else {
-                Diagnostic::new(level, &op)
+            Some(match message_cause(&op, message) {
+                Some(cause) => Diagnostic::with_cause(level, &op, cause),
+                None => Diagnostic::new(level, &op),
             })
         })
         .collect()
