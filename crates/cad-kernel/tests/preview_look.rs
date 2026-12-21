@@ -356,8 +356,11 @@ fn box_shows_visible_edges_as_thin_dark_lines_and_hides_the_rest() {
             p.1
         );
     }
-    // Hidden edges: the 3 edges at (0, 10, 0); their midpoints lie behind the faces.
-    for m in [c(15.0, 10.0, 0.0), c(0.0, 5.0, 0.0), c(0.0, 10.0, 10.0)] {
+    // Hidden edges: the 3 edges at (0, 10, 0). Each point lies behind the −Y face interior,
+    // far from every visible edge: (15,10,0) behind (25,0,10), (0,5,0) behind (5,0,5),
+    // (0,10,4) behind (10,0,14). (The midpoint (0,10,10) of the vertical edge projects onto
+    // the visible edge point (10,0,20), so that edge is checked at z = 4.)
+    for m in [c(15.0, 10.0, 0.0), c(0.0, 5.0, 0.0), c(0.0, 10.0, 4.0)] {
         let p = f.px(uv(m));
         let d = min_lum(&img, p, 2);
         assert!(
