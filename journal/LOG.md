@@ -1936,3 +1936,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor. A turn-back shorter than one sample step is missed. Accepted as a known limit (written in the issue Result); arcs use the same sampling at 64 steps.
 - Follow-ups: none.
 - No workflow change: the phases fit this task.
+
+## 2026-12-21 Plan: T184
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base da5692c = bench run 2026-12-21-0205 (new): ModelMania 2007–2019 only, no task file.
+- `mania_failures`: 2008 P1+P2, 2009 P1.
+  - 2008: both backends 396.4–396.9 g, answer 394.28 / 394.67 g (+0.5 %). Same reading on both, valid solids, no cadai error. Agent/drawing reading, no task.
+  - 2009 P1: cadai 80539.8 mm³ vs official 84650.17 (−4.9 %), 17 calls / 455k input; build123d passes (84777.6, 11 calls / 215k). The cadai source builds the drafted rib by hand again (web + two ruled lofts + hand `tan 4°`), then 6 evals end in fillet errors. T176's `rib` exists in `cad spec`, but `skills/cadai-modeling` (SKILL.md and `references/`) never names `rib(`. → T184 (p2, cad-cli): rib in the card and `features.md`, plus a test that every feature builtin with a spec topic appears in the skill.
+- Other units: 2017 P2 and 2018 P1/P2 pass for cadai, fail for build123d.
+- Backlog: ready T184, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
