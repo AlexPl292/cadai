@@ -2188,4 +2188,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Evidence: unchanged. The cost levers in `advantage.md` are covered: skill read round (T187), fillet error rounds (T185 causes need the next run), skill card at its size limit.
 - Backlog: ready T187; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: T187 is ready.
+## 2026-12-21 T187 Bench prompt: cadai reads the skill and the task in one call — done
+- Trigger: parallel autopilot `T187 base-green` (worktree w1); gate not run first.
+- Built: the cadai prompt of `scripts/bench-agent.sh` opens with one shell call. Tasks: `cat prompt.md; cad skills show cadai-modeling`. ModelMania: `cat bench/modelmania/task.md; cad skills show cadai-modeling; cad skills show cadai-from-drawing`. "Read the skill first" is gone. `bench/README.md` states it.
+- Constraint: `token_budget.rs` runs every backticked span that starts with `cad skills|spec|help`. So the combined span starts with `cat`, and each skill keeps its own span. Budgets unchanged; prompt 432 → 505 chars (tasks), 611 → 731 (ModelMania).
+- Checks a804b8a: one-line command per suite, no "skill first" sentence (red), other backends' prompts pinned to the base text (a guard; green on the base by design). The `bench_prompt` test helper now uses a job dir per thread (shared names raced on `remove_dir_all`).
+- Review: 1 minor, confirmed: the shared "Read prompt.md …" sentence came first, so an agent could still `cat` alone. Check 0c0337b (red), then the fix in 9897339: the one-call sentence opens the cadai prompt.
+- Gate: green twice (before the review, after the fix); 31/31 evals.
+- Effect: measured by the next bench run (cadai sessions whose first call is `cad skills show` alone or `cat` alone; 58 of 120 before).
+- Follow-ups: none.
 - No workflow change.
