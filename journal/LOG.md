@@ -2142,3 +2142,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Known limits: three messages map to `other` because no real program for them was found: unchanged result, BRepCheck failure and `max_fillet` "no limit".
 - Follow-ups: none. The next Plan can read `error fillet/<cause>` counts after the next bench run.
 - No workflow change: the phases fit this task.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base a057aa4 = bench run 2026-12-21-0342 (new): 12 tasks, 11 ModelMania years.
+- Tasks: `bench_failures` lists none.
+- ModelMania: cadai 10/11 + 2/2, build123d 10/11 + 2/2. cadai fails 2013 P1 (24236.9 mm³ vs official 24787.49, −2.2 %; 30 calls, 729k tokens); build123d fails 2003 P1.
+- 2013 triage (scratch dir, not committed): the agent cut the arm sides with `cylinder(80)` tangent to the bosses. The R1.5 pocket fillet then fails with the tangent-junction error and its hint (narrow the face at the boss). Nominal R80 reproduces it; with R80.12, as the hint says, `cad eval` gives a valid model. The agent then added "restore" strips and no boss-top fillets; its volume gap is its own construction, not an engine defect. The passing runs (-2205: 24825.3, -0205: 24859.9) filleted a cutting tool instead. The agent did not use `hull(` although the skill names it (T184).
+- Decision: no task. One agent-side miss after a hint that worked; no new engine gap. Worst units in `advantage.md` are covered: speaker-wall-mount (T051 triage), hole_plate (T186).
+- Backlog: ready T186, T185; blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
