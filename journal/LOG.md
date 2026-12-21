@@ -2166,3 +2166,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T186; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change.
+
+## 2026-12-21 Plan: no new task, STOP
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base e71404e (previous empty plan); only T186 landed since, and no bench result since the 2026-12-21-0342 run (triaged: only 2013 P1, agent-side).
+- Worst units in `advantage.md`: speaker-wall-mount (T051 triage), 2009 P1 (T184 done), 2022 P1 (T179 done), 2013 P1 (triaged, agent-side). Their effect needs the next bench run; no new evidence.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task. No ready task and the plan adds nothing: `STOP: backlog empty`. The outer loop runs the bench only every `BENCH_EVERY` integrated tasks, so more plans would see the same evidence. Next step for the operator: run `scripts/bench.sh`, then restart the autopilot.
+- No workflow change.
