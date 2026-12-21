@@ -92,20 +92,125 @@ impl Diagnostic {
 /// The template of a message: the text before ` Hint: `, with every backticked span replaced
 /// by `` `_` ``, every `[...]` and `(...)` group by `[_]` / `(_)`, every number by `#`, cut to
 /// at most 200 chars.
+/// An unclosed backtick or group hides the rest of the message.
 pub fn message_template(message: &str) -> String {
-    todo!("T192: {message}")
+    let message = message.split_once(" Hint: ").map_or(message, |(m, _)| m);
+    let mut out = String::new();
+    let mut chars = message.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' => {
+                out.push_str("`_`");
+                for c in chars.by_ref() {
+                    if c == '`' {
+                        break;
+                    }
+                }
+            }
+            '[' | '(' => {
+                out.push_str(if c == '[' { "[_]" } else { "(_)" });
+                let mut depth = 1;
+                for c in chars.by_ref() {
+                    match c {
+                        '[' | '(' => depth += 1,
+                        ']' | ')' => depth -= 1,
+                        _ => {}
+                    }
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            c if c.is_ascii_digit() => {
+                out.push('#');
+                while chars.next_if(|c| c.is_ascii_digit()).is_some() {}
+                // A decimal point counts with the number only when digits follow it.
+                let mut ahead = chars.clone();
+                if ahead.next() == Some('.') && ahead.peek().is_some_and(|c| c.is_ascii_digit()) {
+                    chars.next();
+                    while chars.next_if(|c| c.is_ascii_digit()).is_some() {}
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.chars().take(200).collect()
 }
 
 /// Calls per message template of `other` diagnostics over trace files:
 /// `{backend: {"<level> <op>/other: <template>": calls}}`. A call counts once per key.
+/// Diagnostics without `template` (other causes, older traces) count nowhere.
 pub fn template_summary(traces: &[Value]) -> Result<Value, String> {
-    todo!("T192: {}", traces.len())
+    let mut totals: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
+    for (t, trace) in traces.iter().enumerate() {
+        let sessions = trace["sessions"]
+            .as_array()
+            .ok_or_else(|| format!("trace {}: expected a `sessions` array", t + 1))?;
+        for (s, session) in sessions.iter().enumerate() {
+            let at = |what: &str| format!("trace {} session {}: expected {what}", t + 1, s + 1);
+            let backend = session["backend"].as_str().ok_or_else(|| at("`backend`"))?;
+            let calls = session["calls"]
+                .as_array()
+                .ok_or_else(|| at("a `calls` array"))?;
+            let counts = totals.entry(backend.to_owned()).or_default();
+            for (c, call) in calls.iter().enumerate() {
+                let shape = || {
+                    at(&format!(
+                        "`diagnostics` with string `level`, `op`, `template` in call {}",
+                        c + 1
+                    ))
+                };
+                let items = match &call["diagnostics"] {
+                    Value::Null => continue,
+                    Value::Array(items) => items,
+                    _ => return Err(shape()),
+                };
+                let mut seen = HashSet::new();
+                for item in items {
+                    let template = match &item["template"] {
+                        Value::Null => continue,
+                        Value::String(template) => template,
+                        _ => return Err(shape()),
+                    };
+                    let (Some(level), Some(op)) = (item["level"].as_str(), item["op"].as_str())
+                    else {
+                        return Err(shape());
+                    };
+                    let key = format!("{level} {op}/other: {template}");
+                    if seen.insert(key.clone()) {
+                        *counts.entry(key).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(json!(totals))
 }
 
 /// The template summary as a Markdown table, one row per backend and template, most calls
-/// first.
+/// first, ties by template.
 pub fn template_markdown(summary: &Value) -> String {
-    todo!("T192: {summary}")
+    let mut rows: Vec<(&str, &str, u64)> = summary
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(backend, counts)| {
+            counts
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(move |(key, n)| (backend.as_str(), key.as_str(), n.as_u64().unwrap_or(0)))
+        })
+        .collect();
+    rows.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)).then(a.1.cmp(b.1)));
+    let mut out = String::from("| backend | calls | diagnostic template |\n|---|---|---|\n");
+    for (backend, key, n) in rows {
+        out.push_str(&format!(
+            "| {backend} | {n} | {} |\n",
+            key.replace('|', "\\|")
+        ));
+    }
+    out
 }
 
 /// Operations whose messages get a cause from [`CAUSES`].
@@ -249,6 +354,9 @@ impl Call {
                     if let Some(cause) = &d.cause {
                         item["cause"] = json!(cause);
                     }
+                    if let Some(template) = &d.template {
+                        item["template"] = json!(template);
+                    }
                     item
                 })
                 .collect();
@@ -371,7 +479,8 @@ fn message_op(message: &str) -> String {
 
 /// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
 /// `warning:` (warning), in order. Only the level, the operation (`message_op`) and, for the
-/// ops of [`CAUSE_OPS`] and [`PROFILE_OPS`], the cause key (`message_cause`) are kept.
+/// ops of [`CAUSE_OPS`] and [`PROFILE_OPS`], the cause key (`message_cause`) are kept; for
+/// cause `other`, also the message template (`message_template`).
 pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
     output
         .lines()
@@ -384,6 +493,7 @@ pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
             let message = message_text(rest);
             let op = message_op(message);
             Some(match message_cause(&op, message) {
+                Some("other") => Diagnostic::with_template(level, &op, &message_template(message)),
                 Some(cause) => Diagnostic::with_cause(level, &op, cause),
                 None => Diagnostic::new(level, &op),
             })
