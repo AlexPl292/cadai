@@ -2150,4 +2150,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2013 triage (scratch dir, not committed): the agent cut the arm sides with `cylinder(80)` tangent to the bosses. The R1.5 pocket fillet then fails with the tangent-junction error and its hint (narrow the face at the boss). Nominal R80 reproduces it; with R80.12, as the hint says, `cad eval` gives a valid model. The agent then added "restore" strips and no boss-top fillets; its volume gap is its own construction, not an engine defect. The passing runs (-2205: 24825.3, -0205: 24859.9) filleted a cutting tool instead. The agent did not use `hull(` although the skill names it (T184).
 - Decision: no task. One agent-side miss after a hint that worked; no new engine gap. Worst units in `advantage.md` are covered: speaker-wall-mount (T051 triage), hole_plate (T186).
 - Backlog: ready T186, T185; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-21 T186 Skill card names hole() keywords — done
+- Selection: named by the parallel autopilot (`T186 base-green`, worktree w3); gate not run first.
+- Approach: docs only. SKILL.md `- Holes:` line names `hole(face, at, diameter, depth=)`, `through=true`, `cbore_diameter=`, `cbore_depth=`, `csk_diameter=`, `csk_angle=` (82). The card example now drills a counterbored through hole (8/14/5), so the card shows one runnable keyword call. cbore and csk cannot be in one call, so the five-keyword line is a signature, not an example.
+- Checks 4898285 (3 tests in `skills.rs`); red: no keyword line, no counterbored card hole. The spec test parses every `name=` on the line and finds it in the `cad spec hole` signature.
+- Size: 5241/5242. Trims: Strategy volume line (loop step 2 says it), "(exact, no sampling)", "tangent lines,", "ISO". Grepped every test that reads SKILL.md first.
+- Built a523fd5. Gate green before the review and after the fix (31/31 evals).
+- Review: 1 minor, confirmed: the trim dropped "keyword args after positional". Restored as "keywords last" (doc only, no behavior check).
+- Effect: measured by the next bench run (`hole_plate` cadai session with no `cad spec` call).
+- Follow-ups: none. SKILL.md has 1 char of budget left; the next card addition needs a trim or a larger limit.
 - No workflow change.
