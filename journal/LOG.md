@@ -1994,3 +1994,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: T184 in progress (other worker); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change: same cause as the five previous entries (restart the outer loop to load the guard of 268643d).
+
+## 2026-12-21 T184 Skill leads the agent to `rib()` — done
+- Selection: named by the parallel autopilot (`T184 base-green`, worktree w2); gate not run first.
+- Approach: docs only. SKILL.md card line `rib(part, [[0, 30], [50, 30]], 3, plane=XZ, draft=2)` (no hand-built side tools); `features.md` rib entry (signature, free-edge path, `tangent_arc` S-bends, `direction=`, `draft=`, L-corner gusset, "do not hand-build web + side tools + tan"). Every example was run in cadai and gives a valid solid.
+- Checks 0096357 (3 tests in `skills.rs`). The guard matches `name(` as a call and runs `cad spec` on the 9 names. A plain substring would pass at once, because `rib_part` already contained `rib`. Red: `rib(` missing.
+- Size: 3 chars of budget left. Trims: warning wording, `expect FAILED` detail, Strategy line, ellipse/hull asides. My first trim removed `profile.move(0, 0, 20)`, `profile.rotate(...)` and `profile.mirror(...)`, and that broke T070's `spec_and_skill_describe_profile_transforms`. I restored that text. Final size 5228/5242.
+- Built 4f7152a. Gate green before the review and after the fix (31/31 evals).
+- Review: 1 minor, confirmed. The features.md signature showed `plane=XZ`, so it looked like the default, but the default is `XY`. Fixed (doc only, no behavior check).
+- Effect: measured by the next bench run (does the ModelMania 2009 cadai source use `rib(`?).
+- Follow-ups: none.
+- No workflow change: step 3 already says to grep the tests for exact assertions on a changed output. I grepped only the phrases of my second trim, not the first.
