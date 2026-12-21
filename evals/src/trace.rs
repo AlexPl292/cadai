@@ -58,6 +58,9 @@ pub struct Diagnostic {
     /// For `fillet`, `chamfer` and `max_fillet`: a key of [`fillet_causes`] or `other`; for
     /// `polyline` and `polygon`: a key of [`profile_causes`] or `other`.
     pub cause: Option<String>,
+    /// For cause `other` only: cadai's message with every user-controlled part replaced
+    /// ([`message_template`]).
+    pub template: Option<String>,
 }
 
 impl Diagnostic {
@@ -66,6 +69,7 @@ impl Diagnostic {
             level: level.to_owned(),
             op: op.to_owned(),
             cause: None,
+            template: None,
         }
     }
 
@@ -75,6 +79,33 @@ impl Diagnostic {
             ..Diagnostic::new(level, op)
         }
     }
+
+    /// A diagnostic with cause `other` and its message template.
+    pub fn with_template(level: &str, op: &str, template: &str) -> Diagnostic {
+        Diagnostic {
+            template: Some(template.to_owned()),
+            ..Diagnostic::with_cause(level, op, "other")
+        }
+    }
+}
+
+/// The template of a message: the text before ` Hint: `, with every backticked span replaced
+/// by `` `_` ``, every `[...]` and `(...)` group by `[_]` / `(_)`, every number by `#`, cut to
+/// at most 200 chars.
+pub fn message_template(message: &str) -> String {
+    todo!("T192: {message}")
+}
+
+/// Calls per message template of `other` diagnostics over trace files:
+/// `{backend: {"<level> <op>/other: <template>": calls}}`. A call counts once per key.
+pub fn template_summary(traces: &[Value]) -> Result<Value, String> {
+    todo!("T192: {}", traces.len())
+}
+
+/// The template summary as a Markdown table, one row per backend and template, most calls
+/// first.
+pub fn template_markdown(summary: &Value) -> String {
+    todo!("T192: {summary}")
 }
 
 /// Operations whose messages get a cause from [`CAUSES`].

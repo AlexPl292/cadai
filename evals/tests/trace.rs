@@ -8,8 +8,8 @@ use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
     cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind, command_programs,
     diagnostic_markdown, diagnostic_summary, fillet_causes, find_rollout, join_rollout, markdown,
-    profile_causes, program_markdown, program_summary, python_diagnostic, summary, Call,
-    Diagnostic,
+    profile_causes, program_markdown, program_summary, python_diagnostic, summary,
+    template_markdown, template_summary, Call, Diagnostic,
 };
 use cad_evals::usage::codex_usage;
 use serde_json::json;
@@ -1187,9 +1187,17 @@ fn unknown_fillet_message_is_other_and_other_ops_have_no_cause() {
         fault: cad_kernel::fault::Fault::FilletKeepsInput,
     };
     let output = cad_error(&k, "result = box(10, 10, 10).edges(\"|Z\").fillet(1)\n");
+    // T192: the template is the format string of `Eval::changed` (crates/cad-lang/src/eval.rs)
+    // with `what` = "`fillet`", after the T192 rules: backticked spans `_`, the `(same ...)`
+    // group `(_)`.
     assert_eq!(
         cad_diagnostics(&output),
-        vec![Diagnostic::with_cause("error", "fillet", "other")],
+        vec![Diagnostic::with_template(
+            "error",
+            "fillet",
+            "`_` in `_` returned the part unchanged (_): the kernel reported success but did \
+             nothing."
+        )],
         "{output}"
     );
     // Other ops: no cause, also not in the published call.
@@ -1434,9 +1442,14 @@ fn arc_item_errors_keep_their_own_op_and_have_no_cause() {
                    make_profile(3 segments) failed: something new. Hint: A profile is one \
                    closed region: `polygon` closes itself, `polyline` must end at its first \
                    point; sides must not cross and the points must enclose an area.";
+    // T192: cause `other` carries the message template.
     assert_eq!(
         cad_diagnostics(unknown),
-        vec![Diagnostic::with_cause("error", "polygon", "other")]
+        vec![Diagnostic::with_template(
+            "error",
+            "polygon",
+            "`_` in `_` failed: make_profile(_) failed: something new."
+        )]
     );
 }
 
@@ -1486,4 +1499,151 @@ fn trace_report_prints_the_profile_cause() {
     assert!(text.contains("error polyline/open-path 2"), "{text}");
     assert!(text.contains("error polygon/crosses-itself 1"), "{text}");
     assert!(text.contains("error polyline 1"), "{text}");
+}
+
+/// T192: `message_template` rules on a crafted `other` message: nested groups, a number with
+/// a decimal point and one with an exponent, the cut at ` Hint: `.
+#[test]
+fn other_message_gives_its_template() {
+    let output = "Exit code 1\ncad: m.cad: line 2, col 7: `fillet` in `zebra` failed: odd \
+                  [line (length 2.5) at (1, 2, 3)] near (4, [5, 6]) with r=0.25 and 1e-7 tol. \
+                  Hint: try 9 or `y`.";
+    assert_eq!(
+        cad_diagnostics(output),
+        vec![Diagnostic::with_template(
+            "error",
+            "fillet",
+            "`_` in `_` failed: odd [_] near (_) with r=# and #e-# tol."
+        )]
+    );
+    // Cut to 200 chars.
+    let long = format!(
+        "cad: m.cad: line 1, col 1: `chamfer` failed: {}. Hint: x",
+        "word ".repeat(100)
+    );
+    let got = cad_diagnostics(&long);
+    let template = got[0].template.clone().expect("a template");
+    assert_eq!(template.chars().count(), 200, "{template}");
+    assert!(template.starts_with("`_` failed: word word "), "{template}");
+    // A named cause and an op without cause: no template.
+    assert_eq!(cad_diagnostics(FILLET_TIMEOUT)[0].template, None);
+    assert_eq!(cad_diagnostics(REMOVED_NOTHING)[0].template, None);
+}
+
+/// T192: real `cad eval` errors with cause `other` whose program holds a user variable name,
+/// statements and coordinates. The published trace keeps none of them.
+#[test]
+fn other_template_reaches_the_trace_without_names_or_numbers() {
+    // A fillet that returns its input (fault kernel): the message names the statement and
+    // prints face count, volume and area of the moved box.
+    let k = cad_kernel::fault::Faulty {
+        inner: cad_kernel::OcctKernel,
+        fault: cad_kernel::fault::Fault::FilletKeepsInput,
+    };
+    let fillet = cad_error(
+        &k,
+        "zebrapart = move(box(17, 23, 29), 41, 53, 67)\n\
+         zebraround = zebrapart.edges(\"|Z\").fillet(1.5)\n",
+    );
+    // A profile far out of range: OCCT fails to build it (StdFail_NotDone), no named cause.
+    let polygon = cad_error(
+        &cad_kernel::OcctKernel,
+        "zebraoutline = polygon([[0, 0], [17e307, 0], [17e307, 9e307]])\n\
+         zebrabody = extrude(zebraoutline, 3)\n",
+    );
+    for (op, output) in [("fillet", &fillet), ("polygon", &polygon)] {
+        assert!(output.contains("zebra"), "{output}");
+        let claude = claude_trace(&claude_call("cad eval z.cad", output, Some(true))).unwrap();
+        let codex = codex_trace(&codex_call("cad eval z.cad", output, 1)).unwrap();
+        for call in [&claude[0], &codex[0]] {
+            let published = call.to_json();
+            let item = &published["diagnostics"][0];
+            assert_eq!(item["op"], op, "{published}");
+            assert_eq!(item["cause"], "other", "{published}");
+            let template = item["template"].as_str().expect("a template");
+            assert!(
+                !template.contains(|c: char| c.is_ascii_digit()),
+                "{template}"
+            );
+            let text = published.to_string();
+            for secret in ["zebra", "z.cad", "|Z", "box("] {
+                assert!(!text.contains(secret), "{secret}: {text}");
+            }
+        }
+    }
+    assert!(fillet.contains("in `zebraround`"), "{fillet}");
+}
+
+fn template_traces() -> Vec<serde_json::Value> {
+    let t = |op: &str, template: &str| json!({"level": "error", "op": op, "cause": "other", "template": template});
+    vec![json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
+            d("cad eval", true, json!([t("fillet", "A (_)."), t("fillet", "A (_).")])),
+            d("cad eval", true, json!([t("fillet", "A (_).")])),
+            d("cad eval", true, json!([t("fillet", "B `_`.")])),
+            d("cad eval", true, json!([t("polygon", "A (_).")])),
+            // A named cause, and `other` of an older trace: no template, not counted.
+            d("cad eval", true, json!([{"level": "error", "op": "fillet", "cause": "timeout"}])),
+            d("cad eval", true, json!([{"level": "error", "op": "fillet", "cause": "other"}])),
+        ]},
+    ]})]
+}
+
+#[test]
+fn template_summary_counts_other_templates() {
+    let s = template_summary(&template_traces()).unwrap();
+    // The first call has the same template twice: it counts once.
+    assert_eq!(
+        s["cadai"],
+        json!({
+            "error fillet/other: A (_).": 2,
+            "error fillet/other: B `_`.": 1,
+            "error polygon/other: A (_).": 1})
+    );
+    let table = template_markdown(&s);
+    let first = table
+        .find("| cadai | 2 | error fillet/other: A (_). |")
+        .expect(&table);
+    let second = table
+        .find("| cadai | 1 | error fillet/other: B `_`. |")
+        .expect(&table);
+    assert!(first < second, "most calls first: {table}");
+    let bad = json!({"sessions": [{"backend": "cadai", "calls": [
+        {"kind": "ls", "diagnostics": [{"level": "error", "op": "fillet", "cause": "other",
+                                        "template": 3}]}]}]});
+    assert!(template_summary(&[bad]).unwrap_err().contains("template"));
+}
+
+#[test]
+fn trace_report_prints_the_template_table() {
+    let dir = std::env::temp_dir().join(format!("cadai-trace-template-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trace.json");
+    std::fs::write(&path, template_traces()[0].to_string()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let first = text
+        .find("| cadai | 2 | error fillet/other: A (_). |")
+        .expect(&text);
+    let second = text
+        .find("| cadai | 1 | error polygon/other: A (_). |")
+        .expect(&text);
+    assert!(first < second, "{text}");
+    // The diagnostic table stays as it is.
+    assert!(text.contains("error fillet/other 4"), "{text}");
+}
+
+#[test]
+fn template_is_documented() {
+    let readme = include_str!("../../bench/README.md");
+    assert!(readme.contains("`template`"), "bench/README.md");
+    assert!(
+        readme.contains("`<level> <op>/other: <template>`"),
+        "bench/README.md"
+    );
 }
