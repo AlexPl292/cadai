@@ -54,6 +54,8 @@ pub struct Diagnostic {
     /// A built-in name, an operator, `syntax`, `unknown-name`, a Python exception class or
     /// `other`.
     pub op: String,
+    /// For `fillet`, `chamfer` and `max_fillet`: a key of [`fillet_causes`] or `other`.
+    pub cause: Option<String>,
 }
 
 impl Diagnostic {
@@ -61,8 +63,21 @@ impl Diagnostic {
         Diagnostic {
             level: level.to_owned(),
             op: op.to_owned(),
+            cause: None,
         }
     }
+
+    pub fn with_cause(level: &str, op: &str, cause: &str) -> Diagnostic {
+        Diagnostic {
+            cause: Some(cause.to_owned()),
+            ..Diagnostic::new(level, op)
+        }
+    }
+}
+
+/// The cause keys of fillet, chamfer and `max_fillet` messages, in match order.
+pub fn fillet_causes() -> Vec<&'static str> {
+    todo!()
 }
 
 impl Call {

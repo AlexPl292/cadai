@@ -7,7 +7,7 @@
 use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
     cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind, command_programs,
-    diagnostic_markdown, diagnostic_summary, find_rollout, join_rollout, markdown,
+    diagnostic_markdown, diagnostic_summary, fillet_causes, find_rollout, join_rollout, markdown,
     program_markdown, program_summary, python_diagnostic, summary, Call, Diagnostic,
 };
 use cad_evals::usage::codex_usage;
@@ -671,9 +671,14 @@ const VALUE_ERROR: &str = "Traceback (most recent call last):\n  File \"/tmp/job
 
 #[test]
 fn cad_messages_give_level_and_operation() {
+    // T185: a fillet message carries its cause.
     assert_eq!(
         cad_diagnostics(FILLET_OVERLAP),
-        diag(&[("error", "fillet")])
+        vec![Diagnostic::with_cause(
+            "error",
+            "fillet",
+            "overlapping-rounds"
+        )]
     );
     assert_eq!(cad_diagnostics(REMOVED_NOTHING), diag(&[("warning", "-")]));
     assert_eq!(cad_diagnostics(MISSING_PAREN), diag(&[("error", "syntax")]));
@@ -690,7 +695,10 @@ fn cad_messages_give_level_and_operation() {
     );
     assert_eq!(
         cad_diagnostics(&both),
-        diag(&[("warning", "-"), ("error", "fillet")])
+        vec![
+            Diagnostic::new("warning", "-"),
+            Diagnostic::with_cause("error", "fillet", "overlapping-rounds")
+        ]
     );
 }
 
@@ -911,4 +919,356 @@ fn trace_report_prints_the_diagnostic_table() {
         text.contains("| cadai | 3 | error fillet 2, error syntax 1, warning - 1 |"),
         "{text}"
     );
+}
+
+// T185: the cause of fillet, chamfer and `max_fillet` errors. Each program below gives the
+// error branch of `crates/cad-lang/src/eval.rs` that the T185 Research names for its key; most
+// come from the cad-lang tests of that branch. The test evaluates them with cadai and formats
+// the error as `cad eval` prints it (`cad: <file>: <error>`).
+
+/// The cad-lang test of this program and the cause key it gives.
+const CAUSE_CASES: [(&str, &str); 20] = [
+    // edge_features.rs
+    (
+        "other-shape",
+        "a = box(10, 10, 10)\nb = box(5, 5, 5)\nr = a.fillet(b.edges(), 1)\n",
+    ),
+    // fillet_diagnosis.rs: a seam alone.
+    (
+        "no-sharp-edge",
+        r#"p = box(40, 40, 10)
+h = p.hole(p.face(">Z"), at=[20, 20, 10], diameter=6, through=true)
+r = h.edges("%LINE", created_by=h).fillet(0.5)
+"#,
+    ),
+    // contact_by_earlier_fillet.rs
+    (
+        "contact-at-earlier-round",
+        r#"h = 67
+c = 40
+ro = 24
+ri = 11
+a = 7
+b = 2
+xb = ro - c * tan(a)
+outer = polyline([[-xb, 0], [xb, 0], [ro, c], arc([0, c + ro], [-ro, c]), [-xb, 0]], plane=XZ)
+slot = rect(2 * ri, c + 1, center=true, plane=XZ).move(0, 0, (c - 1) / 2) + circle(ri, at=[0, c], plane=XZ)
+yt = 10 * cos(b)
+zt = 10 - 10 * sin(b)
+ytop = yt + (70 - zt) * tan(b)
+side = extrude(polyline([[-yt, zt], arc([0, 0], [yt, zt]), [ytop, 70], [-ytop, 70], [-yt, zt]], plane=YZ), 60, symmetric=true)
+arms = extrude(outer, 40, symmetric=true) & side
+hub = arms + cylinder(13, h - c).move(0, 0, c)
+cut = hub - extrude(slot, 40, symmetric=true)
+cc = (cut.edges(created_by=hub) - cut.edges(">Z") - cut.edges("|Z") - cut.edges(created_by=cut)).fillet(2)
+rest = cc.edges() - cc.edges(created_by=cc) - cc.edges(">Z") - (cc.edges(created_by=cut) & cc.edges(created_by=hub))
+result = rest.fillet(2)
+"#,
+    ),
+    // max_fillet.rs CONTACT, as a fillet.
+    (
+        "tangent-contact",
+        r#"c = 30
+yc = sqrt(60 * 60 - c * c)
+tx = c * 40 / 60
+ty = yc * 20 / 60
+outline = polyline([[tx, ty], arc([c + 20, 0], [tx, -ty]), arc([0, -(yc - 40)], [-tx, -ty]), arc([-c - 20, 0], [-tx, ty]), arc([0, yc - 40], [tx, ty])])
+body = extrude(outline, 30)
+tube = cylinder(13, 40).rotate(-90, X).move(0, -20, 17)
+joined = body + tube
+e = joined.edges(created_by=tube) & joined.edges(created_by=body)
+r = e.fillet(2)
+"#,
+    ),
+    // flush_cut_junction.rs
+    (
+        "flush-cut-junction",
+        r#"plate = box(60, 30, 10)
+boss = cylinder(15, 30).rotate(-90, X).move(60, 0, 20)
+body = plate + boss
+win = body - box(25, 10, 20).move(30, 10, 10 - 20)
+f = win.fillet(win.edges(created_by=win), 1)
+"#,
+    ),
+    // tangent_junction.rs
+    (
+        "tangent-junction",
+        r#"plate = extrude(rect(100, 25, plane=plane([0, -12.5, 0], Z)), 6)
+boss = cylinder(12.5, 20).move(100, 0, 0)
+body = plate + boss
+f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1, type="line"), 2)
+"#,
+    ),
+    // shallow_junction_fillet.rs, two statements.
+    (
+        "sliver-from-round",
+        r#"web_prof = polyline([[0, 0], [0, 40], arc([4.565294762957869, 60.873130096444484], [17.427502400923856, 77.93458053225552]), arc([63.64966391672016, 107.66967283994254], [116.22034189128703, 123.70051021774091]), arc([144.0, 100], [118.45322245322245, 76.04989604989605]), arc([91.41762671916194, 66.35453149956057], [80, 40]), [80, 0], [0, 0]], plane=XZ)
+web = extrude(web_prof, 20, symmetric=true)
+boss = cylinder(25, 50, center=true).rotate(90, X).move(120, 0, 100)
+body = web + boss
+a = body.fillet(body.edges(created_by=boss) & body.edges(created_by=web), 4)
+result = a.fillet(a.edges() - a.edges(created_by=a), 4)
+"#,
+    ),
+    // sliver_fillet.rs
+    (
+        "sliver-from-cut",
+        r#"s = sqrt(40 * 40 + 46 * 46)
+nx = 8 * 46 / s
+nz = 8 * 40 / s
+xb = 35 + nx + 40 * (46 + nz - 8) / 46
+xc = 35 + nx + 40 * (46 + nz - 52) / 46
+side0 = polygon([[-30, 46], [35, 46], [75, 0], [112, 0], [112, 8], [xb, 8], [xc, 52], [112, 52], [112, 60], [-30, 60]], plane=XZ)
+side = side0.fillet2d(20, at=[[35, 46], [75, 0]]).fillet2d(10, at=[[xb, 8], [xc, 52]])
+body = extrude(side, 60, symmetric=true) & extrude(hull([circle(25), circle(12, at=[100, 0])]), 60)
+c = 69 / 0.87
+win = (hull([circle(17), circle(17 - 0.13 * c, at=[c, 0])]) - circle(26)).fillet2d(5)
+w = body.pocket(win.move(0, 0, 60), through=true)
+f = w.edges(min_z=45, max_z=46.5, min_x=20, max_x=40, min_y=-14, max_y=14).fillet(2)
+"#,
+    ),
+    // full_round.rs: the slot end.
+    (
+        "face-two-radii-wide",
+        r#"b = box(40, 20, 10) - translate(box(10, 4, 20), 15, 8, -5)
+result = b.edges("|Z", min_x=14, max_x=16, min_y=7, max_y=13).fillet(2)
+"#,
+    ),
+    // fillet_diagnosis.rs: the cube, radius 6.
+    (
+        "overlapping-rounds",
+        "b = box(10, 10, 10)\nround = b.fillet(b.edges(), 6)\n",
+    ),
+    // mixed_convexity_loop.rs
+    (
+        "mixed-convexity",
+        r#"u = extrude(rect(48, 40, center=true, plane=XZ).move(0, 0, 20) + circle(24, at=[0, 40], plane=XZ), 22, symmetric=true)
+hub = u + cylinder(13, 27).move(0, 0, 40)
+cut = hub - extrude(rect(22, 41, center=true, plane=XZ).move(0, 0, 19.5) + circle(11, at=[0, 40], plane=XZ), 40, symmetric=true)
+result = (cut.edges(created_by=hub) - cut.edges(">Z")).fillet(2)
+"#,
+    ),
+    // One box edge, radius 20 on faces 10 wide.
+    (
+        "narrow-side-face",
+        "b = box(10, 10, 10)\nr = b.edges(\">Z\", min_y=9).fillet(20)\n",
+    ),
+    // One box edge, negative radius.
+    (
+        "end-wall",
+        "b = box(10, 10, 10)\nr = b.edges(\">Z\", min_y=9).fillet(-1)\n",
+    ),
+    // rim_kink_fillet.rs, 7°.
+    (
+        "shallow-kink",
+        r#"xb = 24 - 40 * tan(7)
+outer = polyline([[-xb, 0], [xb, 0], [24, 40], arc([0, 64], [-24, 40]), [-xb, 0]], plane=XZ)
+body = extrude(outer, 20, symmetric=true)
+pocket = extrude(rect(80, 60, center=true, plane=XZ).move(0, 0, 40) - rect(36, 80, center=true, plane=XZ).move(0, 0, 40), 12, symmetric=true) & box(80, 12, 25).move(-40, -6, 20)
+p = body - pocket
+rim = p.edges(created_by=pocket) & p.edges(convex=true)
+result = rim.fillet(2)
+"#,
+    ),
+    // The cube, chamfer 6 (no pair diagnosis for a chamfer).
+    (
+        "fail-together",
+        "b = box(10, 10, 10)\nr = b.chamfer(b.edges(), 6)\n",
+    ),
+    // overhang_ledge.rs CLEVIS.
+    (
+        "narrow-end-face",
+        r##"outline = hull([circle(20, plane=XZ), circle(14, at=[0, 44], plane=XZ)])
+half = outline & rect(30, 46, plane=plane([0, 0, -20], normal=[0, -1, 0]))
+lower = revolve(half)
+upper = outline & rect(60, 40, plane=plane([-30, 0, 26], normal=[0, -1, 0]))
+tang = extrude(upper, 12, symmetric=true)
+body = lower + tang
+f = body.fillet(body.edges("#Y", min_z=27), 2)
+"##,
+    ),
+    // fillet_diagnosis.rs STEP.
+    (
+        "edges-fail-alone",
+        r#"base = box(40, 20, 10)
+s = base + box(10, 20, 2).move(0, 0, 10)
+r = s.edges("|Y", min_x=9).fillet(3)
+"#,
+    ),
+    // max_fillet.rs CONTACT.
+    (
+        "no-radius",
+        r#"c = 30
+yc = sqrt(60 * 60 - c * c)
+tx = c * 40 / 60
+ty = yc * 20 / 60
+outline = polyline([[tx, ty], arc([c + 20, 0], [tx, -ty]), arc([0, -(yc - 40)], [-tx, -ty]), arc([-c - 20, 0], [-tx, ty]), arc([0, yc - 40], [tx, ty])])
+body = extrude(outline, 30)
+tube = cylinder(13, 40).rotate(-90, X).move(0, -20, 17)
+joined = body + tube
+e = joined.edges(created_by=tube) & joined.edges(created_by=body)
+m = max_fillet(e)
+"#,
+    ),
+    // max_fillet.rs: a bad tolerance.
+    (
+        "bad-tol",
+        "b = box(10, 10, 10)\nr = b.edges(\">Z\").max_fillet(tol=-1)\n",
+    ),
+    // One box edge, chamfer 20: OCCT fails, no diagnosis.
+    (
+        "kernel",
+        "b = box(10, 10, 10)\nr = b.edges(\">Z\", min_y=9).chamfer(20)\n",
+    ),
+];
+
+/// `b = box(40, 30, 10)` / `r = b.edges("|Z").fillet(15)`, run with `cad eval m.cad --timeout
+/// 0.0005` at c39fd41 (a deadline cannot be reproduced reliably in a test).
+const FILLET_TIMEOUT: &str = "Exit code 1\ncad: tog4.cad: line 2, col 19: the kernel did not finish `fillet` within the time limit of 0.0005 s of this run (stopped after 0.001 s; `fillet` ran 0 s). Way out: a smaller size, fewer edges per call (round the long chains first), or round before the booleans that make complex edges. To allow more time: `--timeout <seconds>` on the `cad` command, or the MCP `eval` argument `timeout`. Hint: Follow the way out in the message, or raise the time limit.";
+
+/// The output of `cad eval m.cad` for a program that fails: `cad: m.cad: <error>`.
+fn cad_error(kernel: &impl cad_kernel::Kernel, src: &str) -> String {
+    match cad_lang::eval(kernel, src) {
+        Ok(_) => panic!("expected an error for {src:?}"),
+        Err(e) => format!("Exit code 1\ncad: m.cad: {e}"),
+    }
+}
+
+/// The patched OCCT 7.9.3 rounds the 7° rim (see `crates/cad-lang/tests/rim_kink_fillet.rs`).
+fn kink_rounds() -> bool {
+    let info = cad_kernel::occt::info();
+    info.patched && info.version == "7.9.3"
+}
+
+#[test]
+fn every_fillet_error_branch_gives_its_cause() {
+    // The cases cover the allowlist: each key has a real output.
+    let mut covered: Vec<&str> = CAUSE_CASES.iter().map(|(key, _)| *key).collect();
+    covered.push("timeout");
+    covered.sort_unstable();
+    let mut keys = fillet_causes();
+    keys.sort_unstable();
+    assert_eq!(covered, keys, "every allowlisted key has a case");
+    assert!(!keys.contains(&"other"), "`other` is the fallback, no key");
+    let mut wrong = Vec::new();
+    for (key, src) in CAUSE_CASES {
+        if key == "shallow-kink" && kink_rounds() {
+            eprintln!("skipped `shallow-kink`: the patched OCCT rounds the 7° rim");
+            continue;
+        }
+        let output = cad_error(&cad_kernel::OcctKernel, src);
+        let got = cad_diagnostics(&output);
+        let op = if key == "no-radius" || key == "bad-tol" {
+            "max_fillet"
+        } else if key == "fail-together" || key == "kernel" {
+            "chamfer"
+        } else {
+            "fillet"
+        };
+        if got != vec![Diagnostic::with_cause("error", op, key)] {
+            wrong.push(format!("{key}: got {got:?} for\n{output}"));
+        }
+    }
+    let got = cad_diagnostics(FILLET_TIMEOUT);
+    if got != vec![Diagnostic::with_cause("error", "fillet", "timeout")] {
+        wrong.push(format!("timeout: got {got:?}"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn unknown_fillet_message_is_other_and_other_ops_have_no_cause() {
+    // A fillet that returns its input (injected; OCCT does not do it here) has no key.
+    let k = cad_kernel::fault::Faulty {
+        inner: cad_kernel::OcctKernel,
+        fault: cad_kernel::fault::Fault::FilletKeepsInput,
+    };
+    let output = cad_error(&k, "result = box(10, 10, 10).edges(\"|Z\").fillet(1)\n");
+    assert_eq!(
+        cad_diagnostics(&output),
+        vec![Diagnostic::with_cause("error", "fillet", "other")],
+        "{output}"
+    );
+    // Other ops: no cause, also not in the published call.
+    assert_eq!(cad_diagnostics(REMOVED_NOTHING), diag(&[("warning", "-")]));
+    let events = claude_call("cad eval x.cad", USER_VARIABLE, Some(true));
+    let published = claude_trace(&events).unwrap()[0].to_json();
+    assert_eq!(
+        published["diagnostics"],
+        json!([{"level": "error", "op": "other"}])
+    );
+}
+
+#[test]
+fn fillet_cause_reaches_the_trace_without_names_or_numbers() {
+    let src = "zebrabracket = box(10, 10, 10)\n\
+               zebraedge = zebrabracket.edges(\">Z\", min_y=9).chamfer(20)\n";
+    let output = cad_error(&cad_kernel::OcctKernel, src);
+    assert!(output.contains("zebraedge"), "{output}");
+    let expected = json!([{"level": "error", "op": "chamfer", "cause": "kernel"}]);
+    let claude = claude_trace(&claude_call("cad eval z.cad", &output, Some(true))).unwrap();
+    let codex = codex_trace(&codex_call("cad eval z.cad", &output, 1)).unwrap();
+    for call in [&claude[0], &codex[0]] {
+        let published = call.to_json();
+        assert_eq!(published["diagnostics"], expected, "{published}");
+        let text = published.to_string();
+        for secret in ["zebra", "z.cad", "BRepFilletAPI"] {
+            assert!(!text.contains(secret), "{secret}: {text}");
+        }
+    }
+}
+
+fn cause_traces() -> Vec<serde_json::Value> {
+    let e = |op: &str, cause: &str| json!({"level": "error", "op": op, "cause": cause});
+    vec![json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
+            d("cad eval", true, json!([e("fillet", "overlapping-rounds")])),
+            d("cad eval", true, json!([e("fillet", "overlapping-rounds")])),
+            d("cad eval", true, json!([e("fillet", "shallow-kink")])),
+            // An older trace line: no `cause`.
+            d("cad eval", true, json!([{"level": "error", "op": "fillet"}])),
+        ]},
+    ]})]
+}
+
+#[test]
+fn diagnostic_summary_counts_fillet_causes() {
+    let s = diagnostic_summary(&cause_traces()).unwrap();
+    assert_eq!(
+        s["cadai"],
+        json!({"failed": 4, "diagnostics": {
+            "error fillet/overlapping-rounds": 2,
+            "error fillet/shallow-kink": 1,
+            "error fillet": 1}})
+    );
+    let table = diagnostic_markdown(&s);
+    assert!(
+        table.contains(
+            "| cadai | 4 | error fillet/overlapping-rounds 2, error fillet 1, \
+             error fillet/shallow-kink 1 |"
+        ),
+        "{table}"
+    );
+    let bad = json!({"sessions": [{"backend": "cadai", "calls": [
+        {"kind": "ls", "diagnostics": [{"level": "error", "op": "fillet", "cause": 3}]}]}]});
+    assert!(diagnostic_summary(&[bad])
+        .unwrap_err()
+        .contains("diagnostics"));
+}
+
+#[test]
+fn trace_report_prints_the_cause_next_to_the_op() {
+    let dir = std::env::temp_dir().join(format!("cadai-trace-cause-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trace.json");
+    std::fs::write(&path, cause_traces()[0].to_string()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("error fillet/overlapping-rounds 2"), "{text}");
+    assert!(text.contains("error fillet 1"), "{text}");
 }
