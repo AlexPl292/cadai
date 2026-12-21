@@ -3,6 +3,7 @@
 pub mod mcp;
 pub mod skills;
 pub mod slice;
+pub mod view;
 
 use std::path::Path;
 use std::time::Duration;
@@ -511,8 +512,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let kernel = OcctKernel;
-    // `mcp` gives each tool call its own window.
-    let _window = (a.first() != Some(&"mcp")).then(|| deadline::Scope::start(limit));
+    // `mcp` gives each tool call its own window, `view` each evaluation.
+    let _window =
+        (!matches!(a.first(), Some(&"mcp" | &"view"))).then(|| deadline::Scope::start(limit));
     let result = match a.as_slice() {
         ["eval", file] => load(&kernel, file).map(|(_, obs)| println!("{obs}")),
         ["inspect", file, rest @ ..] => {
@@ -625,6 +627,7 @@ pub fn run(args: &[String]) -> i32 {
             };
             skills::file(name, file).map(|t| print!("{t}"))
         }
+        ["view", file, rest @ ..] => view::run(file, rest, limit),
         ["mcp"] => {
             let stdin = std::io::stdin().lock();
             let stdout = std::io::stdout().lock();
