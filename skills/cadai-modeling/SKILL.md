@@ -22,19 +22,20 @@ A `.cad` file is a feature history: one assignment per line, `#` comments. mm an
 t = 8
 plate = box(60, 40, t).edges("|Z").fillet(5)     # box corner at origin; center=true
 boss = plate.pad(circle(10, at=[30, 20], plane=plate.face(">Z")), 12)
-bore = boss.hole(boss.face(">Z"), at=[30, 20, t + 12], diameter=12, through=true)
+bore = boss.hole(boss.face(">Z"), at=[30, 20, t + 12], diameter=8, through=true, cbore_diameter=14, cbore_depth=5)
 result = bore.edges(">Z", created_by=boss).chamfer(1)
 ```
 
-- `a.f(x)` = `f(a, x)`; keyword args after positional; lists index like Python (`p[1][0]`, `v[-1]`).
+- `a.f(x)` = `f(a, x)`; keywords last; lists index like Python (`p[1][0]`, `v[-1]`).
 - Solids: `box`, `cylinder(r, h)` (axis Z from z 0), `cone(r1, r2, h)`, `sphere(r)`. `a + b`, `a - b`, `a & b`. A union of parts that do not touch is an error; disjoint tools: `part - group([h1, h2])`.
 - Move: `.move(x, y, z)`, `.rotate(a, axis=X, origin=[..])`, `mirror(part, YZ)`, `half.mirror(YZ, keep=true)`. Profiles too: `profile.move(..)`, `profile.rotate(90, X)`, `profile.mirror(XY)`.
 - Copies: `pattern_linear(tool, X, count, spacing)`, `pattern_circular(tool, count, angle=360, axis=Z)`; cut once: `plate - bolt.pattern_circular(6)`.
-- Profiles (`plane=XY` default; `XZ`, `XY.offset(5)`, `plane(origin=, normal=)`, a planar face): `rect`, `circle`, `polygon`, `polyline([.., arc(through, to), spline(points, tangents=[a, b])])`, `slot(len, w)`, `slot_center(dist, w)`, `ellipse(rx, ry, at=, angle=)` (exact, no sampling), `regular_polygon(d, sides)`, `hull([circle(20), circle(8, at=[80, 0])])` (tangent lines, no trig), `outline(face)`, `offset2d(p, d)`. Sketch booleans: profile + profile, `-`, `&`; corners: `fillet2d(p, r)` or `fillet2d(p, r, at=[x, y])`.
+- Profiles (`plane=XY` default; `XZ`, `XY.offset(5)`, `plane(origin=, normal=)`, a planar face): `rect`, `circle`, `polygon`, `polyline([.., arc(through, to), spline(points, tangents=[a, b])])`, `slot(len, w)`, `slot_center(dist, w)`, `ellipse(rx, ry, at=, angle=)`, `regular_polygon(d, sides)`, `hull([circle(20), circle(8, at=[80, 0])])` (no trig), `outline(face)`, `offset2d(p, d)`. Sketch booleans: profile + profile, `-`, `&`; corners: `fillet2d(p, r)` or `fillet2d(p, r, at=[x, y])`.
 - Profile to solid: `extrude`, `pad` (add), `pocket` (cut, depth or `through=true`), `revolve`/`revolution`/`groove` (half section on `XZ`, about Z), `sweep(profile, path3d([...]))`, `sweep_add(part, profile, path)`, `sweep_cut(...)`, `loft([p1, p2])`, `loft_add(part, profiles)`, `loft_cut(...)`.
 - Rib, web, gusset (no hand-built side tools): `rib(part, [[0, 30], [50, 30]], 3, plane=XZ, draft=2)`.
-- Finish: `fillet`, `chamfer`, `shell(faces, t)`, `hole(face, at, diameter, ...)` with counterbore/countersink, `face.full_round()` (`full_round(part, face)`: R = half width).
-- Threads (ISO M2–M24): `shaft.thread("M6", 10)`, `nut.thread("M8x1", 8, external=false)`, `threaded_rod("M6", 20)`.
+- Finish: `fillet`, `chamfer`, `shell(faces, t)`, `face.full_round()` (`full_round(part, face)`: R = half width).
+- Holes: `hole(face, at, diameter, depth=)` or `through=true`; counterbore `cbore_diameter=`, `cbore_depth=`; countersink `csk_diameter=`, `csk_angle=` (82).
+- Threads (M2–M24): `shaft.thread("M6", 10)`, `nut.thread("M8x1", 8, external=false)`, `threaded_rod("M6", 20)`.
 - Draft: `part.faces("#Z").draft(5, XY)`; round walls with `type="cylinder"`. Draft before fillets.
 
 ## Selectors
@@ -48,7 +49,6 @@ result = bore.edges(">Z", created_by=boss).chamfer(1)
 
 - Driving sizes in variables at the top. Largest simple body first, one feature per line, fillets and chamfers last.
 - Repeat and symmetry by pattern and mirror, never by copied lines or trig by hand.
-- After each feature, check the volume changed as expected.
 
 ## On demand
 
