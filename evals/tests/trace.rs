@@ -8,7 +8,8 @@ use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
     cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind, command_programs,
     diagnostic_markdown, diagnostic_summary, fillet_causes, find_rollout, join_rollout, markdown,
-    program_markdown, program_summary, python_diagnostic, summary, Call, Diagnostic,
+    profile_causes, program_markdown, program_summary, python_diagnostic, summary, Call,
+    Diagnostic,
 };
 use cad_evals::usage::codex_usage;
 use serde_json::json;
@@ -1273,4 +1274,216 @@ fn trace_report_prints_the_cause_next_to_the_op() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("error fillet/overlapping-rounds 2"), "{text}");
     assert!(text.contains("error fillet 1"), "{text}");
+}
+
+/// T188: one program per `polyline`/`polygon` error branch of `crates/cad-lang/src/eval.rs`
+/// and the kernel's `make_profile` (listed in the T188 Research), each with the cause key the
+/// message must give. The key names the mistake of the program, not cadai's output.
+const PROFILE_CAUSE_CASES: [(&str, &str, &str); 17] = [
+    // The last point is not the first: cadai does not close a polyline.
+    (
+        "open-path",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], [10, 5]])",
+    ),
+    // Sides [10, 0]–[0, 5] and [10, 5]–[0, 0] cross.
+    (
+        "crosses-itself",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], [0, 5], [10, 5], [0, 0]])",
+    ),
+    (
+        "crosses-itself",
+        "polygon",
+        "p = polygon([[0, 0], [10, 0], [0, 5], [10, 5]])",
+    ),
+    // Corner [10, 0] twice.
+    (
+        "touches-itself",
+        "polygon",
+        "p = polygon([[0, 0], [10, 0], [10, 5], [10, 0], [0, 5]])",
+    ),
+    // Three points on the x axis.
+    (
+        "no-area",
+        "polygon",
+        "p = polygon([[0, 0], [10, 0], [20, 0]])",
+    ),
+    (
+        "too-few-points",
+        "polygon",
+        "p = polygon([[0, 0], [10, 0]])",
+    ),
+    (
+        "too-few-points",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0]])",
+    ),
+    (
+        "starts-with-arc",
+        "polyline",
+        "p = polyline([tangent_arc([10, 5]), [0, 0], [10, 0]])",
+    ),
+    (
+        "starts-with-arc",
+        "polyline",
+        "p = polyline([arc([5, 5], [10, 0]), [0, 0]])",
+    ),
+    (
+        "point-3d",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], tangent_arc([10, 5, 0]), [0, 0]])",
+    ),
+    (
+        "point-3d",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], arc([5, 5, 0], [10, 5, 0]), [0, 0]])",
+    ),
+    (
+        "point-3d",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0, 0], [10, 5], [0, 0]])",
+    ),
+    (
+        "straight-sides-only",
+        "polygon",
+        "p = polygon([[0, 0], [10, 0], arc([12, 2], [10, 4]), [0, 4]])",
+    ),
+    // [10, 0] twice in a row.
+    (
+        "repeated-point",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], [10, 0], [10, 5], [0, 0]])",
+    ),
+    // The arc's middle point [15, 0] is on the line from [10, 0] to [20, 0].
+    (
+        "straight-arc",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], arc([15, 0], [20, 0]), [0, 5], [0, 0]])",
+    ),
+    (
+        "unknown-argument",
+        "polyline",
+        "p = polyline([[0, 0], [10, 0], [10, 5], [0, 0]], close=true)",
+    ),
+    (
+        "too-many-arguments",
+        "polygon",
+        "p = polygon([[0, 0], [10, 0], [10, 5]], XY, 3)",
+    ),
+];
+
+/// A program of [`PROFILE_CAUSE_CASES`] with a shape statement after the profile.
+fn profile_program(line: &str) -> String {
+    format!("{line}\nresult = extrude(p, 3)\n")
+}
+
+#[test]
+fn every_profile_error_branch_gives_its_cause() {
+    let mut covered: Vec<&str> = PROFILE_CAUSE_CASES.iter().map(|(key, ..)| *key).collect();
+    covered.sort_unstable();
+    covered.dedup();
+    let mut keys = profile_causes();
+    keys.sort_unstable();
+    assert_eq!(covered, keys, "every allowlisted key has a case");
+    let mut wrong = Vec::new();
+    for (key, op, line) in PROFILE_CAUSE_CASES {
+        let output = cad_error(&cad_kernel::OcctKernel, &profile_program(line));
+        let got = cad_diagnostics(&output);
+        if got != vec![Diagnostic::with_cause("error", op, key)] {
+            wrong.push(format!("{key}: got {got:?} for\n{output}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn profile_cause_keys_are_documented() {
+    let readme = include_str!("../../bench/README.md");
+    for key in profile_causes() {
+        assert!(
+            readme.contains(&format!("`{key}`")),
+            "{key} not in bench/README.md"
+        );
+    }
+}
+
+#[test]
+fn arc_item_errors_keep_their_own_op_and_have_no_cause() {
+    // These messages name the arc first: the trace already tells them apart from `polyline`.
+    let cases = [
+        (
+            "tangent_arc",
+            "p = polyline([[0, 0], tangent_arc([10, 5]), [0, 0]])",
+        ),
+        (
+            "tangent_arc",
+            "p = polyline([[0, 0], [10, 0], tangent_arc([20, 0]), [0, 0]])",
+        ),
+        (
+            "radius_arc",
+            "p = polyline([[0, 0], [10, 0], radius_arc([10, 10], 2), [0, 0]])",
+        ),
+    ];
+    for (op, line) in cases {
+        let output = cad_error(&cad_kernel::OcctKernel, &profile_program(line));
+        assert_eq!(cad_diagnostics(&output), diag(&[("error", op)]), "{output}");
+    }
+    // A profile message that matches no phrase.
+    let unknown = "Exit code 1\ncad: m.cad: line 1, col 5: `polygon` in `p` failed: \
+                   make_profile(3 segments) failed: something new. Hint: A profile is one \
+                   closed region: `polygon` closes itself, `polyline` must end at its first \
+                   point; sides must not cross and the points must enclose an area.";
+    assert_eq!(
+        cad_diagnostics(unknown),
+        vec![Diagnostic::with_cause("error", "polygon", "other")]
+    );
+}
+
+#[test]
+fn profile_cause_reaches_the_trace_without_names_or_numbers() {
+    let src = "zebraoutline = polyline([[0, 0], [17, 0], [17, 9]])\n\
+               zebrabody = extrude(zebraoutline, 3)\n";
+    let output = cad_error(&cad_kernel::OcctKernel, src);
+    assert!(output.contains("zebraoutline"), "{output}");
+    assert!(output.contains("[17, 9]"), "{output}");
+    let expected = json!([{"level": "error", "op": "polyline", "cause": "open-path"}]);
+    let claude = claude_trace(&claude_call("cad eval z.cad", &output, Some(true))).unwrap();
+    let codex = codex_trace(&codex_call("cad eval z.cad", &output, 1)).unwrap();
+    for call in [&claude[0], &codex[0]] {
+        let published = call.to_json();
+        assert_eq!(published["diagnostics"], expected, "{published}");
+        let text = published.to_string();
+        for secret in ["zebra", "z.cad", "17", "make_profile"] {
+            assert!(!text.contains(secret), "{secret}: {text}");
+        }
+    }
+}
+
+#[test]
+fn trace_report_prints_the_profile_cause() {
+    let e = |op: &str, cause: &str| json!({"level": "error", "op": op, "cause": cause});
+    let trace = json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
+            d("cad eval", true, json!([e("polyline", "open-path")])),
+            d("cad eval", true, json!([e("polyline", "open-path")])),
+            d("cad eval", true, json!([e("polygon", "crosses-itself")])),
+            // An older trace line: no `cause`.
+            d("cad eval", true, json!([{"level": "error", "op": "polyline"}])),
+        ]},
+    ]});
+    let dir = std::env::temp_dir().join(format!("cadai-trace-profile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trace.json");
+    std::fs::write(&path, trace.to_string()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("error polyline/open-path 2"), "{text}");
+    assert!(text.contains("error polygon/crosses-itself 1"), "{text}");
+    assert!(text.contains("error polyline 1"), "{text}");
 }

@@ -135,6 +135,11 @@ pub fn fillet_causes() -> Vec<&'static str> {
     CAUSES.iter().map(|(key, _)| *key).collect()
 }
 
+/// The cause keys of `polyline` and `polygon` messages, in match order.
+pub fn profile_causes() -> Vec<&'static str> {
+    todo!()
+}
+
 /// The cause of a fillet, chamfer or `max_fillet` message: the first key of [`CAUSES`] whose
 /// phrases occur in the message (the text before ` Hint: `), else `other`.
 fn fillet_cause(message: &str) -> &'static str {
