@@ -2005,3 +2005,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Effect: measured by the next bench run (does the ModelMania 2009 cadai source use `rib(`?).
 - Follow-ups: none.
 - No workflow change: step 3 already says to grep the tests for exact assertions on a changed output. I grepped only the phrases of my second trim, not the first.
+## 2026-12-21 Plan: T185
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base c39fd41 = bench run 2026-12-21-0253 (new): ModelMania 2020–2026, tasks stock, pin, chamfered_block, plate_with_holes, rounded_block.
+- Failures: `mania_failures` and `bench_failures` list none (files checked: well-formed, 7 years and 10 task rows). cadai 7/7 P1, 4/4 P2; build123d misses 2021 P1.
+- Cost: cadai input tokens 2020 413k vs 253k, 2021 326k vs 164k, 2022 286k vs 177k. Trace diagnostics: 2020 has 4 cadai evals with `error fillet`, 2021 3. `trace_report` over -0009, -0205, -0253: `error fillet` in 52 cadai calls, next op `polyline` 11.
+- Probe (`/tmp/w3plan`, not committed): the final 2020 cadai source with all side edges filleted (as build123d does) is valid, 23452.7 mm³. The final models are fine; the trace does not say why the intermediate fillets failed (agent selection or engine gap).
+- → T185 (p3, cad-evals, bench): a fixed `cause` key for fillet/chamfer diagnostics in the trace, so the next plan can pick the fillet gap.
+- Backlog: T184 in progress (other worker); ready T185; blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
