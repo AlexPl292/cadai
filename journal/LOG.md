@@ -1928,3 +1928,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T177, T183; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - Workflow: this is the third plan in a row on the same base. Cause: `pick_task` prints an empty id when other workers hold every ready task (T177, T183), and that branch of `scripts/parallel-autopilot.sh` started a plan without the empty-plan guard of the `WAIT` branch. Fix: the empty branch now waits while other claims exist and the newest master commit is `docs: plan, no new task`. With no claims, it still plans (that plan writes STOP on an empty backlog).
+## 2026-12-21 T183 rib: spline paths checked along the curve — done
+- Selection: named by the parallel autopilot (`T183 base-green`, worktree w4); gate not run first.
+- Approach: new kernel call `spline_samples` (the same interpolated curve, 128 parameter steps). `rib` adds these points to its path samples, like the arc samples. Depth, growth side and turn-back then see the whole spline.
+- Checks e3e02d9 (2 tests). The issue's example spline (peak 69, named 60) passed on the old code because of the 10 % depth margin. The check uses a larger bulge: `[[0, 10], spline([[5, 20], [100, 10]])]`, area 2276.8408154189437 (build123d face, `BRepGProp` eps 1e-6/1e-9; Green's theorem converges to the same value). Red: volume 21689.03 instead of 23661.04; kernel self-intersection error instead of "turns back".
+- Built 1c7ecad. First gate red only on clippy `chunks_exact_to_as_chunks`. Gate green before the review (31/31 evals).
+- Review: 1 minor. A turn-back shorter than one sample step is missed. Accepted as a known limit (written in the issue Result); arcs use the same sampling at 64 steps.
+- Follow-ups: none.
+- No workflow change: the phases fit this task.
