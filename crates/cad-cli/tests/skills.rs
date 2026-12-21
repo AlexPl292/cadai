@@ -390,7 +390,10 @@ fn integrity_scan_catches_a_rounded_answer() {
 fn bench_prompt(suite: &str, backend: &str) -> String {
     let job = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("skills-bench")
-        .join(format!("{suite}-{backend}"));
+        .join(format!(
+            "{suite}-{backend}-{:?}",
+            std::thread::current().id()
+        ));
     let _ = std::fs::remove_dir_all(&job);
     std::fs::create_dir_all(&job).unwrap();
     let out = job.with_extension("prompt");
@@ -400,6 +403,7 @@ fn bench_prompt(suite: &str, backend: &str) -> String {
         .env("BENCH_AGENT", "fake")
         .env("BENCH_SUITE", suite)
         .env("BENCH_BACKEND", backend)
+        .env("BENCH_T2C_HOME", job.with_extension("t2c-home"))
         .env("FAKE_AGENT_PROMPT_OUT", &out)
         .output()
         .unwrap();
@@ -419,6 +423,89 @@ fn bench_sessions_get_the_skills_like_a_cli_user() {
         !p.contains("cad skills"),
         "build123d sessions get no cadai skills: {p}"
     );
+}
+
+/// The backticked spans of `prompt` that are one shell command line running every command of
+/// `parts` as its own simple command (split on `;`, `&&` and `||`).
+fn one_line_commands<'a>(prompt: &'a str, parts: &[&str]) -> Vec<&'a str> {
+    prompt
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|span| {
+            let simple: Vec<&str> = span
+                .split(';')
+                .flat_map(|s| s.split("&&"))
+                .flat_map(|s| s.split("||"))
+                .map(str::trim)
+                .collect();
+            !span.contains('\n') && parts.iter().all(|p| simple.contains(p))
+        })
+        .collect()
+}
+
+/// No sentence of the prompt tells the agent to read a skill first on its own.
+fn no_skill_alone_first(p: &str) {
+    for sentence in p.split(". ") {
+        let lower = sentence.to_lowercase();
+        assert!(
+            !(lower.contains("first") && lower.contains("skill") && !lower.contains("cat ")),
+            "a skill alone comes first: {sentence:?}\n{p}"
+        );
+    }
+}
+
+/// T187: a cadai session reads the task and its skills in one shell call.
+#[test]
+fn cadai_sessions_read_the_task_and_skill_in_one_call() {
+    let p = bench_prompt("tasks", "cadai");
+    let cmds = one_line_commands(&p, &["cat prompt.md", "cad skills show cadai-modeling"]);
+    assert!(!cmds.is_empty(), "no one-line task + skill command: {p}");
+    no_skill_alone_first(&p);
+
+    let p = bench_prompt("modelmania", "cadai");
+    let cmds = one_line_commands(
+        &p,
+        &[
+            "cat bench/modelmania/task.md",
+            "cad skills show cadai-modeling",
+            "cad skills show cadai-from-drawing",
+        ],
+    );
+    assert!(
+        !cmds.is_empty(),
+        "no one-line task + both skills command: {p}"
+    );
+    no_skill_alone_first(&p);
+}
+
+/// T187: other backends keep their prompt. Expected texts: `scripts/bench-agent.sh` at the base
+/// commit f93f9bd (fake agent, no BENCH_OUTPUTS/BENCH_PARTS, `FAKE_AGENT_PROMPT_OUT`).
+#[test]
+fn other_backends_keep_their_bench_prompt() {
+    let tail = "Units are mm. Work only in this directory. The host measures your saved files; you do not need to report numbers.";
+    let b123d = "Use build123d 0.14 in Python. Run scripts with `bench-python <file>`. The script binds the final part to the global `result`.";
+    let t2c = "Use text-to-cad: build123d models in Python, run and exported with its `cad` command. Follow its `cad` skill.";
+    let tasks_py = "Read prompt.md in this directory and build that part. Save the final model as model.py in this directory.";
+    let tasks_t2c = "Read prompt.md in this directory and build that part. Save the final model script as model.py and export the part as model.step in this directory.";
+    let mania_py = "Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1 and save it as phase1.py in this directory. Then, if the task has a Phase 2, edit that model for Phase 2 and save it as phase2.py.";
+    let mania_t2c = "Read the task file under bench/modelmania/ in this directory and its drawings. Build Phase 1, save the model script as phase1.py and export the part as phase1.step in this directory. Then, if the task has a Phase 2, edit that model for Phase 2, save it as phase2.py and export it as phase2.step.";
+    for (suite, backend, expected) in [
+        ("tasks", "build123d", format!("{tasks_py} {b123d} {tail}")),
+        (
+            "modelmania",
+            "build123d",
+            format!("{mania_py} {b123d} {tail}"),
+        ),
+        ("tasks", "text-to-cad", format!("{tasks_t2c} {t2c} {tail}")),
+        (
+            "modelmania",
+            "text-to-cad",
+            format!("{mania_t2c} {t2c} {tail}"),
+        ),
+    ] {
+        assert_eq!(bench_prompt(suite, backend), expected, "{suite} {backend}");
+    }
 }
 
 /// The `## Loop` section of a skill body: from its heading to the next `## ` heading.
