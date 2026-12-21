@@ -81,6 +81,19 @@ pub(crate) mod bridge {
         triangles: Vec<u32>,
     }
 
+    /// Polylines: `points` holds x, y, z per point; `counts` the point count of each
+    /// polyline, in order.
+    struct RawLines {
+        points: Vec<f64>,
+        counts: Vec<u32>,
+    }
+
+    /// A mesh and its edge polylines from one triangulation.
+    struct RawPart {
+        mesh: RawMesh,
+        lines: RawLines,
+    }
+
     unsafe extern "C++" {
         include!("cad-kernel/cpp/shim.h");
 
@@ -334,6 +347,8 @@ pub(crate) mod bridge {
         fn mesh(s: &Shape, tolerance: f64) -> Result<RawMesh>;
         fn mesh_solids(s: &Shape, tolerance: f64) -> Result<Vec<RawMesh>>;
         fn face_meshes(s: &Shape, tolerance: f64) -> Result<Vec<RawMesh>>;
+        fn edge_lines(s: &Shape, tolerance: f64) -> Result<RawLines>;
+        fn mesh_with_edges(s: &Shape, tolerance: f64) -> Result<RawPart>;
 
         fn deadline_open(seconds: f64);
         fn deadline_close();

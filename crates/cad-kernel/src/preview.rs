@@ -11,9 +11,14 @@
 //! third-angle: `top | iso` over `front | right`. Its three orthographic views share the scale
 //! `0.8 · cell / max(dx, dy, dz)` so sizes compare across views; iso fits its own extent.
 //!
-//! A pixel belongs to a triangle when the pixel center is inside it. Background is pure white;
-//! part pixels are never pure white.
+//! Look: a neutral grey material with a key light and a fill light over ambient, shaded per
+//! mesh point and interpolated (smooth on curved faces, sharp at creases). Dark lines show the
+//! edges and the silhouette. Each pixel averages `ss × ss` samples (`ss` = 3 up to a 1024 px
+//! cell, fewer above); a sample belongs to a triangle when its center is inside it. Background
+//! is pure white; part pixels are never pure white. Views of a sheet render in parallel, each
+//! into its own buffers, so the output is deterministic.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::export::write_file;
@@ -61,52 +66,29 @@ impl Image {
     }
 }
 
-/// Renders `mesh` with `layout`; every view cell is `cell_px × cell_px` pixels.
+/// Renders `mesh` with `layout`; every view cell is `cell_px × cell_px` pixels. Lines show
+/// the mesh creases sharper than 30°, its open borders and the silhouette.
 pub fn render(mesh: &Mesh, layout: Layout, cell_px: u32) -> Result<Image, KernelError> {
     let op = format!("render({layout:?}, cell {cell_px} px)");
-    check_input(&op, mesh, layout, cell_px)?;
-    let cell = cell_px as usize;
-    let edges = feature_edges(mesh);
-    match layout {
-        Layout::Single(view) => {
-            let mut canvas = Canvas::new(cell, cell);
-            let cam = Camera::of(view);
-            let scale = fit_scale(cell, cam.extent(mesh));
-            canvas.draw(mesh, &edges, &cam, scale, (0, 0), cell);
-            Ok(canvas.into_image())
-        }
-        Layout::FourView => {
-            let mut canvas = Canvas::new(2 * cell, 2 * cell);
-            let (lo, hi) = bounds(mesh, |p| p);
-            let ortho = fit_scale(cell, (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max));
-            for (view, origin) in [
-                (View::Top, (0, 0)),
-                (View::Iso, (cell, 0)),
-                (View::Front, (0, cell)),
-                (View::Right, (cell, cell)),
-            ] {
-                let cam = Camera::of(view);
-                let scale = if view == View::Iso {
-                    fit_scale(cell, cam.extent(mesh))
-                } else {
-                    ortho
-                };
-                canvas.draw(mesh, &edges, &cam, scale, origin, cell);
-            }
-            Ok(canvas.into_image())
-        }
-    }
+    check_input(&op, mesh, &[], layout, cell_px)?;
+    let lines: Vec<Vec<[f64; 3]>> = feature_edges(mesh)
+        .into_iter()
+        .map(|[a, b]| vec![mesh.positions[a], mesh.positions[b]])
+        .collect();
+    Ok(draw_layout(mesh, &lines, layout, cell_px as usize))
 }
 
 /// Renders `mesh` with the B-rep edge polylines `edges` (from `Kernel::edge_lines`) drawn as
-/// lines; every view cell is `cell_px × cell_px` pixels.
+/// lines, plus the silhouette; every view cell is `cell_px × cell_px` pixels.
 pub fn render_part(
-    _mesh: &Mesh,
-    _edges: &[Vec<[f64; 3]>],
-    _layout: Layout,
-    _cell_px: u32,
+    mesh: &Mesh,
+    edges: &[Vec<[f64; 3]>],
+    layout: Layout,
+    cell_px: u32,
 ) -> Result<Image, KernelError> {
-    todo!()
+    let op = format!("render_part({layout:?}, cell {cell_px} px)");
+    check_input(&op, mesh, edges, layout, cell_px)?;
+    Ok(draw_layout(mesh, edges, layout, cell_px as usize))
 }
 
 /// Encodes `image` as an 8-bit RGB PNG. The same image gives the same bytes.
@@ -139,14 +121,49 @@ pub fn write_png(
     write_file(&op, path, &png)
 }
 
-/// Part color before shading; shading only darkens it, so a part pixel is never white.
-const PART: [f64; 3] = [150.0, 180.0, 215.0];
-/// Feature edge color.
-const EDGE: [u8; 3] = [40, 45, 60];
-/// Dihedral angle above which a shared mesh edge is drawn, degrees.
-const CREASE_DEG: f64 = 30.0;
+/// Renders `mesh` with its B-rep edge polylines `edges` (see [`render_part`]) and writes the
+/// PNG to `path`. A missing parent directory is an error.
+pub fn write_part_png(
+    mesh: &Mesh,
+    edges: &[Vec<[f64; 3]>],
+    layout: Layout,
+    cell_px: u32,
+    path: &Path,
+) -> Result<(), KernelError> {
+    let op = format!("write_png({})", path.display());
+    writable_path(&op, path)?;
+    let png = encode_png(&render_part(mesh, edges, layout, cell_px)?)?;
+    write_file(&op, path, &png)
+}
 
-fn check_input(op: &str, mesh: &Mesh, layout: Layout, cell_px: u32) -> Result<(), KernelError> {
+/// Neutral light grey material, before shading. Shading scales it by at most 1, so a part
+/// pixel is never white.
+const PART: [f64; 3] = [208.0, 211.0, 216.0];
+/// Edge and silhouette line color.
+const EDGE: [u8; 3] = [32, 35, 40];
+/// Shade = PART · (AMBIENT + KEY · max(0, n·L_key) + FILL · max(0, n·L_fill)); the weights
+/// sum to 1. Each term changes by at most its weight per radian of normal rotation.
+const AMBIENT: f64 = 0.5;
+const KEY: f64 = 0.4;
+const FILL: f64 = 0.1;
+/// Dihedral angle above which a shared mesh edge is a crease: `render` draws it as a line,
+/// and shading does not average normals across it. Degrees.
+const CREASE_DEG: f64 = 30.0;
+/// Line reach from its center line, in pixels: over part samples and over background samples.
+/// The part reach is wider than a third of a pixel, so an outline always has a fully dark
+/// pixel; the background reach keeps the outline leak below one pixel.
+const REACH_PART: f64 = 1.0;
+const REACH_BACKGROUND: f64 = 0.35;
+/// Samples per pixel side: 3, or fewer when the cell is larger than this many samples / 3.
+const MAX_SAMPLE_SIDE: usize = 3072;
+
+fn check_input(
+    op: &str,
+    mesh: &Mesh,
+    edges: &[Vec<[f64; 3]>],
+    layout: Layout,
+    cell_px: u32,
+) -> Result<(), KernelError> {
     let fail = |message: String| {
         Err(KernelError {
             op: op.into(),
@@ -182,9 +199,12 @@ fn check_input(op: &str, mesh: &Mesh, layout: Layout, cell_px: u32) -> Result<()
     if let Some(p) = mesh
         .positions
         .iter()
+        .chain(edges.iter().flatten())
         .find(|p| p.iter().any(|c| !c.is_finite()))
     {
-        return fail(format!("mesh point {p:?} is not finite. Re-mesh the part."));
+        return fail(format!(
+            "mesh or edge point {p:?} is not finite. Re-mesh the part."
+        ));
     }
     Ok(())
 }
@@ -268,141 +288,266 @@ impl Camera {
         (hi[0] - lo[0]).max(hi[1] - lo[1])
     }
 
-    /// Light direction: from the upper left, near the eye.
-    fn light(&self) -> [f64; 3] {
-        let l = [0, 1, 2].map(|i| self.eye[i] + 0.5 * self.up[i] - 0.3 * self.right[i]);
+    /// Direction toward a light at `eye + a·up + b·right`.
+    fn light(&self, a: f64, b: f64) -> [f64; 3] {
+        let l = [0, 1, 2].map(|i| self.eye[i] + a * self.up[i] + b * self.right[i]);
         unit(l).unwrap_or(self.eye)
     }
+
+    /// Color of a surface point with unit normal `n`: key light from the upper left, fill
+    /// light from the lower right, both near the eye.
+    fn shade(&self, n: [f64; 3]) -> [f64; 3] {
+        let key = dot(n, self.light(0.5, -0.3)).max(0.0);
+        let fill = dot(n, self.light(-0.3, 0.6)).max(0.0);
+        let k = AMBIENT + KEY * key + FILL * fill;
+        PART.map(|c| c * k)
+    }
+}
+
+/// Representative point index per mesh point: points at the same position (to 1e-7 of the
+/// part size) share the smallest index.
+fn weld(mesh: &Mesh) -> Vec<usize> {
+    let (lo, hi) = bounds(mesh, |p| p);
+    let size = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max);
+    let q = if size > 0.0 { size * 1e-7 } else { 1.0 };
+    let key = |p: [f64; 3]| p.map(|c| (c / q).round() as i64);
+    let mut first: HashMap<[i64; 3], usize> = HashMap::new();
+    mesh.positions
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| *first.entry(key(p)).or_insert(i))
+        .collect()
+}
+
+/// Welded mesh edges and the triangles on each, sorted by edge.
+fn edge_sides(mesh: &Mesh, ids: &[usize]) -> Vec<([usize; 2], Vec<usize>)> {
+    let mut sides: HashMap<[usize; 2], Vec<usize>> = HashMap::new();
+    for (ti, t) in mesh.triangles.iter().enumerate() {
+        let [a, b, c] = t.map(|i| ids[i as usize]);
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            if u != v {
+                sides.entry([u.min(v), u.max(v)]).or_default().push(ti);
+            }
+        }
+    }
+    let mut out: Vec<_> = sides.into_iter().collect();
+    out.sort_unstable_by_key(|(e, _)| *e);
+    out
+}
+
+fn face_normal(mesh: &Mesh, t: [u32; 3]) -> Option<[f64; 3]> {
+    let [pa, pb, pc] = t.map(|i| mesh.positions[i as usize]);
+    unit(cross(sub(pb, pa), sub(pc, pa)))
 }
 
 /// Mesh edges to draw as lines: open boundaries and creases sharper than `CREASE_DEG`.
 /// Points are welded by position, so face borders of a per-face triangulation are shared
 /// edges and smooth seams (cylinder seams, tangent fillets) are not drawn.
 fn feature_edges(mesh: &Mesh) -> Vec<[usize; 2]> {
-    use std::collections::HashMap;
-    let (lo, hi) = bounds(mesh, |p| p);
-    let size = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max);
-    let q = if size > 0.0 { size * 1e-7 } else { 1.0 };
-    let key = |p: [f64; 3]| p.map(|c| (c / q).round() as i64);
-    let mut weld: HashMap<[i64; 3], usize> = HashMap::new();
-    let ids: Vec<usize> = mesh
-        .positions
-        .iter()
-        .enumerate()
-        .map(|(i, &p)| *weld.entry(key(p)).or_insert(i))
-        .collect();
-
-    let mut sides: HashMap<[usize; 2], Vec<Option<[f64; 3]>>> = HashMap::new();
-    for t in &mesh.triangles {
-        let [a, b, c] = t.map(|i| ids[i as usize]);
-        let [pa, pb, pc] = [a, b, c].map(|i| mesh.positions[i]);
-        let n = unit(cross(sub(pb, pa), sub(pc, pa)));
-        for (u, v) in [(a, b), (b, c), (c, a)] {
-            if u != v {
-                sides.entry([u.min(v), u.max(v)]).or_default().push(n);
-            }
-        }
-    }
+    let ids = weld(mesh);
     let cos_crease = CREASE_DEG.to_radians().cos();
-    let mut edges: Vec<[usize; 2]> = sides
+    edge_sides(mesh, &ids)
         .into_iter()
-        .filter(|(_, ns)| match ns.as_slice() {
-            [Some(n1), Some(n2)] => dot(*n1, *n2) < cos_crease,
-            [_, _] => false,
+        .filter(|(_, ts)| match ts.as_slice() {
+            [t1, t2] => match (
+                face_normal(mesh, mesh.triangles[*t1]),
+                face_normal(mesh, mesh.triangles[*t2]),
+            ) {
+                (Some(n1), Some(n2)) => dot(n1, n2) < cos_crease,
+                _ => false,
+            },
             _ => true,
         })
         .map(|(e, _)| e)
-        .collect();
-    edges.sort_unstable();
-    edges
+        .collect()
 }
 
-struct Canvas {
-    width: usize,
-    height: usize,
-    rgb: Vec<u8>,
-    depth: Vec<f64>,
+/// View-independent data of a mesh: unit normals per triangle and per triangle corner, and
+/// the welded edges with two triangles (silhouette candidates).
+struct Scene<'a> {
+    mesh: &'a Mesh,
+    lines: &'a [Vec<[f64; 3]>],
+    normals: Vec<Option<[f64; 3]>>,
+    corners: Vec<[[f64; 3]; 3]>,
+    pairs: Vec<([usize; 2], [usize; 2])>,
 }
 
-impl Canvas {
-    fn new(width: usize, height: usize) -> Canvas {
-        Canvas {
-            width,
-            height,
-            rgb: BACKGROUND.repeat(width * height),
-            depth: vec![f64::NEG_INFINITY; width * height],
+impl<'a> Scene<'a> {
+    fn new(mesh: &'a Mesh, lines: &'a [Vec<[f64; 3]>]) -> Scene<'a> {
+        let ids = weld(mesh);
+        let normals: Vec<Option<[f64; 3]>> = mesh
+            .triangles
+            .iter()
+            .map(|&t| face_normal(mesh, t))
+            .collect();
+        // Area-weighted normals of the triangles at each welded point.
+        let mut around: Vec<Vec<usize>> = vec![Vec::new(); mesh.positions.len()];
+        for (ti, t) in mesh.triangles.iter().enumerate() {
+            for &i in t {
+                around[ids[i as usize]].push(ti);
+            }
+        }
+        let area_normal = |t: [u32; 3]| {
+            let [pa, pb, pc] = t.map(|i| mesh.positions[i as usize]);
+            cross(sub(pb, pa), sub(pc, pa))
+        };
+        let cos_crease = CREASE_DEG.to_radians().cos();
+        // A corner averages the triangles at its point that are within CREASE_DEG of its own
+        // triangle, so curved faces shade smoothly and creases stay sharp.
+        let corners = mesh
+            .triangles
+            .iter()
+            .zip(&normals)
+            .map(|(t, n)| {
+                let Some(n) = *n else {
+                    return [[0.0; 3]; 3];
+                };
+                t.map(|i| {
+                    let mut sum = [0.0; 3];
+                    for &o in &around[ids[i as usize]] {
+                        if normals[o].is_some_and(|m| dot(m, n) >= cos_crease) {
+                            let a = area_normal(mesh.triangles[o]);
+                            sum = [0, 1, 2].map(|k| sum[k] + a[k]);
+                        }
+                    }
+                    unit(sum).unwrap_or(n)
+                })
+            })
+            .collect();
+        let pairs = edge_sides(mesh, &ids)
+            .into_iter()
+            .filter_map(|(e, ts)| match ts.as_slice() {
+                [t1, t2] => Some((e, [*t1, *t2])),
+                _ => None,
+            })
+            .collect();
+        Scene {
+            mesh,
+            lines,
+            normals,
+            corners,
+            pairs,
         }
     }
 
-    fn into_image(self) -> Image {
-        Image {
-            width: self.width as u32,
-            height: self.height as u32,
-            rgb: self.rgb,
-        }
-    }
-
-    fn set(&mut self, i: usize, color: [u8; 3]) {
-        self.rgb[3 * i..3 * i + 3].copy_from_slice(&color);
-    }
-
-    /// Draws one view into the `cell × cell` square at `origin` (top-left pixel).
-    fn draw(
-        &mut self,
-        mesh: &Mesh,
-        edges: &[[usize; 2]],
-        cam: &Camera,
-        scale: f64,
-        origin: (usize, usize),
-        cell: usize,
-    ) {
+    /// RGB bytes of one `cell × cell` view.
+    fn view(&self, cam: &Camera, scale: f64, cell: usize) -> Vec<u8> {
+        let mesh = self.mesh;
+        let ss = (MAX_SAMPLE_SIDE / cell).clamp(1, 3);
+        let mut buf = Samples::new(cell * ss);
+        let k = ss as f64;
         let (lo, hi) = bounds(mesh, |p| cam.project(p));
         let c = cell as f64;
         let x0 = (c - (hi[0] - lo[0]) * scale) / 2.0;
         let y0 = (c - (hi[1] - lo[1]) * scale) / 2.0;
-        // Cell-local pixel coordinates (x right, y down) and depth.
+        // Sample coordinates (x right, y down) and depth, all in sample units.
         let screen = |p: [f64; 3]| {
             let [u, v, d] = cam.project(p);
-            [x0 + (u - lo[0]) * scale, y0 + (hi[1] - v) * scale, d]
+            [
+                k * (x0 + (u - lo[0]) * scale),
+                k * (y0 + (hi[1] - v) * scale),
+                k * scale * d,
+            ]
         };
-        let light = cam.light();
 
-        for t in &mesh.triangles {
-            let [pa, pb, pc] = t.map(|i| mesh.positions[i as usize]);
-            let Some(n) = unit(cross(sub(pb, pa), sub(pc, pa))) else {
+        let front = |ti: usize| self.normals[ti].map(|n| dot(n, cam.eye) > 1e-12);
+        for (ti, t) in mesh.triangles.iter().enumerate() {
+            let Some(facing) = front(ti) else {
                 continue;
             };
-            let k = 0.35 + 0.65 * dot(n, light).abs();
-            let color = PART.map(|ch| (ch * k).round() as u8);
-            self.triangle([screen(pa), screen(pb), screen(pc)], color, origin, cell);
+            // A back face (open mesh, or hidden) is lit as if seen from its other side.
+            let s = if facing { 1.0 } else { -1.0 };
+            let colors = self.corners[ti].map(|n| cam.shade(n.map(|x| s * x)));
+            let v = t.map(|i| screen(mesh.positions[i as usize]));
+            buf.triangle(v, colors);
         }
 
-        // Depth slack for lines: two pixels of model depth, so a visible edge is not hidden
-        // by the faces it bounds.
-        let slack = 2.0 / scale;
-        for &[a, b] in edges {
-            let (pa, pb) = (screen(mesh.positions[a]), screen(mesh.positions[b]));
-            let len = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
-            let steps = (2.0 * len).ceil().max(1.0) as usize;
-            for s in 0..=steps {
-                let t = s as f64 / steps as f64;
-                let p = [0, 1, 2].map(|k| pa[k] + t * (pb[k] - pa[k]));
-                let (x, y) = (p[0].floor(), p[1].floor());
-                if x < 0.0 || y < 0.0 || x >= c || y >= c {
-                    continue;
-                }
-                let i = (origin.1 + y as usize) * self.width + origin.0 + x as usize;
-                if p[2] + slack >= self.depth[i] {
-                    self.set(i, EDGE);
-                }
+        // Lines are hidden only where a surface lies in front of them all around: the depth
+        // test uses the farthest depth of the 3 × 3 samples at the line point, so a
+        // silhouette next to the background is never hidden by the surface it bounds.
+        let near = buf.farthest_around();
+        let slack = 2.0 * k;
+        for line in self.lines {
+            for w in line.windows(2) {
+                buf.line(screen(w[0]), screen(w[1]), k, slack, &near);
             }
+        }
+        for &([a, b], [t1, t2]) in &self.pairs {
+            if front(t1).is_some() && front(t2).is_some() && front(t1) != front(t2) {
+                let (pa, pb) = (mesh.positions[a], mesh.positions[b]);
+                buf.line(screen(pa), screen(pb), k, slack, &near);
+            }
+        }
+        buf.downsample(ss)
+    }
+}
+
+/// Renders every view of `layout` and places them in the image.
+fn draw_layout(mesh: &Mesh, lines: &[Vec<[f64; 3]>], layout: Layout, cell: usize) -> Image {
+    let scene = Scene::new(mesh, lines);
+    let fit = |view: View| fit_scale(cell, Camera::of(view).extent(mesh));
+    let views: Vec<(View, (usize, usize), f64)> = match layout {
+        Layout::Single(view) => vec![(view, (0, 0), fit(view))],
+        Layout::FourView => {
+            let (lo, hi) = bounds(mesh, |p| p);
+            let ortho = fit_scale(cell, (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max));
+            vec![
+                (View::Top, (0, 0), ortho),
+                (View::Iso, (cell, 0), fit(View::Iso)),
+                (View::Front, (0, cell), ortho),
+                (View::Right, (cell, cell), ortho),
+            ]
+        }
+    };
+    let side = match layout {
+        Layout::Single(_) => cell,
+        Layout::FourView => 2 * cell,
+    };
+    let cells: Vec<Vec<u8>> = std::thread::scope(|s| {
+        let scene = &scene;
+        let jobs: Vec<_> = views
+            .iter()
+            .map(|&(view, _, scale)| s.spawn(move || scene.view(&Camera::of(view), scale, cell)))
+            .collect();
+        jobs.into_iter()
+            .map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    let mut rgb = vec![0u8; 3 * side * side];
+    for ((_, (ox, oy), _), px) in views.iter().zip(&cells) {
+        for y in 0..cell {
+            let dst = 3 * ((oy + y) * side + ox);
+            rgb[dst..dst + 3 * cell].copy_from_slice(&px[3 * y * cell..3 * (y + 1) * cell]);
+        }
+    }
+    Image {
+        width: side as u32,
+        height: side as u32,
+        rgb,
+    }
+}
+
+/// Square sample buffer of one view: color and depth per sample.
+struct Samples {
+    side: usize,
+    rgb: Vec<[u8; 3]>,
+    depth: Vec<f64>,
+}
+
+impl Samples {
+    fn new(side: usize) -> Samples {
+        Samples {
+            side,
+            rgb: vec![BACKGROUND; side * side],
+            depth: vec![f64::NEG_INFINITY; side * side],
         }
     }
 
-    /// Fills the pixels whose centers lie inside the screen triangle `v`, with depth test.
-    fn triangle(&mut self, v: [[f64; 3]; 3], color: [u8; 3], origin: (usize, usize), cell: usize) {
+    /// Fills the samples whose centers lie inside the screen triangle `v` with depth test;
+    /// the color interpolates the corner colors.
+    fn triangle(&mut self, v: [[f64; 3]; 3], colors: [[f64; 3]; 3]) {
         // Evaluated with the endpoints in a fixed order, so two triangles sharing an edge get
-        // exactly opposite values and a pixel center on that edge is inside at least one.
+        // exactly opposite values and a sample center on that edge is inside at least one.
         let edge = |a: [f64; 3], b: [f64; 3], p: [f64; 2]| {
             let f = |a: [f64; 3], b: [f64; 3]| {
                 (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
@@ -417,7 +562,7 @@ impl Canvas {
         if area == 0.0 || !area.is_finite() {
             return;
         }
-        let last = cell as f64 - 1.0;
+        let last = self.side as f64 - 1.0;
         let min = |k: usize| v[0][k].min(v[1][k]).min(v[2][k]);
         let max = |k: usize| v[0][k].max(v[1][k]).max(v[2][k]);
         let (i0, i1) = (
@@ -447,13 +592,118 @@ impl Canvas {
                 if !inside {
                     continue;
                 }
-                let d = (w[0] * v[0][2] + w[1] * v[1][2] + w[2] * v[2][2]) / area;
-                let idx = (origin.1 + j) * self.width + origin.0 + i;
+                let b = w.map(|x| x / area);
+                let d = b[0] * v[0][2] + b[1] * v[1][2] + b[2] * v[2][2];
+                let idx = j * self.side + i;
                 if d > self.depth[idx] {
                     self.depth[idx] = d;
-                    self.set(idx, color);
+                    self.rgb[idx] = [0, 1, 2].map(|ch| {
+                        let x = b[0] * colors[0][ch] + b[1] * colors[1][ch] + b[2] * colors[2][ch];
+                        x.round().clamp(0.0, 254.0) as u8
+                    });
                 }
             }
         }
+    }
+
+    /// The farthest depth of the 3 × 3 samples around each sample (background: −∞).
+    fn farthest_around(&self) -> Vec<f64> {
+        let n = self.side;
+        let mut rows = vec![f64::NEG_INFINITY; n * n];
+        for j in 0..n {
+            for i in 0..n {
+                let lo = i.saturating_sub(1);
+                let hi = (i + 1).min(n - 1);
+                rows[j * n + i] = (lo..=hi)
+                    .map(|x| self.depth[j * n + x])
+                    .fold(f64::INFINITY, f64::min);
+            }
+        }
+        let mut out = vec![f64::NEG_INFINITY; n * n];
+        for j in 0..n {
+            let lo = j.saturating_sub(1);
+            let hi = (j + 1).min(n - 1);
+            for i in 0..n {
+                out[j * n + i] = (lo..=hi)
+                    .map(|y| rows[y * n + i])
+                    .fold(f64::INFINITY, f64::min);
+            }
+        }
+        out
+    }
+
+    /// Draws the segment `a`–`b` (sample coordinates and depth) as a line of `px` samples per
+    /// pixel: over part samples up to `REACH_PART` pixels from its center line, over
+    /// background up to `REACH_BACKGROUND`. A line point is hidden when the depth in `near`
+    /// at it is more than `slack` in front of it.
+    fn line(&mut self, a: [f64; 3], b: [f64; 3], px: f64, slack: f64, near: &[f64]) {
+        let n = self.side;
+        let reach = REACH_PART * px;
+        let last = n as f64 - 1.0;
+        let (i0, i1) = (
+            (a[0].min(b[0]) - reach - 0.5).ceil().max(0.0),
+            (a[0].max(b[0]) + reach - 0.5).floor().min(last),
+        );
+        let (j0, j1) = (
+            (a[1].min(b[1]) - reach - 0.5).ceil().max(0.0),
+            (a[1].max(b[1]) + reach - 0.5).floor().min(last),
+        );
+        if !(i0 <= i1 && j0 <= j1) {
+            return;
+        }
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len2 = d[0] * d[0] + d[1] * d[1];
+        let (r_part, r_bg) = ((REACH_PART * px).powi(2), (REACH_BACKGROUND * px).powi(2));
+        for j in j0 as usize..=j1 as usize {
+            for i in i0 as usize..=i1 as usize {
+                let p = [i as f64 + 0.5, j as f64 + 0.5];
+                let t = if len2 > 0.0 {
+                    (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let q = [a[0] + t * d[0], a[1] + t * d[1]];
+                let dist2 = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+                let idx = j * n + i;
+                let r2 = if self.depth[idx] > f64::NEG_INFINITY {
+                    r_part
+                } else {
+                    r_bg
+                };
+                if dist2 > r2 {
+                    continue;
+                }
+                let (qi, qj) = (
+                    q[0].floor().clamp(0.0, last) as usize,
+                    q[1].floor().clamp(0.0, last) as usize,
+                );
+                let dq = a[2] + t * (b[2] - a[2]);
+                if dq + slack >= near[qj * n + qi] {
+                    self.rgb[idx] = EDGE;
+                }
+            }
+        }
+    }
+
+    /// RGB bytes of the `side / ss` pixel image: each pixel is the mean of its samples.
+    fn downsample(&self, ss: usize) -> Vec<u8> {
+        let cell = self.side / ss;
+        let count = (ss * ss) as u32;
+        let mut out = Vec::with_capacity(3 * cell * cell);
+        for y in 0..cell {
+            for x in 0..cell {
+                let mut sum = [0u32; 3];
+                for sy in 0..ss {
+                    for sx in 0..ss {
+                        let s = self.rgb[(y * ss + sy) * self.side + x * ss + sx];
+                        for ch in 0..3 {
+                            sum[ch] += s[ch] as u32;
+                        }
+                    }
+                }
+                out.extend(sum.map(|v| ((v + count / 2) / count) as u8));
+            }
+        }
+        out
     }
 }

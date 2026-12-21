@@ -967,7 +967,22 @@ pub trait Kernel {
         shape: &Self::Shape,
         tolerance: f64,
     ) -> Result<Vec<Vec<[f64; 3]>>, KernelError>;
+
+    /// `mesh` and `edge_lines` of `shape` with the same `tolerance`.
+    fn mesh_with_edges(
+        &self,
+        shape: &Self::Shape,
+        tolerance: f64,
+    ) -> Result<MeshEdges, KernelError> {
+        Ok((
+            self.mesh(shape, tolerance)?,
+            self.edge_lines(shape, tolerance)?,
+        ))
+    }
 }
+
+/// A mesh and the edge polylines of the same triangulation (see [`Kernel::edge_lines`]).
+pub type MeshEdges = (Mesh, Vec<Vec<[f64; 3]>>);
 
 /// Triangle mesh of a shape surface. Triangles wind counter-clockwise seen from outside, so
 /// their normals point out of the solid.
@@ -2390,11 +2405,36 @@ impl Kernel for OcctKernel {
 
     fn edge_lines(
         &self,
-        _shape: &OcctShape,
-        _tolerance: f64,
+        shape: &OcctShape,
+        tolerance: f64,
     ) -> Result<Vec<Vec<[f64; 3]>>, KernelError> {
-        todo!()
+        let op = format!("edge_lines(tolerance {tolerance:?})");
+        check_mesh_tolerance(&op, tolerance)?;
+        let raw = ffi::bridge::edge_lines(shape.inner(), tolerance)
+            .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
+        Ok(lines_from_raw(&raw))
     }
+
+    fn mesh_with_edges(&self, shape: &OcctShape, tolerance: f64) -> Result<MeshEdges, KernelError> {
+        let op = format!("mesh_with_edges(tolerance {tolerance:?})");
+        check_mesh_tolerance(&op, tolerance)?;
+        let raw = ffi::bridge::mesh_with_edges(shape.inner(), tolerance)
+            .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
+        Ok((Mesh::from_raw(&raw.mesh), lines_from_raw(&raw.lines)))
+    }
+}
+
+fn lines_from_raw(raw: &ffi::bridge::RawLines) -> Vec<Vec<[f64; 3]>> {
+    let points = raw.points.as_chunks::<3>().0;
+    let mut start = 0;
+    raw.counts
+        .iter()
+        .map(|&n| {
+            let line = points[start..start + n as usize].to_vec();
+            start += n as usize;
+            line
+        })
+        .collect()
 }
 
 impl Mesh {

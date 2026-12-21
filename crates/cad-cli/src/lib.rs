@@ -10,7 +10,7 @@ use std::time::Duration;
 use cad_core::observe::{fixed, num};
 use cad_core::select::Entity;
 use cad_kernel::deadline;
-use cad_kernel::preview::{encode_png, render, Layout, View};
+use cad_kernel::preview::{encode_png, render_part, Layout, View};
 use cad_kernel::step_check::step_roundtrip;
 use cad_kernel::{export, Kernel, KernelError, Mesh, OcctKernel, SubShape};
 use cad_lang::Session;
@@ -324,7 +324,8 @@ pub fn preview<K: Kernel>(
     shape: &K::Shape,
     layout: Layout,
 ) -> Result<Vec<u8>, KernelError> {
-    encode_png(&render(&mesh(kernel, shape)?, layout, PREVIEW_PX)?)
+    let (m, edges) = kernel.mesh_with_edges(shape, mesh_tolerance(kernel, shape)?)?;
+    encode_png(&render_part(&m, &edges, layout, PREVIEW_PX)?)
 }
 
 /// Writes `shape` to `path` in the format of its extension; `layout` applies to PNG. A STEP
@@ -357,8 +358,11 @@ pub fn export_to<K: Kernel>(
         Format::Glb => mesh(kernel, shape)
             .and_then(|m| export::write_glb(&m, path))
             .map(|()| String::new()),
-        Format::Png => mesh(kernel, shape)
-            .and_then(|m| cad_kernel::preview::write_png(&m, layout, PREVIEW_PX, path))
+        Format::Png => mesh_tolerance(kernel, shape)
+            .and_then(|tol| kernel.mesh_with_edges(shape, tol))
+            .and_then(|(m, edges)| {
+                cad_kernel::preview::write_part_png(&m, &edges, layout, PREVIEW_PX, path)
+            })
             .map(|()| String::new()),
     };
     r.map(|note| format!("wrote {}{note}", path.display()))

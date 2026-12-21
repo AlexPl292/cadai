@@ -313,6 +313,13 @@ RawMesh mesh(const Shape &s, double tolerance);
 rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance);
 // As `mesh`, one mesh per face of `s`, in the order of `sub_shapes(s, true)`.
 rust::Vec<RawMesh> face_meshes(const Shape &s, double tolerance);
+struct RawLines;
+struct RawPart;
+// Edge polylines of the triangulation `mesh` makes: seams and degenerated
+// edges left out.
+RawLines edge_lines(const Shape &s, double tolerance);
+// `mesh` and `edge_lines` from one triangulation.
+RawPart mesh_with_edges(const Shape &s, double tolerance);
 
 // The time window of this thread: long operations stop `seconds` after
 // deadline_open. deadline_close ends it and drops its recorded hit.

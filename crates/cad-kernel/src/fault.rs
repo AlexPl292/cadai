@@ -563,4 +563,12 @@ impl<K: Kernel> Kernel for Faulty<K> {
     ) -> Result<Vec<Vec<[f64; 3]>>, KernelError> {
         self.inner.edge_lines(shape, tolerance)
     }
+
+    fn mesh_with_edges(
+        &self,
+        shape: &Self::Shape,
+        tolerance: f64,
+    ) -> Result<crate::MeshEdges, KernelError> {
+        self.inner.mesh_with_edges(shape, tolerance)
+    }
 }

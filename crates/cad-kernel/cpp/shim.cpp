@@ -33,6 +33,8 @@
 #include <IFSelect_ReturnStatus.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
+#include <Poly_Polygon3D.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
@@ -5989,6 +5991,87 @@ rust::Vec<RawMesh> face_meshes(const Shape &s, double tolerance) {
     for (int i = 1; i <= faces.Extent(); ++i) {
       out.push_back(face_triangles(faces(i)));
     }
+    return out;
+  });
+}
+
+// Polylines of the edges of the triangulated `shape`: the edge nodes of the
+// triangulation of an adjacent face, so they lie on the mesh borders. Seams
+// and degenerated edges are left out; an edge without a face polygon uses its
+// 3D polygon, if any.
+static RawLines edge_polylines(const TopoDS_Shape &shape) {
+  RawLines out;
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_EDGE, TopAbs_FACE,
+                                      faces_of_edge);
+  auto push = [&](const gp_Pnt &p) {
+    out.points.push_back(p.X());
+    out.points.push_back(p.Y());
+    out.points.push_back(p.Z());
+  };
+  for (int i = 1; i <= faces_of_edge.Extent(); ++i) {
+    const TopoDS_Edge &edge = TopoDS::Edge(faces_of_edge.FindKey(i));
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    const TopTools_ListOfShape &faces = faces_of_edge(i);
+    bool seam = false;
+    for (const TopoDS_Shape &f : faces) {
+      seam = seam || BRep_Tool::IsClosed(edge, TopoDS::Face(f));
+    }
+    if (seam) {
+      continue;
+    }
+    std::uint32_t n = 0;
+    for (const TopoDS_Shape &f : faces) {
+      TopLoc_Location loc;
+      const Handle(Poly_Triangulation) tri =
+          BRep_Tool::Triangulation(TopoDS::Face(f), loc);
+      if (tri.IsNull()) {
+        continue;
+      }
+      const Handle(Poly_PolygonOnTriangulation) poly =
+          BRep_Tool::PolygonOnTriangulation(edge, tri, loc);
+      if (poly.IsNull()) {
+        continue;
+      }
+      const gp_Trsf trsf = loc.Transformation();
+      for (int k = 1; k <= poly->NbNodes(); ++k) {
+        push(tri->Node(poly->Node(k)).Transformed(trsf));
+      }
+      n = static_cast<std::uint32_t>(poly->NbNodes());
+      break;
+    }
+    if (n == 0) {
+      TopLoc_Location loc;
+      const Handle(Poly_Polygon3D) poly = BRep_Tool::Polygon3D(edge, loc);
+      if (!poly.IsNull()) {
+        const gp_Trsf trsf = loc.Transformation();
+        for (int k = 1; k <= poly->NbNodes(); ++k) {
+          push(poly->Nodes().Value(k).Transformed(trsf));
+        }
+        n = static_cast<std::uint32_t>(poly->NbNodes());
+      }
+    }
+    if (n > 0) {
+      out.counts.push_back(n);
+    }
+  }
+  return out;
+}
+
+RawLines edge_lines(const Shape &s, double tolerance) {
+  return guarded_op("edge_lines", [&] {
+    return edge_polylines(meshed_copy(s, tolerance));
+  });
+}
+
+RawPart mesh_with_edges(const Shape &s, double tolerance) {
+  return guarded_op("mesh_with_edges", [&] {
+    const TopoDS_Shape shape = meshed_copy(s, tolerance);
+    RawPart out;
+    out.mesh = face_triangles(shape);
+    out.lines = edge_polylines(shape);
     return out;
   });
 }
