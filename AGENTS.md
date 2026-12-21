@@ -34,6 +34,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 7. **Small steps.** One task per iteration. If a task is too big, split it in the backlog and do the first part.
 8. **No split treadmill.** A goal may be split at most twice. If the core of the goal is still not done after that, mark it `blocked` with the reason and do not create another task with the same goal. Before creating a task, check that no `ready`, `in-progress` or `blocked` task has the same goal.
 9. **No nested agents.** An iteration never launches another agent CLI (`claude`, `codex`) except the reviewer. Live benchmark sessions run in the outer loop: `scripts/bench.sh`, started by `scripts/autopilot.sh` between iterations. Iterations build and test the harness with a fake agent command and read the results from `bench/results/`.
+10. **Fair benchmark.** The paired benchmark measures the product (engine, language, CLI, skills, MCP), not the harness. Session prompts are the same text for every backend, except the tool name and how its own docs load. Every other difference is listed in `bench/README.md` (Session prompt). A task never improves cadai's score by a cadai-only change to the harness or its prompt.
 
 ## Engineering rules
 

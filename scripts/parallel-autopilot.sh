@@ -273,6 +273,18 @@ maybe_bench() {
   n=$(cat "$STATE/integrated")
   ((BENCH_EVERY > 0)) || return 0
   ((n % BENCH_EVERY == 0)) || return 0
+  run_bench
+}
+
+# True when a commit other than a plan landed on master after the newest bench results.
+new_since_bench() {
+  local last
+  last="$(git log -1 --format=%H --grep='^chore(bench)' master)"
+  [[ -n "$last" ]] || return 0
+  git log --format=%s "$last..master" | grep -qvE '^docs: plan'
+}
+
+run_bench() {
   [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 0
   local blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
   say "benchmark ($BENCH_AGENT) -> $blog"
@@ -283,7 +295,7 @@ maybe_bench() {
 }
 
 worker() { # $1 = worker number
-  local k="$1" wt="$WT_ROOT/w$1" stall=0 task n log claude_prompt codex_prompt
+  local k="$1" wt="$WT_ROOT/w$1" stall=0 task n log claude_prompt codex_prompt want_bench
   setup_worktree "$k" || { say "w$k: worktree setup failed"; return 1; }
   while ! stopped; do
     lock "$STATE/claim.lock"
@@ -327,8 +339,16 @@ worker() { # $1 = worker number
     say "w$k: $task -> $log.*.log"
     (cd "$wt" && session "$MAIN/$log" "$claude_prompt" "$codex_prompt")
     say "w$k: $task session exit=$? head=$(git -C "$wt" log -1 --format='%h %s')"
+    # A plan that stops on an empty backlog only lacks evidence while tasks landed after
+    # the newest bench results: then the loop runs the bench and plans again.
+    want_bench=0
     if [[ -f "$wt/.autopilot/STOP" ]]; then
-      mv "$wt/.autopilot/STOP" .autopilot/STOP
+      if grep -q 'backlog empty' "$wt/.autopilot/STOP" && new_since_bench; then
+        rm -f "$wt/.autopilot/STOP"
+        want_bench=1
+      else
+        mv "$wt/.autopilot/STOP" .autopilot/STOP
+      fi
     fi
 
     if [[ -z "$(git -C "$wt" rev-list "master..auto/w$k")" ]]; then
@@ -342,6 +362,12 @@ worker() { # $1 = worker number
       fi
     fi
     rm -f "$STATE/claims/$task"
+    if ((want_bench)); then
+      lock "$STATE/integrate.lock"
+      new_since_bench && run_bench
+      unlock "$STATE/integrate.lock"
+      stall=0
+    fi
     if ((stall >= MAX_STALL)); then
       say "w$k: stop, $stall iterations without an integrated commit"
       break
