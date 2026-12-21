@@ -1188,15 +1188,16 @@ fn unknown_fillet_message_is_other_and_other_ops_have_no_cause() {
     };
     let output = cad_error(&k, "result = box(10, 10, 10).edges(\"|Z\").fillet(1)\n");
     // T192: the template is the format string of `Eval::changed` (crates/cad-lang/src/eval.rs)
-    // with `what` = "`fillet`", after the T192 rules: backticked spans `_`, the `(same ...)`
-    // group `(_)`.
+    // with `what` = "`fillet`", plus the note the fillet error path appends to the message
+    // (`Largest::Found`, "The largest radius that works here: R≈{}."), after the T192 rules:
+    // backticked spans `_`, the `(same ...)` group `(_)`, the radius `#`.
     assert_eq!(
         cad_diagnostics(&output),
         vec![Diagnostic::with_template(
             "error",
             "fillet",
             "`_` in `_` returned the part unchanged (_): the kernel reported success but did \
-             nothing."
+             nothing. The largest radius that works here: R≈#."
         )],
         "{output}"
     );
