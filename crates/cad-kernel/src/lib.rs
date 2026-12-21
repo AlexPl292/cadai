@@ -39,6 +39,13 @@ pub mod testing {
         );
         crate::ffi::bridge::test_inject_hang(op);
     }
+
+    /// Makes the `nth` call (1 = the next one) of the long kernel operation `op` on this
+    /// thread spin inside its deadline guard. `op` is a name of [`crate::deadline::OPS`].
+    pub fn inject_hang_at(op: &str, nth: usize) {
+        let _ = (op, nth);
+        todo!()
+    }
 }
 
 /// The time limit of the long kernel operations (booleans, fillet, chamfer, shell, offset,
