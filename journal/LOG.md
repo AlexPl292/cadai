@@ -2248,3 +2248,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: T189 (p1, preview PNG look) in progress, T190 (p2, browser viewer) waits for T189; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T189 and T190 are open.
 - No workflow change.
+
+## 2026-12-21 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 65264f5: only T189 check commits since the previous plan; newest bench run is still 2026-12-21-1817, triaged.
+- Evidence: unchanged. T188 polyline cause counts need the next bench run; fillet causes (T185) spread over many causes; skill read round (T187) done.
+- Backlog: ready T189 (p1, checks committed), T190 (p2, waits for T189); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T189 and T190 are open.
+- No workflow change.
