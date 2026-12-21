@@ -2320,3 +2320,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Trace: `error polyline/open-path` in 6 of 12 cadai sessions (2013, 2016–2019, 2021), the largest cadai diagnostic; 2 more in -0018. This is the evidence the T188 entry waited for, and it reverses the early decision "`polyline` must be closed explicitly". → T193 (p2, cad-lang + grammar + cad-evals + bench): `polyline` closes itself with a straight side; the `open-path` trace key goes away.
 - Backlog: ready T191 (p1), T193 (p2), T192 (p3); blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 4afcbb5 (T193 planned); newest bench run is still 2026-12-22-0107, triaged in the previous entry.
+- Evidence: unchanged. Fillet timeouts → T191; `polyline/open-path` → T193; `fillet/other` templates need the next bench run (T192 done).
+- Backlog: ready T191 (p1), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T191 and T193 are open.
+- No workflow change.
