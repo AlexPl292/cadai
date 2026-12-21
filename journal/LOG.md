@@ -2123,3 +2123,22 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T186, T185; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, same evidence. No STOP: the backlog is not empty.
 - No workflow change: same cause as the seven previous entries (restart the outer loop to load the guard of 268643d).
+## 2026-12-21 T185 Trace keeps the cause of fillet and chamfer errors — done
+- Trigger: parallel autopilot `T185 base-green` (worktree w1); gate not run first.
+- Built:
+  - Every `fillet`, `chamfer` and `max_fillet` diagnostic in a trace gets `cause`. The key comes from `CAUSES` in `evals/src/trace.rs`: 20 keys, matched on fixed phrases of cadai's message. No match gives `other`.
+  - `trace_report` prints `error fillet/<cause> N`. Older traces load.
+  - `bench/README.md` lists the keys.
+- Checks: 5 new tests and 1 extended assertion (FILLET_OVERLAP now has `overlapping-rounds`).
+  - Provenance: each key runs a real `cad_lang::eval` on a program taken from the cad-lang test of its branch. The branch-to-key mapping is in the issue Research.
+  - `timeout`, and `shallow-kink` on the patched OCCT, use copied `cad eval` outputs.
+- `test-fix` bfe65e5 removes the `other-shape` case. Proof: `cad eval` prints ``the edges were selected from another shape (`b`), but `fillet` changes `a`.`` By the T181 op rule, the op is the first backticked word, here the user variable `b`. That word is not a built-in, so the op is `other`, and the T185 criteria give a cause only to `fillet`/`chamfer`/`max_fillet` ops.
+- Research trap: OCCT's text "BRepFilletAPI_MakeChamfer did not finish" must not count as `timeout`. The phrase is "the kernel did not finish `".
+- Gate: green twice (before review, after the fixes); 31/31 evals.
+- Review: 3 minor findings, all fixed:
+  - This entry now holds the test-fix proof.
+  - On the patched OCCT, the `shallow-kink` case uses a copied output and is not skipped (cb49e4f).
+  - A doc typo.
+- Known limits: three messages map to `other` because no real program for them was found: unchanged result, BRepCheck failure and `max_fillet` "no limit".
+- Follow-ups: none. The next Plan can read `error fillet/<cause>` counts after the next bench run.
+- No workflow change: the phases fit this task.
