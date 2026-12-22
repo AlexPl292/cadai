@@ -143,12 +143,11 @@ fn spec_and_skill_name_the_tangent_junction() {
 
 /// Review check. The inset that works grows with the boss radius (the side must meet the
 /// boss at about 7° or more, acos((r - d) / r)): with r = 25 a plate 0.1 narrower per side
-/// still fails at every radius, 0.25 (1% of r) works; with r = 50, 0.5 works (`cad eval`).
+/// fails in stock OCCT at every radius, 0.25 (1% of r) works; with r = 50, 0.5 works.
 ///
 /// The r = 25, 0.1 failure is a stock OCCT defect: the side meets the boss at
 /// acos(24.9 / 25) = 5.1°, under the 0.1 rad that OCCT's fillet builder takes as smooth. The
-/// patched build (patch 0003, T159) rounds it (valid, largest tolerance 1.2e-7), so that error
-/// check runs only on stock OCCT.
+/// patched build (patch 0003, T159) rounds it, and the wall fallback rounds it on stock OCCT.
 fn plate_on_boss(r: f64, inset: f64) -> String {
     format!(
         "plate = extrude(rect(100, 2 * {r} - 2 * {inset}, plane=plane([0, -{r} + {inset}, 0], Z)), 6)\n\
@@ -160,17 +159,11 @@ fn plate_on_boss(r: f64, inset: f64) -> String {
 
 #[test]
 fn the_advice_scales_with_the_boss_radius() {
-    let info = cad_kernel::occt::info();
-    if info.patched && info.version == "7.9.3" {
-        eprintln!("skipped the r = 25, 0.1 error: the patched OCCT rounds it (T159)");
-    } else {
-        let e = err(&plate_on_boss(25.0, 0.1));
-        assert!(!junctions(&e.message).is_empty(), "names the junction: {e}");
-        assert!(
-            e.hint.contains("boss radius"),
-            "the inset depends on the boss radius: {e}"
-        );
-    }
+    let e = err(SPLINE_END);
+    assert!(
+        e.hint.contains("boss radius"),
+        "the inset depends on the boss radius: {e}"
+    );
     for (r, inset) in [(25.0, 0.25), (50.0, 0.5)] {
         let m = eval(&OcctKernel, &plate_on_boss(r, inset))
             .unwrap_or_else(|e| panic!("r {r}, inset {inset}: {e}"));
@@ -178,18 +171,17 @@ fn the_advice_scales_with_the_boss_radius() {
     }
 }
 
-/// T159 review check: on the patched build (patch 0003) the side that meets the boss at
-/// 5.1° rounds; the result is valid with largest tolerance <= 1e-3.
+/// The side that meets the boss at 5.1° rounds, on stock and on patched OCCT; the result is
+/// valid with largest tolerance <= 1e-3. Volume: `tests/oracle/tangent_junction_rounds.py`
+/// with R = 25, `nudged(0.1)` and `rect_by_levels(0.1)` (two methods, equal to 1e-15).
 #[test]
-fn a_5_degree_junction_rounds_on_the_patched_build() {
-    let info = cad_kernel::occt::info();
-    if !(info.patched && info.version == "7.9.3") {
-        eprintln!("skipped: needs the patched OCCT 7.9.3 (CADAI_OCCT=local), linked {info:?}");
-        return;
-    }
+fn a_5_degree_junction_rounds() {
     let m = eval(&OcctKernel, &plate_on_boss(25.0, 0.1))
         .unwrap_or_else(|e| panic!("r 25, inset 0.1: expected a solid: {e}"));
     assert!(OcctKernel.is_valid(m.result()).unwrap(), "valid");
     let tol = OcctKernel.max_tolerance(m.result()).expect("tolerance");
     assert!(tol <= 1e-3, "largest tolerance {tol}");
+    let v = OcctKernel.volume(m.result()).unwrap();
+    let expected = 63056.72119251969;
+    assert!((v - expected).abs() <= 1e-6 * expected, "{v} vs {expected}");
 }
