@@ -3002,5 +3002,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no major, 3 minor. Fixed: the error now also names the area of the failed rebuild. Kept: the fallback to the fixed-order area at 1e-5 when the Gauss-Kronrod area throws (rejecting there would make valid spline profiles fail). Not changed: unshared coincident edges in the rebuild end in an error, not a wrong part. The review did not repeat after the fix.
 - Merge note: T224 (branch auto/w4) changes the same function; the hunks here were placed apart from its hunks.
 - Limits: a repaired outline can keep one more split arc than a clean merge.
+## 2026-12-22 T228 A tool face that only touches the part tags nothing — done
+- Trigger: parallel autopilot `T228 base-green` (worktree w4). The gate was not run first. Base 6f1d55c.
+- Cause: in General Fuse a touching tool face (same plane, opposite normals) and the part face share one split face; `Modified` of both returns it, and the merge step spreads the tool tag over the whole merged face.
+- Built 7663522: boolean tags pass in two stages, General Fuse result, then the merge history. In a difference, a face that is an image of an argument face and of a tool face gets no tool tag or cut name. A tool tag on an edge stays only when the edge bounds another image of a tool face.
+- Checks 5a2aaa4: 6, analytic, 5 red first. The flush pocket floor check is a guard (passes on the base).
+- Decision: the merged floor of a pocket flush with an older step floor keeps the pocket tag; it is one face, partly made by the pocket.
+- Golden `features:` changes (all 31 parts, `cad eval` and `cad inspect`, base binary against new): only `hose_adapter_m24`, `result 19` → `result 11`. The 8 crest faces (r 12) are where the groove tool's crest cylinder touches the shaft: a touching face that loses a wrong tag.
+- Gate: `scripts/gate.sh` green on the final tree, evals 31/31. The reviewer ran it too, green.
+- Review: 1 major, 1 minor. Major: the golden diff for the journal; it is above. Minor: a compound argument of touching solids could lose a tool tag on their interface. Not reproduced: `group([a, b]) - k` with the floor of `k` on the a/b interface keeps `k` on the floor, as on the base. No code change.
+- Limits: shape-specific cuts that call `propagate` directly do not get the filter.
 - Follow-ups: none.
 - Retro: no workflow change.
