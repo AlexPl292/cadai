@@ -2571,3 +2571,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers open or done after run -0847, not yet measured: T202, T203, T204 (fix landed, close pending).
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T202, T204 (p1), T203 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-22 T202 Mixed concave/convex fillet succeeds in one statement — done
+- Trigger: parallel autopilot `T202 base-green` (worktree w3); gate not run first. Base f8e8c94.
+- Approach: the mixed-convexity diagnosis already ran the second step (convex edges on the concave result). Its `Ok` result now goes through the one-call success path (`done`: change check, echo, `Round`). Error path only, inside the diagnosis probe. The two-step hint is removed (unreachable); the all-edges hint and the T175 fall-through stay. Spec sentence in `edge-features`.
+- Checks 2623049: yoke fillet R2, both selection orders, 40991.25609273811 (T086 build123d); T175 joint chamfer 2 from build123d's two stages; tags of both steps; one-call box fillet exact (Minkowski formula); time window; spec sentence. Red for the expected reason (mixed error); box and time-window checks green on the base (guards). The yoke's two chamfer steps fail at 0.5–2, hence the joint.
+- Test-fix 361882f, proof: criterion 1 makes the yoke one-statement fillet (R2 and R0.5) work, so its error and two-step hint no longer exist. Removed: `mixed_loop_names_concave_then_convex`, `mixed_loop_with_a_small_radius_gives_the_same_split` (mixed_convexity_loop), `mixed_loop_hint_uses_the_keys` (edge_convexity), `mixed_loop_hint_with_a_taken_uses_a2`, `mixed_loop_hint_with_a_free_is_unchanged` (hint_fresh_name): all asserted only that hint. The trace `mixed-convexity` case moved to the T175 joint at chamfer 4 (op `chamfer`): same error on the base and after (criterion 5).
+- Test-fix 87e49c3 (review): the chamfer oracle took cadai's STEP export of the body; now build123d builds it. Value 197221.27445504142, 2e-9 relative from the STEP-based 197221.27488090217.
+- Built 9bbc513. Gate green twice (31/31), grammar/check 25/25.
+- Review: 3 minor. (1) journal proof: this entry. (2) oracle independence: 87e49c3. (3) the echo does not say two steps ran: kept as a limit (no criterion; needs its own check).
+- Follow-ups: none. Effect: the next bench run's `fillet/mixed-convexity` count.
+- Retro: no workflow waste; the existing `split()` path made the change small.
