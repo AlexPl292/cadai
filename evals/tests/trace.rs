@@ -1034,7 +1034,7 @@ a = body.fillet(body.edges(created_by=boss) & body.edges(created_by=web), 4)
 result = a.chamfer(a.edges() - a.edges(created_by=a), 4)
 "#,
     ),
-    // sliver_fillet.rs
+    // sliver_fillet.rs; runs with the kernel fault `FilletFails` (`cause_error`).
     (
         "sliver-from-cut",
         r#"s = sqrt(40 * 40 + 46 * 46)
@@ -1162,6 +1162,20 @@ fn cad_error(kernel: &impl cad_kernel::Kernel, src: &str) -> String {
     }
 }
 
+/// The `cad eval` output of the cause case `key` (`src`). OCCT fails the round over the
+/// sliver of `sliver-from-cut` on arm64 and rounds it on x86_64 (T233): that case runs with
+/// the kernel fault `FilletFails`, which fails every fillet as OCCT does there.
+fn cause_error(key: &str, src: &str) -> String {
+    if key == "sliver-from-cut" {
+        let k = cad_kernel::fault::Faulty {
+            inner: cad_kernel::OcctKernel,
+            fault: cad_kernel::fault::Fault::FilletFails,
+        };
+        return cad_error(&k, src);
+    }
+    cad_error(&cad_kernel::OcctKernel, src)
+}
+
 /// The patched OCCT 7.9.3 rounds the 7° rim (see `crates/cad-lang/tests/rim_kink_fillet.rs`).
 fn kink_rounds() -> bool {
     let info = cad_kernel::occt::info();
@@ -1184,7 +1198,7 @@ fn every_fillet_error_branch_gives_its_cause() {
         let output = if key == "shallow-kink" && kink_rounds() {
             FILLET_KINK.to_owned()
         } else {
-            cad_error(&cad_kernel::OcctKernel, src)
+            cause_error(key, src)
         };
         // T197: the geometry class of `edges-fail-alone` has its own checks.
         let got: Vec<Diagnostic> = cad_diagnostics(&output)
@@ -2209,7 +2223,7 @@ fn cause_case_lines() -> Vec<(&'static str, String)> {
         .iter()
         .filter(|(key, _)| !(*key == "shallow-kink" && kink_rounds()))
         .map(|(key, src)| {
-            let output = cad_error(&cad_kernel::OcctKernel, src);
+            let output = cause_error(key, src);
             (*key, error_line(&output).to_owned())
         })
         .collect()
@@ -2264,9 +2278,7 @@ fn radius_note_stays_in_the_first_350_chars_when_the_search_stops_at_its_limit()
             if key == "shallow-kink" && kink_rounds() {
                 continue;
             }
-            let output = cad_lang::with_note_search_probes(probes, || {
-                cad_error(&cad_kernel::OcctKernel, src)
-            });
+            let output = cad_lang::with_note_search_probes(probes, || cause_error(key, src));
             let line = error_line(&output);
             let cut = head_chars(line, CUT);
             let full = op_and_cause(line);

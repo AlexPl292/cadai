@@ -79,18 +79,22 @@ fn a_generous_window_changes_nothing() {
 }
 
 /// T194: a draft that loops in OCCT (T110 reproducer, `crates/cad-lang/tests/draft_hang.rs`:
-/// the 3.1° draft of the crescent prism) is stopped inside real kernel code. The stop must
-/// not leave the process unable to exit: every run ends with the error code 1. The loop takes
-/// minutes (9.5 min at 3°, T110), longer than the hang guard, and the switch lifts the draft's
-/// own limit, so only the window ends a run. The windows vary so the stop lands at different
-/// points of the loop.
+/// the crescent prism) is stopped inside real kernel code. The stop must not leave the process
+/// unable to exit: every run ends with the error code 1. The loop takes minutes (9.5 min at
+/// 3°, T110), longer than the hang guard, and the switch lifts the draft's own limit, so only
+/// the window ends a run. The windows vary so the stop lands at different points of the loop.
+///
+/// Which angle loops depends on the CPU architecture (T233): 3.1° loops on arm64 and takes
+/// 0.24 s on x86_64, where 3.2° runs for more than 60 s. The program drafts both, 3.1° first,
+/// so one of them loops on each.
 ///
 /// The draft must start inside the window. So each window is 4 × the time that `cad eval` of
-/// the line before the draft takes right then: load scales both (T210).
+/// the line before the drafts takes right then: load scales both (T210).
 #[test]
 fn a_stopped_kernel_loop_exits_with_its_error_every_time() {
     const TOOL: &str = "tool = extrude(circle(10) - circle(8, at=[12, 0]), 40)\n";
-    const DRAFT: &str = "result = tool.draft(tool.faces(type=\"cylinder\"), 3.1, XY)\n";
+    const DRAFT: &str = "d31 = tool.draft(tool.faces(type=\"cylinder\"), 3.1, XY)\n\
+                         result = tool.draft(tool.faces(type=\"cylinder\"), 3.2, XY)\n";
     const POLL: Duration = Duration::from_millis(20);
     let (d, _) = model("stopped_loop");
     let p = d.join("draft.cad");

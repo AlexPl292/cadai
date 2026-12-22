@@ -29,6 +29,9 @@ pub enum Fault {
     FilletKeepsInput,
     /// `fillet_relieved` with relieved edges returns a copy of its input.
     RelievedFilletKeepsInput,
+    /// `fillet` and `fillet_relieved` fail with a kernel error at every radius, as OCCT does
+    /// on some inputs on one CPU architecture and not on another (a round over a sliver face).
+    FilletFails,
     /// `chamfer` returns a copy of its input.
     ChamferKeepsInput,
     /// `shell` returns a copy of its input.
@@ -73,6 +76,14 @@ impl<K: Kernel> Faulty<K> {
         KernelError {
             op: op.to_string(),
             message: "boolean algorithm failed (injected fault)".to_string(),
+        }
+    }
+
+    /// The kernel error of an injected fillet failure.
+    fn fillet_failed() -> KernelError {
+        KernelError {
+            op: "fillet".to_string(),
+            message: "BRepFilletAPI_MakeFillet failed (injected fault)".to_string(),
         }
     }
 
@@ -339,6 +350,9 @@ impl<K: Kernel> Kernel for Faulty<K> {
         if self.is(Fault::FilletKeepsInput) {
             return self.copy(shape);
         }
+        if self.is(Fault::FilletFails) {
+            return Err(Self::fillet_failed());
+        }
         self.inner.fillet(shape, edges, radius, tag)
     }
 
@@ -355,6 +369,9 @@ impl<K: Kernel> Kernel for Faulty<K> {
             || self.is(Fault::RelievedFilletKeepsInput) && !relieved.is_empty()
         {
             return self.copy(shape).map(RelievedFillet::Done);
+        }
+        if self.is(Fault::FilletFails) {
+            return Err(Self::fillet_failed());
         }
         self.inner
             .fillet_relieved(shape, edges, radius, relieved, relief, tag)

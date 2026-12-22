@@ -12,7 +12,13 @@
 //!   gives an invalid compound (task T075 Research).
 //! - With the arc r = 25.8 (apex on the flat face) or r = 27 (clearly on the R20 face), the
 //!   same selection fillets.
+//! - The OCCT failure depends on the CPU architecture (T233): on x86_64 the R2 round over the
+//!   sliver works (valid solid, also at 1.9, 1.5, 1, 0.5 and 0.2), and arcs near 26 fail or
+//!   work by chance (25.9 and 25.98 fail; 25.92–25.96 and 26.02–26.15 work). So the error
+//!   check forces the failure with the kernel fault `FilletFails`; the sliver itself is real
+//!   geometry (area 0.3631 on both architectures).
 
+use cad_kernel::fault::{Fault, Faulty};
 use cad_kernel::{Kernel, OcctKernel};
 use cad_lang::{eval, LangError};
 
@@ -34,7 +40,11 @@ fn source(arc: &str) -> String {
 }
 
 fn err(src: &str) -> LangError {
-    match eval(&OcctKernel, src) {
+    err_with(&OcctKernel, src)
+}
+
+fn err_with(k: &impl Kernel, src: &str) -> LangError {
+    match eval(k, src) {
         Ok(_) => panic!("expected an error for {src:?}"),
         Err(e) => {
             assert!(!e.hint.trim().is_empty(), "error without a hint: {e}");
@@ -64,7 +74,11 @@ fn slivers(text: &str) -> Vec<[f64; 3]> {
 
 #[test]
 fn a_fillet_over_a_sliver_names_it() {
-    let e = err(&source("26"));
+    let k = Faulty {
+        inner: OcctKernel,
+        fault: Fault::FilletFails,
+    };
+    let e = err_with(&k, &source("26"));
     // `fillet` starts at column 76 of line 12 (counted with awk).
     assert_eq!((e.line, e.col), (12, 76), "{e}");
     let found = slivers(&e.message);

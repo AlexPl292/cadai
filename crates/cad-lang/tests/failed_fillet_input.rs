@@ -150,10 +150,13 @@ fn notch_keeps_its_tolerances() {
     assert_input_kept(NOTCH, pocket_lines, &failing);
 }
 
+/// R4 fails in OCCT on arm64 only (T233: x86_64 rounds it), so the failing fillet is R10.5:
+/// the web is 20 thick and its edges on both sides are selected, so two rounds above R10 cannot
+/// both fit. Without the tolerance restore, the relieved fillet leaves a tolerance of 1.5e-3
+/// in the input on x86_64 (4e-4 before), and R4 one of 5.6e8 on arm64 (T226).
 #[test]
 fn sliver_model_keeps_its_tolerances() {
-    // OCCT's solid of the relieved fillet has a tolerance of 5.6e8.
-    let failing = [Op::Fillet(4.0), Op::Chamfer(4.0), Op::Relieved(4.0, 3.96)];
+    let failing = [Op::Fillet(10.5), Op::Chamfer(4.0), Op::Relieved(4.0, 3.96)];
     assert_input_kept(SLIVER, other_edges, &failing);
 }
 
@@ -199,7 +202,8 @@ fn notch_gives_the_same_outcome_after_a_failure() {
 
 #[test]
 fn sliver_model_gives_the_same_outcome_after_a_failure() {
-    let failing = [Op::Fillet(4.0), Op::Relieved(4.0, 3.96)];
+    // R10.5: see `sliver_model_keeps_its_tolerances`.
+    let failing = [Op::Fillet(10.5), Op::Relieved(4.0, 3.96)];
     let calls = [Op::Fillet(3.9996), Op::Fillet(4.0), Op::Chamfer(4.0)];
     assert_same_after_failure(SLIVER, other_edges, &failing, &calls);
 }
