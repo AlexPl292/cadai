@@ -226,26 +226,35 @@ pub fn template_markdown(summary: &Value) -> String {
 /// The geometry class of an `edges-fail-alone` message: its edge kinds and radius ratio
 /// bucket (see [`Diagnostic::edge_kinds`], [`Diagnostic::radius_ratio`]).
 ///
-/// The kinds come from the list right after `these fail with <size> <n>: ` (the edges that
-/// fail alone; the list of edges that work with their neighbours is not read): the first word
-/// of each item that is an edge kind word followed by ` (`. Tag words and `and N more` are
-/// skipped. The ratio is the number after `largest radius that works here: R≈` over `<n>`;
-/// `none` when cadai found no working radius.
-pub fn fail_alone_class(message: &str) -> (Option<Vec<String>>, Option<String>) {
+/// The requested size `<n>` follows `fail with <size name> ` in the message. The kinds come
+/// from the list of the edges that fail alone (the list of edges that work with their
+/// neighbours is not read): `Failing edges: <count> edge(s) [<items>]`, at the end of the
+/// message or of the hint; in older messages the list right after `these fail with <size>
+/// <n>: `. Of each item, the first word counts when it is an edge kind word followed by ` (`;
+/// tag words and `and N more` are skipped. The ratio is the number after `largest radius that
+/// works here: R≈` over `<n>`; `none` when cadai found no working radius.
+pub fn fail_alone_class(text: &str) -> (Option<Vec<String>>, Option<String>) {
     const KINDS: [&str; 5] = ["line", "circle", "ellipse", "spline", "other"];
-    const HEAD: &str = "these fail with ";
-    let message = message.split_once(" Hint: ").map_or(message, |(m, _)| m);
+    const HEAD: &str = "fail with ";
+    const LIST: &str = "Failing edges: ";
+    let message = text.split_once(" Hint: ").map_or(text, |(m, _)| m);
     let Some(at) = message.find(HEAD) else {
         return (None, None);
     };
     let rest = &message[at + HEAD.len()..];
-    // `<size name> <n>: <count> edge(s) [<items>]`
-    let requested = rest
-        .split_once(':')
-        .and_then(|(size, _)| size.rsplit(' ').next())
-        .and_then(|n| n.parse::<f64>().ok())
+    // `<size name> <n>` and, in older messages, `: <count> edge(s) [<items>]`
+    let number = rest.split(' ').nth(1).unwrap_or_default();
+    let requested = number
+        .trim_end_matches(['.', ':', ','])
+        .parse::<f64>()
+        .ok()
         .filter(|n| *n > 0.0);
-    let items = rest.split_once('[').map(|(_, list)| {
+    let list = if number.ends_with(':') {
+        Some(rest)
+    } else {
+        text.find(LIST).map(|i| &text[i + LIST.len()..])
+    };
+    let items = list.and_then(|l| l.split_once('[')).map(|(_, list)| {
         let mut depth = 0;
         let end = list
             .char_indices()

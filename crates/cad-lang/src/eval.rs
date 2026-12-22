@@ -2671,10 +2671,16 @@ impl<K: Kernel> Ev<'_, K> {
             call: pos,
         };
         let out = self.apply(b.op, &args);
-        match out {
+        let out = match out {
             Err(e) if b.op == Op::Fillet => Err(self.with_largest_radius(&args, e)),
             out => out,
-        }
+        };
+        out.map_err(|mut e| {
+            if e.message.contains(NOTE_AT) {
+                e.message = e.message.replace(NOTE_AT, "");
+            }
+            e
+        })
     }
 
     /// The error `e` of a failed `fillet` with a sentence on the largest radius that works for
@@ -2736,7 +2742,10 @@ impl<K: Kernel> Ev<'_, K> {
             ),
             Largest::Stopped(_) => return e,
         };
-        e.message = format!("{} {note}", e.message.trim_end());
+        e.message = match e.message.split_once(NOTE_AT) {
+            Some((cause, rest)) => format!("{} {note}{NOTE_AT}{rest}", cause.trim_end()),
+            None => format!("{} {note}", e.message.trim_end()),
+        };
         e
     }
 
@@ -2802,16 +2811,19 @@ impl<K: Kernel> Ev<'_, K> {
         }
         let hi = 2.0 * size;
         let mut works = |r: f64| self.fillet_works(&part, &sharp.indices, r);
+        let mut lists = Lists::default();
+        lists.edges("Selected", &sharp);
+        let count = count_items(&sharp);
         if works(hi).map_err(kernel)? {
-            return Err(err(
+            return Err(lists.err(
                 a.call,
                 format!(
-                    "`max_fillet` in `{}`: {} round even with radius {}, twice the part size, \
-                     so there is no largest radius to find.",
+                    "`max_fillet` in `{}`: the {count} round even with radius {}, twice the \
+                     part size, so there is no largest radius to find.",
                     self.stmt,
-                    describe_selection(&sharp),
                     short(hi)
                 ),
+                "",
                 "Use the radius the design needs with `fillet`; these edges are no limit.",
             ));
         }
@@ -2820,15 +2832,15 @@ impl<K: Kernel> Ev<'_, K> {
         let floor = MAX_FILLET_MIN_TOL * size;
         match largest_working(&mut works, hi, floor, &|_| tol, None) {
             Largest::Found { radius, .. } => Ok(Value::Num(radius)),
-            Largest::None { smallest } | Largest::OutOfTime { smallest } => Err(err(
+            Largest::None { smallest } | Largest::OutOfTime { smallest } => Err(lists.err(
                 a.call,
                 format!(
-                    "`max_fillet` in `{}`: no radius from {} up to {} rounds {}.",
+                    "`max_fillet` in `{}`: no radius from {} up to {} rounds the {count}.",
                     self.stmt,
                     sig2_down(smallest),
                     short(hi),
-                    describe_selection(&sharp)
                 ),
+                "",
                 format!(
                     "Run `fillet` on these edges with the radius you want: its error names the \
                      cause (e.g. a tangent contact or a narrow face). Or select fewer edges: \
@@ -3073,11 +3085,13 @@ impl<K: Kernel> Ev<'_, K> {
                     Err(e) => e,
                 };
                 let size_name = a.b.params[2].names[0];
-                let head = format!(
-                    "`{fname}` in `{}` failed on {}",
-                    self.stmt,
-                    describe_selection(&sharp)
-                );
+                let head = fail_head(fname, &self.stmt, &sharp);
+                // The lists of an error that names the selection.
+                let selected = || {
+                    let mut lists = Lists::default();
+                    lists.edges("Selected", &sharp);
+                    lists
+                };
                 // The trial calls of the diagnosis run in a probe: a trial that hangs in the
                 // kernel ends the diagnosis, and the error is the failure itself.
                 let probe = deadline::Probe::start(probe_limit(started.elapsed()));
@@ -3103,14 +3117,17 @@ impl<K: Kernel> Ev<'_, K> {
                         ) {
                             return Err(e);
                         }
-                        return Err(err(
+                        let mut lists = Lists::default();
+                        lists.points("tangent contact", &contacts);
+                        lists.edges("Selected", &sharp);
+                        return Err(lists.err(
                             a.call,
                             format!(
-                                "{head}: the selected edges run into a {}. There two faces touch \
-                             with the same normal (e.g. a cylinder tangent to a plane face), \
-                             and a {fname} cannot end or pass there.",
-                                describe_contacts(&contacts)
+                                "{head}: the selected edges run into a tangent contact, where \
+                                 two faces touch with the same normal (e.g. a cylinder tangent \
+                                 to a plane face), and a {fname} cannot end or pass there."
                             ),
+                            "",
                             format!(
                                 "No {size_name} helps here. {}; then `{fname}` again.",
                                 contact_way_out(&found, &k.faces(&part).unwrap_or_default())
@@ -3124,16 +3141,21 @@ impl<K: Kernel> Ev<'_, K> {
                         .map(|j| j.point)
                         .collect();
                     if !flush.is_empty() && small_fails() {
-                        return Err(err(
+                        let mut lists = Lists::default();
+                        lists.points("tangent junction", &flush);
+                        lists.edges("Selected", &sharp);
+                        return Err(lists.err(
                             a.call,
                             format!(
-                                "{head}: the selected edges run into a {}. There a cut face lies \
-                             on the same plane as an outer face and faces the other way (e.g. \
-                             a window cut up to a plate top that also cuts a wall rising from \
-                             the plate), so a convex edge on the outer face continues into a \
-                             concave edge of the cut face, and a {fname} cannot change from \
-                             convex to concave.",
-                                describe_points("tangent junction", &flush)
+                                "{head}: the selected edges run into a tangent junction, where \
+                                 a cut face lies on the same plane as an outer face and faces \
+                                 the other way."
+                            ),
+                            &format!(
+                                "There a convex edge on the outer face continues into a \
+                                 concave edge of the cut face (e.g. a window cut up to a plate \
+                                 top that also cuts a wall rising from the plate), and a \
+                                 {fname} cannot change from convex to concave."
                             ),
                             format!(
                                 "No {size_name} helps here. Move the end of the cut past that \
@@ -3157,16 +3179,19 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             ""
                         };
-                        return Err(err(
+                        let mut lists = Lists::default();
+                        lists.points("tangent junction", &points);
+                        lists.edges("Selected", &sharp);
+                        return Err(lists.err(
                             a.call,
                             format!(
-                                "{head}: the selected edges run into a {}. There a convex edge \
-                             continues smoothly into a concave edge, because a face meets \
-                             another one tangentially or nearly so (e.g. the side of an arm \
-                             drawn as the hull of a boss circle runs into the boss wall), and \
-                             a {fname} cannot change from convex to concave.",
-                                describe_points("tangent junction", &points)
+                                "{head}: the selected edges run into a tangent junction, where \
+                                 a convex edge continues smoothly into a concave edge, and a \
+                                 {fname} cannot change from convex to concave."
                             ),
+                            "There a face meets another one tangentially or nearly so (e.g. \
+                             the side of an arm drawn as the hull of a boss circle runs into \
+                             the boss wall).",
                             format!(
                                 "No {size_name} helps here, and a nudge of 0.001 does not either.{works} \
                              Make the face that meets the boss narrower on each side by 1% \
@@ -3238,15 +3263,18 @@ impl<K: Kernel> Ev<'_, K> {
                             } else {
                                 "Such a strip is a face"
                             };
-                            return Err(err(
+                            let mut lists = Lists::default();
+                            lists.add("Where", &describe_slivers(&slivers), slivers.len());
+                            lists.edges("Selected", &sharp);
+                            return Err(lists.err(
                             a.call,
                             format!(
-                                "{head}: the selected edges run along a {}. {strips} that \
-                                 {maker} made (a `{round_fname}` before this one): a round \
-                                 becomes this narrow where the two faces it joins meet at a shallow \
-                                 angle, and a {fname} cannot run over it.",
-                                describe_slivers(&slivers)
+                                "{head}: the selected edges run along a sliver face that \
+                                 {maker} made: a round becomes this narrow where the two faces \
+                                 it joins meet at a shallow angle, and a {fname} cannot run \
+                                 over it."
                             ),
+                            &format!("{strips} that {maker} made (a `{round_fname}` before this one)."),
                             format!(
                                 "No {size_name} helps here. Swap the order: apply this \
                                  `{fname}` first, to the same edges on {input} (e.g. `{o} = \
@@ -3259,15 +3287,18 @@ impl<K: Kernel> Ev<'_, K> {
                             ),
                         ));
                         }
-                        return Err(err(
+                        let mut lists = Lists::default();
+                        lists.add("Where", &describe_slivers(&slivers), slivers.len());
+                        lists.edges("Selected", &sharp);
+                        return Err(lists.err(
                             a.call,
                             format!(
-                                "{head}: the selected edges run along a {}. Such a strip is left \
-                             where a cut wall passes just past the tangent line of a smooth \
-                             face (a wall that grazes a profile fillet), and a {fname} cannot \
-                             run over it.",
-                                describe_slivers(&slivers)
+                                "{head}: the selected edges run along a sliver face, and a \
+                                 {fname} cannot run over it."
                             ),
+                            "Such a strip is left where a cut wall passes just past the \
+                             tangent line of a smooth face (a wall that grazes a profile \
+                             fillet).",
                             format!(
                             "No {size_name} helps here. Move the cut wall so that it stays off \
                              the tangent line (back onto the flat face, e.g. by 0.2) or crosses it \
@@ -3283,13 +3314,14 @@ impl<K: Kernel> Ev<'_, K> {
                         })
                         .flatten();
                     if let Some(apart) = apart {
-                        return Err(err(
+                        return Err(selected().err(
                             a.call,
                             format!(
-                                "{head}: {e} The {apart} are {} apart, twice the {size_name}: the \
-                             two rounds would use up the whole face between them.",
+                                "{head}: the {apart} are {} apart, twice the {size_name}: the \
+                                 two rounds would use up the whole face between them.",
                                 short(2.0 * size)
                             ),
+                            &e.to_string(),
                             format!(
                                 "For a half round across that face (a rib or wall top), use \
                              `full_round` on the face instead: `part.face(\">Z\").full_round()`. \
@@ -3325,27 +3357,39 @@ impl<K: Kernel> Ev<'_, K> {
                             }
                         };
                         let lead = format!(
-                            "`{fname}` in `{}` failed on {} edges: the selected edges run from \
-                         concave edges (inner corners, e.g. a hub wall meeting an arm) into \
-                         convex edges (outer corners, e.g. the hub wall ending at a cut), and \
-                         one {fname} cannot change from concave to convex. They meet: {}.",
-                            self.stmt,
-                            sharp.indices.len(),
-                            describe_points("junction", meets),
+                            "{head}: the selected edges run from concave edges into convex \
+                             edges, and one {fname} cannot change from concave to convex."
+                        );
+                        let kinds = "Concave edges are inner corners (e.g. a hub wall meeting \
+                                     an arm), convex edges outer corners (e.g. the hub wall \
+                                     ending at a cut).";
+                        let mut lists = Lists::default();
+                        lists.add(
+                            "They meet",
+                            &describe_points("junction", meets),
+                            meets.len(),
                         );
                         // The second step as the hint describes it: the convex edges again on the
                         // result of the first step.
                         let again = convex_edges_on(k, &part, &pick(convex).indices, first);
                         let two_steps_work = !again.is_empty() && feature_on(first, &again).is_ok();
                         if two_steps_work {
-                            return Err(err(
+                            // Both lists in one place, the concave edges first.
+                            let n = concave.len().max(convex.len());
+                            lists.add(
+                                "The concave edges (they work as one selection)",
+                                &describe_items(&pick(concave), MAX_EDGE_PROBES, true),
+                                n,
+                            );
+                            lists.add(
+                                "The convex edges (they work on that result)",
+                                &describe_items(&pick(convex), MAX_EDGE_PROBES, true),
+                                n,
+                            );
+                            return Err(lists.err(
                             a.call,
-                            format!(
-                                "{lead} The concave edges work as one selection: {}. Then the \
-                                 convex edges, on that result: {}.",
-                                describe_items(&pick(concave), MAX_EDGE_PROBES, true),
-                                describe_items(&pick(convex), MAX_EDGE_PROBES, true)
-                            ),
+                            lead,
+                            kinds,
                             format!(
                                 "Apply `{fname}` to the concave edges first, in one \
                                  statement: keep the concave edges of your selection, \
@@ -3371,12 +3415,14 @@ impl<K: Kernel> Ev<'_, K> {
                             .var_of(&part)
                             .filter(|_| all != selected && feature_on(&part, &all).is_ok());
                         if let Some(p) = works {
-                            return Err(err(
+                            return Err(lists.err(
                                 a.call,
-                                format!(
-                                    "{lead} The two-step way (the concave edges first, then the \
-                                 convex edges on that result) does not work here. A {fname} \
-                                 of the same {size_name} on all sharp edges of `{p}` works."
+                                lead,
+                                &format!(
+                                    "{kinds} The two-step way (the concave edges first, then \
+                                     the convex edges on that result) does not work here. A \
+                                     {fname} of the same {size_name} on all sharp edges of \
+                                     `{p}` works."
                                 ),
                                 format!(
                                     "Apply `{fname}` to all edges of the part in one statement: \
@@ -3418,9 +3464,10 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             String::new()
                         };
-                        return Err(err(
+                        return Err(selected().err(
                             a.call,
                             format!("{head}: {e}{untried}"),
+                            "",
                             format!(
                                 "Change the {size_name} or the edge selection as the message \
                              says, e.g. `part.edges(\"|Z\").{fname}(1)`."
@@ -3483,14 +3530,15 @@ impl<K: Kernel> Ev<'_, K> {
                         indices: list.iter().map(|&i| sharp.indices[i]).collect(),
                         items: list.iter().map(|&i| sharp.items[i].clone()).collect(),
                     };
-                    let needs = if with_neighbours.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            " These fail alone but work together with the selected edges they \
-                         meet; keep them in one selection: {}.",
-                            describe_items(&pick(&with_neighbours), MAX_EDGE_PROBES, true)
-                        )
+                    // The edges that fail alone but work with the selected edges they meet.
+                    let needs = |lists: &mut Lists| {
+                        if !with_neighbours.is_empty() {
+                            lists.tagged(
+                                "These fail alone but work together with the selected edges \
+                                 they meet; keep them in one selection",
+                                &pick(&with_neighbours),
+                            );
+                        }
                     };
                     if op == Op::Fillet {
                         // A kink is a cause only if the connected selected edges through it
@@ -3527,13 +3575,17 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             "works alone or with the selected edges it meets"
                         };
-                        return Err(err(
+                        let mut lists = Lists::default();
+                        needs(&mut lists);
+                        lists.edges("Selected", &sharp);
+                        return Err(lists.err(
                         a.call,
                         format!(
-                            "{head}: {e} Every edge {works} with {size_name} {}; the edges \
-                             fail only all together.{needs}",
+                            "{head}: every edge {works} with {size_name} {}; the edges fail \
+                             only all together.",
                             short(size)
                         ),
+                        &e.to_string(),
                         format!(
                             "Apply `{fname}` to the edges in groups, one statement each, e.g. first \
                              `part.edges(created_by=boss)`, then the rest of the result. Keep \
@@ -3553,17 +3605,18 @@ impl<K: Kernel> Ev<'_, K> {
                     } else {
                         " The other edges work alone or with the selected edges they meet."
                     };
-                    Err(err(
+                    let mut lists = Lists::default();
+                    lists.tagged("Failing edges", &pick(&alone));
+                    needs(&mut lists);
+                    Err(lists.err(
                         a.call,
                         format!(
-                            "`{fname}` in `{}` failed on {} edges. Tried alone and with the \
-                         selected edges they meet, these fail with {size_name} {}: {}.\
-                         {others}{needs}",
-                            self.stmt,
-                            sharp.indices.len(),
+                            "{head}. Tried alone and with the selected edges they meet, {} of \
+                             them fail with {size_name} {}.",
+                            alone.len(),
                             short(size),
-                            describe_items(&pick(&alone), MAX_EDGE_PROBES, true)
                         ),
+                        others,
                         format!(
                             "Leave the failing edges out (narrow the selector with `min_x=`... or \
                          `created_by=`), {fname} the rest first, then the failing ones with a \
@@ -3574,12 +3627,13 @@ impl<K: Kernel> Ev<'_, K> {
                 if !probe.stopped() {
                     return diagnosis;
                 }
-                Err(err(
+                Err(selected().err(
                     a.call,
                     format!(
                         "{head}: {e} cadai stopped its search for the cause: a trial \
                          `{fname}` on some of these edges ran too long in the kernel."
                     ),
+                    "",
                     format!(
                         "Try a smaller {size_name}, or {fname} fewer edges per call to find \
                          the edges that fail, e.g. `part.edges(\"|Z\").{fname}(1)`."
@@ -6721,17 +6775,23 @@ impl<K: Kernel> Ev<'_, K> {
                 s = short(size)
             )
         };
-        Some(err(
+        let mut lists = Lists::default();
+        lists.points("tangent contact", &points);
+        lists.tagged(
+            "The edges that cannot be rounded after it (they run into it, or meet those at a \
+             corner)",
+            &pick,
+        );
+        lists.edges("Selected", sharp);
+        Some(lists.err(
             pos,
             format!(
-                "{head}: the selected edges run into a {}. There a face that {maker} made (a \
-                 `{}` before this one) ends tangent to the face next to it, and a {fname} \
-                 cannot end or pass there. The edges that cannot be rounded after it (they \
-                 run into it, or meet those at a corner): {}.",
-                describe_contacts(&points),
+                "{head}: the selected edges run into a tangent contact. There a face that \
+                 {maker} made (a `{}` before this one) ends tangent to the face next to it, \
+                 and a {fname} cannot end or pass there.",
                 round.fname,
-                describe_items(&pick, MAX_EDGE_PROBES, true)
             ),
+            "",
             format!(
                 "No {size_name} helps here, and there is nothing to move by 0.001: the \
                  contact is the end of a face that {maker} made. {order}{others}"
@@ -6786,7 +6846,9 @@ impl<K: Kernel> Ev<'_, K> {
                 .map(|n| describe_item(&sharp.items[n], "length"))
         };
         let (p, q) = (item(gap.edges[0])?, item(gap.edges[1])?);
-        Some(err(
+        let mut lists = Lists::default();
+        lists.edges("Selected", sharp);
+        Some(lists.err(
             pos,
             format!(
                 "{head}: each edge works alone, but the edges {p} and {q} fail together: \
@@ -6795,6 +6857,7 @@ impl<K: Kernel> Ev<'_, K> {
                 short(gap.distance),
                 short(2.0 * radius)
             ),
+            "",
             format!(
                 "Use a radius below {} for these edges, or leave one of them out of the \
                  selection (narrow it with `min_x=`... or `created_by=`) and round it alone \
@@ -6925,16 +6988,18 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             "chamfer"
         };
-        Some(err(
+        let mut lists = Lists::default();
+        lists.add("Walls", &names.join(", "), shown.len());
+        lists.points("end", &points);
+        lists.edges("Selected", sharp);
+        Some(lists.err(
             pos,
             format!(
                 "{head}: the selected edges are open chains, and each {feature} must end \
-                 against a wall that holds none of them: {}; at the {}. There the wall meets \
-                 the faces of the edges at an angle where OCCT cannot end a {fname} ({limit}), \
-                 e.g. a pocket rim that runs into a hub or tube inside the pocket.",
-                names.join(", "),
-                describe_points("end", &points)
+                 against a wall that holds none of them. There the wall meets the faces of \
+                 the edges at an angle where OCCT cannot end a {fname} ({limit})."
             ),
+            "This happens e.g. where a pocket rim runs into a hub or tube inside the pocket.",
             format!(
                 "{way} `{fname}` before that wall exists: build the part without it (e.g. cut \
                  the pocket without the island or boss inside it, `win` without its `- \
@@ -7016,19 +7081,20 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             ("narrow faces", "such a face")
         };
-        Some(err(
+        let mut lists = Lists::default();
+        lists.add("Narrow faces", &places.join(", "), shown.len());
+        lists.tagged("Failing edges", failing);
+        Some(lists.err(
             pos,
             format!(
-                "`fillet` in `{}` failed on {}: they end on {faces_word} ({}), narrower than \
-                 the radius {} there. The round must end on {that} and has no room. Such a \
-                 ledge is left where a feature overhangs the part under it (a tang that reaches \
-                 past a round shoulder). These edges work with radius {}.",
-                self.stmt,
-                describe_items(failing, MAX_EDGE_PROBES, true),
-                places.join(", "),
+                "{}: they end on {faces_word}, narrower than the radius {} there. The round \
+                 must end on {that} and has no room. These edges work with radius {}.",
+                fail_head("fillet", &self.stmt, failing),
                 short(radius),
                 short(fit)
             ),
+            "Such a ledge is left where a feature overhangs the part under it (a tang that \
+             reaches past a round shoulder).",
             format!(
                 "Round these edges on `{first}` before it joins the part: e.g. `{first}r = \
                  {first}.fillet({first}.edges(...), {r})`, then add `{first}r` instead of \
@@ -7093,17 +7159,18 @@ impl<K: Kernel> Ev<'_, K> {
                 planes.join("/")
             )
         };
-        err(
+        let mut lists = Lists::default();
+        lists.add("Kinks", &list.join(", "), kinks.len());
+        lists.edges("Selected", sharp);
+        lists.err(
             pos,
             format!(
-                "`fillet` in `{}` failed on {}: the selected edges cross a shallow convex \
-                 kink of the part, where two faces meet at a small angle (kink {}). The \
-                 rounds on the two sides of such a kink cannot meet at that corner, so no \
-                 radius helps.",
-                self.stmt,
-                describe_selection(sharp),
-                list.join(", ")
+                "{}: the selected edges cross a shallow convex kink of the part, where two \
+                 faces meet at a small angle. The rounds on the two sides of such a kink \
+                 cannot meet at that corner, so no radius helps.",
+                fail_head("fillet", &self.stmt, sharp),
             ),
+            "",
             format!(
                 "Round that kink of the part first, with a radius larger than this one: in \
                  the 2D profile, {profile}, or with a `fillet` of the kink edges before the \
@@ -7261,20 +7328,21 @@ impl<K: Kernel> Ev<'_, K> {
                 "that far".to_string(),
             )
         };
-        Some(err(
+        let mut lists = Lists::default();
+        lists.add("Narrow faces", &places.join(", "), shown.len());
+        lists.tagged("Failing edges", &edges);
+        Some(lists.err(
             pos,
             format!(
-                "`fillet` in `{}` failed on {}: {} with radius {r} because {faces_word} \
-                 narrower than {needed} across the edge ({}). The round must touch \
-                 {that} {touch} from the edge and runs off its far edge. {} with radius {}.",
-                self.stmt,
-                describe_items(&edges, MAX_EDGE_PROBES, true),
+                "{}: {} with radius {r} because {faces_word} narrower than {needed} across \
+                 the edge. The round must touch {that} {touch} from the edge and runs off its \
+                 far edge. {} with radius {}.",
+                fail_head("fillet", &self.stmt, &edges),
                 if edges.indices.len() == 1 {
                     "it fails"
                 } else {
                     "they fail"
                 },
-                places.join(", "),
                 if edges.indices.len() == 1 {
                     "It works"
                 } else {
@@ -7283,6 +7351,7 @@ impl<K: Kernel> Ev<'_, K> {
                 short(fit),
                 r = short(radius)
             ),
+            "",
             format!(
                 "Use a radius below {w}, e.g. {}. For the full radius (a round that runs over \
                  the far edge, like a SOLIDWORKS fillet that overflows), {maker} more than {n} \
@@ -8783,18 +8852,102 @@ fn no_corner_error(pos: Pos, fname: &str, s: &Selection, joins: &[EdgeJoin]) -> 
             if smooth == 1 { "" } else { "s" }
         ));
     }
-    err(
+    let mut lists = Lists::default();
+    lists.edges("Selected", s);
+    lists.err(
         pos,
         format!(
-            "`{fname}`: the selection has {} [{}], and no edge with a corner to {fname}.",
+            "`{fname}`: the selection has {}, and no edge with a corner to {fname}.",
             kinds.join(" and "),
-            describe_selection(s)
         ),
+        "",
         format!(
             "Select the sharp edges next to them, where two faces meet at an angle, e.g. the \
              circle edges of a hole: `part.edges(\"%CIRCLE\", created_by=hole).{fname}(1)`."
         ),
     )
+}
+
+/// Where [`Eval::with_largest_radius`] puts its note in a fillet or chamfer message: after
+/// the cause, before the details. Removed from every fillet and chamfer error.
+const NOTE_AT: &str = "\u{1f}";
+
+/// The lists of a fillet or chamfer error (edges, faces, points), kept out of its head so
+/// that a reader of the first few hundred chars sees the cause, the radius note and the
+/// hint: a list of at most 2 items goes to the end of the message, a longer one to the end
+/// of the hint.
+#[derive(Default)]
+struct Lists {
+    message: String,
+    hint: String,
+}
+
+impl Lists {
+    /// Adds "`label`: `text`." for a list of `n` items.
+    fn add(&mut self, label: &str, text: &str, n: usize) {
+        let part = format!(" {label}: {text}.");
+        if n <= 2 {
+            self.message.push_str(&part);
+        } else {
+            self.hint.push_str(&part);
+        }
+    }
+
+    /// Adds the items of `s` ([`describe_selection`]).
+    fn edges(&mut self, label: &str, s: &Selection) {
+        self.add(label, &describe_selection(s), s.items.len());
+    }
+
+    /// Adds the items of `s` with their tags, up to [`MAX_EDGE_PROBES`].
+    fn tagged(&mut self, label: &str, s: &Selection) {
+        self.add(
+            label,
+            &describe_items(s, MAX_EDGE_PROBES, true),
+            s.items.len(),
+        );
+    }
+
+    /// Adds the points ([`describe_points`]).
+    fn points(&mut self, kind: &str, points: &[[f64; 3]]) {
+        self.add("Where", &describe_points(kind, points), points.len());
+    }
+
+    /// The error with the message `cause` (the radius note goes after it), then `more`
+    /// and the short lists; the hint `hint`, then the long lists.
+    fn err(
+        &self,
+        pos: Pos,
+        cause: impl Into<String>,
+        more: &str,
+        hint: impl Into<String>,
+    ) -> LangError {
+        let cause = cause.into();
+        let more = if more.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", more.trim_start())
+        };
+        err(
+            pos,
+            format!("{}{NOTE_AT}{more}{}", cause.trim_end(), self.message),
+            format!("{}{}", hint.into().trim_end(), self.hint),
+        )
+    }
+}
+
+/// "`fillet` in `r` failed on 3 edges": the head of a fillet or chamfer error.
+fn fail_head(fname: &str, stmt: &str, s: &Selection) -> String {
+    format!("`{fname}` in `{stmt}` failed on {}", count_items(s))
+}
+
+/// "3 edges", "1 face": the number of items of `s`.
+fn count_items(s: &Selection) -> String {
+    let n = s.items.len();
+    let noun = match s.entity {
+        Entity::Edge => "edge",
+        Entity::Face => "face",
+    };
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
 /// "3 edges [line (length 10) at (0, 0, 5), ...]" or "1 face [plane (area 1200) at

@@ -37,7 +37,9 @@ Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it nam
 
 ## Fillet or chamfer fails
 
-`fillet` in `b` failed on 4 edges [...]: ... The radius is likely too large ...
+`fillet` in `b` failed on 4 edges: ... The radius is likely too large ...
+
+- The cause, the largest radius that works (`R≈...`) and the `Hint:` come first; lists of more than 2 edges, faces or points follow the hint (`Selected: 4 edges [...]`).
 
 - The radius must be smaller than the faces next to the edge: for a plate `t` thick, keep the radius below `t / 2` on its top edges.
 - Select fewer edges. Fillet the long edges first, in a separate statement from the short ones.
@@ -45,7 +47,7 @@ Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it nam
 
 When several edges fail, cadai tries each edge alone and names the ones that fail:
 
-`fillet` in `f` failed on 90 edges. Tried alone, these fail with radius 2: 2 edges [spline ... at (9.6, 0, -22.6), ...]. The other edges work alone.
+`fillet` in `f` failed on 90 edges. Tried alone and with the selected edges they meet, 2 of them fail with radius 2. ... Failing edges: 2 edges [spline ... at (9.6, 0, -22.6), ...].
 
 - Leave the named edges out of the selection (`min_x=`, `max_z=`, `created_by=`), fillet the rest, then the named ones with a smaller radius.
 - "Every edge works alone; the edges fail only together": fillet in groups, one statement per group (e.g. per `created_by=`).
