@@ -9079,6 +9079,12 @@ pub fn fillet_nudges() -> usize {
     NUDGES.with(Cell::get)
 }
 
+/// Test hook: the number of two-step trials (a first step on the convex or the concave edges
+/// of a selection whose edges fail only all together) this thread has made so far.
+pub fn fillet_two_steps() -> usize {
+    todo!()
+}
+
 /// A fillet that fails at radius R is tried once more at R · (1 − `NUDGE`).
 const NUDGE: f64 = 1e-4;
 

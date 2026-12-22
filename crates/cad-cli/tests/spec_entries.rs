@@ -298,3 +298,17 @@ fn edge_features_say_mixed_selection_runs_concave_first() {
         "{out}"
     );
 }
+
+/// T208: the edge-feature reference says that a fillet or chamfer that fails as one call is
+/// also tried in two steps, in either order.
+#[test]
+fn edge_features_say_failed_call_is_tried_in_two_steps() {
+    let out = spec(&["edge-features"]);
+    let one_line = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        one_line.contains(
+            "is also tried in two steps: the convex edges first, or the concave edges first"
+        ),
+        "{out}"
+    );
+}
