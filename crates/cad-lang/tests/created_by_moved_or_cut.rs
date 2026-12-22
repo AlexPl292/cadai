@@ -272,3 +272,39 @@ fn features_and_tags_name_the_primitives_only() {
         assert_eq!(f.tags, [want], "{f:?}");
     }
 }
+
+/// A group or a pattern of one shape is that shape: selections of either name fit both.
+#[test]
+fn a_group_of_one_keeps_the_selections_of_its_member() {
+    // A 40 × 40 × 10 box, open at the top, walls 1 inside: 16000 − 38·38·9.
+    let shell = 16000.0 - 38.0 * 38.0 * 9.0;
+    for one in ["group([a])", "a.pattern_linear(X, 1, 5)"] {
+        for (src, of) in [("a", "b"), ("b", "a")] {
+            let m = ok(&format!(
+                "a = box(40, 40, 10)
+f = a.faces(\">Z\")
+b = {one}
+g = {src}.faces(\">Z\")
+c = b.shell(f, 1)
+d = {of}.shell(g, 1)
+"
+            ));
+            for name in ["c", "d"] {
+                let part = &m.parts.iter().find(|(n, _)| n == name).unwrap().1;
+                let v = OcctKernel.metrics(part).unwrap().volume;
+                assert!(close(v, shell), "{one}, {name}: {v} != {shell}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_typo_of_a_group_name_gets_a_suggestion() {
+    let e = err(&format!("{DRILLED}x = c.faces(created_by=hsx)\n"));
+    let text = e.to_string();
+    assert!(
+        text.contains("Nothing in the shape is created by `hsx`"),
+        "{text}"
+    );
+    assert!(text.contains("Did you mean `hs`?"), "{text}");
+}
