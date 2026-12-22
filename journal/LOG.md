@@ -2992,3 +2992,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Read every `cad eval` error in the cadai transcripts of 2019–2025 (-1134, -1320). All have a task or a triage, except one not triaged before: 2021 P1 `edges(min_z=19).fillet(3)` fails on the R30 top circle of the boss. Replayed at 90ea9e2: same error. Cause: the agent's lug reaches z = 58.7, and its faces meet the boss in ellipses at z ≈ 56.5, closer than 3 mm to the top edge, so the R3 round runs into them. The error names this and R≈1.5. Agent reading of the lug, no kernel task.
 - Decision: no new task. A bench run with ModelMania years measures T208–T226 first.
 - Backlog: in progress T227, T228, T229; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-22 T229 A profile boolean never fills a hole silently — done
+- Trigger: parallel autopilot `T229 base-green` (worktree w2). The gate was not run first. Base 7a15354.
+- Cause: in both reproducers the hole touches its outer circle inside in one point. The raw OCCT boolean has the right area; `ShapeUpgrade_UnifySameDomain` drops the hole, also when it merges faces only.
+- Approach: compare the merged face area with the raw boolean (fixed-order at 1e-9, else Gauss-Kronrod at 1e-8). On a difference, rebuild the faces with `BOPAlgo_BuilderFace` from the edges that only one raw piece has; if that also differs, an error that names both areas. The solid boolean already checks its volume (`keeps_volume`); no other caller.
+- Checks ff3ef5f: 4, shapely oracle (`tests/oracle/profile_boolean_holes.py`), all red first. Hook `testing::inject_profile_area_change`.
+- Built 38ea3f3. Gate green on the final tree (`scripts/gate.sh`, 31 evals).
+- Random check (not committed): 11000 programs of 3–6 circles agree with shapely; only "no area" errors for empty intermediate results.
+- Review: no major, 3 minor. Fixed: the error now also names the area of the failed rebuild. Kept: the fallback to the fixed-order area at 1e-5 when the Gauss-Kronrod area throws (rejecting there would make valid spline profiles fail). Not changed: unshared coincident edges in the rebuild end in an error, not a wrong part. The review did not repeat after the fix.
+- Merge note: T224 (branch auto/w4) changes the same function; the hunks here were placed apart from its hunks.
+- Limits: a repaired outline can keep one more split arc than a clean merge.
+- Follow-ups: none.
+- Retro: no workflow change.
