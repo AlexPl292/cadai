@@ -8995,6 +8995,14 @@ fn echo_line(
 /// Wall-clock limit of the search for the largest radius in a fillet error.
 const NOTE_SEARCH_BUDGET: Duration = Duration::from_secs(2);
 
+/// Test hook: runs `f` with the fillet-error radius search of this thread limited to
+/// `probes` fillet trials instead of [`NOTE_SEARCH_BUDGET`]. The note then takes the form of
+/// a search stopped at its limit, whatever the machine load.
+pub fn with_note_search_probes<R>(probes: usize, f: impl FnOnce() -> R) -> R {
+    let _ = (probes, f);
+    todo!()
+}
+
 /// The finest `max_fillet` tolerance, as a fraction of the part size: it bounds the number of
 /// probes (about 2 × log2(1e6) ≈ 40).
 const MAX_FILLET_MIN_TOL: f64 = 1e-6;

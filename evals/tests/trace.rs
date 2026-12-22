@@ -2231,6 +2231,50 @@ fn fillet_error_cut_to_350_chars_keeps_the_cause_and_the_radius_note() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
+/// T204: under CPU load the radius search stops at its time limit, and the note takes its
+/// longer limit form. A search held to 1–3 fillet trials gives that form on every machine
+/// (after 1 trial the search can neither finish nor reach its floor of size / 1024).
+#[test]
+fn radius_note_stays_in_the_first_350_chars_when_the_search_stops_at_its_limit() {
+    let mut wrong = Vec::new();
+    let mut notes = 0;
+    for probes in 1..=3 {
+        for (key, src) in CAUSE_CASES {
+            if key == "shallow-kink" && kink_rounds() {
+                continue;
+            }
+            let output = cad_lang::with_note_search_probes(probes, || {
+                cad_error(&cad_kernel::OcctKernel, src)
+            });
+            let line = error_line(&output);
+            let cut = head_chars(line, CUT);
+            let full = op_and_cause(line);
+            if op_and_cause(cut) != full {
+                wrong.push(format!(
+                    "{key} ({probes} trials): cut gives {:?}, full {full:?}:\n{line}",
+                    op_and_cause(cut)
+                ));
+            }
+            let Some(note) = radius_note(line) else {
+                continue;
+            };
+            notes += 1;
+            if probes == 1 && !note.contains("limit") && !note.contains("within") {
+                wrong.push(format!(
+                    "{key} (1 trial): note {note:?} is not a limit form:\n{line}"
+                ));
+            }
+            if !cut.contains(note) {
+                wrong.push(format!(
+                    "{key} ({probes} trials): note {note:?} not in the first {CUT}:\n{line}"
+                ));
+            }
+        }
+    }
+    assert!(notes > 0, "no cause case gave a radius note");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
 /// Byte offsets of the edge and face lists (`3 edges [`, `1 face [`) in `line`, with their
 /// item count.
 fn item_lists(line: &str) -> Vec<(usize, usize)> {

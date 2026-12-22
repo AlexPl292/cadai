@@ -15,6 +15,7 @@ mod parser;
 mod path3;
 mod session;
 
+pub use eval::with_note_search_probes;
 pub use session::{Session, SessionError};
 
 /// A language error at a source position. Written for an LLM reader.
