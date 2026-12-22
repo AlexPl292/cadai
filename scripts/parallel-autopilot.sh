@@ -291,6 +291,8 @@ maybe_bench() {
   n=$(cat "$STATE/integrated")
   ((BENCH_EVERY > 0)) || return 0
   ((n % BENCH_EVERY == 0)) || return 0
+  # Plans also count as merges; skip when only plans landed after the newest results.
+  new_since_bench || return 0
   run_bench
 }
 
