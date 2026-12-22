@@ -2591,3 +2591,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor (comment said "tolerance", code 2×tol): comment fixed.
 - Follow-ups: none.
 - Retro: the planner's lead (spline face) was wrong; a per-face/per-edge dump found the edge in one run. No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base a054f57.
+- Newest bench run is still 2026-12-22-0847 (triaged in the T203 plan). Since the last plan only T202 and T203 landed; no new ModelMania, task or trace file.
+- Cost levers done or open after run -0847, not yet measured: T202, T203 (done), T204 (fix landed, close pending).
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T204 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
