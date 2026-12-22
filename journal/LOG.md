@@ -2707,3 +2707,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cause: the same failed `shell` eval in `shelled_box` in -0525, -0830, -1406 (3 of the last 4 runs). Output 441–452 chars matches the negative-thickness error (437 chars locally for `outer.shell(outer.faces(">Z"), -2)`); the agent then fixed it with `sed`. CadQuery and build123d use a negative value for an inward wall. Cost: 1 call and ~38k input tokens per session; `shelled_box` input ratio 1.13, worst of the simple tasks.
 - T209 (p2, cad-lang): a negative shell thickness builds the inward wall of |t|, with a result note. Analytic volume oracle (prism areas with corner rounds).
 - Backlog: T208 (p1, in progress elsewhere), T209 (p2; same area as T208, so they run in sequence); blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base e9bb901.
+- Newest bench run is still 2026-12-22-1406 (triaged in the T209 plan). Since then nothing landed; no new ModelMania, task or trace file.
+- Cost levers open, not yet measured: T207 (landed before -1406, but -1406 had no ModelMania year), T208, T209.
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T208 (p1), T209 (p2, after T208: same area); blocked T158, T044–T047. All open tasks have `area:` labels.
