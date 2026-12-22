@@ -492,6 +492,79 @@ fn drawing_skill_names_radius_and_tangent_arc() {
     }
 }
 
+/// T199: the card's rib line shows a bent free edge grown straight down and says not to
+/// build a web from trimmed extrusions or lofts.
+#[test]
+fn card_rib_line_shows_a_bent_edge_and_no_hand_built_web() {
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    let line = skill
+        .lines()
+        .find(|l| l.contains("rib("))
+        .expect("the card has a `rib(` line");
+    for word in ["direction=[0, -1]", "tangent_arc(", "never", "loft"] {
+        assert!(line.contains(word), "card rib line lacks {word}: {line}");
+    }
+}
+
+/// T199: the card's bent `rib` example gives the analytic volume on a stated base part.
+/// Base: `box(100, 20, 5).move(0, -10, 0)` (top z = 5, the plane XZ cuts it in the middle).
+/// Expected example: `rib(part, [[0, 30], [40, 30], tangent_arc([60, 20]), [100, 20]], 3,
+/// plane=XZ, direction=[0, -1])`. The tangent arc leaves [40, 30] along +X and ends at
+/// [60, 20]: centre [40, 30 - R], 20² + (R - 10)² = R² → R = 25, centre [40, 5] on the base
+/// top. Rib region down to z = 5: 40·25 + ∫₀²⁰ √(25² − u²) du + 40·15, where the integral is
+/// 20·15/2 + 25²/2·asin(20/25). Volume = 20·100·5 + region × 3 (no draft).
+#[test]
+fn card_rib_example_has_the_analytic_volume() {
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    let example = skill
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|s| s.starts_with("rib(part,") && s.contains("tangent_arc("))
+        .expect("the card has a backticked `rib(part, ... tangent_arc(...) ...)` example");
+    let region = 40.0 * 25.0
+        + (20.0 * 15.0 / 2.0 + 25.0 * 25.0 / 2.0 * (20.0f64 / 25.0).asin())
+        + 40.0 * 15.0;
+    let volume = 100.0 * 20.0 * 5.0 + region * 3.0;
+    let dir = std::env::temp_dir().join(format!("cadai-t199-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rib.cad");
+    std::fs::write(
+        &file,
+        format!(
+            "part = box(100, 20, 5).move(0, -10, 0)\nresult = {example}\n\
+             expect(result, volume={volume}, tol=1e-6)\n"
+        ),
+    )
+    .unwrap();
+    let o = cad(&["eval", file.to_str().unwrap()]);
+    let out = stdout(&o);
+    assert!(
+        o.status.success() && out.contains("expect ok"),
+        "example `{example}` does not give volume {volume}:\n{out}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+/// T199: the drawing skill sends ribs, webs and gussets to one `rib(...)`.
+#[test]
+fn drawing_skill_names_rib() {
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-from-drawing/SKILL.md"),
+    )
+    .unwrap();
+    assert!(
+        skill.contains("rib("),
+        "cadai-from-drawing skill lacks rib("
+    );
+}
+
 /// T063: the reference and the modeling skill name `loft` and its add/cut forms.
 #[test]
 fn spec_and_skill_describe_loft() {
