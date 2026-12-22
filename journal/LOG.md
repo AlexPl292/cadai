@@ -2725,3 +2725,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Seen, no task: `created_by=<group>` matches nothing after a pattern group is cut (2020 `cavs`, 2025 `hooks`; the 2020 error names the right tag, one call each); `full_round` beside a drafted boss cone (2024, one call).
 - Backlog: ready T208, T210, T211, T213 (p1), T209, T212 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Workflow change: the Plan section of the `next-task` skill now says to read these transcripts when a top cause has no reproducer. Reason: since the T207 plan, every plan ended without a task for this cause although the evidence of -1134 was on disk.
+
+## 2026-12-22 Plan: tasks T214, T215
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 487099e. No bench run after -1406. Input: the local transcripts of the ModelMania sessions of -1134 and -1320 (cadai and build123d).
+- Correction: the plan of -1320 says that T208 covers the 5 `fillet/fail-together` evals of 2025 P2. It does not. A reduced model of that part fails at HEAD with T207, and all its selected edges are convex, so T208's two-step order has no second group.
+- Cause: OCCT cannot close one corner at R2. R1.995–2.01 fail, R1.99 and R2.05 work. `FaultyVertex(1)` names the corner. With R1.99 on the two splines at that corner (and its mirror) and R2 elsewhere the solid is valid and 1.7e-5 off the exact volume. build123d's OCCT fails on it too. → T214 (p1, cad-kernel, cad-lang; after T208, same code). Other edge orders are no lever: when they finish, the solid is invalid.
+- `created_by=<name>` of a group, move or cut statement matches nothing: one failed call each in 3 of 6 sessions (`cavs` 2020, `cut1` 2023, `hooks` 2025). Reproduced. The previous plan saw two of them and gave no task; the third makes it a pattern. → T215 (p2, cad-lang).
+- Seen, no task: `draft` errors in 2019 and 2024 (4 calls, four different causes); `cad eval --help` reads `--help` as a file name (one call); the note "largest radius R≈1.9" hides that 1.99 works (T214 removes this case).
+- Backlog: ready T208, T210, T211, T213, T214 (p1; T214 waits for T208), T209, T212, T215 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
