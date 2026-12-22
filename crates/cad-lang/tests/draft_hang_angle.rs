@@ -13,6 +13,8 @@ fn deadline_way_out_uses_the_draft_angle() {
                result = tool.draft(tool.faces(type=\"cylinder\"), 3.1, XY)\n";
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
+        // The draft's own limit stops the kernel loop: keep it under the gate's switch.
+        cad_kernel::testing::set_limits_lifted(Some(false));
         let _ = tx.send(eval(&OcctKernel, src).err().map(|e| e.message));
     });
     match rx.recv_timeout(Duration::from_secs(20)) {

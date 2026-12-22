@@ -28,6 +28,8 @@ fn run(src: &str) -> Outcome {
     let owned = src.to_string();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
+        // The draft's own limit stops the kernel loop: keep it under the gate's switch.
+        cad_kernel::testing::set_limits_lifted(Some(false));
         let out = match eval(&OcctKernel, &owned) {
             Ok(m) => match OcctKernel.metrics(m.result()) {
                 Ok(metrics) => Ok(metrics),

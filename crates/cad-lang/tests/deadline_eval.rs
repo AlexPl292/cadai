@@ -81,6 +81,8 @@ fn the_draft_own_limit_does_not_advise_a_longer_timeout() {
                result = tool.draft(tool.faces(type=\"cylinder\"), 3, XY)\n";
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
+        // This check tests the draft's own limit: keep it under the gate's switch.
+        testing::set_limits_lifted(Some(false));
         let _ = tx.send(eval(&OcctKernel, src).map(|_| ()));
     });
     let e = rx

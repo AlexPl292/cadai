@@ -42,6 +42,9 @@ fn cover(r: u32) -> String {
 fn eval_in_time(src: String) -> Option<Result<Metrics, String>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
+        // The self-intersection check budget keeps the shell in time: keep it under the
+        // gate's switch.
+        cad_kernel::testing::set_limits_lifted(Some(false));
         let out = eval(&OcctKernel, &src)
             .map_err(|e| e.to_string())
             .and_then(|m| OcctKernel.metrics(m.result()).map_err(|e| e.to_string()));
@@ -85,6 +88,7 @@ fn cover_with_r5_corners_returns_in_time() {
 fn cover_with_r5_corners_returns_with_headroom() {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
+        cad_kernel::testing::set_limits_lifted(Some(false));
         let out = eval(&OcctKernel, &cover(5))
             .map_err(|e| e.to_string())
             .and_then(|m| OcctKernel.metrics(m.result()).map_err(|e| e.to_string()));
