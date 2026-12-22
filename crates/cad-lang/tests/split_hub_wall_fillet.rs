@@ -206,6 +206,50 @@ fn hub_on_a_cone_the_two_corners_at_the_hub() {
     }
 }
 
+/// The pocket [0, 30] × [-15, 15] takes half of the hub wall, so the free side of the hub is as
+/// wide as the pocket side. Rounds of radius 2: four square corners, and two at (0, ±11)
+/// between the wall x = 0 and the hub, whose circle has its centre 13 from the axis at x = 2 and
+/// touches the hub at x = 2·11/13. With x = 2 − 2·sin t the region there is
+/// ∫ (√165 − 2·cos t − √(121 − x²)) dx.
+#[test]
+fn pocket_over_half_of_the_hub_wall() {
+    let at_hub = simpson(
+        |t| {
+            let x = 2.0 - 2.0 * t.sin();
+            2.0 * t.cos() * (165f64.sqrt() - 2.0 * t.cos() - (121.0 - x * x).sqrt())
+        },
+        (2.0f64 / 13.0).asin(),
+        FRAC_PI_2,
+    );
+    let pocket = 900.0 - 60.5 * PI - 4.0 * 4.0 * (1.0 - PI / 4.0) - 2.0 * at_hub;
+    let want = PI * (16000.0 + 121.0 * 12.0) - 7.0 * pocket;
+    for angle in [0, 60, 180] {
+        let m = metrics(&format!(
+            "body = cylinder(40, 10) + cylinder(11, 22)\n\
+             pk = extrude(rect(30, 30).move(0, -15) - circle(11), 20).move(0, 0, 3).rotate({angle}, Z)\n\
+             p = body - pk\n\
+             result = p.edges(\"|Z\", created_by=pk, max_z=10.1).fillet(2)\n"
+        ));
+        assert_volume(&format!("pocket at {angle}"), &m, want);
+    }
+}
+
+/// A chamfer of the same edges does not depend on the pocket's angle. The reference is the
+/// pocket at 180°, away from the hub's seam, which OCCT chamfers directly.
+#[test]
+fn chamfer_with_the_seam_in_the_pocket() {
+    let corners = "p.edges(\"|Z\", created_by=pk, max_x=100).chamfer(1)";
+    let reference = metrics(&flat(0, 180, corners));
+    assert!(reference.valid);
+    for angle in [0, 10] {
+        assert_volume(
+            &format!("pocket at {angle}"),
+            &metrics(&flat(0, angle, corners)),
+            reference.volume,
+        );
+    }
+}
+
 /// The hub's seam lies in the pocket and the cone's does not.
 #[test]
 fn hub_and_cone_seams_at_different_angles() {
