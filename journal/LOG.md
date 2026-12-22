@@ -2963,4 +2963,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Decision: `+`, `&` and an alias (`b = a`) keep the error: it is not clear which operand the name means.
 - The review checks were appended with a shell redirect, not with the edit tool; the skill forbids that. The content is as intended.
 - Limits: the effect on the bench sessions is not measured. T215 also changed `cad-core`; the repo has no `area:cad-core` label, so the issue has only `cad-lang` and `cad-kernel`.
+## 2026-12-22 T224 Union of profiles with tangent contacts in every order — done
+- Trigger: parallel autopilot `T224 base-green` (worktree w4). The gate was not run first. Base 0f7575b.
+- Cause: the OCCT boolean is right. `ShapeUpgrade_UnifySameDomain` joins a hole and the outline into one wire that passes their contact vertex twice; with tangent edges there, BRepCheck cannot orient the wire.
+- Built a76f3a1: the profile boolean rebuilds such an invalid face with simple wires (`BOPAlgo_BuilderFace`). It keeps the split only when every part is valid and the area is the same; else the BRepCheck error stays.
+- Rejected: a second try with the operands exchanged. On 46 random failures of a scratch OCCT program (about 178000 boolean steps, many tangent circles) the exchange repairs 28, the split 46. `cad` gives the right area for all 46 programs now.
+- Checks 93efd43: 7, all red first, one with all 120 orders of the issue. Provenance: shapely (`crates/cad-lang/tests/oracle/profile_union_tangent.py`); one area is also analytic (25π − 36). A test hook switches the repair off for the error check.
+- Gate: every step of `scripts/gate.sh` is green on the final tree, run at the same time after one build (229 s, 1758 tests, 31 evals). `scripts/gate.sh` itself was not run as one command. The reviewer ran the same steps, green.
+- Review: no findings. Its 24000 random programs agree with shapely.
+- Limits: solids do not get the repair.
+- Follow-ups: T229 (p1, cad-kernel). The same merge step can fill a hole and return a valid profile with a wrong area; 4 of the random steps did. It is older than T224.
 - Retro: no workflow change.
