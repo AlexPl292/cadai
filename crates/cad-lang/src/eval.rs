@@ -1817,7 +1817,7 @@ impl<'k, K: Kernel> Run<'k, K> {
 
 impl<K: Kernel> Ev<'_, K> {
     /// Records a note at the line of `call` when the kernel did not finish the
-    /// self-intersection check of `made` (its direct sweep, loft, shell or offset2d result).
+    /// self-intersection check of `made`, its direct result ([`Kernel::self_check_skipped`]).
     fn note_unchecked(&self, call: Pos, made: &K::Shape) {
         if self.k.self_check_skipped(made) {
             let mut lines = self.unchecked.borrow_mut();
@@ -3331,6 +3331,7 @@ impl<K: Kernel> Ev<'_, K> {
                 // The output of a working feature on the selection, made with `size`.
                 let done_with = |s: K::Shape, size: f64| -> Result<Value<K::Shape>, LangError> {
                     self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
+                    self.note_unchecked(a.call, &s);
                     let (chain, _, _) = tangent_chain(k, &part, &sharp.indices);
                     let all = k.edges(&part).unwrap_or_default();
                     let added: Vec<SubShape> = chain

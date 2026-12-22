@@ -110,6 +110,13 @@
 #include <BRepTools.hxx>
 #include <BRepTools_CopyModification.hxx>
 #include <BRepTools_Modifier.hxx>
+#include <BRepTools_ReShape.hxx>
+#include <BOPAlgo_BuilderFace.hxx>
+#include <Geom_Line.hxx>
+#include <ElCLib.hxx>
+#include <gp.hxx>
+#include <gp_Hypr.hxx>
+#include <gp_Parab.hxx>
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_ElementarySurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
@@ -5167,6 +5174,826 @@ void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
   }
 }
 
+// The tolerances of the edges and vertices of a shape. A fillet that fails can
+// leave a large tolerance in a vertex of its input (seen: 33 mm), and every
+// later operation on that input then takes the vertex for a wide one.
+class Tolerances {
+public:
+  explicit Tolerances(const TopoDS_Shape &shape) {
+    TopTools_IndexedMapOfShape parts;
+    TopExp::MapShapes(shape, TopAbs_EDGE, parts);
+    TopExp::MapShapes(shape, TopAbs_VERTEX, parts);
+    for (int i = 1; i <= parts.Extent(); ++i) {
+      const TopoDS_Shape &part = parts(i);
+      kept_.push_back({part, part.ShapeType() == TopAbs_EDGE
+                                 ? BRep_Tool::Tolerance(TopoDS::Edge(part))
+                                 : BRep_Tool::Tolerance(TopoDS::Vertex(part))});
+    }
+  }
+  void restore() const {
+    for (const auto &[part, tolerance] : kept_) {
+      if (part.ShapeType() == TopAbs_EDGE) {
+        Handle(BRep_TEdge)::DownCast(part.TShape())->Tolerance(tolerance);
+      } else {
+        Handle(BRep_TVertex)::DownCast(part.TShape())->Tolerance(tolerance);
+      }
+    }
+  }
+
+private:
+  std::vector<std::pair<TopoDS_Shape, double>> kept_;
+};
+
+// The cylinder or cone below a face, in world coordinates.
+struct RoundSurface {
+  gp_Ax3 frame;
+  double radius = 0.0;
+  double half_angle = 0.0; // 0: a cylinder
+
+  gp_Pnt value(double u, double v) const {
+    return half_angle == 0.0
+               ? ElSLib::CylinderValue(u, v, frame, radius)
+               : ElSLib::ConeValue(u, v, frame, radius, half_angle);
+  }
+  // (u, v) of the point of the surface nearest to `p`, u in 0..2 pi.
+  gp_Pnt2d parameters(const gp_Pnt &p) const {
+    double u = 0.0, v = 0.0;
+    if (half_angle == 0.0) {
+      ElSLib::CylinderParameters(frame, radius, p, u, v);
+    } else {
+      ElSLib::ConeParameters(frame, radius, half_angle, p, u, v);
+    }
+    return gp_Pnt2d(u, v);
+  }
+  bool contains(const gp_Pnt &p) const {
+    const gp_Pnt2d uv = parameters(p);
+    return value(uv.X(), uv.Y()).Distance(p) <= 1e-6;
+  }
+  gp_Vec normal(double u, double v) const {
+    gp_Pnt p;
+    gp_Vec du, dv;
+    if (half_angle == 0.0) {
+      ElSLib::CylinderD1(u, v, frame, radius, p, du, dv);
+    } else {
+      ElSLib::ConeD1(u, v, frame, radius, half_angle, p, du, dv);
+    }
+    return du.Crossed(dv);
+  }
+  // The same surface with a right-handed frame and its angle 0 at `angle` of
+  // this frame.
+  RoundSurface turned(double angle) const {
+    const gp_Vec x = gp_Vec(frame.XDirection()) * std::cos(angle) +
+                     gp_Vec(frame.YDirection()) * std::sin(angle);
+    return {gp_Ax3(frame.Location(), frame.Direction(), gp_Dir(x)), radius,
+            half_angle};
+  }
+  Handle(Geom_Surface) geometry() const {
+    if (half_angle == 0.0) {
+      return new Geom_CylindricalSurface(frame, radius);
+    }
+    return new Geom_ConicalSurface(frame, half_angle, radius);
+  }
+};
+
+std::optional<RoundSurface> round_surface_of(const TopoDS_Face &face) {
+  const BRepAdaptor_Surface surface(face, Standard_False);
+  if (surface.GetType() == GeomAbs_Cylinder) {
+    const gp_Cylinder c = surface.Cylinder();
+    return RoundSurface{c.Position(), c.Radius(), 0.0};
+  }
+  if (surface.GetType() == GeomAbs_Cone) {
+    const gp_Cone c = surface.Cone();
+    return RoundSurface{c.Position(), c.RefRadius(), c.SemiAngle()};
+  }
+  return std::nullopt;
+}
+
+struct UvBox {
+  double umin = 0.0, umax = 0.0, vmin = 0.0, vmax = 0.0;
+};
+
+UvBox uv_box(const TopoDS_Face &face) {
+  UvBox box;
+  BRepTools::UVBounds(face, box.umin, box.umax, box.vmin, box.vmax);
+  return box;
+}
+
+// True when `face` lies on `surface`.
+bool lies_on(const TopoDS_Face &face, const RoundSurface &surface) {
+  const std::optional<RoundSurface> own = round_surface_of(face);
+  if (!own || (own->half_angle == 0.0) != (surface.half_angle == 0.0)) {
+    return false;
+  }
+  const UvBox box = uv_box(face);
+  for (const double u : {0.0, 2.0, 4.0}) {
+    for (const double v : {box.vmin, box.vmax}) {
+      if (!surface.contains(own->value(u, v))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// The images of `edges` in the history `algo`, each once.
+template <typename Algo>
+std::vector<TopoDS_Edge> edge_images(Algo &algo,
+                                     const std::vector<TopoDS_Edge> &edges) {
+  TopTools_IndexedMapOfShape images;
+  for (const TopoDS_Edge &edge : edges) {
+    const TopTools_ListOfShape &modified = algo.Modified(edge);
+    if (!modified.IsEmpty()) {
+      for (const TopoDS_Shape &image : modified) {
+        images.Add(image);
+      }
+    } else if (!algo.IsDeleted(edge)) {
+      images.Add(edge);
+    }
+  }
+  std::vector<TopoDS_Edge> out;
+  for (int i = 1; i <= images.Extent(); ++i) {
+    out.push_back(TopoDS::Edge(images(i)));
+  }
+  return out;
+}
+
+// A part with the edges that a feature takes.
+struct PickedPart {
+  Shape part;
+  std::vector<TopoDS_Edge> picked;
+};
+
+// The connected faces of one part on one cylinder or cone.
+struct RoundWall {
+  RoundSurface surface;
+  std::vector<TopoDS_Face> faces; // oriented as in the part
+  // The edges between a face of the wall and another face, oriented as in the
+  // face of the wall.
+  struct Border {
+    TopoDS_Edge edge;
+    TopoDS_Face face;
+  };
+  std::vector<Border> border;
+  // The angle on `surface` of an edge that is the seam of a face.
+  std::optional<double> seam;
+};
+
+// The wall of `start`, or nothing if it runs through the apex of a cone.
+std::optional<RoundWall>
+round_wall(const TopoDS_Shape &part, const TopoDS_Face &start,
+           const RoundSurface &surface,
+           const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge) {
+  TopTools_IndexedMapOfShape all, members;
+  TopExp::MapShapes(part, TopAbs_FACE, all);
+  members.Add(all(all.FindIndex(start)));
+  for (int i = 1; i <= members.Extent(); ++i) {
+    for (TopExp_Explorer e(members(i), TopAbs_EDGE); e.More(); e.Next()) {
+      if (BRep_Tool::Degenerated(TopoDS::Edge(e.Current()))) {
+        return std::nullopt;
+      }
+      for (const TopoDS_Shape &next : faces_of_edge.FindFromKey(e.Current())) {
+        if (!members.Contains(next) && lies_on(TopoDS::Face(next), surface)) {
+          members.Add(all(all.FindIndex(next)));
+        }
+      }
+    }
+  }
+  RoundWall wall{surface, {}, {}, std::nullopt};
+  NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> uses;
+  for (int i = 1; i <= members.Extent(); ++i) {
+    const TopoDS_Face face = TopoDS::Face(members(i));
+    wall.faces.push_back(face);
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      if (int *n = uses.ChangeSeek(e.Current())) {
+        ++*n;
+      } else {
+        uses.Bind(e.Current(), 1);
+      }
+      const TopoDS_Edge edge = TopoDS::Edge(e.Current());
+      if (BRep_Tool::IsClosed(edge, face)) {
+        const BRepAdaptor_Curve curve(edge);
+        wall.seam =
+            surface.parameters(curve.Value(curve.FirstParameter())).X();
+      }
+    }
+  }
+  for (const TopoDS_Face &face : wall.faces) {
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      if (uses.Find(e.Current()) == 1) {
+        wall.border.push_back({TopoDS::Edge(e.Current()), face});
+      }
+    }
+  }
+  return wall;
+}
+
+// A range of angles of a wall's surface between two corners of the wall.
+struct ClearRange {
+  double middle = 0.0;
+  double width = 0.0;
+};
+
+// The ranges without a corner of the wall, the widest first. A vertex where
+// the border runs smoothly along one neighbour is not a corner.
+std::vector<ClearRange> clear_ranges(
+    const RoundWall &wall,
+    const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge) {
+  struct Meet {
+    int edges = 0;
+    TopTools_MapOfShape neighbours;
+  };
+  std::map<const TopoDS_TShape *, Meet> meets;
+  TopTools_IndexedMapOfShape vertices;
+  for (const RoundWall::Border &b : wall.border) {
+    TopTools_IndexedMapOfShape ends;
+    TopExp::MapShapes(b.edge, TopAbs_VERTEX, ends);
+    for (int i = 1; i <= ends.Extent(); ++i) {
+      vertices.Add(ends(i));
+      Meet &meet = meets[ends(i).TShape().get()];
+      ++meet.edges;
+      for (const TopoDS_Shape &f : faces_of_edge.FindFromKey(b.edge)) {
+        if (!f.IsSame(b.face)) {
+          meet.neighbours.Add(f);
+        }
+      }
+    }
+  }
+  std::vector<double> corners;
+  for (int i = 1; i <= vertices.Extent(); ++i) {
+    const Meet &meet = meets[vertices(i).TShape().get()];
+    if (meet.edges > 2 || meet.neighbours.Extent() > 1) {
+      corners.push_back(
+          wall.surface.parameters(BRep_Tool::Pnt(TopoDS::Vertex(vertices(i))))
+              .X());
+    }
+  }
+  if (corners.empty()) {
+    return {};
+  }
+  std::sort(corners.begin(), corners.end());
+  std::vector<ClearRange> ranges;
+  for (std::size_t i = 0; i < corners.size(); ++i) {
+    const double next = i + 1 < corners.size() ? corners[i + 1]
+                                               : corners[0] + 2.0 * M_PI;
+    if (next - corners[i] > 1e-2) {
+      ranges.push_back({0.5 * (next + corners[i]), next - corners[i]});
+    }
+  }
+  std::stable_sort(ranges.begin(), ranges.end(),
+                   [](const ClearRange &a, const ClearRange &b) {
+                     return a.width > b.width;
+                   });
+  return ranges;
+}
+
+// A point where the border of a wall crosses a line along the wall's axis.
+struct Crossing {
+  TopoDS_Edge edge;
+  double at = 0.0; // the parameter on the edge
+  double v = 0.0;  // on the wall's surface
+};
+
+// The crossings of the border with the line at the angle `angle`, by v. A
+// vertex counts once.
+std::vector<Crossing> border_crossings(const RoundWall &wall, double angle) {
+  std::vector<Crossing> found;
+  for (const RoundWall::Border &b : wall.border) {
+    const RoundSurface own = *round_surface_of(b.face);
+    const UvBox box = uv_box(b.face);
+    const double v = 0.5 * (box.vmin + box.vmax);
+    const double height =
+        wall.surface.parameters(own.value(0.0, v)).Y();
+    const double u = own.parameters(wall.surface.value(angle, height)).X();
+    double first = 0.0, last = 0.0;
+    const Handle(Geom2d_Curve) curve =
+        BRep_Tool::CurveOnSurface(b.edge, b.face, first, last);
+    if (curve.IsNull()) {
+      throw std::runtime_error("an edge of a round wall has no curve on it");
+    }
+    const Handle(Geom2d_TrimmedCurve) piece =
+        new Geom2d_TrimmedCurve(curve, first, last);
+    const double turn = 2.0 * M_PI;
+    for (double at = u + turn * std::floor((box.umin - u) / turn);
+         at <= box.umax + 1e-9; at += turn) {
+      const Handle(Geom2d_Line) line =
+          new Geom2d_Line(gp_Pnt2d(at, 0.0), gp_Dir2d(0.0, 1.0));
+      const Geom2dAPI_InterCurveCurve cross(piece, line, 1e-9);
+      for (int i = 1; i <= cross.NbPoints(); ++i) {
+        const gp_Pnt2d uv = cross.Point(i);
+        found.push_back({b.edge, cross.Intersector().Point(i).ParamOnFirst(),
+                         wall.surface.parameters(own.value(uv.X(), uv.Y())).Y()});
+      }
+    }
+  }
+  std::sort(found.begin(), found.end(),
+            [](const Crossing &a, const Crossing &b) { return a.v < b.v; });
+  found.erase(std::unique(found.begin(), found.end(),
+                          [](const Crossing &a, const Crossing &b) {
+                            return b.v - a.v <= 1e-6;
+                          }),
+              found.end());
+  return found;
+}
+
+// A place for the seam of a wall: the middle of a range, and where the border
+// crosses it (nowhere: the wall does not reach this angle and needs no seam).
+struct SeamPlace {
+  ClearRange range;
+  std::vector<Crossing> crossings;
+};
+
+// The places among `ranges`, the best first. A seam in the part of the wall
+// next to a picked edge that runs along the axis (the wall of a pocket) breaks
+// the round of that edge, however far away it is, so these come last.
+std::vector<SeamPlace> seam_places(const RoundWall &wall,
+                                   const std::vector<ClearRange> &ranges,
+                                   const std::vector<TopoDS_Edge> &picked) {
+  std::vector<gp_Pnt2d> middles; // of the picked edges along the axis
+  for (const RoundWall::Border &b : wall.border) {
+    const BRepAdaptor_Curve curve(b.edge);
+    if (curve.GetType() == GeomAbs_Line &&
+        std::any_of(picked.begin(), picked.end(), [&](const TopoDS_Edge &e) {
+          return e.IsSame(b.edge);
+        })) {
+      middles.push_back(wall.surface.parameters(curve.Value(
+          0.5 * (curve.FirstParameter() + curve.LastParameter()))));
+    }
+  }
+  std::vector<SeamPlace> clear, beside;
+  for (const ClearRange &range : ranges) {
+    const std::vector<Crossing> at = border_crossings(wall, range.middle);
+    // More than two crossings: a line there leaves the wall in between.
+    if (!at.empty() &&
+        (at.size() != 2 || at[0].edge.IsSame(at[1].edge))) {
+      continue;
+    }
+    const bool next_to_picked =
+        !at.empty() &&
+        std::any_of(middles.begin(), middles.end(), [&](const gp_Pnt2d &m) {
+          const double away = std::abs(
+              std::remainder(m.X() - range.middle, 2.0 * M_PI));
+          return std::abs(away - 0.5 * range.width) <= 1e-6 &&
+                 at[0].v < m.Y() && m.Y() < at[1].v;
+        });
+    (next_to_picked ? beside : clear).push_back({range, at});
+  }
+  clear.insert(clear.end(), beside.begin(), beside.end());
+  return clear;
+}
+
+// The two parts of `edge` before and after the parameter `at`, as a wire
+// oriented like `edge`. Nothing when a vertex of the edge is there.
+std::optional<TopoDS_Wire> cut_edge(const TopoDS_Edge &edge, double at) {
+  const TopoDS_Edge whole = TopoDS::Edge(edge.Oriented(TopAbs_FORWARD));
+  const BRepAdaptor_Curve curve(whole);
+  const gp_Pnt point = curve.Value(at);
+  TopoDS_Vertex ends[2];
+  TopExp::Vertices(whole, ends[0], ends[1]);
+  for (const TopoDS_Vertex &end : ends) {
+    if (BRep_Tool::Pnt(end).Distance(point) <= 1e-6) {
+      return std::nullopt;
+    }
+  }
+  BRep_Builder builder;
+  TopoDS_Vertex middle;
+  builder.MakeVertex(middle, point, BRep_Tool::Tolerance(edge));
+  double first = 0.0, last = 0.0;
+  BRep_Tool::Range(whole, first, last);
+  TopoDS_Wire wire;
+  builder.MakeWire(wire);
+  for (const bool before : {true, false}) {
+    TopoDS_Edge part = TopoDS::Edge(whole.EmptyCopied());
+    builder.Add(part, (before ? ends[0] : middle).Oriented(TopAbs_FORWARD));
+    builder.Add(part, (before ? middle : ends[1]).Oriented(TopAbs_REVERSED));
+    builder.Range(part, before ? first : at, before ? at : last);
+    builder.Add(wire, part);
+  }
+  wire.Orientation(edge.Orientation());
+  return wire;
+}
+
+// `in` after `reshape`, whose changes of edges are in `history`.
+PickedPart reshaped(const PickedPart &in, BRepTools_ReShape &reshape,
+                    const Handle(BRepTools_History) & history) {
+  PickedPart out{Shape{reshape.Apply(in.part.shape), TagMap()}, {}};
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(in.part.shape, TopAbs_FACE, faces);
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const TopoDS_Shape image = reshape.Value(faces(i));
+    if (!image.IsSame(faces(i))) {
+      history->AddModified(faces(i), image);
+    }
+  }
+  ReShapeHistory images{history};
+  out.part.tags = propagate(images, {&in.part}, out.part.shape);
+  out.picked = edge_images(images, in.picked);
+  return out;
+}
+
+// The parameter of `p` on the line or conic of `edge` continued past its last
+// end (or its first one, backwards). Nothing when `p` is not on it.
+std::optional<double> continued_parameter(const TopoDS_Edge &edge,
+                                          bool past_last, const gp_Pnt &p) {
+  const BRepAdaptor_Curve curve(edge);
+  double at = 0.0;
+  switch (curve.GetType()) {
+  case GeomAbs_Line:
+    at = ElCLib::Parameter(curve.Line(), p);
+    break;
+  case GeomAbs_Circle:
+    at = ElCLib::Parameter(curve.Circle(), p);
+    break;
+  case GeomAbs_Ellipse:
+    at = ElCLib::Parameter(curve.Ellipse(), p);
+    break;
+  case GeomAbs_Hyperbola:
+    at = ElCLib::Parameter(curve.Hyperbola(), p);
+    break;
+  case GeomAbs_Parabola:
+    at = ElCLib::Parameter(curve.Parabola(), p);
+    break;
+  default:
+    return std::nullopt;
+  }
+  const double from = past_last ? curve.LastParameter() : curve.FirstParameter();
+  if (curve.GetType() == GeomAbs_Circle || curve.GetType() == GeomAbs_Ellipse) {
+    // The first time the curve comes to `p` after its end.
+    const double turn = 2.0 * M_PI;
+    at = past_last ? at + turn * (std::floor((from + 1e-9 - at) / turn) + 1.0)
+                   : at - turn * (std::floor((at - from + 1e-9) / turn) + 1.0);
+  }
+  if ((past_last ? at <= from : at >= from) ||
+      curve.Value(at).Distance(p) > 1e-6) {
+    return std::nullopt;
+  }
+  return at;
+}
+
+// Joins the two edges at `vertex` if they are parts of one line or conic, lie
+// between the same two faces, and no other edge ends there: an old seam leaves
+// such a vertex.
+void join_edges_at(PickedPart &in, const TopoDS_Vertex &vertex) {
+  TopTools_IndexedDataMapOfShapeListOfShape edges_of_vertex, faces_of_edge;
+  TopExp::MapShapesAndAncestors(in.part.shape, TopAbs_VERTEX, TopAbs_EDGE,
+                                edges_of_vertex);
+  const TopTools_ListOfShape *at = edges_of_vertex.Seek(vertex);
+  if (at == nullptr) {
+    return;
+  }
+  TopTools_IndexedMapOfShape edges;
+  for (const TopoDS_Shape &edge : *at) {
+    edges.Add(edge.Oriented(TopAbs_FORWARD));
+  }
+  if (edges.Extent() != 2) {
+    return;
+  }
+  const TopoDS_Edge kept = TopoDS::Edge(edges(1));
+  const TopoDS_Edge gone = TopoDS::Edge(edges(2));
+  TopExp::MapShapesAndAncestors(in.part.shape, TopAbs_EDGE, TopAbs_FACE,
+                                faces_of_edge);
+  TopTools_IndexedMapOfShape faces, others;
+  for (const TopoDS_Shape &face : faces_of_edge.FindFromKey(kept)) {
+    faces.Add(face);
+  }
+  for (const TopoDS_Shape &face : faces_of_edge.FindFromKey(gone)) {
+    others.Add(face);
+  }
+  if (faces.Extent() != 2 || others.Extent() != 2 ||
+      !others.Contains(faces(1)) || !others.Contains(faces(2))) {
+    return;
+  }
+  TopoDS_Vertex ends[2], far[2];
+  TopExp::Vertices(kept, ends[0], ends[1]);
+  TopExp::Vertices(gone, far[0], far[1]);
+  if (ends[0].IsSame(ends[1]) || far[0].IsSame(far[1])) {
+    return;
+  }
+  const TopoDS_Vertex other = far[0].IsSame(vertex) ? far[1] : far[0];
+  const bool at_last = ends[1].IsSame(vertex);
+  double first = 0.0, last = 0.0;
+  const Handle(Geom_Curve) curve = BRep_Tool::Curve(kept, first, last);
+  const double old_middle = 0.5 * (first + last);
+  // The other edge must lie on the continuation of this curve.
+  const BRepAdaptor_Curve rest(gone);
+  const std::optional<double> middle = continued_parameter(
+      kept, at_last,
+      rest.Value(0.5 * (rest.FirstParameter() + rest.LastParameter())));
+  const std::optional<double> end =
+      continued_parameter(kept, at_last, BRep_Tool::Pnt(other));
+  if (!middle || !end || (at_last ? *middle > *end : *middle < *end)) {
+    return;
+  }
+  (at_last ? last : first) = *end;
+  BRep_Builder builder;
+  TopoDS_Edge joined;
+  builder.MakeEdge(joined, curve,
+                   std::max(BRep_Tool::Tolerance(kept), BRep_Tool::Tolerance(gone)));
+  builder.Add(joined, (at_last ? ends[0] : other).Oriented(TopAbs_FORWARD));
+  builder.Add(joined, (at_last ? other : ends[1]).Oriented(TopAbs_REVERSED));
+  for (int i = 1; i <= 2; ++i) {
+    const TopoDS_Face face = TopoDS::Face(faces(i));
+    const GeomAbs_SurfaceType type =
+        BRepAdaptor_Surface(face, Standard_False).GetType();
+    if (type != GeomAbs_Plane && type != GeomAbs_Cylinder &&
+        type != GeomAbs_Cone) {
+      return;
+    }
+    double from = 0.0, to = 0.0;
+    const Handle(Geom2d_Curve) old =
+        BRep_Tool::CurveOnSurface(kept, face, from, to);
+    TopLoc_Location place;
+    const Handle(Geom_Surface) surface = BRep_Tool::Surface(face, place);
+    const Handle(Geom2d_Curve) on_face = GeomProjLib::Curve2d(
+        Handle(Geom_Curve)::DownCast(
+            curve->Transformed(place.Inverted().Transformation())),
+        first, last, surface);
+    if (old.IsNull() || on_face.IsNull()) {
+      return;
+    }
+    const gp_Vec2d miss(on_face->Value(old_middle), old->Value(old_middle));
+    const double turn = 2.0 * M_PI;
+    const double shift =
+        type == GeomAbs_Plane ? 0.0 : turn * std::round(miss.X() / turn);
+    if (gp_Vec2d(miss.X() - shift, miss.Y()).Magnitude() > 1e-5) {
+      return;
+    }
+    on_face->Translate(gp_Vec2d(shift, 0.0));
+    builder.UpdateEdge(joined, on_face, face, BRep_Tool::Tolerance(joined));
+  }
+  builder.Range(joined, first, last);
+  // A conic on a cone has an approximated curve in (u, v).
+  const double deviation =
+      std::max(pcurve_deviation(joined, TopoDS::Face(faces(1))),
+               pcurve_deviation(joined, TopoDS::Face(faces(2))));
+  if (deviation > 1e-5) {
+    return;
+  }
+  builder.UpdateEdge(joined, 1.1 * deviation);
+  BRepTools_ReShape reshape;
+  Handle(BRepTools_History) history = new BRepTools_History;
+  reshape.Replace(kept, joined);
+  reshape.Remove(gone);
+  history->AddModified(kept, joined);
+  history->AddModified(gone, joined);
+  in = reshaped(in, reshape, history);
+}
+
+// `in` with new vertices at `crossings`; `face` becomes its image.
+PickedPart with_cut_edges(const PickedPart &in,
+                          const std::vector<Crossing> &crossings,
+                          TopoDS_Face &face) {
+  BRepTools_ReShape reshape;
+  Handle(BRepTools_History) history = new BRepTools_History;
+  for (const Crossing &crossing : crossings) {
+    if (const auto wire = cut_edge(crossing.edge, crossing.at)) {
+      reshape.Replace(crossing.edge, *wire);
+      for (TopoDS_Iterator part(*wire); part.More(); part.Next()) {
+        history->AddModified(crossing.edge, part.Value());
+      }
+    }
+  }
+  PickedPart out = reshaped(in, reshape, history);
+  face = TopoDS::Face(reshape.Value(face));
+  return out;
+}
+
+// The faces of `wall` as one face whose surface has its angle 0 at `angle` of
+// the wall's surface. `seam` are the ends of the seam in v, if the wall closes
+// around the axis at that angle; vertices of the border lie there.
+TopoDS_Face one_face(const RoundWall &wall, double angle,
+                     const std::optional<std::pair<double, double>> &seam) {
+  const RoundSurface surface = wall.surface.turned(angle);
+  BRep_Builder builder;
+  TopoDS_Face face;
+  builder.MakeFace(face, surface.geometry(), Precision::Confusion());
+  std::optional<bool> reversed;
+  TopTools_ListOfShape edges;
+  for (const RoundWall::Border &b : wall.border) {
+    // Both surfaces are the same up to signs and shifts of u and v, so the
+    // curve in (u, v) moves without a change of shape.
+    const RoundSurface own = *round_surface_of(b.face);
+    const UvBox box = uv_box(b.face);
+    const double u = 0.5 * (box.umin + box.umax);
+    const double v = 0.5 * (box.vmin + box.vmax);
+    const gp_Pnt2d at = surface.parameters(own.value(u, v));
+    const double du = std::remainder(
+        surface.parameters(own.value(u + 0.1, v)).X() - at.X(), 2.0 * M_PI);
+    const double dv =
+        surface.parameters(own.value(u, box.vmax)).Y() - at.Y();
+    const bool away =
+        (own.normal(u, v).Dot(surface.normal(at.X(), at.Y())) < 0.0) !=
+        (b.face.Orientation() == TopAbs_REVERSED);
+    if (reversed && *reversed != away) {
+      throw std::runtime_error("the faces of a round wall look to both sides");
+    }
+    reversed = away;
+    double first = 0.0, last = 0.0;
+    const Handle(Geom2d_Curve) old =
+        BRep_Tool::CurveOnSurface(b.edge, b.face, first, last);
+    if (old.IsNull()) {
+      throw std::runtime_error("an edge of a round wall has no curve on it");
+    }
+    Handle(Geom2d_Curve) curve = Handle(Geom2d_Curve)::DownCast(old->Copy());
+    curve->Translate(gp_Vec2d(-u, -v));
+    if (du < 0.0) {
+      curve->Mirror(gp::OY2d());
+    }
+    if (dv < 0.0) {
+      curve->Mirror(gp::OX2d());
+    }
+    curve->Translate(gp_Vec2d(at.X(), at.Y()));
+    const double middle = curve->Value(0.5 * (first + last)).X();
+    curve->Translate(
+        gp_Vec2d(-2.0 * M_PI * std::floor(middle / (2.0 * M_PI)), 0.0));
+    builder.UpdateEdge(b.edge, curve, face, BRep_Tool::Tolerance(b.edge));
+    edges.Append(away ? b.edge.Reversed() : TopoDS_Shape(b.edge));
+  }
+  if (seam) {
+    TopoDS_Vertex ends[2];
+    for (const RoundWall::Border &b : wall.border) {
+      for (TopExp_Explorer e(b.edge, TopAbs_VERTEX); e.More(); e.Next()) {
+        const TopoDS_Vertex vertex = TopoDS::Vertex(e.Current());
+        const gp_Pnt p = BRep_Tool::Pnt(vertex);
+        if (p.Distance(surface.value(0.0, seam->first)) <= 1e-5) {
+          ends[0] = vertex;
+        }
+        if (p.Distance(surface.value(0.0, seam->second)) <= 1e-5) {
+          ends[1] = vertex;
+        }
+      }
+    }
+    if (ends[0].IsNull() || ends[1].IsNull() || ends[0].IsSame(ends[1])) {
+      throw std::runtime_error("the seam of a round wall has no end vertices");
+    }
+    const gp_Pnt from = surface.value(0.0, seam->first);
+    const double length = from.Distance(surface.value(0.0, seam->second));
+    TopoDS_Edge line;
+    builder.MakeEdge(line,
+                     new Geom_Line(from, gp_Dir(gp_Vec(
+                                             from, surface.value(0.0, seam->second)))),
+                     Precision::Confusion());
+    builder.Add(line, ends[0].Oriented(TopAbs_FORWARD));
+    builder.Add(line, ends[1].Oriented(TopAbs_REVERSED));
+    builder.Range(line, 0.0, length);
+    // The wall is on the left of its border, so the seam runs up at 2 pi and
+    // down at 0.
+    builder.UpdateEdge(
+        line, new Geom2d_Line(gp_Pnt2d(2.0 * M_PI, seam->first), gp_Dir2d(0, 1)),
+        new Geom2d_Line(gp_Pnt2d(0.0, seam->first), gp_Dir2d(0, 1)), face,
+        Precision::Confusion());
+    builder.Continuity(line, face, face, GeomAbs_CN);
+    edges.Append(line.Oriented(TopAbs_FORWARD));
+    edges.Append(line.Oriented(TopAbs_REVERSED));
+  }
+  BOPAlgo_BuilderFace area;
+  area.SetFace(face);
+  area.SetShapes(edges);
+  area.Perform();
+  if (area.HasErrors() || area.Areas().Extent() != 1) {
+    throw std::runtime_error("the border of a round wall bounds no single face");
+  }
+  const TopoDS_Face out = TopoDS::Face(area.Areas().First());
+  return TopoDS::Face(*reversed ? out.Reversed() : TopoDS_Shape(out));
+}
+
+// `in` with the wall of `start` as one face, whose seam (if it closes around
+// its axis) is clear of the wall's corners. False, with `in` unchanged, when
+// the wall is so already or cannot be rebuilt.
+bool rebuild_wall(PickedPart &in, const TopoDS_Face &start,
+                  const RoundSurface &surface) {
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndAncestors(in.part.shape, TopAbs_EDGE, TopAbs_FACE,
+                                faces_of_edge);
+  const std::optional<RoundWall> found =
+      round_wall(in.part.shape, start, surface, faces_of_edge);
+  if (!found) {
+    return false;
+  }
+  if (found->faces.size() == 1 && !found->seam) {
+    return false;
+  }
+  const std::vector<SeamPlace> places =
+      seam_places(*found, clear_ranges(*found, faces_of_edge), in.picked);
+  if (found->faces.size() == 1 &&
+      (places.empty() ||
+       std::abs(std::remainder(*found->seam - places[0].range.middle,
+                               2.0 * M_PI)) < 0.4 * places[0].range.width)) {
+    return false;
+  }
+  for (const SeamPlace &place : places) {
+    const double angle = place.range.middle;
+    const std::vector<Crossing> &crossings = place.crossings;
+    PickedPart out = in;
+    RoundWall wall = *found;
+    std::optional<std::pair<double, double>> seam;
+    if (!crossings.empty()) {
+      seam = {crossings[0].v, crossings[1].v};
+      TopoDS_Face image = start;
+      out = with_cut_edges(in, crossings, image);
+      TopTools_IndexedDataMapOfShapeListOfShape cut_faces;
+      TopExp::MapShapesAndAncestors(out.part.shape, TopAbs_EDGE, TopAbs_FACE,
+                                    cut_faces);
+      wall = round_wall(out.part.shape, image, surface, cut_faces).value();
+    }
+    const TopoDS_Face face = one_face(wall, angle, seam);
+    BRepTools_ReShape reshape;
+    std::vector<std::string> tags;
+    for (std::size_t i = 0; i < wall.faces.size(); ++i) {
+      if (const auto *own = out.part.tags.Seek(wall.faces[i])) {
+        tags.insert(tags.end(), own->begin(), own->end());
+      }
+      if (i == 0) {
+        reshape.Replace(wall.faces[i], face);
+      } else {
+        reshape.Remove(wall.faces[i]);
+      }
+    }
+    Shape whole{reshape.Apply(out.part.shape), out.part.tags};
+    add_tags(whole.tags, face, tags);
+    out.part = std::move(whole);
+    TopTools_IndexedMapOfShape vertices;
+    for (const RoundWall::Border &b : wall.border) {
+      TopExp::MapShapes(b.edge, TopAbs_VERTEX, vertices);
+    }
+    for (int i = 1; i <= vertices.Extent(); ++i) {
+      join_edges_at(out, TopoDS::Vertex(vertices(i)));
+    }
+    in = std::move(out);
+    return true;
+  }
+  return false;
+}
+
+// A copy of `s` for picked edges that run along a cylinder or cone wall (the
+// corners of a pocket that a hub closes): every such wall at the ends of these
+// edges is one face, with its seam away from its corners. A boolean leaves such
+// a wall in pieces or with a seam between two corners, and OCCT cannot round
+// the edges there. Points and curves keep their place. Nothing when no wall
+// changes or the copy is not the same solid.
+std::optional<PickedPart>
+with_whole_walls(const Shape &s, const std::vector<TopoDS_Edge> &picked) {
+  BRepBuilderAPI_Copy copy(s.shape, Standard_True, Standard_False);
+  PickedPart out{Shape{copy.Shape(), TagMap()}, {}};
+  for (TagMap::Iterator it(s.tags); it.More(); it.Next()) {
+    out.part.tags.Bind(copy.ModifiedShape(it.Key()), it.Value());
+  }
+  for (const TopoDS_Edge &edge : picked) {
+    out.picked.push_back(TopoDS::Edge(copy.ModifiedShape(edge)));
+  }
+  // Each wall is tried once per end of an edge; one that is whole costs little.
+  std::vector<std::pair<gp_Pnt, RoundSurface>> done;
+  bool changed = false;
+  for (bool more = true; more;) {
+    more = false;
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndAncestors(out.part.shape, TopAbs_EDGE, TopAbs_FACE,
+                                  faces_of_edge);
+    TopTools_IndexedMapOfShape ends;
+    for (const TopoDS_Edge &edge : out.picked) {
+      const TopTools_ListOfShape &faces = faces_of_edge.FindFromKey(edge);
+      if (BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line &&
+          std::any_of(faces.begin(), faces.end(), [](const TopoDS_Shape &f) {
+            return round_surface_of(TopoDS::Face(f)).has_value();
+          })) {
+        TopExp::MapShapes(edge, TopAbs_VERTEX, ends);
+      }
+    }
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
+    TopExp::MapShapesAndAncestors(out.part.shape, TopAbs_VERTEX, TopAbs_FACE,
+                                  faces_of_vertex);
+    for (int i = 1; i <= ends.Extent() && !more; ++i) {
+      const gp_Pnt end = BRep_Tool::Pnt(TopoDS::Vertex(ends(i)));
+      for (const TopoDS_Shape &f : faces_of_vertex.FindFromKey(ends(i))) {
+        const TopoDS_Face face = TopoDS::Face(f);
+        const std::optional<RoundSurface> surface = round_surface_of(face);
+        if (!surface ||
+            std::any_of(done.begin(), done.end(), [&](const auto &d) {
+              return d.first.Distance(end) <= 1e-7 && lies_on(face, d.second);
+            })) {
+          continue;
+        }
+        done.push_back({end, *surface});
+        try {
+          changed = rebuild_wall(out, face, *surface) || changed;
+        } catch (...) {
+          // This wall stays as it is.
+        }
+        more = true;
+        break;
+      }
+    }
+  }
+  if (!changed || !shape_valid(out.part)) {
+    return std::nullopt;
+  }
+  const double volume = precise_volume_default(s.shape);
+  if (std::abs(precise_volume_default(out.part.shape) - volume) >
+      1e-7 * std::max(1.0, std::abs(volume))) {
+    return std::nullopt;
+  }
+  return out;
+}
+
 } // namespace
 
 double shape_max_tolerance(const Shape &s) {
@@ -5295,20 +6122,13 @@ std::unique_ptr<Shape> fillet_relieved(const Shape &s,
   });
 }
 
-std::unique_ptr<Shape> edge_feature(const Shape &s,
-                                    rust::Slice<const std::size_t> edges,
-                                    double size, bool chamfer, rust::Str tag) {
-  const std::lock_guard<std::mutex> lock(edge_feature_mutex);
-  return guarded_op(chamfer ? "chamfer" : "fillet",
-                    [&]() -> std::unique_ptr<Shape> {
-    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
-    std::vector<TopoDS_Edge> picked;
-    for (std::size_t index : edges) {
-      if (index >= all.size()) {
-        throw std::runtime_error("edge index out of range");
-      }
-      picked.push_back(all[index]);
-    }
+namespace {
+
+// Fillet or chamfer of the edges `picked` of `s`, with the fallbacks that work
+// on the faces of `s` as they are. The caller checks the validity of the result.
+std::unique_ptr<Shape> edge_feature_on(const Shape &s,
+                                       const std::vector<TopoDS_Edge> &picked,
+                                       double size, bool chamfer, rust::Str tag) {
     const auto meshable = [&](std::unique_ptr<Shape> result) {
       refuse_unmeshable(*result, s.shape, std::string(tag));
       return result;
@@ -5391,6 +6211,116 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
               << out_tolerance << " (an edge off its faces, or edge ends apart at a "
                  "vertex), more than a quarter of the radius " << size;
       throw std::runtime_error(message.str());
+    }
+    return out;
+}
+
+} // namespace
+
+// Defined with the other self-intersection checks below.
+static bool reject_self_intersection(const TopoDS_Shape &s,
+                                     const std::string &what,
+                                     const std::string &cause, double seconds);
+// CPU-time budget of the self-intersection check of a retried fillet.
+constexpr double RETRY_CHECK_S = 1.0;
+
+namespace {
+
+// `feature` of `part`, or nothing when a face of `part` is missing in the
+// result: a round that covers the foot of a small pin removes the pin, and the
+// analyzer accepts that solid. Each face carries a mark among its tags through
+// the feature.
+std::unique_ptr<Shape>
+all_faces_kept(const Shape &part,
+               const std::function<std::unique_ptr<Shape>(const Shape &)> &feature) {
+  // No tag of a model starts with this character.
+  constexpr char MARK = '\x01';
+  Shape marked{part.shape, part.tags};
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(part.shape, TopAbs_FACE, faces);
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    add_tags(marked.tags, faces(i), {MARK + std::to_string(i)});
+  }
+  std::unique_ptr<Shape> out = feature(marked);
+  if (!out) {
+    return out;
+  }
+  std::set<std::string> found;
+  TagMap tags;
+  for (TagMap::Iterator it(out->tags); it.More(); it.Next()) {
+    std::vector<std::string> own;
+    for (const std::string &tag : it.Value()) {
+      if (tag.empty() || tag.front() != MARK) {
+        own.push_back(tag);
+      } else if (it.Key().ShapeType() == TopAbs_FACE) {
+        found.insert(tag);
+      }
+    }
+    if (!own.empty()) {
+      tags.Bind(it.Key(), own);
+    }
+  }
+  if (found.size() != static_cast<std::size_t>(faces.Extent())) {
+    return nullptr;
+  }
+  out->tags = tags;
+  return out;
+}
+
+} // namespace
+
+std::unique_ptr<Shape> edge_feature(const Shape &s,
+                                    rust::Slice<const std::size_t> edges,
+                                    double size, bool chamfer, rust::Str tag) {
+  const std::lock_guard<std::mutex> lock(edge_feature_mutex);
+  return guarded_op(chamfer ? "chamfer" : "fillet",
+                    [&]() -> std::unique_ptr<Shape> {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    std::vector<TopoDS_Edge> picked;
+    for (std::size_t index : edges) {
+      if (index >= all.size()) {
+        throw std::runtime_error("edge index out of range");
+      }
+      picked.push_back(all[index]);
+    }
+    const Tolerances tolerances(s.shape);
+    std::unique_ptr<Shape> out;
+    std::exception_ptr failure;
+    try {
+      OCC_CATCH_SIGNALS
+      out = edge_feature_on(s, picked, size, chamfer, tag);
+    } catch (...) {
+      failure = std::current_exception();
+    }
+    if (out && shape_valid(*out)) {
+      return out;
+    }
+    // A failure on the copy keeps the error of the part as it came.
+    try {
+      OCC_CATCH_SIGNALS
+      if (with_whole_walls(s, picked)) {
+        // The copy that counts comes from the part with its own tolerances.
+        tolerances.restore();
+        std::optional<PickedPart> whole = with_whole_walls(s, picked);
+        if (whole) {
+          std::unique_ptr<Shape> retried =
+              all_faces_kept(whole->part, [&](const Shape &part) {
+                return edge_feature_on(part, whole->picked, size, chamfer, tag);
+              });
+          if (retried && shape_valid(*retried)) {
+            // A round can run into a face that is not next to its edge; the
+            // analyzer accepts that solid.
+            retried->self_check_skipped = reject_self_intersection(
+                retried->shape, "result", "a round meets another face.",
+                RETRY_CHECK_S);
+            return retried;
+          }
+        }
+      }
+    } catch (...) {
+    }
+    if (failure) {
+      std::rethrow_exception(failure);
     }
     return out;
   });

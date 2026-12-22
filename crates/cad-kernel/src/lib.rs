@@ -844,9 +844,10 @@ pub trait Kernel {
     /// Copy of `shape` whose every face and edge also carries `tag`.
     fn tagged(&self, shape: &Self::Shape, tag: &str) -> Result<Self::Shape, KernelError>;
 
-    /// `true` if `shape` is the direct result of a sweep, loft, shell or offset2d whose
-    /// self-intersection check did not finish: it stopped on its time budget, or it does not
-    /// run (a sweep along a helix). Such a result may intersect itself. Copies and later
+    /// `true` if `shape` is the direct result of a sweep, loft, shell, offset2d, fillet or
+    /// chamfer whose self-intersection check did not finish: it stopped on its time budget, or
+    /// it does not run (a sweep along a helix). Such a result may intersect itself. A fillet or
+    /// chamfer runs the check only after it rebuilt a round wall. Copies and later
     /// operations do not keep the flag.
     fn self_check_skipped(&self, shape: &Self::Shape) -> bool;
 
