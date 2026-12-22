@@ -52,33 +52,56 @@ pub mod testing {
     }
 
     /// How long a check waits for work on another thread or in a child process before it
-    /// counts as a hang.
+    /// counts as a hang. Only for work that either ends in seconds or never ends: the guard
+    /// turns a hang into a failed check, it does not measure speed. A check of speed counts
+    /// work ([`boolean_runs`], [`integration_rules`], [`long_calls`],
+    /// [`crate::analyzer_runs`]), so its outcome does not depend on the machine's load.
     pub const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(300);
 
-    /// Makes the `nth` call of the long kernel operation `op` on this thread hang, and ends
-    /// the active time window as that call starts.
-    pub fn inject_window_end_at(_op: &str, _nth: usize) {
-        todo!("T210")
+    /// `op` runs under the shared guard of the long operations. `draft` has its own guard,
+    /// which neither counts calls nor ends the window.
+    fn assert_counted(op: &str) {
+        assert!(
+            crate::deadline::OPS.contains(&op) && op != "draft",
+            "`{op}` is not a counted long operation"
+        );
     }
 
-    /// The number of calls of the long kernel operation `op` that ran on this thread.
-    pub fn long_calls(_op: &str) -> u64 {
-        todo!("T210")
+    /// Makes the `nth` call (1 = the next one) of the long kernel operation `op` on this
+    /// thread spin inside its deadline guard, and ends the active time window as that call
+    /// starts. So the window always runs out in the same call, on an idle and on a loaded
+    /// machine. For a call that is not part of another long operation.
+    pub fn inject_window_end_at(op: &str, nth: usize) {
+        assert_counted(op);
+        assert!(nth >= 1, "calls count from 1");
+        crate::ffi::bridge::test_inject_window_end(op, nth);
     }
 
-    /// The number of refused attempts to stop a long operation in this process.
+    /// The number of calls of the long kernel operation `op` whose body started on this
+    /// thread, inside a window or not. A call that a spent window refuses does not count.
+    pub fn long_calls(op: &str) -> u64 {
+        assert_counted(op);
+        crate::ffi::bridge::test_long_calls(op)
+    }
+
+    /// The number of attempts to stop a long operation, on every thread of this process, that
+    /// were refused because the thread was in system code that can hold a lock. Each one
+    /// delays the stop.
     pub fn refused_stops() -> u64 {
-        todo!("T210")
+        crate::ffi::bridge::test_refused_stops()
     }
 
-    /// The number of boolean runs on solids on this thread.
+    /// The number of OCCT General Fuse runs of the solid union, difference and intersection on
+    /// this thread; a union of many shapes in one run counts once. The booleans inside other
+    /// operations (a shell's cavity cut, the end cuts of a round) do not count.
     pub fn boolean_runs() -> u64 {
-        todo!("T210")
+        crate::ffi::bridge::test_boolean_runs()
     }
 
-    /// The number of Gauss-Kronrod rules of the area and volume integrals on this thread.
+    /// The number of Gauss-Kronrod rules (one 15-point rule on one interval) that the area
+    /// and volume integrals used on this thread.
     pub fn integration_rules() -> u64 {
-        todo!("T210")
+        crate::ffi::bridge::test_integration_rules()
     }
 
     /// Makes the next call of the long kernel operation `op` on this thread enter and leave

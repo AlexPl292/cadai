@@ -162,6 +162,11 @@ namespace cadai {
 namespace {
 
 std::atomic<std::uint64_t> analyzer_run_count{0};
+// Stop attempts refused in lock-holding code (testing::refused_stops).
+std::atomic<std::uint64_t> refused_stop_count{0};
+// Work counts of this thread (testing::boolean_runs, testing::integration_rules).
+thread_local std::uint64_t boolean_run_count = 0;
+thread_local std::uint64_t integration_rule_count = 0;
 
 // BRepCheck_Analyzer on `shape`. Every check of the shim goes through here,
 // so `analyzer_runs` counts them.
@@ -410,10 +415,14 @@ bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
     std::this_thread::sleep_for(std::chrono::microseconds(200));
   }
   std::thread probe;
+  const bool in_lock_code =
+      lock_holding_code(park.pc.load(std::memory_order_relaxed)) ||
+      lock_holding_code(park.caller.load(std::memory_order_relaxed));
+  if (in_lock_code) {
+    refused_stop_count.fetch_add(1, std::memory_order_relaxed);
+  }
   const bool safe =
-      !lock_holding_code(park.pc.load(std::memory_order_relaxed)) &&
-      !lock_holding_code(park.caller.load(std::memory_order_relaxed)) &&
-      error_lock_free(std::chrono::milliseconds(20), probe);
+      !in_lock_code && error_lock_free(std::chrono::milliseconds(20), probe);
   park.verdict.store(safe ? Park::JUMP : Park::RESUME,
                      std::memory_order_release);
   while (park.parked.load(std::memory_order_acquire)) {
@@ -565,6 +574,11 @@ thread_local std::size_t injected_skip = 0;
 // (testing::inject_throw_loop) instead of a bare spin.
 thread_local bool injected_scope_loop = false;
 thread_local bool injected_throw_loop = false;
+// The window ends as the injected hang starts (testing::inject_window_end_at).
+thread_local bool injected_window_end = false;
+// Calls of each long operation whose body started on this thread
+// (testing::long_calls).
+thread_local std::map<std::string, std::uint64_t> long_call_count;
 // Calls `injected_stall_from` to `injected_stall_to` (1-based, end excluded) of
 // the operation `injected_stall` sleep `injected_stall_s` inside their guard
 // (testing::inject_stall); `injected_stall_calls` counts the calls so far.
@@ -701,11 +715,13 @@ bool take_injected_hang(const std::string &op) {
 template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
   using R = decltype(f());
   if (!window.open) {
+    ++long_call_count[op];
     return f();
   }
   const bool spin = take_injected_hang(op);
   const double stall = take_injected_stall(op);
   if (timed_depth > 0) {
+    ++long_call_count[op];
     if (spin) {
       spin_forever();
     }
@@ -713,6 +729,11 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
     return f();
   }
   const Clock::time_point start = Clock::now();
+  if (spin && injected_window_end) {
+    injected_window_end = false;
+    // Not `start` itself: the watchdog must stop a call that runs.
+    window.end = std::min(window.end, start + std::chrono::milliseconds(50));
+  }
   double remaining = seconds_between(start, window.end);
   if (probe.open) {
     if (probe.stopped) {
@@ -724,6 +745,7 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
   if (remaining <= 0.0) {
     throw window_error(op, 0.0, way_out(op));
   }
+  ++long_call_count[op];
   struct Depth {
     Depth() { ++timed_depth; }
     ~Depth() { --timed_depth; }
@@ -1075,6 +1097,7 @@ run_boolean(const TopTools_ListOfShape &arguments,
   if (options.glue) {
     algo->SetGlue(BOPAlgo_GlueShift);
   }
+  ++boolean_run_count;
   algo->Build();
   if (algo->HasErrors() || !algo->IsDone()) {
     std::ostringstream out;
@@ -1394,6 +1417,7 @@ Gk15 gk15(const Fn &f, double a, double b) {
 // One rule on [a, b], charged to the face's work budget.
 Gk15 charged_gk15(const Fn &f, double a, double b, long &budget) {
   --budget;
+  ++integration_rule_count;
   return gk15(f, a, b);
 }
 
@@ -7143,6 +7167,7 @@ void deadline_close() {
   probe = Probe();
   injected_hang.clear();
   injected_skip = 0;
+  injected_window_end = false;
   injected_stall.clear();
 }
 
@@ -7173,19 +7198,34 @@ void test_inject_hang(rust::Str op, std::size_t nth) {
   injected_skip = nth - 1;
   injected_scope_loop = false;
   injected_throw_loop = false;
+  injected_window_end = false;
 }
 
+void test_inject_window_end(rust::Str op, std::size_t nth) {
+  test_inject_hang(op, nth);
+  injected_window_end = true;
+}
+
+std::uint64_t test_long_calls(rust::Str op) {
+  const auto at = long_call_count.find(std::string(op));
+  return at == long_call_count.end() ? 0 : at->second;
+}
+
+std::uint64_t test_refused_stops() {
+  return refused_stop_count.load(std::memory_order_relaxed);
+}
+
+std::uint64_t test_boolean_runs() { return boolean_run_count; }
+
+std::uint64_t test_integration_rules() { return integration_rule_count; }
+
 void test_inject_scope_loop(rust::Str op) {
-  injected_hang = std::string(op);
-  injected_skip = 0;
+  test_inject_hang(op, 1);
   injected_scope_loop = true;
-  injected_throw_loop = false;
 }
 
 void test_inject_throw_loop(rust::Str op) {
-  injected_hang = std::string(op);
-  injected_skip = 0;
-  injected_scope_loop = false;
+  test_inject_hang(op, 1);
   injected_throw_loop = true;
 }
 

@@ -43,7 +43,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 - No check depends on the machine's load. `scripts/gate.sh` sets `CADAI_LIFT_TIME_LIMITS=1`: every time limit that no caller sets never runs out (`cad_kernel::deadline::limits_lifted`). A new wall-clock limit in product code reads that switch. A check that tests a limit forces it (an explicit `Scope`/`--timeout`, `testing::set_limits_lifted(Some(false))` on its thread, or a test hook).
 - No panics across the FFI boundary. OCCT exceptions become `Result::Err` with a clear message.
 - Error messages are written for an LLM reader: what failed, where (line/col for DSL), what to try.
-- Checks do not depend on wall-clock time or machine load: the gate gives the same result on a busy machine. A product time limit is either counted in work steps or set by the check (a test hook); a check that tests the limit itself forces it.
+- Checks do not depend on wall-clock time or machine load: the gate gives the same result on a busy machine. A product time limit is either counted in work steps or set by the check (a test hook); a check that tests the limit itself forces it. A check never compares a measured time (wall or CPU) with a fixed limit: it counts work or waits with `testing::HANG_GUARD` (`docs/development.md`, Checks and time; `checks_without_clocks.rs` scans the tests).
 - Comments describe the current code, not its history.
 - Edit files directly; do not write scripts that edit files.
 - An iteration never runs `git push`. Only the outer loop scripts (`scripts/autopilot.sh`, `scripts/parallel-autopilot.sh`) push master to `origin` (public GitHub repo), after a commit lands on master.

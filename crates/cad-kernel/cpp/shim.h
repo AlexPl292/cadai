@@ -342,6 +342,23 @@ void deadline_probe_close();
 // Test hook: call number `nth` (1 = the next) of the long operation `op`
 // spins inside its guard.
 void test_inject_hang(rust::Str op, std::size_t nth);
+// Test hook: call number `nth` (1 = the next) of the long operation `op`
+// spins inside its guard, and the time window ends as that call starts.
+void test_inject_window_end(rust::Str op, std::size_t nth);
+// Test hook: calls of the long operation `op` whose body started on this
+// thread, inside a window or not; a call refused by a spent window does not
+// count.
+std::uint64_t test_long_calls(rust::Str op);
+// Test hook: attempts to stop a long operation, on every thread, that were
+// refused because the thread was in system code that can hold a lock.
+std::uint64_t test_refused_stops();
+// Test hook: General Fuse runs of the solid union, difference and intersection
+// on this thread; the booleans inside other operations (shell, rounds) do not
+// count.
+std::uint64_t test_boolean_runs();
+// Test hook: Gauss-Kronrod rules of the area and volume integrals on this
+// thread, one per 15-point rule on one interval.
+std::uint64_t test_integration_rules();
 // Test hook: the next call of the long operation `op` enters and leaves OCCT
 // error-handler scopes (OCC_CATCH_SIGNALS) in an endless loop.
 void test_inject_scope_loop(rust::Str op);

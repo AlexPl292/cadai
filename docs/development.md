@@ -26,6 +26,34 @@ Goals and architecture: [vision.md](vision.md). Agent workflow: [AGENTS.md](../A
 - It accepts every `grammar/examples/*.cad` and rejects every `grammar/invalid/*.cad`. The gate test `grammar_invalid_programs_are_parse_errors` checks that the cadai parser rejects the same invalid programs.
 - After a change to the language syntax, update `grammar/cad.gbnf` and add the new syntax to an example.
 
+## Checks and time
+
+A measured time grows with the machine's load: wall time, and also CPU time (shared cores, efficiency cores; ~1.8× seen). So no check compares a measured time with a fixed limit. `crates/cad-kernel/tests/checks_without_clocks.rs` scans the test sources for clocks and for waits without the guard.
+
+- **Speed**: count the work that the defect multiplies. Counters in `cad_kernel`: `testing::boolean_runs`, `testing::integration_rules`, `testing::long_calls(op)`, `testing::refused_stops`, `analyzer_runs`. Put the defect back once, and set the limit between the two counts.
+- **Time window**: `testing::inject_window_end_at(op, n)` ends the window in kernel call `n`. Then assert with `long_calls` that no later call ran.
+- **Hang**: wait with `testing::HANG_GUARD` (300 s). It only separates work that ends in seconds from work that never ends.
+- **A real window around real work**: scale the window by a run timed right before it.
+
+| Check (file in `crates/*/tests`, `evals/tests`, `oracle/tests`) | Guards against | Measure |
+|---|---|---|
+| `pattern_single_boolean`, `union_all` | a pattern fused copy by copy (T144) | boolean runs |
+| `grid_plate_one_check`, `validity_once` | several analyzer runs per result (T163) | analyzer runs |
+| `slow_shell` | area and volume integrals that split noise (T113) | integration rules |
+| `area_budget`, `precise_area` | area integral without a work bound (T067) | integration rules |
+| `test_measure.py` (`offset_faces_area_in_time`) | the same in the oracle (T121) | integration rules |
+| `mixed_fix_tried`, `mixed_one_statement`, `fail_together_two_steps` | fillet or chamfer trials outside the time window | window end in call n, calls that ran |
+| `fillet_probe_hang` | a hanging trial reported as a timeout (T191) | window end in call n, calls that ran |
+| `test_measure.py` (`blend_rib_area_finishes`) | the oracle's area integral that does not end (T067) | hang guard |
+| `deadline`, `deadline_eval` | a long operation that the window does not stop (T138) | hang guard; calls that ran; one lower bound on time; one window scaled by a calibration run |
+| `deadline_lock` | a stop that leaves a lock held, or waits long for a safe point (T194) | hang guard; refused stops |
+| `timeout` | a stopped `cad` that does not exit (T194) | hang guard; window scaled by a calibration run |
+| `self_check_load` | a test stall that reaches other threads (T205) | hang guard |
+| `slice`, `mcp_slice` | a slicer that outlives its timeout | the slicer's end marker |
+| `bench_run` | an agent that outlives its timeout | hang guard |
+| `view` | a late reload (T190) | the server's read interval; hang guard |
+| `draft_hang`, `draft_hang_angle`, `lifted_limits`, `coincident_booleans`, `contact_by_earlier_fillet`, `edge_convexity`, `mixed_convexity_loop`, `sliver_cause`, `sliver_split` | a kernel loop | hang guard |
+
 ## README example image
 
 The first model in `README.md` equals `docs/img/bracket.cad` (a test checks it). After a change, regenerate the image:
