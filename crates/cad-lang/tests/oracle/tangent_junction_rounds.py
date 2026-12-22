@@ -152,7 +152,43 @@ def rect_by_levels(e):
     return body - quad(removed_area, 0, FILLET, epsabs=1e-12, epsrel=1e-13)[0]
 
 
+# T212. Plates tangent to a boss of radius b at (length, 0), h 6, boss h 20, by the levels of
+# slanted(): the plate outline shrunk by g(w) on the picked sides, outside the boss disc.
+def plate_on(b, length, leg, end_picked):
+    """Plate length x 2b with corners at x = 0 cut by `leg` x `leg`; R2 on the two sides and,
+    when `end_picked`, on the end line and the two corner lines."""
+
+    def disc(h):
+        """Area of the boss disc with x <= centre and |y| <= h."""
+        return h * math.sqrt(max(0.0, b**2 - h**2)) + b**2 * math.asin(h / b)
+
+    def outline(g):
+        # The corner line moves in by g along its normal: its leg shrinks by (2 - sqrt 2) g.
+        cut = max(0.0, leg - (2 - math.sqrt(2)) * g) if leg else 0.0
+        return (length - (g if end_picked else 0.0)) * 2 * (b - g) - cut**2
+
+    body = outline(0.0) * 6 + math.pi * b**2 * 20 - 6 * disc(b)
+
+    def removed_area(w):
+        g = depth_w(w)
+        return outline(0.0) - outline(g) - disc(b) + disc(b - g)
+
+    def by_angle(a):
+        # w = 2 (1 - cos a): a second integration, smooth at both ends.
+        return removed_area(FILLET * (1 - math.cos(a))) * FILLET * math.sin(a)
+
+    one = quad(removed_area, 0, FILLET, epsabs=1e-11, epsrel=1e-12, limit=200)[0]
+    two = quad(by_angle, 0, math.pi / 2, epsabs=1e-11, epsrel=1e-12, limit=200)[0]
+    assert abs(one - two) <= 1e-8 * one, (one, two)
+    return body - two
+
+
 if __name__ == "__main__":
+    assert abs(plate_on(R, 100.0, 0.0, True) - nudged(0.0)) <= 1e-6
+    for leg in (2.0, 4.0):
+        print(f"chamfered {leg} =", repr(plate_on(R, 100.0, leg, True)))
+    print("strip 2r, sides and end =", repr(plate_on(2.0, 60.0, 0.0, True)))
+    print("strip 2r, sides =", repr(plate_on(2.0, 60.0, 0.0, False)))
     print("check nudged(0.1) =", repr(nudged(0.1)), "build123d 23040.586874420685")
     print("check slanted(0.1) =", repr(slanted(0.1)), "build123d 22303.62544508933")
     for e in (0.0, 0.1):

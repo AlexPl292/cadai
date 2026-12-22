@@ -120,6 +120,59 @@ fn a_chain_through_the_junction_gives_a_solid_or_names_it() {
     }
 }
 
+/// T212 review check: corners cut by a short line. The rounds of the lines beside it reach
+/// into each other's strip, but only where the round of the short line runs too.
+#[test]
+fn a_plate_with_chamfered_corners_rounds_up_to_the_wall() {
+    // tangent_junction_rounds.py plate_on(12.5, 100, leg, True)
+    for (leg, expected) in [(2, 23136.107477896476), (4, 23066.11885142242)] {
+        let src = format!(
+            "plate = extrude(polygon([[{leg}, -12.5], [100, -12.5], [100, 12.5], [{leg}, 12.5], [0, 12.5 - {leg}], [0, {leg} - 12.5]]), 6)\n\
+             boss = cylinder(12.5, 20).move(100, 0, 0)\n\
+             body = plate + boss\n\
+             f = body.fillet({LINES}, 2)\n"
+        );
+        let v = solid_volume(&src);
+        // 1e-8: a round at the nudged radius R·(1 - 1e-4) is off by 5e-7.
+        assert!(
+            (v - expected).abs() <= 1e-8 * expected,
+            "leg {leg}: volume {v} vs {expected}"
+        );
+    }
+}
+
+/// A plate `width` wide between tangent sides, joined with a boss of that diameter.
+fn narrow(width: f64, edges: &str) -> String {
+    format!(
+        "plate = extrude(rect(60, {width}).move(0, -{width} / 2), 6)\n\
+         boss = cylinder({width} / 2, 20).move(60, 0, 0)\n\
+         body = plate + boss\n\
+         f = body.fillet({edges}, 2)\n"
+    )
+}
+
+/// T212 review check: a strip exactly 2 radii wide; the two rounds meet in one line.
+#[test]
+fn a_plate_two_radii_wide_rounds_up_to_the_wall() {
+    // tangent_junction_rounds.py plate_on(2, 60, 0, end_picked)
+    assert_close(solid_volume(&narrow(4.0, LINES)), 1550.6194188748811);
+    let sides = "body.edges(\"|X\", created_by=plate, min_z=5.9, max_z=6.1)";
+    assert_close(solid_volume(&narrow(4.0, sides)), 1552.5191228225735);
+}
+
+/// T212 review check: on a narrower strip the rounds would leave a ridge.
+#[test]
+fn a_plate_narrower_than_two_radii_is_an_error() {
+    for width in [3.0, 3.9] {
+        if let Ok(m) = eval(&OcctKernel, &narrow(width, LINES)) {
+            panic!(
+                "width {width}: expected an error, got a solid of volume {}",
+                OcctKernel.volume(m.result()).unwrap()
+            );
+        }
+    }
+}
+
 /// T198: reproducer A with a slanted end at x = 0..10 (corners at 68.2° and 111.8°).
 fn slanted(edges: &str) -> String {
     format!(
