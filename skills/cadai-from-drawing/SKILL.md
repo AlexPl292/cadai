@@ -12,6 +12,7 @@ Use with `cadai-modeling` (loop, language, selectors).
    Write the checks first, from the drawing: `material(result, "AISI 1020")` and `expect(result, bbox=[overall sizes], mass=given mass)`, and key dimensions: `expect(distance(result.face(type="cylinder", max_x=30), result.face("<X")), 20)` (hole axis to edge); every eval then reports them.
 2. Inch drawings: `u = 25.4` and every size as `2 * u`; the volume is then in mm³.
 3. Origin where the drawing measures from. Axes once, in a comment: front view = X right, Z up; top view = X right, Y back. Round parts: half profile on `XZ`, `revolve`.
+   Arcs in a profile: an `R` between known end points → `radius_arc(to, r)`; an arc that continues a side tangentially → `tangent_arc(to)`; a corner blend → `fillet2d(p, r)`. Never compute an arc middle point by hand.
 4. Model in machining order, driving sizes as variables with the drawing's names; `created_by=` selectors so a size change keeps the fillets.
 5. Check: `bbox` against the overall sizes; `--view sheet` preview against each view; count holes and fillets; `cad inspect` radii against every `Ø` and `R`.
 6. Mass: with `material(...)` the observation shows `mass ... g` (volume mm³ × density g/cm³ / 1000); other materials: `material(result, density=7.85)`.
