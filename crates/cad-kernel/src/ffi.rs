@@ -290,8 +290,8 @@ pub(crate) mod bridge {
         /// Planar face grown or shrunk in its plane; errors when no area or several
         /// regions remain.
         fn offset_profile(profile: &Shape, distance: f64, round: bool) -> Result<UniquePtr<Shape>>;
-        /// Boolean of two planar faces on one plane (op 0 union, 1 difference, 2 common),
-        /// merged into one face; errors when no area or several regions remain.
+        /// Boolean of two profiles on one plane (op 0 union, 1 difference, 2 common): one
+        /// face, or a compound of one face per separate region; errors when no area remains.
         fn profile_boolean(a: &Shape, b: &Shape, op: u8) -> Result<UniquePtr<Shape>>;
         /// Corner points of a planar face, flattened [x, y, z, x, y, z, ...].
         fn profile_corners(profile: &Shape) -> Result<Vec<f64>>;

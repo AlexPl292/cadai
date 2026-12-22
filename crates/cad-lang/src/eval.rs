@@ -243,7 +243,7 @@ enum Kind {
     Path3,
     /// A list of profiles (`loft` sections).
     Profiles,
-    /// A list of shapes (`group` members).
+    /// A list of shapes or a list of profiles (`group` members).
     Shapes,
 }
 
@@ -2145,54 +2145,13 @@ impl<K: Kernel> Ev<'_, K> {
                 Value::Profile(x, px),
                 Value::Profile(y, py),
             ) => {
-                if !same_plane(px, py) {
-                    return Err(err(
-                        pos,
-                        format!(
-                            "`{sym}` combines profiles on different planes: the left one is on \
-                             the plane {}, the right one on the plane {}.",
-                            describe_plane(px),
-                            describe_plane(py)
-                        ),
-                        "Draw both profiles on the same plane: give both the same `plane=`, \
-                         e.g. `p = XY.offset(5)` then `rect(10, 10, plane=p) + circle(3, \
-                         plane=p)`. Place a profile in its plane with `at=` or the plane origin.",
-                    ));
-                }
-                let (kop, name, hint) = match op {
-                    BinOp::Add => (
-                        ProfileOp::Union,
-                        "union",
-                        "The profiles of a union must overlap or share an edge, and a profile \
-                         of several regions must be joined at every region. Check the \
-                         positions against the sizes, or make two separate features.",
-                    ),
-                    BinOp::Sub => (
-                        ProfileOp::Difference,
-                        "difference",
-                        "A cut must leave some area. Check the positions against the sizes; \
-                         the result may have several separate regions.",
-                    ),
-                    _ => (
-                        ProfileOp::Intersection,
-                        "intersection",
-                        "An intersection keeps the area both profiles cover. Make them \
-                         overlap.",
-                    ),
+                let kop = match op {
+                    BinOp::Add => ProfileOp::Union,
+                    BinOp::Sub => ProfileOp::Difference,
+                    _ => ProfileOp::Intersection,
                 };
-                self.k
-                    .profile_boolean(x, y, kop)
+                self.combine_profiles(pos, &format!("`{sym}`"), kop, (x, px), (y, py))
                     .map(|s| Value::Profile(Rc::new(s), *px))
-                    .map_err(|e| {
-                        err(
-                            pos,
-                            format!(
-                                "`{sym}` ({name} of two profiles) in `{}` failed: {e}",
-                                self.stmt
-                            ),
-                            hint,
-                        )
-                    })
             }
             (
                 BinOp::Add | BinOp::Sub | BinOp::And,
@@ -2229,6 +2188,58 @@ impl<K: Kernel> Ev<'_, K> {
                  equal length with `+ -`, and `*`/`/` by a number.",
             )),
         }
+    }
+
+    /// `op` of two profiles on one plane, on the plane of `x`; the result may have several
+    /// separate regions. `what` names the operation in an error at `pos`.
+    fn combine_profiles(
+        &self,
+        pos: Pos,
+        what: &str,
+        op: ProfileOp,
+        (x, px): (&K::Shape, &Plane),
+        (y, py): (&K::Shape, &Plane),
+    ) -> Result<K::Shape, LangError> {
+        if !same_plane(px, py) {
+            return Err(err(
+                pos,
+                format!(
+                    "{what} combines profiles on different planes: the left one is on the \
+                     plane {}, the right one on the plane {}.",
+                    describe_plane(px),
+                    describe_plane(py)
+                ),
+                "Draw both profiles on the same plane: give both the same `plane=`, e.g. \
+                 `p = XY.offset(5)` then `rect(10, 10, plane=p) + circle(3, plane=p)`. Place a \
+                 profile in its plane with `at=` or the plane origin.",
+            ));
+        }
+        let (name, hint) = match op {
+            ProfileOp::Union => (
+                "union",
+                "Check the positions and sizes of the profiles. For a tool of several \
+                 profiles, cut them one by one: `profile - a - b`.",
+            ),
+            ProfileOp::Difference => (
+                "difference",
+                "A cut must leave some area. Check the positions against the sizes; the \
+                 result may have several separate regions.",
+            ),
+            ProfileOp::Intersection => (
+                "intersection",
+                "An intersection keeps the area both profiles cover. Make them overlap.",
+            ),
+        };
+        self.k.profile_boolean(x, y, op).map_err(|e| {
+            err(
+                pos,
+                format!(
+                    "{what} ({name} of two profiles) in `{}` failed: {e}",
+                    self.stmt
+                ),
+                hint,
+            )
+        })
     }
 
     /// `a + b` (union), `a - b` (difference), `a & b` (intersection) of two selections of the
@@ -5125,27 +5136,56 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(acc))
     }
 
-    /// Union of the listed shapes; members may be separate, like the copies of a pattern.
+    /// Union of the listed shapes, or of the listed profiles on one plane; members may be
+    /// separate, like the copies of a pattern. The first member decides the kind.
     fn group(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let fname = a.b.names[0];
+        let want = "a list of shapes or a list of profiles";
         let items: &[(Value<K::Shape>, Pos)] = match a.slot(0) {
             Some((Value::List(items), _)) => items,
             Some((Value::Vector(v), _)) if v.is_empty() => &[],
-            Some((v, pos)) => return Err(a.type_err(0, "a list of shapes", v, *pos)),
+            Some((v, pos)) => return Err(a.type_err(0, want, v, *pos)),
             None => unreachable!("group members are required"),
         };
+        let wrong_member = |v: &Value<K::Shape>, pos: Pos| {
+            let mut e = a.type_err(0, want, v, pos);
+            e.message = match (&items[0].0, v) {
+                (Value::Shape(_), Value::Profile(..)) | (Value::Profile(..), Value::Shape(_)) => {
+                    format!(
+                        "`{fname}` cannot mix profiles and shapes (solids): the first member is \
+                         {}, this one is {}.",
+                        items[0].0.type_name(),
+                        v.type_name()
+                    )
+                }
+                _ => format!(
+                    "every member of `{fname}` must be a shape, or every member a profile; got \
+                     {}.",
+                    v.type_name()
+                ),
+            };
+            e
+        };
+        if let Some((Value::Profile(first, plane), _)) = items.first() {
+            let mut acc = Rc::clone(first);
+            for (v, pos) in &items[1..] {
+                let Value::Profile(p, pl) = v else {
+                    return Err(wrong_member(v, *pos));
+                };
+                acc = Rc::new(self.combine_profiles(
+                    *pos,
+                    &format!("`{fname}`"),
+                    ProfileOp::Union,
+                    (&acc, plane),
+                    (p, pl),
+                )?);
+            }
+            return Ok(Value::Profile(acc, *plane));
+        }
         let mut acc: Option<Rc<K::Shape>> = None;
         for (v, pos) in items {
-            let s = match v {
-                Value::Shape(s) => s,
-                v => {
-                    let mut e = a.type_err(0, "a list of shapes", v, *pos);
-                    e.message = format!(
-                        "every member of `{fname}` must be a shape, got {}.",
-                        v.type_name()
-                    );
-                    return Err(e);
-                }
+            let Value::Shape(s) = v else {
+                return Err(wrong_member(v, *pos));
             };
             acc = Some(match acc {
                 None => Rc::clone(s),
@@ -6318,13 +6358,13 @@ impl<K: Kernel> Ev<'_, K> {
             pos,
             format!(
                 "`{fname}` takes a profile of one region; this profile has {n} separate regions \
-                 (a profile `-` or `&` split it)."
+                 (its `+` joins profiles that do not touch, or a `-` or `&` split it)."
             ),
             format!(
                 "Split the profile and use `{fname}` on each region: draw each region as its \
-                 own profile (e.g. cut the other regions away), or apply `{fname}` before the \
-                 cut that splits the profile. `extrude`, `pad` and `pocket` take several \
-                 regions."
+                 own profile, or apply `{fname}` before the `+`, `-` or `&` that gives several \
+                 regions. If the regions must be one, move or resize the profiles so that they \
+                 overlap. `extrude`, `pad` and `pocket` take several regions."
             ),
         ))
     }
@@ -8157,17 +8197,26 @@ impl<K: Kernel> Ev<'_, K> {
                  keep=false and extrude both profiles, or mirror the solid with keep=true.",
             ));
         }
-        k.profile_boolean(face, &image, ProfileOp::Union)
-            .map(|s| Value::Profile(Rc::new(s), pl))
-            .map_err(|e| {
-                err(
-                    a.call,
-                    format!("`mirror` with keep=true of a profile failed: {e}"),
-                    "With keep=true the profile must touch or cross the mirror line, so that \
-                     the profile and its image join into one region. Check the mirror plane \
-                     position, or use keep=false for a separate mirrored profile.",
-                )
-            })
+        let failed = |e: String| {
+            err(
+                a.call,
+                format!("`mirror` with keep=true of a profile failed: {e}"),
+                "With keep=true the profile must touch or cross the mirror line, so that the \
+                 profile and its image join into one region. Check the mirror plane position. \
+                 For two separate regions use `profile + profile.mirror(plane)`.",
+            )
+        };
+        let joined = k
+            .profile_boolean(face, &image, ProfileOp::Union)
+            .map_err(|e| failed(e.to_string()))?;
+        let n = k.faces(&joined).map_err(|e| failed(e.to_string()))?.len();
+        if n > 1 {
+            return Err(failed(format!(
+                "the profile and its image do not join into one region: their union has {n} \
+                 separate regions."
+            )));
+        }
+        Ok(Value::Profile(Rc::new(joined), pl))
     }
 }
 
@@ -9863,7 +9912,10 @@ impl<S> Args<S> {
                 "a list of profiles on different planes like `[rect(20, 20), circle(8, \
                  plane=XY.offset(25))]`"
             }
-            Kind::Shapes => "a list of shapes like `group([hole1, hole2, hole3])`",
+            Kind::Shapes => {
+                "a list of shapes like `group([hole1, hole2, hole3])`, or a list of profiles \
+                 like `group([circle(3), circle(3, at=[12, 0])])`"
+            }
         };
         err(
             pos,

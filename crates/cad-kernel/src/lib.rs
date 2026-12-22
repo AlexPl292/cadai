@@ -1055,9 +1055,9 @@ pub trait Kernel {
 
     /// Union, difference or intersection of two profiles on one plane (each a planar face or
     /// a compound of planar faces, one per region), with the normal of `a`. The result is one
-    /// face (holes allowed), or for a difference or intersection that leaves several separate
-    /// regions a compound of one face per region. A result with no area, or a union of
-    /// several separate regions, is an error.
+    /// face (holes allowed), or a compound of one face per region when several separate
+    /// regions remain (pieces that meet only at a point are separate). A result with no area
+    /// is an error.
     fn profile_boolean(
         &self,
         a: &Self::Shape,
@@ -2236,7 +2236,7 @@ impl Kernel for OcctKernel {
             Err(e) => Err(user_or_occt_err(
                 op,
                 e,
-                "Check that the profiles lie on one plane and overlap or share an edge.",
+                "Check that the profiles lie on one plane.",
             )),
         }
     }

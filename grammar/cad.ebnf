@@ -75,6 +75,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        disjoint, like pattern copies (a + b of disjoint shapes is an error). Holes at
        different heights: part - group([hole1, hole2, hole3]). The pattern rules apply:
        every member added with + must touch the part.
+       Profiles on one plane give a profile: group([p1, p2]) = p1 + p2. Do not mix profiles
+       and solids.
    Booleans (also operators + - &):
      union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
      intersection(a, b) [intersect, common]
@@ -189,15 +191,15 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      profile + profile, profile - profile, profile & profile   2D union, cut, intersection of
        profiles on one plane: one profile (holes allowed) on the plane of the left one.
        circle(20) + rect(60, 16, plane=plane([0, -8, 0], Z)) + circle(12, at=[60, 0])
-       `-` and `&` may give several separate regions (each may have holes), like a sketch
-       with several closed contours: offset2d(arm, -3) - circle(20) is fine when the disk
-       cuts the inset arm in two. extrude, pad and pocket use every region (extrude gives
-       one solid per region, like a pattern); move, rotate and mirror move all of them.
+       `+` of profiles that do not touch, `-` and `&` may give several separate regions (each
+       may have holes), like a sketch with several closed contours: plate - (circle(3) + circle(3, at=[12, 0])), or
+       offset2d(arm, -3) - circle(20) when the disk cuts the inset arm in two.
+       extrude, pad and pocket use every region (extrude gives one solid per region, like
+       a pattern); move, rotate and mirror move all of them.
        fillet2d, offset2d, revolve, sweep, loft sections and hull items take one region:
-       there it is an error that names the region count; use them before the cut that
-       splits the profile, or draw each region as its own profile.
-       Error if the planes differ, the union gives separate regions ("do not touch"), or
-       nothing remains.
+       there it is an error that names the region count; use them before the operation that
+       gives several regions, or draw each region as its own profile.
+       Error if the planes differ or nothing remains.
      fillet2d(profile, radius, at=none)  [fillet_2d, sketch_fillet, round_corners]   rounds
        corners of a profile (convex and concave), like a sketch fillet. at=[x, y] or a list of
        points (plane coordinates) rounds only the nearest corners (within max(radius, 1));

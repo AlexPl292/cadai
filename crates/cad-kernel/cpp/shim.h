@@ -230,9 +230,9 @@ std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index);
 // finite and non-zero.
 std::unique_ptr<Shape> offset_profile(const Shape &profile, double distance,
                                       bool round);
-// Union (op 0), difference (1) or common (2) of two planar faces on one
-// plane, merged into one face with the normal of `a`. Rejects a result with no
-// area or with several regions.
+// Union (op 0), difference (1) or common (2) of two profiles on one plane, with
+// the normal of `a`: one face, or a compound of one face per separate region.
+// Rejects a result with no area.
 std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
                                        std::uint8_t op);
 // Corner points of a planar face, flattened x, y, z: vertices where two edges

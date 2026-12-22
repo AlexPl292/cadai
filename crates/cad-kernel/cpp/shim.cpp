@@ -5948,22 +5948,6 @@ std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
                               : "the result has no area: the profiles do not "
                                 "overlap.");
     }
-    if (op == 0 && faces.size() > 1) {
-      const std::string n = std::to_string(faces.size());
-      const std::size_t split = std::max(ra.size(), rb.size());
-      if (split > 1) {
-        throw UserError(
-            "the union gives " + n + " separate regions: the " +
-            (ra.size() > 1 ? "left" : "right") + " profile already has " +
-            std::to_string(split) +
-            " separate regions, and the union does not join them all. A "
-            "union must be one region. Add to the profile before the cut "
-            "that splits it, or make the other profile touch every region.");
-      }
-      throw UserError("the profiles do not touch: the union gives " + n +
-                      " separate regions (pieces that meet only at a point "
-                      "count as separate). A union must be one region.");
-    }
     for (TopoDS_Face &f : faces) {
       if (face_normal(f).Dot(na) < 0) {
         f.Reverse();
