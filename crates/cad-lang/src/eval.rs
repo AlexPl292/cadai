@@ -1360,9 +1360,10 @@ struct Ev<'k, K: Kernel> {
     /// Lines of the calls whose result's self-intersection check did not finish
     /// ([`Model::notes`]).
     unchecked: std::cell::RefCell<Vec<usize>>,
-    /// Fillets made at the nudged radius ([`NUDGE`]): line and note text
+    /// Calls that worked with another value than the given one (a fillet at the nudged
+    /// radius ([`NUDGE`]), a shell with a negative thickness): line and note text
     /// ([`Model::notes`]).
-    nudged: std::cell::RefCell<Vec<(usize, String)>>,
+    call_notes: std::cell::RefCell<Vec<(usize, String)>>,
     /// Reports of the `printability` calls so far ([`Model::printability`]).
     prints: std::cell::RefCell<Vec<Rc<crate::Printability>>>,
     /// Results of the `best_orientation` calls so far ([`Model::orientations`]).
@@ -1382,7 +1383,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             warnings: std::cell::RefCell::new(Vec::new()),
             echoes: std::cell::RefCell::new(Vec::new()),
             unchecked: std::cell::RefCell::new(Vec::new()),
-            nudged: std::cell::RefCell::new(Vec::new()),
+            call_notes: std::cell::RefCell::new(Vec::new()),
             prints: std::cell::RefCell::new(Vec::new()),
             orientations: std::cell::RefCell::new(Vec::new()),
             no_match: None,
@@ -1798,7 +1799,7 @@ impl<'k, K: Kernel> Run<'k, K> {
                             "self-intersection check skipped (too slow)".to_string(),
                         )
                     })
-                    .chain(ev.nudged.into_inner())
+                    .chain(ev.call_notes.into_inner())
                     .chain(unweighed)
                     .collect();
                 notes.sort_by_key(|(line, _)| *line);
@@ -3377,7 +3378,7 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             format!("OCCT fails at exactly R{at}")
                         };
-                        self.nudged.borrow_mut().push((
+                        self.call_notes.borrow_mut().push((
                             a.call.line,
                             format!(
                                 "fillet in `{}`: R{at} rounded as R{} ({reason})",
@@ -3902,7 +3903,7 @@ impl<K: Kernel> Ev<'_, K> {
                             .then(|| self.relieved_fillet(&part, &sharp, size))
                             .flatten();
                         if let Some(r) = relieved {
-                            self.nudged
+                            self.call_notes
                                 .borrow_mut()
                                 .push((a.call.line, r.note(&self.stmt, size)));
                             return done(r.shape);
@@ -4564,7 +4565,9 @@ impl<K: Kernel> Ev<'_, K> {
                 let (faces, src, faces_pos) = a.faces(1)?;
                 self.same_part(fname, &part, &src, faces_pos)?;
                 self.echo(fname, &faces, &[], 0);
-                let t = a.num(2)?;
+                let given = a.num(2)?;
+                // The walls always grow inward, so the sign carries no information.
+                let t = if given < 0.0 { -given } else { given };
                 let walls = k.shell(&part, &faces.indices, t, &self.stmt).map_err(|e| {
                     // A contact is the likely cause only if a much thinner wall fails too.
                     // Approximated fillet seams are smooth here: a contact at a round's end
@@ -4640,14 +4643,26 @@ impl<K: Kernel> Ev<'_, K> {
                 })?;
                 self.note_unchecked(a.call, &walls);
                 self.changed(a.call, "`shell`", &part, &walls)?;
-                self.not_split(
+                let made = self.not_split(
                     a.call,
                     "`shell`",
                     &part,
                     walls,
                     "The remaining walls do not share a face: open fewer faces so that the \
                      kept faces stay connected.",
-                )
+                )?;
+                if given < 0.0 {
+                    self.call_notes.borrow_mut().push((
+                        a.call.line,
+                        format!(
+                            "shell in `{}`: the wall grows inward with thickness {}; cadai \
+                             takes positive values",
+                            self.stmt,
+                            radius_text(t)
+                        ),
+                    ));
+                }
+                Ok(made)
             }
             Op::Draft => {
                 let part = a.shape(0)?;

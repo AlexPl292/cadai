@@ -337,8 +337,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        the part (the rib would be in the air or run around the part), thickness <= 0, draft
        outside 0..45, a plane that does not cut the part.
    Shell and holes (new faces get the statement name as tag):
-     shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick inward; the selected
-       faces are removed (open). Also part.faces(">Z").shell(2).
+     shell(part, faces, thickness)  [hollow, shelled]   walls `thickness` thick, always
+       inward (sign ignored: -2 = 2); the selected faces are removed (open). Also
+       part.faces(">Z").shell(2).
        Convex rounds with a radius not larger than the thickness (R4 corners, 4 wall) give
        sharp inner corners, as in other CAD systems; the outer rounds stay.
        A planar open face that joins a kept face smoothly (a side of a rounded box, the top

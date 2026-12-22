@@ -11,7 +11,7 @@ A `.cad` file is a feature history: one assignment per line, `#` comments. mm an
 ## Loop
 
 1. Write the whole model; bind the final part to `result`. Known sizes, volume or mass first, as checks at the end: `material(result, "steel")`, `expect(result, bbox=[80, 50, 12], mass=367, tol=0.01)` (no `name =`; tol relative).
-2. `cad eval part.cad` (MCP `eval`). The observation: validity, `volume`, `area`, `mass`, `bbox`, face kinds, `features` (faces per statement; 0 = no-op), `expect ok` or `expect FAILED` with the diff. Without `expect`, check `bbox` and volume by hand. A `warning:` names a no-op step or a retried boolean.
+2. `cad eval part.cad` (MCP `eval`). The observation: validity, `volume`, `area`, `mass`, `bbox`, face kinds, `features` (faces per statement; 0 = no-op), `expect ok` or `expect FAILED` with the diff. Without `expect`, check `bbox` and volume. A `warning:` names a no-op step or a retried boolean.
 3. Preview (`cad export part.cad view.png --view sheet`) only when the observation cannot confirm it: no `expect` with known sizes, `expect FAILED`, or a position the numbers do not show. `expect ok` on the given sizes: done without a preview.
 4. Fix the first problem only. A failed eval changes nothing; read the `Hint:`.
 5. Details: `cad spec polyline sweep` (any functions; MCP `spec` `topic=`). Tagged faces and edges: `cad inspect part.cad`; some: `--select 'edges("|Z")'`. `--part NAME` (also `eval`, `export`) skips later lines.
@@ -33,7 +33,7 @@ result = bore.edges(">Z", created_by=boss).chamfer(1)
 - Profiles (`plane=XY` default; `XZ`, `XY.offset(5)`, `plane(origin=, normal=)`, a planar face): `rect(w, h, at=)` (`at`: centre), `circle`, `polygon`, `polyline([.., arc(through, to), spline(points, tangents=[a, b])])` (`radius_arc(to, r)`: r > 0 counterclockwise, `large=true` over 180°; `tangent_arc(to)`; `polyline([[0, 0], [30, 0], radius_arc([30, 20], 10), [0, 20], [0, 0]])`), `slot(len, w)`, `slot_center(dist, w)`, `ellipse(rx, ry, at=, angle=)`, `regular_polygon(d, sides)`, `hull([circle(20), circle(8, at=[80, 0])])`, `outline(face)`, `offset2d(p, d)`. Booleans: profile + profile (also apart), `-`, `&`; corners: `fillet2d(p, r)`, one: `at=[x, y]`.
 - Profile to solid: `extrude`, `pad` (add), `pocket` (cut, depth or `through=true`), `revolve`/`revolution`/`groove` (half section on `XZ`, about Z), `sweep(profile, path3d([...]))`, `sweep_add(part, profile, path)`, `sweep_cut(...)`, `loft([p1, p2])`, `loft_add(part, profiles)`, `loft_cut(...)`.
 - Rib, web, gusset (drafted, bent): `rib(part, [[0, 30], [40, 30], tangent_arc([60, 20]), [100, 20]], 3, plane=XZ, direction=[0, -1])`, `draft=4`; never trimmed extrusions or lofts.
-- Finish: `fillet`, `chamfer`, `shell(faces, t)`, `face.full_round()` (`full_round(part, face)`: R = half width).
+- Finish: `fillet`, `chamfer`, `shell(faces, t)` (inward, sign ignored), `face.full_round()` (`full_round(part, face)`: R = half width).
 - Holes: `hole(face, at, diameter, depth=)` or `through=true`; counterbore `cbore_diameter=`, `cbore_depth=`; countersink `csk_diameter=`, `csk_angle=` (82).
 - Threads (M2–M24): `shaft.thread("M6", 10)`, `nut.thread("M8x1", 8, external=false)`, `threaded_rod("M6", 20)`.
 - Draft: `part.faces("#Z").draft(5, XY)`; round walls with `type="cylinder"`. Draft before fillets.
@@ -47,8 +47,8 @@ result = bore.edges(">Z", created_by=boss).chamfer(1)
 
 ## Strategy
 
-- Sizes in variables at the top; largest body first, fillets and chamfers last.
-- Repeat and symmetry: pattern and mirror, never copied lines or trig by hand.
+- Size variables on top; largest body first, fillets and chamfers last.
+- Repeats, symmetry: pattern and mirror, never copied lines or trig.
 
 ## On demand
 
