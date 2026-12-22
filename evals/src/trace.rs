@@ -6,7 +6,7 @@
 //! the level and operation of each message (with a fixed cause key for fillet, chamfer,
 //! polyline and polygon errors). It holds no command text, prompt or model source.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -224,22 +224,158 @@ pub fn template_markdown(summary: &Value) -> String {
 
 /// The geometry class of an `edges-fail-alone` message: its edge kinds and radius ratio
 /// bucket (see [`Diagnostic::edge_kinds`], [`Diagnostic::radius_ratio`]).
+///
+/// The kinds come from the list right after `these fail with <size> <n>: ` (the edges that
+/// fail alone; the list of edges that work with their neighbours is not read): the first word
+/// of each item that is an edge kind word followed by ` (`. Tag words and `and N more` are
+/// skipped. The ratio is the number after `largest radius that works here: R≈` over `<n>`;
+/// `none` when cadai found no working radius.
 pub fn fail_alone_class(message: &str) -> (Option<Vec<String>>, Option<String>) {
-    let _ = message;
-    todo!()
+    const KINDS: [&str; 5] = ["line", "circle", "ellipse", "spline", "other"];
+    const HEAD: &str = "these fail with ";
+    let message = message.split_once(" Hint: ").map_or(message, |(m, _)| m);
+    let Some(at) = message.find(HEAD) else {
+        return (None, None);
+    };
+    let rest = &message[at + HEAD.len()..];
+    // `<size name> <n>: <count> edge(s) [<items>]`
+    let requested = rest
+        .split_once(':')
+        .and_then(|(size, _)| size.rsplit(' ').next())
+        .and_then(|n| n.parse::<f64>().ok())
+        .filter(|n| *n > 0.0);
+    let items = rest.split_once('[').map(|(_, list)| {
+        let mut depth = 0;
+        let end = list
+            .char_indices()
+            .find(|&(_, c)| {
+                match c {
+                    '[' | '(' => depth += 1,
+                    ']' | ')' => depth -= 1,
+                    _ => {}
+                }
+                depth < 0
+            })
+            .map_or(list.len(), |(i, _)| i);
+        &list[..end]
+    });
+    let edge_kinds = items.map(|items| {
+        let kinds: BTreeSet<&str> = items
+            .split(", ")
+            .filter_map(|item| {
+                let (word, after) = item.split_once(' ')?;
+                (KINDS.contains(&word) && after.starts_with('(')).then_some(word)
+            })
+            .collect();
+        kinds.into_iter().map(str::to_owned).collect()
+    });
+    let largest = message
+        .rfind("largest radius that works here: R≈")
+        .map(|at| &message[at + "largest radius that works here: R≈".len()..])
+        .and_then(|s| {
+            let end = s
+                .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+                .unwrap_or(s.len());
+            s[..end].trim_end_matches('.').parse::<f64>().ok()
+        });
+    let radius_ratio = if message.contains("could not find a radius that works here") {
+        Some("none")
+    } else {
+        match (largest, requested) {
+            (Some(l), Some(r)) => Some(match l / r {
+                x if x < 0.5 => "lt-0.5",
+                x if x < 0.9 => "0.5-0.9",
+                _ => "ge-0.9",
+            }),
+            _ => None,
+        }
+    };
+    (edge_kinds, radius_ratio.map(str::to_owned))
 }
 
 /// Calls of `edges-fail-alone` diagnostics per geometry class over trace files:
-/// `{backend: {"<kinds> <ratio>": calls}}`.
+/// `{backend: {"<kinds> <ratio>": calls}}`, kinds joined by `+`, `-` for a missing key (older
+/// traces, no ratio). A call counts once per key.
 pub fn fail_alone_summary(traces: &[Value]) -> Result<Value, String> {
-    let _ = traces;
-    todo!()
+    let mut totals: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
+    for (t, trace) in traces.iter().enumerate() {
+        let sessions = trace["sessions"]
+            .as_array()
+            .ok_or_else(|| format!("trace {}: expected a `sessions` array", t + 1))?;
+        for (s, session) in sessions.iter().enumerate() {
+            let at = |what: &str| format!("trace {} session {}: expected {what}", t + 1, s + 1);
+            let backend = session["backend"].as_str().ok_or_else(|| at("`backend`"))?;
+            let calls = session["calls"]
+                .as_array()
+                .ok_or_else(|| at("a `calls` array"))?;
+            let counts = totals.entry(backend.to_owned()).or_default();
+            for (c, call) in calls.iter().enumerate() {
+                let shape = || {
+                    at(&format!(
+                        "`diagnostics` with string-list `edge_kinds` and string \
+                         `radius_ratio` in call {}",
+                        c + 1
+                    ))
+                };
+                let items = match &call["diagnostics"] {
+                    Value::Null => continue,
+                    Value::Array(items) => items,
+                    _ => return Err(shape()),
+                };
+                let mut seen = HashSet::new();
+                for item in items {
+                    if item["cause"].as_str() != Some("edges-fail-alone") {
+                        continue;
+                    }
+                    let kinds = match &item["edge_kinds"] {
+                        Value::Null => "-".to_owned(),
+                        Value::Array(words) => words
+                            .iter()
+                            .map(|w| w.as_str().map(str::to_owned).ok_or_else(shape))
+                            .collect::<Result<Vec<_>, _>>()?
+                            .join("+"),
+                        _ => return Err(shape()),
+                    };
+                    let ratio = match &item["radius_ratio"] {
+                        Value::Null => "-",
+                        Value::String(ratio) => ratio,
+                        _ => return Err(shape()),
+                    };
+                    let key = format!("{kinds} {ratio}");
+                    if seen.insert(key.clone()) {
+                        *counts.entry(key).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    totals.retain(|_, counts| !counts.is_empty());
+    Ok(json!(totals))
 }
 
-/// The `edges-fail-alone` summary as a Markdown table.
+/// The `edges-fail-alone` summary as a Markdown table, one row per backend and class, most
+/// calls first, ties by backend and class.
 pub fn fail_alone_markdown(summary: &Value) -> String {
-    let _ = summary;
-    todo!()
+    let mut rows: Vec<(&str, &str, u64)> = summary
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(backend, counts)| {
+            counts
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(move |(key, n)| (backend.as_str(), key.as_str(), n.as_u64().unwrap_or(0)))
+        })
+        .collect();
+    rows.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)).then(a.1.cmp(b.1)));
+    let mut out =
+        String::from("| backend | calls | edge kinds | radius ratio |\n|---|---|---|---|\n");
+    for (backend, key, n) in rows {
+        let (kinds, ratio) = key.split_once(' ').unwrap_or((key, "-"));
+        out.push_str(&format!("| {backend} | {n} | {kinds} | {ratio} |\n"));
+    }
+    out
 }
 
 /// Operations whose messages get a cause from [`CAUSES`].
@@ -385,6 +521,12 @@ impl Call {
                     if let Some(template) = &d.template {
                         item["template"] = json!(template);
                     }
+                    if let Some(kinds) = &d.edge_kinds {
+                        item["edge_kinds"] = json!(kinds);
+                    }
+                    if let Some(ratio) = &d.radius_ratio {
+                        item["radius_ratio"] = json!(ratio);
+                    }
                     item
                 })
                 .collect();
@@ -522,6 +664,14 @@ pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
             let op = message_op(message);
             Some(match message_cause(&op, message) {
                 Some("other") => Diagnostic::with_template(level, &op, &message_template(message)),
+                Some("edges-fail-alone") => {
+                    let (edge_kinds, radius_ratio) = fail_alone_class(message);
+                    Diagnostic {
+                        edge_kinds,
+                        radius_ratio,
+                        ..Diagnostic::with_cause(level, &op, "edges-fail-alone")
+                    }
+                }
                 Some(cause) => Diagnostic::with_cause(level, &op, cause),
                 None => Diagnostic::new(level, &op),
             })

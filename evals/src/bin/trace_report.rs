@@ -3,7 +3,8 @@
 //! then the calls of each program and the look-around calls (no cad/bench-python run, no write);
 //! then the failed calls and the calls per diagnostic (`<level> <op>`, with `/<cause>` for
 //! fillet, chamfer, `max_fillet`, `polyline` and `polygon` messages); then the calls per
-//! message template of `other` diagnostics (`<level> <op>/other: <template>`).
+//! message template of `other` diagnostics (`<level> <op>/other: <template>`); then the calls
+//! of `edges-fail-alone` diagnostics per edge kinds and radius ratio bucket.
 
 fn run(paths: &[String]) -> Result<String, String> {
     if paths.is_empty() {
@@ -15,15 +16,16 @@ fn run(paths: &[String]) -> Result<String, String> {
         traces.push(serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?);
     }
     use cad_evals::trace::{
-        diagnostic_markdown, diagnostic_summary, markdown, program_markdown, program_summary,
-        summary, template_markdown, template_summary,
+        diagnostic_markdown, diagnostic_summary, fail_alone_markdown, fail_alone_summary, markdown,
+        program_markdown, program_summary, summary, template_markdown, template_summary,
     };
     Ok(format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         markdown(&summary(&traces)?),
         program_markdown(&program_summary(&traces)?),
         diagnostic_markdown(&diagnostic_summary(&traces)?),
-        template_markdown(&template_summary(&traces)?)
+        template_markdown(&template_summary(&traces)?),
+        fail_alone_markdown(&fail_alone_summary(&traces)?)
     ))
 }
 
