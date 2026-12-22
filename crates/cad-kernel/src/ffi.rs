@@ -165,6 +165,9 @@ pub(crate) mod bridge {
         /// Seconds this thread's self-intersection checks sleep at their first progress
         /// poll; 0: none.
         fn set_self_check_stall(seconds: f64);
+        /// Seconds of CPU time this thread's self-intersection checks spin at their first
+        /// progress poll; 0: none.
+        fn set_self_check_burn(seconds: f64);
 
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
         /// Faces (`faces = true`) or non-degenerated edges.
@@ -363,6 +366,9 @@ pub(crate) mod bridge {
         fn test_inject_hang(op: &str, nth: usize);
         fn test_inject_scope_loop(op: &str);
         fn test_inject_throw_loop(op: &str);
+        fn test_inject_stall(op: &str, from: usize, to: usize, seconds: f64);
+        fn limits_lifted() -> bool;
+        fn set_limits_lifted(mode: i8);
 
         fn test_null_handle_deref() -> Result<()>;
         fn signal_handlers_installed() -> bool;

@@ -84,6 +84,7 @@ double shape_max_tolerance(const Shape &s);
 bool shape_self_check_skipped(const Shape &s);
 void set_self_check_budget(double seconds);
 void set_self_check_stall(double seconds);
+void set_self_check_burn(double seconds);
 
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
 // Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.
@@ -347,6 +348,15 @@ void test_inject_scope_loop(rust::Str op);
 // Test hook: the next call of the long operation `op` throws and catches an
 // OCCT exception in an endless loop.
 void test_inject_throw_loop(rust::Str op);
+// Test hook: calls `from` to `to` (1 = the next, `to` excluded) of the long
+// operation `op` sleep `seconds` inside their guard.
+void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,
+                       double seconds);
+// True when the time limits that no caller set never run out: the env var
+// CADAI_LIFT_TIME_LIMITS=1, or this thread's override (set_limits_lifted).
+bool limits_lifted();
+// This thread's override of limits_lifted: -1 none, 0 off, 1 on.
+void set_limits_lifted(std::int8_t mode);
 
 // Test hook: calls a virtual method through a null handle inside guarded().
 void test_null_handle_deref();

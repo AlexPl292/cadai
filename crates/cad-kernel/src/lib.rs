@@ -73,6 +73,30 @@ pub mod testing {
         );
         crate::ffi::bridge::test_inject_throw_loop(op);
     }
+
+    /// Makes the calls `calls` (1 = the next one) of the long kernel operation `op` on this
+    /// thread sleep `seconds` inside their deadline guard before they run, as a thread that
+    /// waits for a CPU on a loaded machine. The active window drops it when it ends. `op` is
+    /// a name of [`crate::deadline::OPS`].
+    pub fn inject_stall(op: &str, calls: std::ops::Range<usize>, seconds: f64) {
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        assert!(calls.start >= 1, "calls count from 1");
+        crate::ffi::bridge::test_inject_stall(op, calls.start, calls.end, seconds.max(0.0));
+    }
+
+    /// Overrides the switch `CADAI_LIFT_TIME_LIMITS` on this thread: `Some(true)` lifts the
+    /// time limits that no caller set ([`crate::deadline::limits_lifted`]), `Some(false)`
+    /// keeps them (a check that tests one of them), `None` lets the env var decide.
+    pub fn set_limits_lifted(lifted: Option<bool>) {
+        crate::ffi::bridge::set_limits_lifted(match lifted {
+            None => -1,
+            Some(false) => 0,
+            Some(true) => 1,
+        });
+    }
 }
 
 /// The time limit of the long kernel operations (booleans, fillet, chamfer, shell, offset,
@@ -90,6 +114,26 @@ pub mod deadline {
 
     /// The time window of one evaluation when the caller sets none.
     pub const DEFAULT_LIMIT: Duration = Duration::from_secs(60);
+
+    /// A limit that never runs out in practice (about 116 days).
+    pub const LIFTED: Duration = Duration::from_secs(10_000_000);
+
+    /// True when the time limits that no caller set never run out: the env var
+    /// `CADAI_LIFT_TIME_LIMITS=1` (set by `scripts/gate.sh`, so a check does not depend on
+    /// the machine's load), or this thread's override
+    /// ([`crate::testing::set_limits_lifted`]). Lifted: the default window, the probe
+    /// limits of a diagnosis, the radius-note search budget, the draft's own limit, the
+    /// self-intersection check budgets and the slicer `--help` limit. Limits a caller sets
+    /// (`Scope::start`, `--timeout`, a test hook) stay in force.
+    pub fn limits_lifted() -> bool {
+        crate::ffi::bridge::limits_lifted()
+    }
+
+    /// The window of one evaluation when the caller sets none: [`DEFAULT_LIMIT`], or
+    /// [`LIFTED`] while [`limits_lifted`].
+    pub fn default_limit() -> Duration {
+        todo!()
+    }
 
     /// The long operations under the limit, by the names that errors use.
     pub const OPS: &[&str] = &[
@@ -556,6 +600,13 @@ pub fn set_self_check_budget(seconds: Option<f64>) {
 /// `None` removes the stall.
 pub fn set_self_check_stall(seconds: Option<f64>) {
     ffi::bridge::set_self_check_stall(seconds.map_or(0.0, |s| s.max(0.0)));
+}
+
+/// Test hook: makes the self-intersection checks that run on this thread spin `seconds` of
+/// CPU time at their first progress poll, as a check that needs more CPU time on a loaded
+/// machine; `None` removes it.
+pub fn set_self_check_burn(seconds: Option<f64>) {
+    ffi::bridge::set_self_check_burn(seconds.map_or(0.0, |s| s.max(0.0)));
 }
 
 /// Test hook: the number of `BRepCheck_Analyzer` runs in this process, on every thread.

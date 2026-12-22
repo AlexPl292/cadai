@@ -565,6 +565,31 @@ thread_local std::size_t injected_skip = 0;
 // (testing::inject_throw_loop) instead of a bare spin.
 thread_local bool injected_scope_loop = false;
 thread_local bool injected_throw_loop = false;
+// Calls `injected_stall_from` to `injected_stall_to` (1-based, end excluded) of
+// the operation `injected_stall` sleep `injected_stall_s` inside their guard
+// (testing::inject_stall); `injected_stall_calls` counts the calls so far.
+thread_local std::string injected_stall;
+thread_local std::size_t injected_stall_from = 0;
+thread_local std::size_t injected_stall_to = 0;
+thread_local std::size_t injected_stall_calls = 0;
+thread_local double injected_stall_s = 0.0;
+
+// Seconds this call of `op` sleeps (testing::inject_stall); 0: none.
+double take_injected_stall(const std::string &op) {
+  if (injected_stall.empty() || injected_stall != op) {
+    return 0.0;
+  }
+  const std::size_t n = ++injected_stall_calls;
+  return n >= injected_stall_from && n < injected_stall_to ? injected_stall_s
+                                                           : 0.0;
+}
+
+// Sleeps `seconds`, as a thread that waits for a CPU on a loaded machine.
+void stall_for(double seconds) {
+  if (seconds > 0) {
+    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+  }
+}
 
 // Marks a deadline error for the Rust side (KernelError::is_deadline).
 constexpr const char *DEADLINE_MARK = "the kernel did not finish `";
@@ -679,10 +704,12 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
     return f();
   }
   const bool spin = take_injected_hang(op);
+  const double stall = take_injected_stall(op);
   if (timed_depth > 0) {
     if (spin) {
       spin_forever();
     }
+    stall_for(stall);
     return f();
   }
   const Clock::time_point start = Clock::now();
@@ -707,6 +734,7 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
         if (spin) {
           spin_forever();
         }
+        stall_for(stall);
         f();
       });
       return;
@@ -716,6 +744,7 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
         if (spin) {
           spin_forever();
         }
+        stall_for(stall);
         out.emplace(f());
       });
       return std::move(*out);
@@ -4773,6 +4802,9 @@ namespace {
 // Seconds this thread's self-intersection checks sleep at their first progress
 // poll (test hook `set_self_check_stall`); 0: none.
 thread_local double self_check_stall = 0.0;
+// Seconds of CPU time this thread's self-intersection checks spin at their
+// first progress poll (test hook `set_self_check_burn`); 0: none.
+thread_local double self_check_burn = 0.0;
 
 // CPU time in seconds used by this thread.
 double thread_cpu_seconds() {
@@ -4793,6 +4825,14 @@ public:
       std::this_thread::sleep_for(
           std::chrono::duration<double>(self_check_stall));
     }
+    if (!burned_ && self_check_burn > 0) {
+      burned_ = true;
+      const double until = thread_cpu_seconds() + self_check_burn;
+      volatile unsigned long n = 0;
+      while (thread_cpu_seconds() < until) {
+        n = n + 1;
+      }
+    }
     if (thread_cpu_seconds() >= end_) {
       spent_ = true;
     }
@@ -4805,6 +4845,7 @@ private:
   double end_;
   bool spent_ = false;
   bool stalled_ = false;
+  bool burned_ = false;
 };
 
 // True when `a` and `b` share a vertex and touch only at shared vertices: a
@@ -4854,6 +4895,8 @@ void set_self_check_budget(double seconds) {
 }
 
 void set_self_check_stall(double seconds) { self_check_stall = seconds; }
+
+void set_self_check_burn(double seconds) { self_check_burn = seconds; }
 
 bool shape_self_check_skipped(const Shape &s) { return s.self_check_skipped; }
 
@@ -6550,11 +6593,13 @@ std::unique_ptr<Shape> draft(const Shape &s,
     if (spin) {
       injected_hang.clear();
     }
+    const double stall = take_injected_stall("draft");
     try {
       with_deadline(limit, [&] {
         if (spin) {
           spin_forever();
         }
+        stall_for(stall);
         mk.Build();
       });
     } catch (const DeadlineHit &) {
@@ -6677,6 +6722,7 @@ void deadline_close() {
   probe = Probe();
   injected_hang.clear();
   injected_skip = 0;
+  injected_stall.clear();
 }
 
 bool deadline_probe_open(double call_limit_seconds) {
@@ -6721,6 +6767,32 @@ void test_inject_throw_loop(rust::Str op) {
   injected_scope_loop = false;
   injected_throw_loop = true;
 }
+
+void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,
+                       double seconds) {
+  injected_stall = std::string(op);
+  injected_stall_from = from;
+  injected_stall_to = to;
+  injected_stall_calls = 0;
+  injected_stall_s = seconds;
+}
+
+// -1: the env var CADAI_LIFT_TIME_LIMITS decides; 0: product limits; 1: lifted
+// (test hook testing::set_limits_lifted).
+thread_local int limits_lifted_override = -1;
+
+bool limits_lifted() {
+  if (limits_lifted_override >= 0) {
+    return limits_lifted_override == 1;
+  }
+  static const bool env = [] {
+    const char *v = std::getenv("CADAI_LIFT_TIME_LIMITS");
+    return v != nullptr && std::string(v) == "1";
+  }();
+  return env;
+}
+
+void set_limits_lifted(std::int8_t mode) { limits_lifted_override = mode; }
 
 bool signal_handlers_installed() {
   return OSD::SignalMode() == OSD_SignalMode_Set;
