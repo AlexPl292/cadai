@@ -104,6 +104,12 @@ pub mod testing {
         crate::ffi::bridge::test_integration_rules()
     }
 
+    /// The number of OCCT draft builds that started on this thread. One `draft` takes more
+    /// than one when it tries other places for the seams of its round faces.
+    pub fn draft_builds() -> u64 {
+        todo!("T221")
+    }
+
     /// The triangulation runs of the face check of fillet and chamfer results on this thread,
     /// and the number of faces in them.
     pub fn fillet_triangulations() -> (u64, u64) {
