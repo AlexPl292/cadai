@@ -3057,3 +3057,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - build123d `fillet` of the same junction "works", but its fuse is wrong: union volume 117089.9 against cadai 133462. Monte Carlo of the overlap (40 000 samples): 56951; cadai's overlap 100718 + 89797 − 133462 = 57053 agrees. So no kernel fallback to copy.
 - Worst units in `advantage.md`: speaker-wall-mount (T232), 2009 P1 (T184 done, agent-side since), 2021 P1 (agent reading, triaged 3 times), 2002 P1 (drafted-pocket reading, -2218 plan). No new evidence.
 - Result: each top cause has an open task or is a correct error on degenerate input. No new task until the next bench run measures T227–T232.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 61b23f2.
+- Since the last plan (3ad3ed5) only a workflow commit landed (61b23f2, autopilot on several machines). No bench run after -2218.
+- Backlog: T230, T231 in progress; T232 waits for T231; blocked T158, T044–T047.
+- Result: no new evidence. The top causes of -2218 have open tasks (entry above). No new task until the next bench run measures T227–T232.
