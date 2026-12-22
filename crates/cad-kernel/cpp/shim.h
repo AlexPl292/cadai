@@ -400,6 +400,9 @@ std::uint64_t test_mesh_check_faces();
 // Test hook: the face check of the next `results` fillet or chamfer results on
 // this thread reports a face the feature made.
 void test_inject_unmeshable(std::size_t results);
+// Test hook: the next `faces` invalid faces of profile booleans on this thread
+// whose boundary touches itself are not split into simple wires.
+void test_inject_unsplit_profile(std::size_t faces);
 // Test hook: the next call of the long operation `op` enters and leaves OCCT
 // error-handler scopes (OCC_CATCH_SIGNALS) in an endless loop.
 void test_inject_scope_loop(rust::Str op);

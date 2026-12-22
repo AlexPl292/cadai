@@ -27,6 +27,7 @@
 #include <string>
 
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BOPAlgo_BuilderFace.hxx>
 #include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressScope.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -188,6 +189,9 @@ thread_local std::uint64_t mesh_check_face_count = 0;
 // Results for which `refuse_unmeshable` still reports a face of the feature
 // (testing::inject_unmeshable).
 thread_local std::size_t injected_unmeshable = 0;
+// Faces that `split_self_touching` still leaves as they are
+// (testing::inject_unsplit_profile).
+thread_local std::size_t injected_unsplit_profile = 0;
 
 // BRepCheck_Analyzer on `shape`. Every check of the shim goes through here,
 // so `analyzer_runs` counts them.
@@ -7116,6 +7120,71 @@ std::string point_text(const gp_Pnt &p) {
   s << "(" << num(p.X()) << ", " << num(p.Y()) << ", " << num(p.Z()) << ")";
   return s.str();
 }
+
+// True when a wire of `face` passes a vertex more than once.
+bool has_self_touching_wire(const TopoDS_Face &face) {
+  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next()) {
+    TopTools_IndexedMapOfShape vertices;
+    std::vector<int> ends;
+    for (TopExp_Explorer e(w.Current(), TopAbs_EDGE); e.More(); e.Next()) {
+      TopoDS_Vertex v[2];
+      TopExp::Vertices(TopoDS::Edge(e.Current()), v[0], v[1]);
+      for (const TopoDS_Vertex &x : v) {
+        if (x.IsNull()) {
+          continue;
+        }
+        const std::size_t i = vertices.Add(x);
+        ends.resize(std::max(ends.size(), i));
+        if (++ends[i - 1] > 2) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// The planar `face` with its boundary split into wires that pass each vertex once.
+// ShapeUpgrade_UnifySameDomain can join a hole to the outline where the two touch in
+// one vertex. When the edges are tangent there, BRepCheck_Analyzer cannot orient
+// such a wire and rejects the face; it accepts the hole as a wire of its own.
+// A valid face, and a face that the split does not make valid with the same area,
+// come back as they are.
+std::vector<TopoDS_Face> split_self_touching(const TopoDS_Face &face) {
+  if (!has_self_touching_wire(face) || analyzed_valid(face)) {
+    return {face};
+  }
+  if (injected_unsplit_profile > 0) {
+    --injected_unsplit_profile;
+    return {face};
+  }
+  const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+  TopTools_ListOfShape edges;
+  for (TopExp_Explorer e(forward, TopAbs_EDGE); e.More(); e.Next()) {
+    edges.Append(e.Current());
+  }
+  BOPAlgo_BuilderFace builder;
+  builder.SetFace(forward);
+  builder.SetShapes(edges);
+  builder.Perform();
+  if (builder.HasErrors()) {
+    return {face};
+  }
+  std::vector<TopoDS_Face> out;
+  double area = 0;
+  for (const TopoDS_Shape &s : builder.Areas()) {
+    if (!analyzed_valid(s)) {
+      return {face};
+    }
+    out.push_back(TopoDS::Face(s.Oriented(face.Orientation())));
+    area += std::abs(face_area(out.back()));
+  }
+  const double want = std::abs(face_area(face));
+  if (std::abs(area - want) > 1e-9 * want) {
+    return {face};
+  }
+  return out;
+}
 } // namespace
 
 std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
@@ -7167,7 +7236,9 @@ std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
     for (int i = 1; i <= map.Extent(); ++i) {
       const TopoDS_Face f = TopoDS::Face(map(i));
       if (std::abs(face_area(f)) > 1e-9) {
-        faces.push_back(f);
+        for (const TopoDS_Face &part : split_self_touching(f)) {
+          faces.push_back(part);
+        }
       }
     }
     if (faces.empty()) {
@@ -8948,6 +9019,10 @@ std::uint64_t test_mesh_check_faces() { return mesh_check_face_count; }
 
 void test_inject_unmeshable(std::size_t results) {
   injected_unmeshable = results;
+}
+
+void test_inject_unsplit_profile(std::size_t faces) {
+  injected_unsplit_profile = faces;
 }
 
 void test_inject_scope_loop(rust::Str op) {

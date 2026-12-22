@@ -129,10 +129,10 @@ pub mod testing {
         crate::ffi::bridge::test_inject_unmeshable(results);
     }
 
-    /// Leaves the next `results` invalid profile boolean results on this thread as they are:
+    /// Leaves the next `faces` invalid faces of profile booleans on this thread as they are:
     /// a boundary that touches itself is not split into simple wires.
-    pub fn inject_unsplit_profile(results: usize) {
-        todo!("skip the split of {results} results")
+    pub fn inject_unsplit_profile(faces: usize) {
+        crate::ffi::bridge::test_inject_unsplit_profile(faces);
     }
 
     /// Makes the next call of the long kernel operation `op` on this thread enter and leave
