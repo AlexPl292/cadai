@@ -2507,3 +2507,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: (1) journal proof: this entry. (2) stale header comment: fixed. (3) run-past length assumed the section within 2r of the edge; wrong for acute own dihedrals: now the farther foot distance · tan(slant) + r (no check: needs a knife-edge plate with a junction). (4) concave rule without a new check: covered by the trace `narrow-end-face` case and `overhang_ledge.rs`, red without it.
 - Follow-ups: none.
 - Retro: the T196 volume check compares the cut with its own tool, so a wrong wall passes it. Only another task's checks caught it. No workflow change; the gate did its job.
+
+## 2026-12-22 Plan: task T201
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 93faabe; new bench run 2026-12-22-0732 (ModelMania 2011–2023, 12 years; no simple tasks).
+- Result: cadai P1 10/11 + P2 3/4, build123d the same. `mania_failures`: 2018 P2, 2021 P1.
+  - 2021 P1: cadai 989.80 g again (same pocket-blank reading as triaged in the -0435 plan). Agent mistake, no task.
+  - 2018 P2: both fail (cadai 188.19 g, build123d 181.63, answer 189.66). Same reading gap as triaged 2026-12-20. No task.
+- Trace -0732, cadai failed calls: `fillet/edges-fail-alone` 10 (classes: `spline -` 4, `circle none` 3, 3 single), then 2 each. T197 class now measured.
+  - `spline -` (2018): reproduced in /tmp (not committed) with the final 2018 P2 source and `(fork+boss).edges().fillet(2)`: boss/arch junction edges fail at any radius. build123d fails on every one of these edges too (cadai STEP export, r = 2/1/0.5): OCCT limit on a boss whose bottom touches the opening crown, no cadai-only fallback.
+  - `circle none` (2021, 2023): not reproduced from the final sources (eight plausible selections all round). No reproducer, no kernel task.
+- Root cause found instead: the six failed 2018 fillet calls each had exactly 350 output chars (`cad eval … | head`). Over traces -0107 … -0732, 71 of 145 cadai fillet/chamfer error calls ran with `head` or `cut`. The messages start with the selection list (and, for `edges-fail-alone`, up to 200 failing edges with tags); cause, R≈ note and hint come last. So the agent often saw only coordinates; this is also why the top `fillet/other` template (6 calls) is `` `_` in `_` failed on # edges [_] `` and why the 2018 `edges-fail-alone` calls have no ratio.
+- T201 (p1, cad-lang, cad-evals): fillet/chamfer errors give op, cause, R≈ note and hint start in the first 350 chars; lists last; trace parsing kept.
+- Backlog: ready T201 (p1), T198, T199, T200 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
