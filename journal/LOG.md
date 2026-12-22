@@ -3072,3 +3072,21 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: D from bounding boxes overstates it for a tilted neutral plane. Effect on the bench is not measured.
 - Follow-ups: none.
 - Retro: no workflow change.
+## 2026-12-23 T231 Shell of a stepped block with a flush back face — done
+- Trigger: parallel autopilot `T231 base-green` (worktree w3). The gate was not run first. Base 04dd693.
+- Cause: cadai calls `MakeThickSolidByJoin` with `Intersection=false`. On OCP, cadai's STEP of reproducer A gives the same unchanged part with false. build123d passes `Intersection=True`, and only that flag builds A (16 combinations probed).
+- Built 4125bf8:
+  - A full-intersection fallback in `shell`, after the two tolerance tries, also on the sharp part of the small-round path.
+  - The fallback is skipped on parts with a tangent contact. On the T089 hub it gives 22319.757 against the analytic erosion 22319.103 (3e-5 off).
+  - A caught OCCT signal reads as a caught crash.
+  - When 2t < the smallest part size and a wall of t/4 also fails, the error says the thickness is not the cause and names other open faces or a shell before the union.
+- Checks 3bca42f, 3bf2c3b: 8 checks. 5 were red first; 3 controls are guards. Sources: build123d `Kind.ARC`, plus the analytic spandrel formula 16(1 − π/4)·(201 + 4·0.8935) = 702.43.
+- Test-fix 9643f9d. Proof: `shell_small_round_error::small_rounds_that_are_not_the_cause_are_not_blamed` asked for a "too large" error on the 60×40 R2 block with a 2-wide rib (t 4, bottom open). The fallback now builds it. The cavity is the set of points at least 4 from every kept face:
+  - 52·32·16 (the R2 corners vanish at an offset of 4);
+  - plus the bump under the rib, ∫∫ (4 − √(16 − h²)) over the footprint = 2.43957 (midpoint rule, 2000²);
+  - against the solid 20·(2400 − (4 − π)·4) + 600, this gives 21904.887838. cadai: 21904.887837 (`oracle/measure.py` on its STEP), valid.
+  - So the error was a false failure. The check now asserts that volume, and the R2 corners still get no blame.
+- Gate: `scripts/gate.sh` green on the final tree (31/31 evals). The reviewer ran it too, green.
+- Review: 1 minor finding: the test-fix proof was not in the journal yet. It is above now.
+- Limits: parts with a tangent contact keep the old path. The sphere-capped 2004 shape still fails (build123d fails too). Its error is honest now.
+- Follow-ups: none. Retro: no workflow change.
