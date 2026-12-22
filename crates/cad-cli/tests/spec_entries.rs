@@ -286,3 +286,15 @@ fn modeling_skill_says_spec_takes_several_topics() {
         "no line of cadai-modeling shows `cad spec a b` with two topics"
     );
 }
+
+/// T202: the edge-feature reference says that a mixed concave/convex selection is rounded in
+/// two steps, concave first.
+#[test]
+fn edge_features_say_mixed_selection_runs_concave_first() {
+    let out = spec(&["edge-features"]);
+    let one_line = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        one_line.contains("rounded concave first, then convex"),
+        "{out}"
+    );
+}
