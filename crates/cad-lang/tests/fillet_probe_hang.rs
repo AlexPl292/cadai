@@ -26,6 +26,9 @@ fn failed(
     let owned = src.to_string();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
+        // The probe call limit stops the reproducer's real kernel hang: keep it under the
+        // gate's switch.
+        testing::set_limits_lifted(Some(false));
         let _scope = Scope::start(limit);
         if let Some((op, nth)) = hang {
             testing::inject_hang_at(op, nth);
