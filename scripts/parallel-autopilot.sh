@@ -41,6 +41,8 @@ BENCH_AGENT="${BENCH_AGENT:-claude}"
 BENCH_LIMIT="${BENCH_LIMIT:-12}"
 # An idle worker benches only after this many tasks closed since the newest results.
 BENCH_MIN_TASKS="${BENCH_MIN_TASKS:-3}"
+# Running tasks that may hold one area (GitHub label area:*) at once.
+AREA_SHARE="${AREA_SHARE:-3}"
 # Claude subscription budget, percent of the fuller window (five-hour or seven-day):
 # no new session at or above SESSION_BUDGET, no bench at or above BENCH_BUDGET.
 SESSION_BUDGET="${SESSION_BUDGET:-80}"
@@ -88,8 +90,9 @@ backlog_table() {
                 printf "T%03d %s %s %s%s\n", $1, $2, $3, $4, d }' <<<"$rows"
 }
 
-# Prints the task to take next; WAIT when every startable task touches an area that a
-# running task holds, or when GitHub cannot be read; nothing when no task is startable.
+# Prints the task to take next; WAIT when every startable task touches an area that
+# AREA_SHARE running tasks hold, or when GitHub cannot be read; nothing when no task is
+# startable. Tasks that share an area merge through the rebase, gate and fixer.
 pick_task() {
   local table done_ids busy
   if ! table="$(backlog_table)" || [[ -z "$table" ]]; then
@@ -98,14 +101,16 @@ pick_task() {
   fi
   done_ids=" $(awk '$2 == "done" { printf "%s ", $1 }' <<<"$table")"
   busy=",$(cat "$STATE/claims"/* 2>/dev/null | tr '\n' ',' | tr -d ' '),"
-  awk -v done_ids="$done_ids" -v busy="$busy" -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
+  awk -v done_ids="$done_ids" -v busy="$busy" -v share="$AREA_SHARE" \
+    -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
+    BEGIN { m = split(busy, b, ","); for (j = 1; j <= m; j++) if (b[j] != "") held[b[j]]++ }
     ($2 == "ready" || $2 == "in-progress") && index(claims, " " $1 " ") == 0 {
       ok = 1
       for (i = 5; i <= NF; i++) if (index(done_ids, " " $i " ") == 0) ok = 0
       if (!ok) next
       free = 1
       n = split($4, a, ",")
-      for (i = 1; i <= n; i++) if (a[i] != "-" && index(busy, "," a[i] ",")) free = 0
+      for (i = 1; i <= n; i++) if (a[i] != "-" && held[a[i]] >= share) free = 0
       print (free ? 0 : 1), ($2 == "in-progress" ? 0 : $3), $1
     }' <<<"$table" | sort -n -k1,1 -k2,2 -k3,3 |
     awk 'NR == 1 { print ($1 == 0 ? $3 : "WAIT") }'
