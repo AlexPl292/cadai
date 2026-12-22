@@ -3519,11 +3519,13 @@ impl<K: Kernel> Ev<'_, K> {
                              other end of the selection ends against plane faces at a convex \
                              corner (an arc only against a plane at a right angle to it), \
                              against a plane, cylinder or cone wall that rises from both faces \
-                             of the edge, or joins another selected edge tangentially; else:"
+                             of the edge, or joins another selected edge tangentially or at a \
+                             sharp inner corner of two lines between plane walls; else:"
                         } else {
                             ""
                         };
                         let mut lists = Lists::default();
+                        let corners = blocked_corners(k, &part, &sharp, op, &mut lists);
                         lists.points("tangent junction", &points);
                         lists.edges("Selected", &sharp);
                         return Err(lists.err(
@@ -3537,8 +3539,8 @@ impl<K: Kernel> Ev<'_, K> {
                              the side of an arm drawn as the hull of a boss circle runs into \
                              the boss wall).",
                             format!(
-                                "No {size_name} helps here, and a nudge of 0.001 does not either.{works} \
-                             Make the face that meets the boss narrower on each side by 1% \
+                                "No {size_name} helps here, and a nudge of 0.001 does not \
+                             either.{corners}{works} Make the face that meets the boss narrower on each side by 1% \
                              of the boss radius, at least 0.1, so that it meets the boss wall \
                              at a clear angle (e.g. the hull circle `circle(r - max(0.1, \
                              0.01 * r), ...)` at the boss); then `{fname}` again."
@@ -7575,7 +7577,18 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             "chamfer"
         };
+        let op = if fname == "fillet" {
+            Op::Fillet
+        } else {
+            Op::Chamfer
+        };
         let mut lists = Lists::default();
+        let corners = blocked_corners(self.k, part, sharp, op, &mut lists);
+        let way = if corners.is_empty() {
+            way
+        } else {
+            format!("{} Else: {way}", corners.trim_start())
+        };
         lists.add("Walls", &names.join(", "), shown.len());
         lists.points("end", &points);
         lists.edges("Selected", sharp);
@@ -9181,6 +9194,42 @@ fn shared_cylinder(
                 format!(" of {}", names.join(", "))
             }
         })
+}
+
+/// The hint for the corners between two of the edges `sharp` that block a fillet at a wall
+/// (see [`Kernel::blocked_corners`]), with a leading space; the corners go to `lists`. Empty
+/// for a chamfer or without such a corner.
+fn blocked_corners<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    sharp: &Selection,
+    op: Op,
+    lists: &mut Lists,
+) -> String {
+    if op != Op::Fillet {
+        return String::new();
+    }
+    let corners = k.blocked_corners(part, &sharp.indices).unwrap_or_default();
+    if corners.is_empty() {
+        return String::new();
+    }
+    let points: Vec<[f64; 3]> = corners.iter().map(|c| c.point).collect();
+    lists.add(
+        "Corner",
+        &describe_points("sharp corner", &points),
+        points.len(),
+    );
+    let way = if corners.iter().all(|c| c.upright) {
+        "round that corner in the sketch first (`fillet2d(profile, r, at=[[x, y]])`), so that \
+         the two edges join tangentially."
+    } else {
+        "the two walls below it lean by different angles. Make both plane and square to the \
+         face with the edges, or `draft` both by the same angle."
+    };
+    format!(
+        " Next to a wall, the rounds of two selected edges cannot meet at the sharp corner \
+         named here: {way}"
+    )
 }
 
 /// The tangent junctions of `part` (see [`Kernel::tangent_junctions`]) at an end of the

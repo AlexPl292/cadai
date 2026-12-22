@@ -638,6 +638,16 @@ pub struct EndWall {
     pub point: [f64; 3],
 }
 
+/// A corner between two edges that blocks a fillet at a wall (see
+/// [`Kernel::blocked_corners`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnmetCorner {
+    pub point: [f64; 3],
+    /// The edge below the corner is square to both edges, as at a corner of an extruded
+    /// sketch.
+    pub upright: bool,
+}
+
 /// A face beside an edge that is narrow across it (see [`Kernel::side_widths`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SideWidth {
@@ -924,6 +934,16 @@ pub trait Kernel {
     /// edge continues it tangentially, the faces that hold the vertex but none of the edges.
     /// A fillet of the chain must end against them.
     fn end_walls(&self, shape: &Self::Shape, edges: &[usize]) -> Result<Vec<EndWall>, KernelError>;
+
+    /// Corners between two of the convex edges `edges` (indices into [`Kernel::edges`]) that
+    /// block the kernel's own fillet of a chain that ends at a wall: its rounds meet at
+    /// tangent joins, at convex corners between planes, and at sharp inner corners of lines
+    /// between planes that lean by the same angle, not at any other corner.
+    fn blocked_corners(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+    ) -> Result<Vec<UnmetCorner>, KernelError>;
 
     /// Faces that hold one of the edges `edges` (indices into [`Kernel::edges`]) and are
     /// less than `max` wide across it: the round of the edge must touch such a face `radius`
@@ -1849,6 +1869,24 @@ impl Kernel for OcctKernel {
                 edge: edge as usize,
                 face: face as usize,
                 width,
+            })
+            .collect())
+    }
+
+    fn blocked_corners(
+        &self,
+        shape: &OcctShape,
+        edges: &[usize],
+    ) -> Result<Vec<UnmetCorner>, KernelError> {
+        let raw = ffi::bridge::blocked_corners(shape.inner(), edges)
+            .map_err(|e| user_or_occt_err("blocked_corners".into(), e, ""))?;
+        Ok(raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[x, y, z, upright]| UnmetCorner {
+                point: [x, y, z],
+                upright: upright != 0.0,
             })
             .collect())
     }

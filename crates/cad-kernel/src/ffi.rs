@@ -220,6 +220,10 @@ pub(crate) mod bridge {
         /// with no edge continuing it tangentially, that hold none of the edges:
         /// [face, x, y, z] per face and vertex.
         fn end_walls(s: &Shape, edges: &[usize]) -> Result<Vec<f64>>;
+        /// Corners between two of the convex edges `edges` (indices into the `sub_shapes`
+        /// edge list) where the fillet that ends rounds at a wall cannot make the two
+        /// rounds meet: [x, y, z, upright (0 or 1)] per corner.
+        fn blocked_corners(s: &Shape, edges: &[usize]) -> Result<Vec<f64>>;
         /// Faces that hold one of the edges `edges` (indices into the `sub_shapes` edge
         /// list) and are less than `max` wide across it (smallest distance from the points
         /// at 1/4, 1/2 and 3/4 of the edge to the face edges that share no vertex with it):

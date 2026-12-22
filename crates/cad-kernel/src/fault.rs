@@ -308,6 +308,14 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.end_walls(shape, edges)
     }
 
+    fn blocked_corners(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+    ) -> Result<Vec<crate::UnmetCorner>, KernelError> {
+        self.inner.blocked_corners(shape, edges)
+    }
+
     fn side_widths(
         &self,
         shape: &Self::Shape,

@@ -151,6 +151,13 @@ rust::Vec<double> end_ledges(const Shape &s,
 // edges. [face (index into the sub_shapes face list), x, y, z] per face and vertex.
 rust::Vec<double> end_walls(const Shape &s, rust::Slice<const std::size_t> edges);
 
+// Corners between two of the given convex edges (indices into the sub_shapes edge
+// list) where the fillet that ends rounds at a wall cannot make the two rounds meet:
+// [x, y, z, upright] per corner; upright is 1 when the edge below the corner is square
+// to both edges (a corner of an extruded sketch), else 0.
+rust::Vec<double> blocked_corners(const Shape &s,
+                                  rust::Slice<const std::size_t> edges);
+
 // Faces that hold one of the given edges (indices into the sub_shapes edge list) and
 // are less than `max` wide across it: the smallest distance from the points at 1/4,
 // 1/2 and 3/4 of the edge to the face edges that share no vertex with it.
