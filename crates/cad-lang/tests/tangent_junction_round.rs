@@ -8,6 +8,8 @@
 //! by Pappus. The same model gives the build123d oracle volume of the 0.1 inset plate
 //! (`tests/oracle/tangent_junction_nudged.py`, OCCT's own fillet) to 7e-12.
 //! In reproducer A, `type="line"` picks the two side lines and the 25 long end line at x = 0.
+//! T198 slanted plate: at depth w below the top the removed region is the plate outside the
+//! boss disc minus the plate shrunk by the round's depth on the picked sides (`slanted()`).
 
 use cad_kernel::{Kernel, OcctKernel};
 use cad_lang::eval;
@@ -116,4 +118,30 @@ fn a_chain_through_the_junction_gives_a_solid_or_names_it() {
             assert!(v > 23158.35928436834 && v < body, "volume {v}");
         }
     }
+}
+
+/// T198: reproducer A with a slanted end at x = 0..10 (corners at 68.2° and 111.8°).
+fn slanted(edges: &str) -> String {
+    format!(
+        "plate = extrude(polygon([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5]]), 6)\n\
+         boss = cylinder(12.5, 20).move(100, 0, 0)\n\
+         body = plate + boss\n\
+         f = body.fillet({edges}, 2)\n"
+    )
+}
+
+/// T198: the two sides and the slanted end; the rounds meet at the slanted corners in a mitre.
+#[test]
+fn a_slanted_plate_rounds_up_to_the_wall() {
+    // tangent_junction_rounds.py slanted(0.0); the model gives the build123d oracle of the
+    // 0.1 inset plate (tangent_junction_slanted_nudged.py, 22303.62544508933) to 3e-11.
+    assert_close(solid_volume(&slanted(LINES)), 22415.408379151424);
+}
+
+/// T198: only the two sides; both rounds end against the slanted end face.
+#[test]
+fn sides_that_end_against_a_slanted_face_round_up_to_the_wall() {
+    // tangent_junction_rounds.py slanted_free(0.0)
+    let edges = "body.edges(\"|X\", min_z=5.9, max_z=6.1)";
+    assert_close(solid_volume(&slanted(edges)), 22436.86961605475);
 }

@@ -80,8 +80,86 @@ def hull():
     return body - pappus - 2 * strip(length, 0.0), area
 
 
+# T198. Slanted plate: polygon [[0, -h], [100, -h], [100, h], [10, h]] (h = R - e), h 6,
+# joined with the boss; R2 rounds of the two sides and the slanted end. The rounds meet at
+# the slanted corners in a mitre (the bisector plane of the two side faces): the removed
+# material is the union of the infinite strips inside the plate, outside the boss disc.
+# All side faces are vertical, so at depth w below the top the removed region is the plate
+# outside the disc minus Q(g): the plate shrunk by g(w) = depth_w(w) on the three picked
+# sides (a quadrilateral), and Q(g) inside the disc is the half-width area at h - g (the
+# slanted end is far from the disc). Volume removed = integral over w of
+#   area(plate) - area(Q(g)) - half_width_area(h) + half_width_area(h - g).
+# The tangent_junction_slanted_nudged.py build123d oracle (OCCT's own fillet) checks this
+# model: `slanted(0.1)` must equal 22303.62544508933.
+def slanted(e):
+    h = R - e
+    dx, dy = 10.0, 2 * h
+    length = math.hypot(dx, dy)
+
+    def area_q(g):
+        """Plate shrunk by g on both sides and the slanted end: x from the shifted slant to 100."""
+        lo, hi = -h + g, h - g
+
+        def x_left(y):
+            # Points at depth g from the slant line through (0, -h) with direction (dx, dy).
+            return (g * length + dx * (y + h)) / dy
+
+        one = quad(lambda y: 100 - x_left(y), lo, hi, epsabs=1e-13, epsrel=1e-13)[0]
+        # Trapezoid: width at the two heights.
+        two = (hi - lo) * (200 - x_left(lo) - x_left(hi)) / 2
+        assert abs(one - two) <= 1e-9 * abs(two), (one, two)
+        return two
+
+    plate_area = area_q(0.0)
+    assert abs(plate_area - (100 - 5) * dy) <= 1e-9 * plate_area, plate_area
+    body = plate_area * 6 + math.pi * R**2 * 20 - 6 * half_width_area(h)
+
+    def removed_area(w):
+        g = depth_w(w)
+        return plate_area - area_q(g) - half_width_area(h) + half_width_area(h - g)
+
+    removed = quad(removed_area, 0, FILLET, epsabs=1e-12, epsrel=1e-13)[0]
+    return body - removed
+
+
+def slanted_free(e):
+    """slanted(e) with only the two sides picked: both rounds end against the slanted face."""
+    h = R - e
+    plate_area = 95 * 2 * h
+    body = plate_area * 6 + math.pi * R**2 * 20 - 6 * half_width_area(h)
+
+    def x_left(y):
+        return 10 * (y + h) / (2 * h)
+
+    def removed_area(w):
+        g = depth_w(w)
+        lo, hi = -h + g, h - g
+        q = (hi - lo) * (200 - x_left(lo) - x_left(hi)) / 2
+        return plate_area - q - half_width_area(h) + half_width_area(h - g)
+
+    return body - quad(removed_area, 0, FILLET, epsabs=1e-12, epsrel=1e-13)[0]
+
+
+def rect_by_levels(e):
+    """nudged(e) by the slanted() method (levels in w): both models must agree."""
+    h = R - e
+    body = 100 * 2 * h * 6 + math.pi * R**2 * 20 - 6 * half_width_area(h)
+
+    def removed_area(w):
+        g = depth_w(w)
+        return 100 * 2 * h - (100 - g) * (2 * h - 2 * g) - half_width_area(h) + half_width_area(h - g)
+
+    return body - quad(removed_area, 0, FILLET, epsabs=1e-12, epsrel=1e-13)[0]
+
+
 if __name__ == "__main__":
     print("check nudged(0.1) =", repr(nudged(0.1)), "build123d 23040.586874420685")
+    print("check slanted(0.1) =", repr(slanted(0.1)), "build123d 22303.62544508933")
+    for e in (0.0, 0.1):
+        a, b = nudged(e), rect_by_levels(e)
+        assert abs(a - b) <= 1e-9 * a, (e, a, b)
+    print("S  slanted(0)    =", repr(slanted(0.0)))
+    print("F  slanted_free(0) =", repr(slanted_free(0.0)))
     print("A  nudged(0)     =", repr(nudged(0.0)))
     print("A' nudged(0.001) =", repr(nudged(0.001)))
     v, area = hull()
