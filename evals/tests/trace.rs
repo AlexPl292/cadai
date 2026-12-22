@@ -2417,6 +2417,27 @@ fn fillet_error_names_the_same_edges_as_before() {
     );
 }
 
+/// T201 review: four ribs 2 × 20 × 2 on a base 60 × 20 × 10. The 8 upper rib edges share a
+/// 2 wide top in pairs: two rounds fit only while 2r ≤ 2, so radius 3 fails on each of them
+/// and the largest radius that works is 1 (analytic); ratio 1/3.
+const FAIL_ALONE_RIBS: &str = "base = box(60, 20, 10)\n\
+     rib = box(2, 20, 2).move(5, 0, 10)\n\
+     s = base + rib.pattern_linear(X, 4, 10)\n\
+     r = s.edges(\"|Y\", min_z=11).fillet(3)\n";
+
+#[test]
+fn fail_alone_class_reads_a_long_list_after_the_hint() {
+    let output = cad_error(&cad_kernel::OcctKernel, FAIL_ALONE_RIBS);
+    let line = error_line(&output);
+    let hint = line.find(" Hint: ").expect("a hint");
+    let list = line.find("8 edges [").expect("the 8 failing edges");
+    assert!(list > hint, "the long list follows the hint: {line}");
+    let got = only_diagnostic(&output);
+    assert_eq!(got.cause.as_deref(), Some("edges-fail-alone"), "{line}");
+    assert_eq!(got.edge_kinds, kinds(&["line"]), "{line}");
+    assert_eq!(got.radius_ratio.as_deref(), Some("lt-0.5"), "{line}");
+}
+
 #[test]
 fn trace_report_runs_on_the_published_traces() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/results");
