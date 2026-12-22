@@ -2923,11 +2923,14 @@ impl<K: Kernel> Ev<'_, K> {
     }
 
     /// Whether `fillet` of the edges `edges` of `part` with radius `r` works; `Err` when the
-    /// run's time window stopped it.
+    /// run's time window stopped it. A face that cannot be triangulated comes from one exact
+    /// radius, not from a limit, so the statement's retry decides there. A retry that the
+    /// window stops counts as failed; [`stopped_in`] then makes the statement an error.
     fn fillet_works(&self, part: &K::Shape, edges: &[usize], r: f64) -> Result<bool, KernelError> {
         match self.k.fillet(part, edges, r, &self.stmt) {
             Ok(_) => Ok(true),
             Err(e) if e.is_deadline() => Err(e),
+            Err(e) if e.is_unmeshable() => Ok(self.nudged_fillet(part, edges, r).is_some()),
             Err(_) => Ok(false),
         }
     }
@@ -3266,15 +3269,19 @@ impl<K: Kernel> Ev<'_, K> {
                 // in two steps) returns its result.
                 let probe = deadline::Probe::start(probe_limit(started.elapsed()));
                 if op == Op::Fillet && !e.is_deadline() {
-                    if let Some((s, used)) = self.nudged_fillet(&part, &sharp, size) {
+                    if let Some((s, used)) = self.nudged_fillet(&part, &sharp.indices, size) {
+                        let at = radius_text(size);
+                        let reason = if e.is_unmeshable() {
+                            format!("at exactly R{at} a face of the result cannot be triangulated")
+                        } else {
+                            format!("OCCT fails at exactly R{at}")
+                        };
                         self.nudged.borrow_mut().push((
                             a.call.line,
                             format!(
-                                "fillet in `{}`: R{} rounded as R{} (OCCT fails at exactly R{})",
+                                "fillet in `{}`: R{at} rounded as R{} ({reason})",
                                 self.stmt,
-                                radius_text(size),
                                 radius_text(used),
-                                radius_text(size)
                             ),
                         ));
                         return done_with(s, used);
@@ -3282,6 +3289,9 @@ impl<K: Kernel> Ev<'_, K> {
                 }
                 let size_name = a.b.params[2].names[0];
                 let head = fail_head(fname, &self.stmt, &sharp);
+                if e.is_unmeshable() {
+                    return Err(self.unmeshable_error(a.call, &head, &part, &sharp, op, size, &e));
+                }
                 // The lists of an error that names the selection.
                 let selected = || {
                     let mut lists = Lists::default();
@@ -7053,16 +7063,69 @@ impl<K: Kernel> Ev<'_, K> {
         None
     }
 
-    /// The fillet of `sharp` with the radius `radius · (1 − NUDGE)`, and that radius, when it
-    /// works and `radius` failed. OCCT often fails when the radius equals a size of the part
-    /// exactly (a round that reaches the far edge of a face, or the end of an earlier round).
+    /// The error of a fillet or chamfer whose result has a face that cannot be triangulated
+    /// (`e` names it). For a chamfer the smaller size `size · (1 − NUDGE)` is tried, and the
+    /// hint gives it when it works; for a fillet that retry has already failed.
+    #[allow(clippy::too_many_arguments)]
+    fn unmeshable_error(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        op: Op,
+        size: f64,
+        e: &KernelError,
+    ) -> LangError {
+        let (size_name, feature) = if op == Op::Fillet {
+            ("radius", "round")
+        } else {
+            ("distance", "bevel")
+        };
+        let used = size * (1.0 - NUDGE);
+        let works = op == Op::Chamfer
+            && self
+                .k
+                .chamfer(part, &sharp.indices, used, &self.stmt)
+                .is_ok();
+        let hint = if works {
+            format!(
+                "Use {size_name} {}: cadai tried it, and every face can be triangulated.",
+                radius_text(used)
+            )
+        } else {
+            format!(
+                "Use a {size_name} about 1% smaller or larger, e.g. {} or {}, or change the \
+                 size of the part that equals it. If that fails too, leave the edges at that \
+                 face out of the selection and give them a statement of their own.",
+                short(0.99 * size),
+                short(1.01 * size)
+            )
+        };
+        let mut lists = Lists::default();
+        lists.edges("Selected", sharp);
+        lists.err(
+            pos,
+            format!("{head}: {}", e.message),
+            &format!(
+                "The usual cause is a {size_name} equal to a size of the part: a {feature} then \
+                 ends in one point with another edge and leaves a face of zero width."
+            ),
+            hint,
+        )
+    }
+
+    /// The fillet of the edges `edges` with the radius `radius · (1 − NUDGE)`, and that radius,
+    /// when it works and `radius` failed. OCCT often fails, or leaves a face that cannot be
+    /// triangulated, when the radius equals a size of the part exactly (a round that reaches
+    /// the far edge of a face, or the end of an earlier round).
     /// Not tried when two selected edges bound one face from 2 × the smaller radius to
     /// 2 × `radius` apart: there the smaller radius leaves a strip at most 2 × the nudge wide,
     /// and the right feature is a full round (the error says so). One kernel call at most.
     fn nudged_fillet(
         &self,
         part: &K::Shape,
-        sharp: &Selection,
+        edges: &[usize],
         radius: f64,
     ) -> Option<(K::Shape, f64)> {
         if !(radius.is_finite() && radius > 0.0) {
@@ -7071,13 +7134,13 @@ impl<K: Kernel> Ev<'_, K> {
         let used = radius * (1.0 - NUDGE);
         let gaps = self
             .k
-            .narrow_gaps(part, &sharp.indices, 2.0 * radius * (1.0 + 1e-6))
+            .narrow_gaps(part, edges, 2.0 * radius * (1.0 + 1e-6))
             .ok()?;
         if gaps.iter().any(|g| g.distance >= 2.0 * used * (1.0 - 1e-6)) {
             return None;
         }
         NUDGES.with(|n| n.set(n.get() + 1));
-        let s = self.k.fillet(part, &sharp.indices, used, &self.stmt).ok()?;
+        let s = self.k.fillet(part, edges, used, &self.stmt).ok()?;
         Some((s, used))
     }
 

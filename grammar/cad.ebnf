@@ -93,6 +93,7 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      A fillet that fails at radius R is tried once at a radius 1e-4 smaller (R·(1 − 1e-4)); a
        result from it gets the note "R2 rounded as R1.9998" (not tried for two selected edges
        2R apart on one face, where it would leave a strip about 2e-4·R wide: use full_round).
+       A result with a face that cannot be triangulated counts as failed (chamfer: an error).
      Seams (the line closing a cylinder face) and smooth edges (tangent faces) are skipped;
      a selection of only such edges is an error. When several edges fail, the error names
      the edges that fail alone (up to 200 edges are tried one by one); an edge that fails alone

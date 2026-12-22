@@ -107,13 +107,16 @@ pub mod testing {
     /// The triangulation runs of the face check of fillet and chamfer results on this thread,
     /// and the number of faces in them.
     pub fn fillet_triangulations() -> (u64, u64) {
-        todo!("T211")
+        (
+            crate::ffi::bridge::test_mesh_check_runs(),
+            crate::ffi::bridge::test_mesh_check_faces(),
+        )
     }
 
     /// Makes the face check of the next `results` fillet or chamfer results on this thread
     /// report a face the feature made as one that cannot be triangulated.
     pub fn inject_unmeshable(results: usize) {
-        todo!("T211: {results}")
+        crate::ffi::bridge::test_inject_unmeshable(results);
     }
 
     /// Makes the next call of the long kernel operation `op` on this thread enter and leave
@@ -309,9 +312,12 @@ impl KernelError {
     /// True when a fillet or chamfer was refused because a face of its result cannot be
     /// triangulated. The message names the face.
     pub fn is_unmeshable(&self) -> bool {
-        todo!("T211")
+        self.message.starts_with(UNMESHABLE_MARK)
     }
 }
+
+/// Start of the message of [`KernelError::is_unmeshable`]; the shim writes it.
+const UNMESHABLE_MARK: &str = "a face of the result cannot be triangulated";
 
 /// A failed kernel operation. The message is written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
@@ -1233,7 +1239,7 @@ impl OcctShape {
 
 fn occt_err(op: String, e: cxx::Exception, hint: &str) -> KernelError {
     if let Some(message) = e.what().strip_prefix("USER_ERROR: ") {
-        if message.starts_with(deadline::MARK) {
+        if message.starts_with(deadline::MARK) || message.starts_with(UNMESHABLE_MARK) {
             return KernelError {
                 op,
                 message: message.to_string(),

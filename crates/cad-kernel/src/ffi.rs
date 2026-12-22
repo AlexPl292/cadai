@@ -369,6 +369,9 @@ pub(crate) mod bridge {
         fn test_refused_stops() -> u64;
         fn test_boolean_runs() -> u64;
         fn test_integration_rules() -> u64;
+        fn test_mesh_check_runs() -> u64;
+        fn test_mesh_check_faces() -> u64;
+        fn test_inject_unmeshable(results: usize);
         fn test_inject_scope_loop(op: &str);
         fn test_inject_throw_loop(op: &str);
         fn test_inject_stall(op: &str, from: usize, to: usize, seconds: f64);

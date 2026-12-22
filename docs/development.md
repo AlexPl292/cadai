@@ -39,6 +39,7 @@ A measured time grows with the machine's load: wall time, and also CPU time (sha
 |---|---|---|
 | `pattern_single_boolean`, `union_all` | a pattern fused copy by copy (T144) | boolean runs |
 | `grid_plate_one_check`, `validity_once` | several analyzer runs per result (T163) | analyzer runs |
+| `unmeshable_fillet` | a face check that triangulates more than the changed faces, or more than once per result (T211) | triangulation runs and faces (`testing::fillet_triangulations`) |
 | `slow_shell` | area and volume integrals that split noise (T113) | integration rules |
 | `area_budget`, `precise_area` | area integral without a work bound (T067) | integration rules |
 | `test_measure.py` (`offset_faces_area_in_time`) | the same in the oracle (T121) | integration rules |

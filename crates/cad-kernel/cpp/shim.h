@@ -359,6 +359,13 @@ std::uint64_t test_boolean_runs();
 // Test hook: Gauss-Kronrod rules of the area and volume integrals on this
 // thread, one per 15-point rule on one interval.
 std::uint64_t test_integration_rules();
+// Test hook: triangulation runs of the face check of fillet and chamfer results
+// on this thread, and the faces in them.
+std::uint64_t test_mesh_check_runs();
+std::uint64_t test_mesh_check_faces();
+// Test hook: the face check of the next `results` fillet or chamfer results on
+// this thread reports a face the feature made.
+void test_inject_unmeshable(std::size_t results);
 // Test hook: the next call of the long operation `op` enters and leaves OCCT
 // error-handler scopes (OCC_CATCH_SIGNALS) in an endless loop.
 void test_inject_scope_loop(rust::Str op);

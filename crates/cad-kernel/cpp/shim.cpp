@@ -167,6 +167,13 @@ std::atomic<std::uint64_t> refused_stop_count{0};
 // Work counts of this thread (testing::boolean_runs, testing::integration_rules).
 thread_local std::uint64_t boolean_run_count = 0;
 thread_local std::uint64_t integration_rule_count = 0;
+// Triangulation runs of `refuse_unmeshable` on this thread and the faces in them
+// (testing::fillet_triangulations).
+thread_local std::uint64_t mesh_check_run_count = 0;
+thread_local std::uint64_t mesh_check_face_count = 0;
+// Results for which `refuse_unmeshable` still reports a face of the feature
+// (testing::inject_unmeshable).
+thread_local std::size_t injected_unmeshable = 0;
 
 // BRepCheck_Analyzer on `shape`. Every check of the shim goes through here,
 // so `analyzer_runs` counts them.
@@ -4807,6 +4814,123 @@ bool repair_loose_pcurves(const TopoDS_Shape &shape, const TopoDS_Shape &input,
   return true;
 }
 
+// "cylinder face at (x, y, z)": the surface type and the middle of the longest
+// edge, a point on the face also when the face has no area.
+std::string face_on_edge_text(const TopoDS_Face &face) {
+  gp_Pnt at;
+  double longest = -1.0;
+  for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(ex.Current());
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    const BRepAdaptor_Curve curve(edge);
+    const double first = curve.FirstParameter(), last = curve.LastParameter();
+    const gp_Pnt mid = curve.Value(0.5 * (first + last));
+    const double reach =
+        curve.Value(first).Distance(mid) + mid.Distance(curve.Value(last));
+    if (reach > longest) {
+      longest = reach;
+      at = mid;
+    }
+  }
+  const char *kind = "free-form";
+  switch (BRepAdaptor_Surface(face).GetType()) {
+  case GeomAbs_Plane:
+    kind = "plane";
+    break;
+  case GeomAbs_Cylinder:
+    kind = "cylinder";
+    break;
+  case GeomAbs_Cone:
+    kind = "cone";
+    break;
+  case GeomAbs_Sphere:
+    kind = "sphere";
+    break;
+  case GeomAbs_Torus:
+    kind = "torus";
+    break;
+  case GeomAbs_BezierSurface:
+  case GeomAbs_BSplineSurface:
+    kind = "spline";
+    break;
+  default:
+    break;
+  }
+  // Four decimals, without "-0".
+  const auto num = [](double v) {
+    const double r = std::round(v * 1e4) / 1e4;
+    return r == 0.0 ? 0.0 : r;
+  };
+  std::ostringstream out;
+  out << std::setprecision(10) << kind << " face at (" << num(at.X()) << ", "
+      << num(at.Y()) << ", " << num(at.Z()) << ")";
+  return out.str();
+}
+
+// Throws when a face that the feature made or changed (a face of `out` that
+// `input` does not have) cannot be triangulated; the error names the first one.
+// BRepCheck_Analyzer accepts such a face, e.g. one of zero width between two
+// coincident edges, where a round ends in one point with another one. One
+// triangulation of a copy of those faces, with the tolerance of an export.
+void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
+                       const std::string &tag) {
+  TopTools_IndexedMapOfShape old, all;
+  TopExp::MapShapes(input, TopAbs_FACE, old);
+  TopExp::MapShapes(out.shape, TopAbs_FACE, all);
+  BRep_Builder builder;
+  TopoDS_Compound changed;
+  builder.MakeCompound(changed);
+  std::vector<TopoDS_Face> faces;
+  for (int i = 1; i <= all.Extent(); ++i) {
+    if (!old.Contains(all(i))) {
+      faces.push_back(TopoDS::Face(all(i)));
+      builder.Add(changed, all(i));
+    }
+  }
+  if (faces.empty()) {
+    return;
+  }
+  Bnd_Box bounds;
+  BRepBndLib::Add(out.shape, bounds, Standard_False);
+  const double tolerance = 1e-3 * std::sqrt(bounds.SquareExtent());
+  ++mesh_check_run_count;
+  mesh_check_face_count += faces.size();
+  const TopoDS_Shape copy =
+      BRepBuilderAPI_Copy(changed, Standard_True, Standard_False).Shape();
+  BRepMesh_IncrementalMesh(copy, tolerance, Standard_False, 0.3, Standard_False);
+  const TopoDS_Face *bad = nullptr;
+  // The copy keeps the order of the faces.
+  std::size_t i = 0;
+  for (TopoDS_Iterator it(copy); it.More() && i < faces.size(); it.Next(), ++i) {
+    TopLoc_Location loc;
+    const Handle(Poly_Triangulation) mesh =
+        BRep_Tool::Triangulation(TopoDS::Face(it.Value()), loc);
+    if (mesh.IsNull() || mesh->NbTriangles() == 0) {
+      bad = &faces[i];
+      break;
+    }
+  }
+  if (injected_unmeshable > 0) {
+    --injected_unmeshable;
+    for (const TopoDS_Face &face : faces) {
+      const std::vector<std::string> *tags = out.tags.Seek(face);
+      if (bad == nullptr && tags != nullptr &&
+          std::find(tags->begin(), tags->end(), tag) != tags->end()) {
+        bad = &face;
+      }
+    }
+  }
+  if (bad != nullptr) {
+    // The Rust side knows this error by its start (UNMESHABLE_MARK).
+    throw UserError("a face of the result cannot be triangulated: " +
+                    face_on_edge_text(*bad) +
+                    ". Such a solid has no STL, 3MF or PNG and can be broken in "
+                    "STEP.");
+  }
+}
+
 } // namespace
 
 double shape_max_tolerance(const Shape &s) {
@@ -4831,12 +4955,19 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
       }
       picked.push_back(all[index]);
     }
+    const auto meshable = [&](std::unique_ptr<Shape> result) {
+      refuse_unmeshable(*result, s.shape, std::string(tag));
+      return result;
+    };
     if (chamfer) {
       BRepFilletAPI_MakeChamfer mk(s.shape);
       for (const TopoDS_Edge &edge : picked) {
         mk.Add(size, edge);
       }
-      return finish_edge_feature(mk, s, picked, tag, "BRepFilletAPI_MakeChamfer");
+      std::unique_ptr<Shape> cut =
+          finish_edge_feature(mk, s, picked, tag, "BRepFilletAPI_MakeChamfer");
+      // The caller reports an invalid result.
+      return shape_valid(*cut) ? meshable(std::move(cut)) : std::move(cut);
     }
     std::unique_ptr<Shape> out;
     std::exception_ptr failure;
@@ -4869,7 +5000,7 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     }
     const bool loose = out_tolerance > size / 4.0;
     if (out && !loose && shape_valid(*out)) {
-      return out;
+      return meshable(std::move(out));
     }
     // A failure of the fallback keeps the fillet's own error.
     std::unique_ptr<Shape> corner;
@@ -4878,7 +5009,7 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     } catch (...) {
     }
     if (corner) {
-      return corner;
+      return meshable(std::move(corner));
     }
     std::unique_ptr<Shape> walled;
     try {
@@ -4886,7 +5017,7 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     } catch (...) {
     }
     if (walled) {
-      return walled;
+      return meshable(std::move(walled));
     }
     std::unique_ptr<Shape> junction;
     try {
@@ -4894,7 +5025,7 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     } catch (...) {
     }
     if (junction) {
-      return junction;
+      return meshable(std::move(junction));
     }
     if (failure) {
       std::rethrow_exception(failure);
@@ -7219,6 +7350,14 @@ std::uint64_t test_boolean_runs() { return boolean_run_count; }
 
 std::uint64_t test_integration_rules() { return integration_rule_count; }
 
+std::uint64_t test_mesh_check_runs() { return mesh_check_run_count; }
+
+std::uint64_t test_mesh_check_faces() { return mesh_check_face_count; }
+
+void test_inject_unmeshable(std::size_t results) {
+  injected_unmeshable = results;
+}
+
 void test_inject_scope_loop(rust::Str op) {
   test_inject_hang(op, 1);
   injected_scope_loop = true;
@@ -7337,6 +7476,19 @@ static TopoDS_Shape meshed_copy(const Shape &s, double tolerance) {
   return shape;
 }
 
+// Appends the mesh node `node` moved by `trsf` to `out`, on a grid of 1e-9. Faces
+// with different locations give a shared point with rounding errors of ~1e-16
+// apart. The grid joins them (unless they lie on both sides of the middle of a
+// grid step), so the mesh of a closed solid is closed by exact coordinates.
+static void push_mesh_point(rust::Vec<double> &out, const gp_Pnt &node,
+                            const gp_Trsf &trsf) {
+  const gp_Pnt p = node.Transformed(trsf);
+  for (int i = 1; i <= 3; ++i) {
+    const double on_grid = std::round(p.Coord(i) * 1e9) / 1e9;
+    out.push_back(on_grid == 0.0 ? 0.0 : on_grid); // no "-0"
+  }
+}
+
 // Triangles of the faces of the triangulated `shape`, wound outward.
 static RawMesh face_triangles(const TopoDS_Shape &shape) {
   RawMesh out;
@@ -7351,10 +7503,7 @@ static RawMesh face_triangles(const TopoDS_Shape &shape) {
     const std::uint32_t base =
         static_cast<std::uint32_t>(out.positions.size() / 3);
     for (int i = 1; i <= tri->NbNodes(); ++i) {
-      const gp_Pnt p = tri->Node(i).Transformed(trsf);
-      out.positions.push_back(p.X());
-      out.positions.push_back(p.Y());
-      out.positions.push_back(p.Z());
+      push_mesh_point(out.positions, tri->Node(i), trsf);
     }
     const bool reversed = face.Orientation() == TopAbs_REVERSED;
     for (int i = 1; i <= tri->NbTriangles(); ++i) {
@@ -7415,11 +7564,6 @@ static RawLines edge_polylines(const TopoDS_Shape &shape) {
   TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
   TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_EDGE, TopAbs_FACE,
                                       faces_of_edge);
-  auto push = [&](const gp_Pnt &p) {
-    out.points.push_back(p.X());
-    out.points.push_back(p.Y());
-    out.points.push_back(p.Z());
-  };
   for (int i = 1; i <= faces_of_edge.Extent(); ++i) {
     const TopoDS_Edge &edge = TopoDS::Edge(faces_of_edge.FindKey(i));
     if (BRep_Tool::Degenerated(edge)) {
@@ -7448,7 +7592,7 @@ static RawLines edge_polylines(const TopoDS_Shape &shape) {
       }
       const gp_Trsf trsf = loc.Transformation();
       for (int k = 1; k <= poly->NbNodes(); ++k) {
-        push(tri->Node(poly->Node(k)).Transformed(trsf));
+        push_mesh_point(out.points, tri->Node(poly->Node(k)), trsf);
       }
       n = static_cast<std::uint32_t>(poly->NbNodes());
       break;
@@ -7459,7 +7603,7 @@ static RawLines edge_polylines(const TopoDS_Shape &shape) {
       if (!poly.IsNull()) {
         const gp_Trsf trsf = loc.Transformation();
         for (int k = 1; k <= poly->NbNodes(); ++k) {
-          push(poly->Nodes().Value(k).Transformed(trsf));
+          push_mesh_point(out.points, poly->Nodes().Value(k), trsf);
         }
         n = static_cast<std::uint32_t>(poly->NbNodes());
       }
