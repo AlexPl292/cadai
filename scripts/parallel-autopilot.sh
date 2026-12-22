@@ -39,6 +39,8 @@ LIMIT_WAIT="${LIMIT_WAIT:-1800}"
 BENCH_EVERY="${BENCH_EVERY:-20}"
 BENCH_AGENT="${BENCH_AGENT:-claude}"
 BENCH_LIMIT="${BENCH_LIMIT:-12}"
+# An idle worker benches only after this many tasks closed since the newest results.
+BENCH_MIN_TASKS="${BENCH_MIN_TASKS:-3}"
 # Claude subscription budget, percent of the fuller window (five-hour or seven-day):
 # no new session at or above SESSION_BUDGET, no bench at or above BENCH_BUDGET.
 SESSION_BUDGET="${SESSION_BUDGET:-80}"
@@ -350,6 +352,13 @@ new_since_bench() {
   [[ -n "$(git log --format=%s "$last..master" | grep -vE '^docs: plan')" ]]
 }
 
+# Number of tasks closed on master after the newest bench results.
+closed_since_bench() {
+  local last
+  last="$(git log -1 --format=%H --grep='^chore(bench)' master)"
+  git log --format=%s ${last:+"$last..master"} master | grep -cE '^docs\(T[0-9]+\): close task'
+}
+
 run_bench() {
   [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 1
   if [[ "$BENCH_AGENT" == claude ]] && ! budget_ok "$BENCH_BUDGET"; then
@@ -368,6 +377,7 @@ run_bench() {
 # evidence and tasks landed after the newest bench results. Returns 0 only when it ran.
 idle_bench() {
   [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] || return 1
+  (($(closed_since_bench) >= BENCH_MIN_TASKS)) || return 1
   mkdir "$STATE/bench.lock" 2>/dev/null || return 1
   local ran=1
   lock "$STATE/integrate.lock"
