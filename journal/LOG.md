@@ -2445,3 +2445,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - T197 (p2, cad-evals, bench): trace keeps `edge_kinds` and `radius_ratio` of `edges-fail-alone` errors, so the next plan can pick the fallback for the most common class.
 - Backlog: blocked T158, T044–T047; all open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-22 T197 Trace keeps the edge kinds and radius ratio of edges-fail-alone errors — done
+- Trigger: parallel autopilot `T197 base-green` (worktree w3); gate not run first. Base 6b99e52.
+- Approach: `fail_alone_class` in `evals/src/trace.rs` reads the failing-edge list after "these fail with" (kind words of `GeomKind` before ` (`; tags, `and N more` and the "work together" list skipped) and the `R≈` note over the requested size. Buckets `none`, `lt-0.5`, `0.5-0.9`, `ge-0.9`. `trace_report` prints calls per class.
+- Checks 6c0bc02: real step (line) and boss (circle) on a 2 high wall, r = 3 → largest 1 (2r ≤ 2, analytic) → `lt-0.5`; real chamfer → no ratio; buckets on message texts; privacy (Claude, Codex); report table; README. Red for the expected reasons. The `every_fillet_error_branch_gives_its_cause` comparison strips the new fields (same commit).
+- Simple geometry reaches this cause only with a convex + concave pair on a wall lower than r, so real cases give `lt-0.5` only; earlier diagnoses (`narrow-side-face`, `overlapping-rounds`) catch the rest.
+- Built c65c9eb. Gate green (31/31 evals). Published traces: 37 `edges-fail-alone` calls, all without class (`- -`); the class appears from the next bench run.
+- Review: no findings.
+- Follow-ups: none. The next plan reads the class table and picks the T196-like fallback for the top class.
+- Retro: a heredoc append to a test file was blocked; the skill already says to use the edit tool. No workflow change.
