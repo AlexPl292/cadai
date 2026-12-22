@@ -8,6 +8,9 @@
 //! No expected value is measured: the checks assert only the flag. Each op runs in its own
 //! test, so the stalls run in parallel.
 
+use std::sync::mpsc;
+
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::{set_self_check_stall, Kernel, OcctKernel, OcctShape, Plane, Segment};
 
 const K: OcctKernel = OcctKernel;
@@ -66,19 +69,16 @@ fn offset_check_finishes_under_load() {
 
 #[test]
 fn stall_is_per_thread() {
-    set_self_check_stall(Some(STALL_S));
-    let start = std::time::Instant::now();
-    let other_skipped = std::thread::spawn(|| {
+    // Longer than the hang guard: a check of the other thread that stalls does not return.
+    set_self_check_stall(Some(2.0 * HANG_GUARD.as_secs_f64()));
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
         let b = K.make_box(40.0, 30.0, 20.0).unwrap();
         let s = K.shell(&b, &[0], 2.0, "").expect("box shells");
-        K.self_check_skipped(&s)
-    })
-    .join()
-    .unwrap();
+        let _ = tx.send(K.self_check_skipped(&s));
+    });
+    let other_skipped = rx.recv_timeout(HANG_GUARD);
     set_self_check_stall(None);
+    let other_skipped = other_skipped.expect("another thread's check must not stall");
     assert!(!other_skipped);
-    assert!(
-        start.elapsed().as_secs_f64() < STALL_S,
-        "another thread's check must not stall"
-    );
 }

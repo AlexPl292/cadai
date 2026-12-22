@@ -7,6 +7,3 @@ license.workspace = true
 [dependencies]
 cad-kernel = { path = "../cad-kernel" }
 cad-core = { path = "../cad-core" }
-
-[dev-dependencies]
-libc = "0.2"

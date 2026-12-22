@@ -13,9 +13,9 @@
 //! that precondition first.
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 use cad_kernel::deadline::Scope;
+use cad_kernel::testing::{inject_window_end_at, long_calls, set_limits_lifted, HANG_GUARD};
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::{eval, LangError};
 
@@ -39,8 +39,8 @@ fn run(src: &str) -> Result<Metrics, String> {
         };
         let _ = tx.send(out);
     });
-    rx.recv_timeout(Duration::from_secs(120))
-        .unwrap_or_else(|_| panic!("{src:?} did not finish in 120 s"))
+    rx.recv_timeout(HANG_GUARD)
+        .unwrap_or_else(|_| panic!("{src:?} did not finish in {HANG_GUARD:?}"))
 }
 
 fn err(src: &str) -> LangError {
@@ -109,31 +109,40 @@ fn no_fix_is_proposed_when_neither_works() {
     );
 }
 
-/// The probes run under the kernel time window: a short window stops the eval in time, and a
-/// stopped probe gives no hint of its own.
+/// The probes run under the kernel time window: when the window ends in the user's chamfer
+/// (call 1) or in a probe (each later call), that call is stopped, no further chamfer runs,
+/// and a stopped eval gives no hint of its own. The number of chamfer calls is the one of the
+/// same eval without a window.
 #[test]
 fn probes_stay_in_the_time_window() {
-    for ms in [300, 600, 900, 1200, 1500] {
-        let limit = Duration::from_millis(ms);
-        let src = format!("{BASE}result = sel.chamfer(4)\n");
+    let src = format!("{BASE}result = sel.chamfer(4)\n");
+    // No limit of the diagnosis ends this eval, nor (below) a stopped one: only the window.
+    set_limits_lifted(Some(true));
+    let before = long_calls("chamfer");
+    err(&src);
+    let calls = long_calls("chamfer") - before;
+    assert!(calls >= 2, "the diagnosis runs a probe: {calls} calls");
+    for nth in 1..=calls {
+        let src = src.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _scope = Scope::start(limit);
-            let t = Instant::now();
+            set_limits_lifted(Some(true));
+            let _scope = Scope::start(2 * HANG_GUARD);
+            inject_window_end_at("chamfer", nth as usize);
             let out = eval(&OcctKernel, &src).map(|_| ());
-            let _ = tx.send((out, t.elapsed()));
+            let _ = tx.send((out, long_calls("chamfer")));
         });
-        let (out, took) = rx
-            .recv_timeout(limit + Duration::from_secs(10))
-            .unwrap_or_else(|_| panic!("{ms} ms window: the eval did not return"));
-        assert!(
-            took < limit + Duration::from_secs(3),
-            "{ms} ms window: took {took:?}"
-        );
+        let (out, ran) = rx
+            .recv_timeout(HANG_GUARD)
+            .unwrap_or_else(|_| panic!("window end in call {nth}: the eval did not return"));
+        assert_eq!(ran, nth, "window end in call {nth}: chamfer calls that ran");
         let e = out.expect_err("the selection chamfer fails");
         if e.message.contains("did not finish") {
-            assert!(!proposes_two_steps(&e), "{ms} ms window: {e}");
-            assert!(!e.hint.contains(".edges().chamfer("), "{ms} ms window: {e}");
+            assert!(!proposes_two_steps(&e), "window end in call {nth}: {e}");
+            assert!(
+                !e.hint.contains(".edges().chamfer("),
+                "window end in call {nth}: {e}"
+            );
         }
     }
 }

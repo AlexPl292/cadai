@@ -2,8 +2,8 @@
 //! a fixed example.
 
 use std::sync::mpsc;
-use std::time::Duration;
 
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::OcctKernel;
 use cad_lang::eval;
 
@@ -17,7 +17,7 @@ fn deadline_way_out_uses_the_draft_angle() {
         cad_kernel::testing::set_limits_lifted(Some(false));
         let _ = tx.send(eval(&OcctKernel, src).err().map(|e| e.message));
     });
-    match rx.recv_timeout(Duration::from_secs(20)) {
+    match rx.recv_timeout(HANG_GUARD) {
         Ok(Some(m)) if m.contains("did not finish") => {
             assert!(
                 m.contains("tan(3.1)"),
@@ -26,6 +26,6 @@ fn deadline_way_out_uses_the_draft_angle() {
             assert!(!m.contains("tan(3)"), "no fixed example angle: {m}");
         }
         Ok(_) => {}
-        Err(_) => panic!("the draft did not return in 20 s"),
+        Err(_) => panic!("the draft did not return in {HANG_GUARD:?}"),
     }
 }

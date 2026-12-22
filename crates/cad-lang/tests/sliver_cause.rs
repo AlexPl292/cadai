@@ -9,8 +9,8 @@
 //! the narrow faces round alone on the base commit (cad eval, valid, 1 solid).
 
 use std::sync::mpsc;
-use std::time::Duration;
 
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::{eval, LangError};
 
@@ -37,10 +37,10 @@ fn metrics(src: &str) -> Metrics {
         };
         let _ = tx.send(out);
     });
-    match rx.recv_timeout(Duration::from_secs(120)) {
+    match rx.recv_timeout(HANG_GUARD) {
         Ok(Ok(m)) => m,
         Ok(Err(e)) => panic!("expected success for {src:?}, got: {e}"),
-        Err(_) => panic!("{src:?} did not finish in 120 s"),
+        Err(_) => panic!("{src:?} did not finish in {HANG_GUARD:?}"),
     }
 }
 

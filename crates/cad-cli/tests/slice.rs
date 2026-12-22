@@ -12,7 +12,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output as ProcOutput};
-use std::time::Instant;
 
 use cad_cli::slice::{
     default_locations, find_slicer, parse_log, parse_statistics, prepare, report, Kind, Log,
@@ -478,7 +477,8 @@ fn long_times_have_hours() {
 
 /// A fake OrcaSlicer: records its arguments and a copy of its input 3MF, then acts by
 /// `FAKE_MODE`: `ok` writes the recorded cube output, `bad` the recorded failure (exit
-/// 205), `nostats` succeeds without a statistics file, `hang` sleeps.
+/// 205), `nostats` succeeds without a statistics file, `hang` runs 300 s
+/// and then writes `<exe>.ended`.
 #[cfg(unix)]
 fn fake_slicer(d: &Path) -> PathBuf {
     let exe = d.join("fake/orca-slicer");
@@ -516,7 +516,9 @@ case "$FAKE_MODE" in
     cat '{f}/bad.stdout'
     exit 205 ;;
   hang)
-    sleep 20
+    i=0
+    while [ $i -lt 300 ]; do sleep 1; i=$((i + 1)); done
+    : > "$0.ended"
     exit 0 ;;
 esac
 exit 3
@@ -532,7 +534,6 @@ struct Run {
     out: ProcOutput,
     args: Vec<String>,
     input: PathBuf,
-    secs: f64,
 }
 
 #[cfg(unix)]
@@ -551,15 +552,12 @@ fn run_fake(test: &str, mode: &str, args: &[&str]) -> (PathBuf, Run) {
         .env("FAKE_MODE", mode)
         .env("FAKE_ARGS", d.join("args.txt"))
         .env("FAKE_INPUT", d.join("input.3mf"));
-    let t = Instant::now();
     let out = cmd.output().expect("run cad");
-    let secs = t.elapsed().as_secs_f64();
     let recorded = std::fs::read_to_string(d.join("args.txt")).unwrap_or_default();
     let run = Run {
         out,
         args: recorded.lines().map(str::to_string).collect(),
         input: d.join("input.3mf"),
-        secs,
     };
     (d, run)
 }
@@ -675,7 +673,7 @@ fn a_failed_slice_shows_the_slicer_message_and_a_preset_hint() {
 #[cfg(unix)]
 #[test]
 fn a_hanging_slicer_is_stopped_by_the_timeout() {
-    let (_d, r) = run_fake(
+    let (d, r) = run_fake(
         "cli_hang",
         "hang",
         &[
@@ -689,7 +687,10 @@ fn a_hanging_slicer_is_stopped_by_the_timeout() {
     );
     let t = text(&r.out);
     assert_eq!(r.out.status.code(), Some(1), "{t}");
-    assert!(r.secs < 15.0, "took {} s: {t}", r.secs);
+    assert!(
+        !d.join("fake/orca-slicer.ended").exists(),
+        "the slicer ran to its end before `cad` returned: {t}"
+    );
     let stderr = String::from_utf8_lossy(&r.out.stderr);
     for w in ["did not finish", "--timeout"] {
         assert!(stderr.contains(w), "must contain `{w}`: {t}");

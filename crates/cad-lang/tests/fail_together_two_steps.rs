@@ -16,9 +16,9 @@
 
 use std::f64::consts::PI;
 use std::sync::mpsc;
-use std::time::Duration;
 
 use cad_kernel::deadline::Scope;
+use cad_kernel::testing::{inject_window_end_at, long_calls, set_limits_lifted, HANG_GUARD};
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::{eval, fillet_two_steps};
 
@@ -52,10 +52,10 @@ fn metrics(src: &str) -> Metrics {
         };
         let _ = tx.send(out);
     });
-    match rx.recv_timeout(Duration::from_secs(120)) {
+    match rx.recv_timeout(HANG_GUARD) {
         Ok(Ok(m)) => m,
         Ok(Err(e)) => panic!("expected success for {src:?}, got: {e}"),
-        Err(_) => panic!("{src:?} did not finish in 120 s"),
+        Err(_) => panic!("{src:?} did not finish in {HANG_GUARD:?}"),
     }
 }
 
@@ -105,8 +105,8 @@ fn neither_order_keeps_the_fail_together_error() {
         let _ = tx.send((out, fillet_two_steps() - before));
     });
     let (out, tries) = rx
-        .recv_timeout(Duration::from_secs(300))
-        .expect("the eval did not finish in 300 s");
+        .recv_timeout(HANG_GUARD)
+        .expect("the eval did not finish");
     let e = out.expect_err("no two-step order works here");
     assert!(
         e.message.contains("the edges fail only all together"),
@@ -132,47 +132,46 @@ fn one_call_fillet_is_unchanged() {
         .map(|m| OcctKernel.metrics(m.result()).expect("metrics"));
         let _ = tx.send((m, fillet_two_steps() - before));
     });
-    let (m, tries) = rx.recv_timeout(Duration::from_secs(120)).expect("finish");
+    let (m, tries) = rx.recv_timeout(HANG_GUARD).expect("finish");
     let m = m.unwrap_or_else(|e| panic!("{e}"));
     assert!(m.valid);
     assert!((m.volume - want).abs() <= 1e-9 * want, "{}", m.volume);
     assert_eq!(tries, 0, "one call works: no two-step trial");
 }
 
-/// CPU time used by this thread. Wall time would depend on the machine's load: a kernel call
-/// that waits for a CPU checks the window late.
-fn thread_cpu_time() -> Duration {
-    let mut t = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `t` is a valid timespec; the clock id is supported on macOS and Linux.
-    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
-    assert_eq!(rc, 0, "clock_gettime");
-    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
-}
-
-/// The two steps run under the kernel time window: a short window stops the eval in time
-/// (the work after the window ends stays small).
+/// The two steps run under the kernel time window: when the window ends in the user's fillet
+/// (call 1), in the first diagnosis probe (call 2) or in one of the two steps (the last two
+/// calls of an eval that succeeds), that call is stopped and no further fillet runs. The
+/// number of fillet calls is the one of the same eval without a window.
 #[test]
 fn two_steps_stay_in_the_time_window() {
-    for ms in [300, 900, 1500] {
-        let limit = Duration::from_millis(ms);
-        let src = format!("{BOTH}result = sel.fillet(2)\n");
+    let src = format!("{BODY}result = body.edges().fillet(2)\n");
+    // No limit of the diagnosis ends this eval, nor (below) a stopped one: only the window.
+    set_limits_lifted(Some(true));
+    let before = long_calls("fillet");
+    if let Err(e) = eval(&OcctKernel, &src) {
+        panic!("{e}");
+    }
+    let calls = long_calls("fillet") - before;
+    assert!(calls >= 4, "one call, a probe and two steps: {calls} calls");
+    for (nth, tries) in [(1, 0), (2, 0), (calls - 1, 1), (calls, 1)] {
+        let src = src.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _scope = Scope::start(limit);
-            let start = thread_cpu_time();
+            set_limits_lifted(Some(true));
+            let _scope = Scope::start(2 * HANG_GUARD);
+            inject_window_end_at("fillet", nth as usize);
             let out = eval(&OcctKernel, &src).map(|_| ());
-            let _ = tx.send((out, thread_cpu_time() - start));
+            let _ = tx.send((out, long_calls("fillet"), fillet_two_steps()));
         });
-        // A guard against a hang, not the bound under test.
-        let (_, took) = rx
-            .recv_timeout(Duration::from_secs(120))
-            .unwrap_or_else(|_| panic!("{ms} ms window: the eval did not return"));
+        let (out, ran, started) = rx
+            .recv_timeout(HANG_GUARD)
+            .unwrap_or_else(|_| panic!("window end in call {nth}: the eval did not return"));
+        assert!(out.is_err(), "window end in call {nth}: the eval succeeds");
+        assert_eq!(ran, nth, "window end in call {nth}: fillet calls that ran");
         assert!(
-            took < limit + Duration::from_secs(3),
-            "{ms} ms window: took {took:?}"
+            started >= tries,
+            "window end in call {nth}: {started} two-step orders started"
         );
     }
 }

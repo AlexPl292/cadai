@@ -51,6 +51,36 @@ pub mod testing {
         crate::ffi::bridge::test_inject_hang(op, nth);
     }
 
+    /// How long a check waits for work on another thread or in a child process before it
+    /// counts as a hang.
+    pub const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(300);
+
+    /// Makes the `nth` call of the long kernel operation `op` on this thread hang, and ends
+    /// the active time window as that call starts.
+    pub fn inject_window_end_at(_op: &str, _nth: usize) {
+        todo!("T210")
+    }
+
+    /// The number of calls of the long kernel operation `op` that ran on this thread.
+    pub fn long_calls(_op: &str) -> u64 {
+        todo!("T210")
+    }
+
+    /// The number of refused attempts to stop a long operation in this process.
+    pub fn refused_stops() -> u64 {
+        todo!("T210")
+    }
+
+    /// The number of boolean runs on solids on this thread.
+    pub fn boolean_runs() -> u64 {
+        todo!("T210")
+    }
+
+    /// The number of Gauss-Kronrod rules of the area and volume integrals on this thread.
+    pub fn integration_rules() -> u64 {
+        todo!("T210")
+    }
+
     /// Makes the next call of the long kernel operation `op` on this thread enter and leave
     /// OCCT error-handler scopes (`OCC_CATCH_SIGNALS`) in an endless loop inside its deadline
     /// guard, as an OCCT loop over guarded evaluations would. `op` is a name of

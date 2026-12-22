@@ -32,7 +32,7 @@ const PAGE: &str = include_str!("view.html");
 pub const DEFAULT_PORT: u16 = 8317;
 
 /// Time between two reads of the model file.
-const POLL: Duration = Duration::from_millis(100);
+pub const POLL: Duration = Duration::from_millis(100);
 
 /// Largest request head read; a longer one is refused.
 const MAX_HEAD: usize = 8 * 1024;

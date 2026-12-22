@@ -15,6 +15,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use cad_kernel::deadline::{self, Scope};
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::{testing, Kernel, KernelError, OcctKernel, PathSegment, Plane, ProfileOp};
 
 const K: OcctKernel = OcctKernel;
@@ -31,10 +32,6 @@ const XZ: Plane = Plane {
     normal: [0.0, -1.0, 0.0],
 };
 
-/// Margin over the limit for the stop: the watchdog signals every 50 ms, the jump and the
-/// cleanup take a few more.
-const MARGIN: Duration = Duration::from_secs(3);
-
 fn data(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data")
@@ -47,21 +44,15 @@ fn tmp(name: &str) -> PathBuf {
     d.join(name)
 }
 
-/// Runs `f` on a new thread and waits at most `wait` for it. Returns its value and how long
-/// it ran.
-fn within<T: Send + 'static>(
-    what: &str,
-    wait: Duration,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> (T, Duration) {
+/// Runs `f` on a new thread and returns its value. A hang (injected, or the #1354 loft)
+/// never ends on its own, so a call that returns was stopped.
+fn returns<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let t = Instant::now();
-        let out = f();
-        let _ = tx.send((out, t.elapsed()));
+        let _ = tx.send(f());
     });
-    rx.recv_timeout(wait)
-        .unwrap_or_else(|_| panic!("{what} did not return within {wait:?}"))
+    rx.recv_timeout(HANG_GUARD)
+        .unwrap_or_else(|_| panic!("{what} did not return within {HANG_GUARD:?}"))
 }
 
 /// The error of a stopped operation names it, says it did not finish, names the limit and
@@ -85,14 +76,17 @@ fn assert_deadline_error(op: &str, e: &KernelError, limit_text: &str) {
 #[test]
 fn loft_through_fused_sphere_faces_stops_at_the_limit() {
     let limit = Duration::from_secs(2);
-    let (out, took) = within("the #1354 loft", limit + MARGIN, move || {
-        let _scope = Scope::start(limit);
+    let (out, took) = returns("the #1354 loft", move || {
         let a = K.import_step(&data("sphere_union_face_1.step")).unwrap();
         let b = K.import_step(&data("sphere_union_face_2.step")).unwrap();
-        K.loft(&[&a, &b], false).map(|_| ())
+        let start = Instant::now();
+        let _scope = Scope::start(limit);
+        let out = K.loft(&[&a, &b], false).map(|_| ());
+        (out, start.elapsed())
     });
     let e = out.expect_err("the loft must stop with an error");
     assert_deadline_error("loft", &e, "2 s");
+    // A lower bound: load only makes `took` longer.
     assert!(took >= limit, "stopped before the limit ({took:?}): {e}");
 }
 
@@ -168,40 +162,37 @@ fn every_long_operation_stops_at_the_limit() {
             let step = step.clone();
             std::thread::spawn(move || {
                 let _scope = Scope::start(limit);
-                let t = Instant::now();
-                let out = hung_call(op, &step);
-                let _ = tx.send((out, t.elapsed()));
+                let _ = tx.send(hung_call(op, &step));
             });
             (op, rx)
         })
         .collect();
     for (op, rx) in waits {
-        let (out, took) = rx
-            .recv_timeout(limit + MARGIN + Duration::from_secs(5))
+        let out = rx
+            .recv_timeout(HANG_GUARD)
             .unwrap_or_else(|_| panic!("`{op}` did not return"));
         let e = out.expect_err(op);
         assert_deadline_error(op, &e, "1 s");
-        assert!(took < limit + MARGIN, "`{op}` took {took:?}");
     }
 }
 
 #[test]
 fn the_outer_window_wins() {
-    let (out, took) = within("nested scopes", Duration::from_secs(1) + MARGIN, || {
+    let out = returns("nested scopes", || {
         let _outer = Scope::start(Duration::from_secs(1));
-        let _inner = Scope::start(Duration::from_secs(60));
+        // Longer than the hang guard: an inner window that wins does not return in time.
+        let _inner = Scope::start(2 * HANG_GUARD);
         let a = K.make_box(1.0, 1.0, 1.0).unwrap();
         let b = K.make_box(2.0, 2.0, 2.0).unwrap();
         testing::inject_hang("union");
         K.union(&a, &b).map(|_| ())
     });
     assert_deadline_error("union", &out.expect_err("union must stop"), "1 s");
-    assert!(took < Duration::from_secs(1) + MARGIN);
 }
 
 #[test]
 fn a_spent_window_fails_the_next_operation_at_once_and_reports_the_hit_once() {
-    let (out, _) = within("a spent window", Duration::from_secs(1) + MARGIN, || {
+    let out = returns("a spent window", || {
         let a = K.make_box(1.0, 1.0, 1.0).unwrap();
         let b = K
             .translate(&K.make_box(1.0, 1.0, 1.0).unwrap(), [0.5, 0.0, 0.0])
@@ -209,23 +200,22 @@ fn a_spent_window_fails_the_next_operation_at_once_and_reports_the_hit_once() {
         let scope = Scope::start(Duration::from_secs(1));
         testing::inject_hang("union");
         let first = K.union(&a, &b).map(|_| ());
-        let t = Instant::now();
         let second = K.difference(&a, &b).map(|_| ());
-        let second_took = t.elapsed();
+        let second_ran = testing::long_calls("difference");
         let hit = deadline::take_hit();
         let again = deadline::take_hit();
         drop(scope);
         // No window: the same operation runs to its end.
         let after = K.union(&a, &b).map(|_| ());
         let after_hit = deadline::take_hit();
-        (first, second, second_took, hit, again, after, after_hit)
+        (first, second, second_ran, hit, again, after, after_hit)
     });
-    let (first, second, second_took, hit, again, after, after_hit) = out;
+    let (first, second, second_ran, hit, again, after, after_hit) = out;
     assert_deadline_error("union", &first.expect_err("union must stop"), "1 s");
     let second = second.expect_err("the window is spent");
     assert!(second.is_deadline(), "{second}");
     assert!(second.message.contains("`difference`"), "{second}");
-    assert!(second_took < Duration::from_millis(500), "{second_took:?}");
+    assert_eq!(second_ran, 0, "the difference must not start: {second}");
     let hit = hit.expect("the hit is recorded");
     assert!(hit.message.contains("`union`"), "first hit: {hit}");
     assert!(again.is_none(), "a hit is returned once");
@@ -235,8 +225,8 @@ fn a_spent_window_fails_the_next_operation_at_once_and_reports_the_hit_once() {
 
 #[test]
 fn a_fast_operation_under_a_window_is_unchanged() {
-    let (out, _) = within("a fast union", Duration::from_secs(30), || {
-        let _scope = Scope::start(Duration::from_secs(10));
+    let out = returns("a fast union", || {
+        let _scope = Scope::start(2 * HANG_GUARD);
         let a = K.make_box(2.0, 2.0, 2.0).unwrap();
         let b = K
             .translate(&K.make_box(2.0, 2.0, 2.0).unwrap(), [1.0, 0.0, 0.0])

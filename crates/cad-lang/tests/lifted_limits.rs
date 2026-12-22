@@ -16,7 +16,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use cad_kernel::deadline::{default_limit, DEFAULT_LIMIT};
-use cad_kernel::testing::{inject_stall, set_limits_lifted};
+use cad_kernel::testing::{inject_stall, set_limits_lifted, HANG_GUARD};
 use cad_kernel::{set_self_check_burn, Kernel, OcctKernel};
 use cad_lang::{eval, LangError};
 
@@ -25,15 +25,15 @@ use cad_lang::{eval, LangError};
 const TOO_BIG: &str = "a = box(10, 10, 10)\n\
                        r = a.fillet(a.edges(\"|Z\"), 6)\n";
 
-/// Runs `f` on a new thread with the time limits lifted; fails after `secs` seconds.
-fn lifted<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+/// Runs `f` on a new thread with the time limits lifted.
+fn lifted<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         set_limits_lifted(Some(true));
         let _ = tx.send(f());
     });
-    rx.recv_timeout(Duration::from_secs(secs))
-        .unwrap_or_else(|_| panic!("did not finish in {secs} s"))
+    rx.recv_timeout(HANG_GUARD)
+        .unwrap_or_else(|_| panic!("did not finish in {HANG_GUARD:?}"))
 }
 
 fn err(src: &str) -> LangError {
@@ -45,7 +45,7 @@ fn err(src: &str) -> LangError {
 
 /// The error of TOO_BIG without a stall and with fillet calls `calls` stalled `secs` each.
 fn too_big_plain_and_stalled(calls: std::ops::Range<usize>, secs: f64) -> (String, String) {
-    lifted(300, move || {
+    lifted(move || {
         let plain = err(TOO_BIG).to_string();
         inject_stall("fillet", calls, secs);
         let stalled = err(TOO_BIG).to_string();
@@ -55,7 +55,7 @@ fn too_big_plain_and_stalled(calls: std::ops::Range<usize>, secs: f64) -> (Strin
 
 #[test]
 fn the_default_window_is_lifted() {
-    let (on, off) = lifted(10, || {
+    let (on, off) = lifted(|| {
         let on = default_limit();
         set_limits_lifted(Some(false));
         (on, default_limit())
@@ -84,7 +84,7 @@ fn stalled_note_trials_give_the_same_error() {
 fn a_stalled_draft_gives_the_same_solid() {
     let src = "b = box(20, 20, 20)\n\
                result = b.draft(b.faces(\"+X\"), 3, XY)\n";
-    let (plain, stalled) = lifted(60, move || {
+    let (plain, stalled) = lifted(move || {
         let volume = || {
             let m = eval(&OcctKernel, src).unwrap_or_else(|e| panic!("{e}"));
             OcctKernel.metrics(m.result()).expect("metrics").volume
@@ -104,7 +104,7 @@ fn a_slow_loft_check_still_rejects_the_twisted_loft() {
         "result = loft([polygon({l}), polygon({l}, plane=XY.offset(10)).rotate(180), \
          polygon({l}, plane=XY.offset(20))])\n"
     );
-    let e = lifted(120, move || {
+    let e = lifted(move || {
         set_self_check_burn(Some(5.0));
         let out = eval(&OcctKernel, &src);
         set_self_check_burn(None);

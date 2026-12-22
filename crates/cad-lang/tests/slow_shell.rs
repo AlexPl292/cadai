@@ -5,16 +5,20 @@
 //! - R8 volume: oracle `tests/oracle/shell_round_ends.py` (build123d `offset`, OCP 8.0.1, on
 //!   cadai's STEP of the part before the shell), measure.py 33124.64796989072. Tolerance
 //!   1e-4 relative, as in `shell_round_ends.rs` (reason in T111 Research).
-//! - Time limit 10 s: task criterion (eval and the result's metrics, as `cad eval` prints
-//!   them), in CPU time of the eval thread so the check does not depend on the load (T206).
+//! - Time: the T113 criterion is 10 s for eval and the result's metrics, as `cad eval` prints
+//!   them. The time goes to the area and volume integrals, so the checks count their
+//!   Gauss-Kronrod rules: a count does not depend on the machine's load (T210). Limits
+//!   `R8_RULES` and `R5_RULES`: measured 186103 and 304762 (2.6 s and 2.5 s in T113); without
+//!   the absolute floors and the constant-v edge skip of T113, 3992106 and 5059712 (10.6 s
+//!   and 72 s); R5 without the floors 1073936, without the edge skip 1682018.
 //! - Area convergence: no expected value. The area at the default work budget must not
 //!   change when the budget is 10 times larger; a face that spends its budget on an
 //!   integrand that is only noise leaves its real edges at a coarse estimate.
 
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
 
+use cad_kernel::testing::{integration_rules, set_limits_lifted, HANG_GUARD};
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::eval;
 
@@ -30,6 +34,9 @@ const PART: &str = "plan = rect(100, 80).move(-50, -80, 0) & circle(60, at=[0, -
 
 const ORACLE_R8_VOLUME: f64 = 33_124.647_969_890_72;
 
+const R8_RULES: u64 = 300_000;
+const R5_RULES: u64 = 500_000;
+
 fn cover(r: u32) -> String {
     format!(
         "{PART}c = base.fillet(base.edges(type=\"other\"), {r})\n\
@@ -38,49 +45,63 @@ fn cover(r: u32) -> String {
     )
 }
 
-/// CPU time used by this thread. Wall time would depend on the machine's load.
-fn thread_cpu_time() -> Duration {
-    let mut t = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `t` is a valid timespec; the clock id is supported on macOS and Linux.
-    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
-    assert_eq!(rc, 0, "clock_gettime");
-    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+/// Integration work of an eval with the metrics of its result.
+struct Work {
+    /// Gauss-Kronrod rules of eval and metrics together.
+    total: u64,
+    /// Rules of the volume of the result alone.
+    volume: u64,
 }
 
-/// Eval and metrics of `src` on their own thread, and the CPU time they used; `None` if
-/// they do not return in 300 s (a hang).
-fn eval_in_time(src: String) -> Option<(Result<Metrics, String>, Duration)> {
+/// Eval and metrics of `src` on their own thread, with their work. Fails when they need more
+/// than `limit` rules, or when the volume does not come from the counted integrator.
+fn within(src: String, limit: u64, what: &str) -> Metrics {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         // The self-intersection check budget keeps the shell in time: keep it under the
         // gate's switch.
-        cad_kernel::testing::set_limits_lifted(Some(false));
-        let start = thread_cpu_time();
+        set_limits_lifted(Some(false));
         let out = eval(&OcctKernel, &src)
             .map_err(|e| e.to_string())
-            .and_then(|m| OcctKernel.metrics(m.result()).map_err(|e| e.to_string()));
-        let _ = tx.send((out, thread_cpu_time() - start));
+            .and_then(|model| {
+                let m = OcctKernel
+                    .metrics(model.result())
+                    .map_err(|e| e.to_string())?;
+                let total = integration_rules();
+                // A copy has no cached volume.
+                let copy = OcctKernel
+                    .translate(model.result(), [0.0; 3])
+                    .map_err(|e| e.to_string())?;
+                let before = integration_rules();
+                OcctKernel.volume(&copy).map_err(|e| e.to_string())?;
+                let volume = integration_rules() - before;
+                Ok((m, Work { total, volume }))
+            });
+        let _ = tx.send(out);
     });
-    rx.recv_timeout(Duration::from_secs(300)).ok()
-}
-
-/// The outcome of `src` when it took less than `limit` of CPU time.
-fn within(src: String, limit: Duration, what: &str) -> Result<Metrics, String> {
-    let (out, cpu) = eval_in_time(src).unwrap_or_else(|| panic!("{what} did not return"));
+    let (m, work) = rx
+        .recv_timeout(HANG_GUARD)
+        .unwrap_or_else(|_| panic!("{what} did not return"))
+        .unwrap_or_else(|e| panic!("{what} must shell: {e}"));
     assert!(
-        cpu < limit,
-        "{what} took {cpu:?} of CPU time, limit {limit:?}"
+        work.total <= limit,
+        "{what} took {} integration rules, limit {limit}",
+        work.total
     );
-    out
+    // At least one rule per face. OCCT's own volume integral, which is not counted, spends
+    // seconds on the noise of these offset faces.
+    assert!(
+        work.volume >= m.faces as u64,
+        "the volume of {what} took {} rules for {} faces: not the counted integrator",
+        work.volume,
+        m.faces
+    );
+    m
 }
 
 #[test]
 fn cover_with_r8_corners_shells_in_time_like_the_oracle() {
-    let m = within(cover(8), Duration::from_secs(10), "the R8 cover")
-        .unwrap_or_else(|e| panic!("the R8 cover must shell: {e}"));
+    let m = within(cover(8), R8_RULES, "the R8 cover");
     assert!(m.valid, "the R8 shell is invalid");
     assert_eq!(m.solids, 1);
     let rel = (m.volume - ORACLE_R8_VOLUME).abs() / ORACLE_R8_VOLUME;
@@ -91,27 +112,12 @@ fn cover_with_r8_corners_shells_in_time_like_the_oracle() {
     );
 }
 
+/// The R5 cover is the slowest one.
 #[test]
 fn cover_with_r5_corners_returns_in_time() {
-    match within(cover(5), Duration::from_secs(10), "the R5 cover") {
-        Ok(m) => {
-            assert!(m.valid, "the R5 shell is invalid");
-            assert_eq!(m.solids, 1);
-        }
-        Err(e) => assert!(
-            e.contains("in time"),
-            "an R5 error must say that the shell did not finish in time: {e}"
-        ),
-    }
-}
-
-/// Review check: the gate runs tests in parallel, so a 10 s limit needs headroom. The R5
-/// cover (the slowest) must finish in half of it.
-#[test]
-fn cover_with_r5_corners_returns_with_headroom() {
-    let m = within(cover(5), Duration::from_secs(5), "the R5 cover")
-        .unwrap_or_else(|e| panic!("the R5 cover shells: {e}"));
-    assert!(m.valid && m.solids == 1);
+    let m = within(cover(5), R5_RULES, "the R5 cover");
+    assert!(m.valid, "the R5 shell is invalid");
+    assert_eq!(m.solids, 1);
 }
 
 #[test]

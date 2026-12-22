@@ -167,19 +167,26 @@ def _noisy_faces(tmp_path):
     return import_step(step)
 
 
-def test_offset_faces_area_in_time(tmp_path):
+def test_offset_faces_area_in_time(tmp_path, monkeypatch):
     # T121: the area of faces whose integrands are only noise on some edges finishes in
-    # 10 s (task criterion).
-    import time
-
+    # 10 s (task criterion). The time goes to the Gauss-Kronrod rules; they are counted, not
+    # timed, because a time depends on the machine's load (T210). Measured: 181664 rules
+    # (1.9 s in T121); 367358 without the cap on deep splits, 438104 without the constant-v
+    # edge skip, 1113688 without the absolute floors (28 s before T121).
     sys.path.insert(0, str(ORACLE))
-    from measure import precise_area
+    import measure
 
-    shape = _noisy_faces(tmp_path)
-    start = time.monotonic()
-    precise_area(shape)
-    took = time.monotonic() - start
-    assert took <= 10.0, f"precise_area took {took:.1f} s on the noisy faces"
+    rules = 0
+    charged_gk15 = measure._charged_gk15
+
+    def counted(*args):
+        nonlocal rules
+        rules += 1
+        return charged_gk15(*args)
+
+    monkeypatch.setattr(measure, "_charged_gk15", counted)
+    measure.precise_area(_noisy_faces(tmp_path))
+    assert 0 < rules <= 270_000, f"precise_area took {rules} rules on the noisy faces"
 
 
 def test_offset_faces_area_converges(tmp_path, monkeypatch):

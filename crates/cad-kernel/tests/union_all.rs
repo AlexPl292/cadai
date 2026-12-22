@@ -8,8 +8,8 @@
 //! - One shape: the union is the shape itself (V = 8).
 
 use std::f64::consts::PI;
-use std::time::Instant;
 
+use cad_kernel::testing::boolean_runs;
 use cad_kernel::{Kernel, OcctKernel, OcctShape};
 
 const K: OcctKernel = OcctKernel;
@@ -84,7 +84,8 @@ fn every_operand_keeps_its_tags() {
 }
 
 /// Copy by copy, a plate with this row of holes took 35.7 s before T144 (release CLI; each
-/// union re-intersects the growing result). One run with a prototype: 0.5 s here.
+/// union re-intersects the growing result): 399 runs. The runs are counted, not timed: a
+/// time depends on the machine's load (T210).
 #[test]
 fn a_row_of_400_cylinders_fuses_in_one_run() {
     let cyl = K.make_cylinder(2.0, 5.0).unwrap();
@@ -92,12 +93,12 @@ fn a_row_of_400_cylinders_fuses_in_one_run() {
         .map(|i| K.translate(&cyl, [10.0 * i as f64, 0.0, 0.0]).unwrap())
         .collect();
     let refs: Vec<&OcctShape> = copies.iter().collect();
-    let start = Instant::now();
+    let before = boolean_runs();
     let r = K.union_all(&refs).unwrap();
-    let secs = start.elapsed().as_secs_f64();
+    let runs = boolean_runs() - before;
     let m = K.metrics(&r).unwrap();
     assert!(m.valid);
     assert_eq!(m.solids, 400);
     assert_close("volume", m.volume, 8000.0 * PI);
-    assert!(secs < 5.0, "union_all of 400 cylinders took {secs:.2} s");
+    assert_eq!(runs, 1, "boolean runs of the union of 400 cylinders");
 }

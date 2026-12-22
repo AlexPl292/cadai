@@ -15,9 +15,9 @@
 //!   the T086 checks (`mixed_convexity_loop.rs`).
 
 use std::sync::mpsc;
-use std::time::Duration;
 
 use cad_core::select::Selection;
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::{GeomKind, Kernel, Metrics, OcctKernel, OcctShape};
 use cad_lang::{eval, LangError, Model};
 
@@ -58,10 +58,10 @@ fn metrics(src: &str) -> Metrics {
         };
         let _ = tx.send(out);
     });
-    match rx.recv_timeout(Duration::from_secs(60)) {
+    match rx.recv_timeout(HANG_GUARD) {
         Ok(Ok(m)) => m,
         Ok(Err(e)) => panic!("expected success for {src:?}, got: {e}"),
-        Err(_) => panic!("{src:?} did not finish in 60 s"),
+        Err(_) => panic!("{src:?} did not finish in {HANG_GUARD:?}"),
     }
 }
 

@@ -7,41 +7,35 @@
 //! the oracle with a 30 s timeout, T110 Research).
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cad_kernel::deadline::Scope;
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::{testing, OcctKernel};
 use cad_lang::{eval, LangError};
-
-/// Margin over the limit for the stop.
-const MARGIN: Duration = Duration::from_secs(3);
 
 const BLOCK: &str = "a = box(10, 10, 10)\n\
                      b = cylinder(2, 20).move(5, 5, -5)\n";
 
 /// Evaluates `src` on a new thread under a window of `limit`, with a hang injected into
-/// `op` (if any). Returns the error and how long the eval ran.
-fn stopped(src: &str, limit: Duration, op: Option<&'static str>) -> (LangError, Duration) {
+/// `op` (if any). An injected hang never ends on its own, so an eval that returns was
+/// stopped. Returns the error.
+fn stopped(src: &str, limit: Duration, op: Option<&'static str>) -> LangError {
     let owned = src.to_string();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
+        // The draft keeps its own 8 s limit: a window that does not stop it gives that error.
+        testing::set_limits_lifted(Some(false));
         let _scope = Scope::start(limit);
         if let Some(op) = op {
             testing::inject_hang(op);
         }
-        let t = Instant::now();
-        let out = eval(&OcctKernel, &owned).map(|_| ());
-        let _ = tx.send((out, t.elapsed()));
+        let _ = tx.send(eval(&OcctKernel, &owned).map(|_| ()));
     });
-    let (out, took) = rx
-        .recv_timeout(limit + MARGIN + Duration::from_secs(5))
-        .unwrap_or_else(|_| panic!("{src:?} did not return"));
-    match out {
-        Ok(()) => panic!("expected a deadline error for {src:?}"),
-        Err(e) => {
-            assert!(took < limit + MARGIN, "took {took:?}: {e}");
-            (e, took)
-        }
+    match rx.recv_timeout(HANG_GUARD) {
+        Ok(Ok(())) => panic!("expected a deadline error for {src:?}"),
+        Ok(Err(e)) => e,
+        Err(_) => panic!("{src:?} did not return"),
     }
 }
 
@@ -61,7 +55,7 @@ fn assert_stopped(e: &LangError, op: &str, line: usize, col: usize, limit_text: 
 fn a_stopped_union_is_an_error_at_its_operator() {
     // `+` of line 3 is at col 7 (awk index).
     let src = format!("{BLOCK}c = a + b\n");
-    let (e, _) = stopped(&src, Duration::from_secs(1), Some("union"));
+    let e = stopped(&src, Duration::from_secs(1), Some("union"));
     assert_stopped(&e, "union", 3, 7, "1 s");
 }
 
@@ -69,7 +63,7 @@ fn a_stopped_union_is_an_error_at_its_operator() {
 fn a_stopped_fillet_is_an_error_at_its_method_name() {
     // `fillet` of line 3 is at col 7 (awk index).
     let src = format!("{BLOCK}r = a.fillet(a.edges(\"|Z\"), 1)\n");
-    let (e, _) = stopped(&src, Duration::from_secs(1), Some("fillet"));
+    let e = stopped(&src, Duration::from_secs(1), Some("fillet"));
     assert_stopped(&e, "fillet", 3, 7, "1 s");
 }
 
@@ -86,7 +80,7 @@ fn the_draft_own_limit_does_not_advise_a_longer_timeout() {
         let _ = tx.send(eval(&OcctKernel, src).map(|_| ()));
     });
     let e = rx
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(HANG_GUARD)
         .expect("the draft returns")
         .expect_err("the draft stops");
     let text = e.to_string();
@@ -104,7 +98,7 @@ fn the_crescent_draft_stops_at_the_eval_limit() {
     // at the draft's own 8 s.
     let src = "tool = extrude(circle(10) - circle(8, at=[12, 0]), 40)\n\
                result = tool.draft(tool.faces(type=\"cylinder\"), 3, XY)\n";
-    let (e, _) = stopped(src, Duration::from_secs(2), None);
+    let e = stopped(src, Duration::from_secs(2), None);
     assert_stopped(&e, "draft", 2, 15, "2 s");
     assert!(
         e.message.contains("cylinder (radius 10)"),

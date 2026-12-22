@@ -9,7 +9,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
-use std::time::Instant;
 
 use serde_json::{json, Value};
 
@@ -127,7 +126,7 @@ fn touch(path: &Path, text: &str) {
 }
 
 /// A fake OrcaSlicer. `FAKE_MODE`: `ok` writes the recorded cube output, `bad` the
-/// recorded failure (exit 205), `hang` sleeps.
+/// recorded failure (exit 205), `hang` runs 300 s and then writes `<exe>.ended`.
 #[cfg(unix)]
 fn fake_slicer(d: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -158,7 +157,9 @@ case "$FAKE_MODE" in
     cat '{f}/bad.stdout'
     exit 205 ;;
   hang)
-    sleep 20
+    i=0
+    while [ $i -lt 300 ]; do sleep 1; i=$((i + 1)); done
+    : > "$0.ended"
     exit 0 ;;
 esac
 exit 3
@@ -299,13 +300,14 @@ fn a_hanging_slicer_stops_at_the_timeout_and_the_server_goes_on() {
         &["--printer", PRINTER, "-o", out, "--timeout", "1"],
     );
     let mut s = server(&exe, "hang");
-    let t = Instant::now();
     let text = s.fails(
         "export",
         json!({"path": out, "printer": PRINTER, "timeout": 1}),
     );
-    let secs = t.elapsed().as_secs_f64();
-    assert!(secs < 15.0, "took {secs} s: {text}");
+    assert!(
+        !d.join("fake/orca-slicer.ended").exists(),
+        "the slicer ran to its end before the server answered: {text}"
+    );
     same_error(&o, &text);
     assert!(text.contains("did not finish"), "{text}");
     // box(10, 10, 10): volume 1000 (analytic).

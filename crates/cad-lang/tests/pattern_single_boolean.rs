@@ -6,36 +6,29 @@
 //!   faces 6 planes + 400 cylinders.
 //! - Row plate: 4010 × 20 × 5 with 400 holes at x = 10 + 10·i: V = 401000 − 400 · 20π.
 //! - Overlapping copies stay covered by `patterns.rs` (`overlapping_linear_copies_fuse`).
+//! - Boolean runs: one per `pattern_linear` and one per `-` (the T144 criterion). Copy by
+//!   copy, a pattern of n takes n − 1 runs, each on the growing result: 38 for the grid tool
+//!   (4.74 s in this test before T144), 399 for the row (35.7 s with the release CLI).
 //!
-//! Wall-time limits, measured before T144 (copy by copy) / with a prototype of one boolean,
-//! in this test (debug build, one thread) and with the release CLI:
-//! - grid tool alone (the nested pattern of 400 holes): test 4.74 s / 0.54 s, CLI 2.1 s /
-//!   0.4 s. Limit 0.95 s = 4.74 / 5.
-//! - row plate: test fails on the 60 s kernel window / passes, CLI 35.7 s / 2.2 s. Limit
-//!   7 s: 5× faster than the CLI before.
-//! - grid plate: test 7.24 s / 2.96 s, CLI 3.6 s / 2.3 s. The plate cut is one boolean in
-//!   both; with 400 holes in one face it and the validity checks of its result take ~2 s,
-//!   so 5× is out of reach for the whole part (task Research). Limit 5 s.
+//! The runs are counted, not timed: a time depends on the machine's load (T210).
 
 use std::f64::consts::PI;
-use std::time::Instant;
 
+use cad_kernel::testing::boolean_runs;
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::eval;
 
-const GRID_TOOL_LIMIT: f64 = 0.95;
-const GRID_PLATE_LIMIT: f64 = 5.0;
-
 const HOLE: &str = "hole = cylinder(2, 20, center=true).move(10, 10, 0)\n";
 
-fn timed_metrics(src: &str) -> (Metrics, f64) {
-    let start = Instant::now();
+/// Metrics of the result of `src`, and the boolean runs of its eval.
+fn counted_metrics(src: &str) -> (Metrics, u64) {
+    let before = boolean_runs();
     let m = match eval(&OcctKernel, src) {
         Ok(m) => m,
         Err(e) => panic!("expected success for {src:?}, got: {e}"),
     };
-    let secs = start.elapsed().as_secs_f64();
-    (OcctKernel.metrics(m.result()).unwrap(), secs)
+    let runs = boolean_runs() - before;
+    (OcctKernel.metrics(m.result()).unwrap(), runs)
 }
 
 fn assert_close(what: &str, got: f64, want: f64) {
@@ -46,15 +39,12 @@ fn assert_close(what: &str, got: f64, want: f64) {
 }
 
 #[test]
-fn grid_tool_of_400_holes_is_fast() {
+fn grid_tool_of_400_holes_takes_one_boolean_per_pattern() {
     let src = format!("{HOLE}result = hole.pattern_linear(X, 20, 10).pattern_linear(Y, 20, 10)\n");
-    let (m, secs) = timed_metrics(&src);
+    let (m, runs) = counted_metrics(&src);
     assert_eq!(m.solids, 400);
     assert_close("volume", m.volume, 400.0 * PI * 4.0 * 20.0);
-    assert!(
-        secs < GRID_TOOL_LIMIT,
-        "the 20 × 20 hole pattern took {secs:.2} s"
-    );
+    assert_eq!(runs, 2, "boolean runs of the 20 × 20 hole pattern");
 }
 
 #[test]
@@ -63,13 +53,13 @@ fn plate_with_a_20_by_20_hole_grid() {
         "plate = box(220, 220, 5)\n{HOLE}\
          result = plate - hole.pattern_linear(X, 20, 10).pattern_linear(Y, 20, 10)\n"
     );
-    let (m, secs) = timed_metrics(&src);
+    let (m, runs) = counted_metrics(&src);
     assert!(m.valid);
     assert_eq!(m.solids, 1);
     assert_eq!(m.faces, 406);
     assert_eq!(m.face_types.cylinder, 400);
     assert_close("volume", m.volume, 242000.0 - 400.0 * 20.0 * PI);
-    assert!(secs < GRID_PLATE_LIMIT, "the grid plate took {secs:.2} s");
+    assert_eq!(runs, 3, "boolean runs of the grid plate");
 }
 
 #[test]
@@ -77,9 +67,9 @@ fn plate_with_a_row_of_400_holes() {
     let src = format!(
         "plate = box(4010, 20, 5)\n{HOLE}result = plate - hole.pattern_linear(X, 400, 10)\n"
     );
-    let (m, secs) = timed_metrics(&src);
+    let (m, runs) = counted_metrics(&src);
     assert!(m.valid);
     assert_eq!(m.solids, 1);
     assert_close("volume", m.volume, 401000.0 - 400.0 * 20.0 * PI);
-    assert!(secs < 7.0, "the row plate took {secs:.2} s");
+    assert_eq!(runs, 2, "boolean runs of the row plate");
 }

@@ -17,6 +17,7 @@
 
 use std::f64::consts::PI;
 
+use cad_kernel::testing::{integration_rules, HANG_GUARD};
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::eval;
 
@@ -79,15 +80,25 @@ rt = b.fillet(b.edges(created_by=rib, min_length=40, min_z=6), 1.999)
 result = rt.fillet(rt.edges(created_by=rib) - rt.edges(created_by=rt), 2)
 ";
 
+/// Gauss-Kronrod rules that eval and metrics of `BLEND_RIB` may use (T210). Measured: 21431;
+/// 1624432 when a noise-only integrand has no absolute floor and spends the work budget;
+/// without the budget too, it does not finish.
+const BLEND_RIB_RULES: u64 = 100_000;
+
 #[test]
 fn blend_rib_metrics_finish_in_time() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(metrics(BLEND_RIB));
+        let m = metrics(BLEND_RIB);
+        let _ = tx.send((m, integration_rules()));
     });
-    let m = rx
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("eval and metrics of the blend rib did not finish in 10 s");
+    let (m, rules) = rx
+        .recv_timeout(HANG_GUARD)
+        .expect("eval and metrics of the blend rib did not finish");
+    assert!(
+        (1..=BLEND_RIB_RULES).contains(&rules),
+        "{rules} integration rules, limit {BLEND_RIB_RULES}"
+    );
     // Review check. Oracle: `oracle/tests/fixtures/blend_rib.py` (the same part in
     // build123d), `BRepGProp.SurfaceProperties_s` eps 1e-10 on the in-memory part
     // (eps 1e-9 / 1e-11 agree to 8e-12 relative).

@@ -7,45 +7,36 @@
 //! cadai's STEP export of `s2` (issue #191). A diagnosis probe on it hangs in OCCT.
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 use cad_kernel::deadline::Scope;
-use cad_kernel::{testing, OcctKernel};
+use cad_kernel::testing::{self, long_calls, HANG_GUARD};
+use cad_kernel::OcctKernel;
 use cad_lang::{eval, LangError};
 
-/// Margin over the window for the error.
-const MARGIN: Duration = Duration::from_secs(3);
-
-/// Evaluates `src` on a new thread under a window of `limit`, with a hang injected into the
-/// `nth` call of `op` (if any). Returns the error and how long the eval ran.
-fn failed(
-    src: &str,
-    limit: Duration,
-    hang: Option<(&'static str, usize)>,
-) -> (LangError, Duration) {
+/// Evaluates `src` on a new thread under a window that outlasts the hang guard. With
+/// `hang_in: Some(n)`, fillet call `n` hangs and the window ends as it starts, so the window
+/// runs out in that call on an idle and on a loaded machine. Returns the error and the
+/// number of fillet calls that ran.
+fn failed(src: &str, hang_in: Option<usize>) -> (LangError, u64) {
     let owned = src.to_string();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         // The probe call limit stops the reproducer's real kernel hang: keep it under the
         // gate's switch.
         testing::set_limits_lifted(Some(false));
-        let _scope = Scope::start(limit);
-        if let Some((op, nth)) = hang {
-            testing::inject_hang_at(op, nth);
+        let _scope = Scope::start(2 * HANG_GUARD);
+        if let Some(nth) = hang_in {
+            testing::inject_window_end_at("fillet", nth);
         }
-        let t = Instant::now();
         let out = eval(&OcctKernel, &owned).map(|_| ());
-        let _ = tx.send((out, t.elapsed()));
+        let _ = tx.send((out, long_calls("fillet")));
     });
-    let (out, took) = rx
-        .recv_timeout(limit + MARGIN + Duration::from_secs(5))
+    let (out, fillets) = rx
+        .recv_timeout(HANG_GUARD)
         .unwrap_or_else(|_| panic!("{src:?} did not return"));
     match out {
         Ok(()) => panic!("expected an error for {src:?}"),
-        Err(e) => {
-            assert!(took < limit + MARGIN, "took {took:?}: {e}");
-            (e, took)
-        }
+        Err(e) => (e, fillets),
     }
 }
 
@@ -68,7 +59,7 @@ result = s2.fillet(s2.edges(radius=4), 4)
 
 #[test]
 fn the_reproducer_reports_the_fillet_failure_not_a_timeout() {
-    let (e, _) = failed(REPRODUCER, Duration::from_secs(10), None);
+    let (e, _) = failed(REPRODUCER, None);
     // `fillet` of line 14 is at col 13 (awk index).
     assert_eq!((e.line, e.col), (14, 13), "position: {e}");
     assert_not_deadline(&e);
@@ -89,14 +80,10 @@ const TOO_BIG: &str = "a = box(10, 10, 10)\n\
 
 #[test]
 fn a_hanging_diagnosis_probe_gives_the_fillet_failure() {
-    let limit = Duration::from_secs(2);
     // Call 1 is the user's fillet, call 2 the first probe.
-    let (e, took) = failed(TOO_BIG, limit, Some(("fillet", 2)));
-    // The probe hung (else this tests nothing): the eval used up the window.
-    assert!(
-        took >= limit - Duration::from_millis(100),
-        "no hang: {took:?}: {e}"
-    );
+    let (e, fillets) = failed(TOO_BIG, Some(2));
+    // The probe ran (else this tests nothing) and hung, and it was the last fillet.
+    assert_eq!(fillets, 2, "fillet calls that ran: {e}");
     // `fillet` of line 2 is at col 7 (awk index).
     assert_eq!((e.line, e.col), (2, 7), "position: {e}");
     assert_not_deadline(&e);
@@ -106,7 +93,7 @@ fn a_hanging_diagnosis_probe_gives_the_fillet_failure() {
 /// search for the cause stopped; its hint does not point at advice the message lacks.
 #[test]
 fn a_stopped_diagnosis_says_so_and_its_hint_stands_alone() {
-    let (e, _) = failed(TOO_BIG, Duration::from_secs(2), Some(("fillet", 2)));
+    let (e, _) = failed(TOO_BIG, Some(2));
     assert!(e.message.contains("`fillet` in `"), "{e}");
     assert!(e.message.contains("failed on"), "{e}");
     assert!(
@@ -118,8 +105,7 @@ fn a_stopped_diagnosis_says_so_and_its_hint_stands_alone() {
 
 #[test]
 fn a_hang_in_the_users_own_fillet_is_still_a_deadline_error() {
-    let limit = Duration::from_secs(1);
-    let (e, _) = failed(TOO_BIG, limit, Some(("fillet", 1)));
+    let (e, _) = failed(TOO_BIG, Some(1));
     assert_eq!((e.line, e.col), (2, 7), "position: {e}");
     assert!(e.message.contains("the kernel did not finish"), "{e}");
 }

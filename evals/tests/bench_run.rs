@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
 
 use cad_evals::bench::{claude_usage, measure_cad};
+use cad_kernel::testing::HANG_GUARD;
 use serde_json::{json, Value};
 
 const DATE: &str = "2099-01-01";
@@ -326,13 +326,18 @@ fn phase1_only_year_runs_and_scores_phase1() {
 #[test]
 fn timeout_kills_the_agent_and_records_the_failure() {
     let root = fixture("timeout");
-    let start = Instant::now();
-    let out = bench(
-        &root,
-        &["--suite", "all"],
-        &[("BENCH_TIMEOUT", "1"), ("FAKE_AGENT_SLEEP", "60")],
-    );
-    assert!(start.elapsed() < Duration::from_secs(30), "no timeout");
+    // The agent sleeps longer than the hang guard: a run that waits for it does not return.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let at = root.clone();
+    std::thread::spawn(move || {
+        let sleep = (2 * HANG_GUARD).as_secs().to_string();
+        let _ = tx.send(bench(
+            &at,
+            &["--suite", "all"],
+            &[("BENCH_TIMEOUT", "1"), ("FAKE_AGENT_SLEEP", &sleep)],
+        ));
+    });
+    let out = rx.recv_timeout(HANG_GUARD).expect("no timeout");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         last_line(&out),

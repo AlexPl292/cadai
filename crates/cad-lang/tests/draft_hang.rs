@@ -8,8 +8,8 @@
 //! 3° → 7894.152634280722, 3.1° → 7819.332606284253.
 
 use std::sync::mpsc;
-use std::time::Duration;
 
+use cad_kernel::testing::HANG_GUARD;
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::eval;
 
@@ -23,7 +23,8 @@ enum Outcome {
     Error(String),
 }
 
-/// Evaluates in a thread with a time limit of 20 s.
+/// Evaluates in a thread with a guard against a hang: OCCT's loop on `CRESCENT` at 3° takes
+/// 9.5 min (T110), longer than the guard.
 fn run(src: &str) -> Outcome {
     let owned = src.to_string();
     let (tx, rx) = mpsc::channel();
@@ -42,10 +43,10 @@ fn run(src: &str) -> Outcome {
         };
         let _ = tx.send(out);
     });
-    match rx.recv_timeout(Duration::from_secs(20)) {
+    match rx.recv_timeout(HANG_GUARD) {
         Ok(Ok(m)) => Outcome::Solid(m),
         Ok(Err(e)) => Outcome::Error(e),
-        Err(_) => panic!("{src:?} did not finish in 20 s"),
+        Err(_) => panic!("{src:?} did not finish in {HANG_GUARD:?}"),
     }
 }
 
