@@ -130,6 +130,26 @@ fn a_round_across_the_extension_of_the_wall_stays_whole() {
 /// Volume of `recess()` in round_wall_window.py.
 const RECESS: f64 = 59514.473191418;
 
+/// Rounds that overlap across a strip narrower than 2 radii would leave a ridge between
+/// them, not two rounds: the slanted top of a rib (3 wide, R2) that ends at two plane walls.
+#[test]
+fn rounds_that_overlap_across_a_strip_are_an_error() {
+    for width in [3.0, 3.9] {
+        let src = format!(
+            "plate = box(40, 20, 5).move(0, -12, -5)\n\
+             rib = extrude(polygon([[5, 0], [35, 0], [5, 20]], plane=XZ), {width})\n\
+             part = plate + rib + box(5, 20, 25).move(0, -12, 0)\n\
+             result = part.edges(created_by=rib, min_x=5.5, min_z=0.5, max_z=19.5).fillet(2)\n"
+        );
+        if let Ok(m) = eval(&OcctKernel, &src) {
+            panic!(
+                "width {width}: expected an error, got a solid of volume {}",
+                OcctKernel.volume(m.result()).unwrap()
+            );
+        }
+    }
+}
+
 /// Something else inside or on the corner that a round removes: a closed void beside the
 /// window wall, and a pin that stands on the arm top over the round. The round is not made
 /// around or under it.
