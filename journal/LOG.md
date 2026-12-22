@@ -2774,3 +2774,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: green on the third run. Runs 1 and 2 failed only in the wall-time limits of `pattern_single_boolean.rs`, at load 55–90 from other processes. A user-CPU comparison of its row plate with worktree w2 (without this change) shows no difference (1.31–1.35 s and 1.29–1.47 s). T210 covers this check.
 - Follow-ups: none. A bench run measures the effect (8 workarounds in 4 of 8 sessions before).
 - Retro: no workflow change. Two gate runs were lost to load; T210 is the fix.
+
+## 2026-12-22 Plan: tasks T218, T219, T220
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base a5b25d4. No bench run after -1406. T208, T212 and T217 landed, not measured yet.
+- The top failed-call causes (fillet) all have an open task or a done one that no run has measured. This plan read every error that is not a fillet error in the 8 cadai ModelMania sessions of -1134 and -1320. All three gaps below are reproduced at a5b25d4.
+- `part.face(">X").edges()` is an error (2022). It is the CadQuery and build123d idiom; the build123d session of 2022 uses it. The cadai agent fell back to coordinate filters. One session only, but the idiom is common and cadai has no direct form. → T218 (p1, cad-lang).
+- `+` of separate profiles as a cut tool is an error (2020, 2021), and `group` refuses profiles. T073 kept this error on purpose; two sessions now show the cost. T219 replaces the rule for profiles only; solids keep it. → T219 (p1, cad-lang, cad-kernel).
+- `hull` refuses a rectangle or a polygon (2021, 2023). → T220 (p2, cad-lang). Volumes in the three issues are analytic.
+- Look-around calls (cadai 56, build123d 24 in -1134): no task. The PNG previews mostly share one call with the eval; the rest are crops of the drawing and the fillet search loops of the previous plan.
+- Seen, no task: `draft` of a face parallel to the neutral plane and `face(...)` with a positional argument after a keyword (one call each, the message names the fix).
+- Backlog: ready T210 (in progress elsewhere), T211, T213, T214, T216, T218, T219 (p1), T209, T215, T220 (p2); blocked T158, T044–T047. All ready tasks touch cad-lang, so they run one after another. All open tasks have `area:` labels.
