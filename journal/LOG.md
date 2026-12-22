@@ -2652,3 +2652,17 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers open after run -1134, not yet measured: T206, T207, T208. tangent-junction still has no reproducer.
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T206, T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-22 T206 Gate independent of CPU load — done
+- Trigger: parallel autopilot `T206 base-green` (worktree w1). The gate was not run first. Base 27da2f9.
+- Limits found (Research table): L1 default window 60 s, L2 diagnosis probe limit (≥5 s), L3 radius-note budget 2 s, L4 draft own limit 8 s, L5 self-check CPU budget, L6 slicer `--help` 20 s.
+- Approach: one switch, `CADAI_LIFT_TIME_LIMITS=1`, exported by `scripts/gate.sh`. While it is on, L1–L6 never run out. Explicit limits (`Scope`, `--timeout`) and test hooks still force a limit. Per-thread override: `testing::set_limits_lifted`. Rejected: thread CPU time for every limit (no `pthread_getcpuclockid` on macOS, E-core inflation), a time scale, work counting.
+- Checks bac806f: hooks `inject_stall` and `set_self_check_burn`. Stalled probe, note, draft, loft check and slicer `--help` give the same outcome with the switch on. The env var check reads gate.sh. Red for the expected reasons: probe stop text, "R≈4.8 or more", draft own-limit error, skipped loft check, unidentified slicer, `todo!()`.
+- Test-fix 902fd2e, proof: under the switch, the draft checks (real 9.5 min OCCT loop) hung past their 20 s guards. The slow_shell checks would test the unbudgeted self-check. These checks test L4/L5, so per criterion 2 they force product limits on their thread. Assertions are unchanged, and the hook is a no-op on the base.
+- Test-fix 71924a4, proof: in the first load run (36 `yes`, load ~165), only `slow_shell` R5 headroom was red: 5 s of wall time while its own CPU use was normal. It now measures the eval thread's CPU time with the same 10 s and 5 s limits.
+- Test-fix ffff5a9 (review): `fillet_probe_hang` forces product limits. Its REPRODUCER relies on the probe limit for a real hang, and under the switch only the 10 s window stopped it.
+- Built d83fdb1. The rule is in AGENTS.md (Engineering rules).
+- Load check (criterion 3): `/tmp/t206/loadgate.sh` runs `yes > /dev/null` × 2·ncpu (36), then `scripts/gate.sh`. Green twice (load 140–200, 31/31 evals). A full `cargo test --workspace --no-fail-fast` under the same hog had 1 failure before 71924a4 (above). Final gate on the normal machine: green.
+- Review: 2 major, 2 minor. (1) The journal and proofs were missing: this entry. (2) fillet_probe_hang: ffff5a9. (3) CPU time can grow on E-cores: it passed both load runs; kept as a limit. (4) With the switch on, a hanging `--help` blocks: only tests set the switch; kept as a limit.
+- Limits: test-side wall-clock bounds (`took < limit + margin`, `union_all` < 5 s, `pattern_single_boolean`, slice < 15 s) were green at load ~160 but are still wall-clock.
+- Follow-ups: none.
+- Retro: the first gate under load stops at the first red target. A `--no-fail-fast` run under the hog listed every load-dependent check at once. Cheap here; no workflow change.
