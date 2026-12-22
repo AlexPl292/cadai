@@ -2889,4 +2889,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings.
 - Limits: two profiles that are apart by mistake are no longer an error at `+`; the solid count or a one-region operation shows it. `union(p1, p2)` as a function still takes solids only.
 - Follow-ups: T224 (p3, cad-kernel), the BRepCheck error that depends on the operand order. A bench run measures the effect on 2020 and 2021.
+## 2026-12-22 T218 Edges of selected faces: `part.face(">X").edges()` — done
+- Trigger: parallel autopilot `T218 base-green` (worktree w1). The gate was not run first. Base 9e74070.
+- Built 3d8a2cc: `edges`/`edge` on a selection of faces pick from the union of `Kernel::face_edges`. Indices stay those of the part, so set operations and edge features needed no change. `cad inspect --select` takes the form too.
+- Checks 9f2ccd3: 11 language, 1 inspect, 1 docs, analytic values, all red first. The seam line of a cylinder wall counts as its edge; build123d also gives 3.
+- Review: 2 minor, both confirmed. `inspect --select` did not check the edge filters when no face matched: check ef2ea98 (red), then the fix. The other one was the empty Research section. The review did not repeat after the fix.
+- Gate: its parts ran at the same time (fmt, clippy, then the test packages with `cad-lang` in 4 groups, and the evals). `cad-kernel` failed once in that run: the `deadline` test binary crashed with SIGSEGV. This task changes no kernel file. The full kernel suite passed on a rerun, all other parts were green, evals 31/31. The last code change came before these runs. `scripts/gate.sh` itself ran only in the review, before the fix.
+- The crash is a real defect, not only a flaky check: 2 of 96 runs of that binary crashed under load, with the watchdog locking a mutex on a dead stack frame. → T225 (p2, cad-kernel).
+- Limits: `faces(...)` on edges stays an error. The modeling skill is at 5241 of 5242 characters: the next line there must replace another.
 - Retro: no workflow change.
