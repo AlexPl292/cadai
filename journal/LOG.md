@@ -2745,3 +2745,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: each order is one first step and one second step; a selection whose groups need different orders (the negative case) still fails.
 - Follow-ups: none. A bench run measures the effect on `fillet/fail-together`.
 - Retro: the wall-clock bound in the copied T202 check broke under parallel worktrees. T206 fixed similar checks; a grep for `Instant::now` in tests with `Scope::start` finds the rest. No workflow change in this iteration.
+
+## 2026-12-22 Plan: tasks T216, T217
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 1dfe5c2. No bench run after -1406. T208 landed, not measured yet.
+- The top failed-call causes (fillet) all have an open task or a done one that no run has measured. This plan read the call sequence of the 8 cadai ModelMania sessions of -1134 and -1320 for calls that work around cadai.
+- No power operator: the first eval failed on `^` in 2021 and 2022 (2 of 6 sessions of -1134). `**` fails too, and the hint does not name `pow`. Reproduced. → T216 (p1, cad-lang, grammar).
+- No look at a part before a failing statement: `cad inspect --part solid` evaluates the whole program and prints the later fillet error; `eval` and `export` have no `--part`. 8 workarounds with `sed` and a copied program in 4 of 8 sessions (2023 4, 2025 2, 2019 1, 2024 1). Reproduced. → T217 (p1, cad-cli; can run beside the cad-lang tasks). It also takes `cad <command> --help`, seen in the previous plan.
+- Seen, no task: shell loops that try several fillet selections or radii (2020, 2023, 2024, 2025). They search for the edge to blame; T211, T212 and T214 remove the known causes.
+- Backlog: ready T210, T211, T213, T214, T216, T217 (p1), T209, T212, T215 (p2); T210 and T212 are in progress elsewhere; blocked T158, T044–T047. All open tasks have `area:` labels.
