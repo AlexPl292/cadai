@@ -2673,3 +2673,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers open after run -1134, not yet measured: T207, T208. tangent-junction still has no reproducer.
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 28df35b; new bench run 2026-12-22-1320 (simple tasks stock, pin, chamfered_block, plate_with_holes; ModelMania 2025, 2026). T207 and T208 have not landed, so this run measures neither.
+- Result: simple tasks 4/4 on both sides. ModelMania cadai P1 2/2 + P2 2/2, build123d P1 2/2 + P2 1/2. `mania_failures` and `bench_failures`: empty.
+- Cost: 2025 cadai 1.84M input tokens vs 0.87M (30 vs 19 calls); 2026 0.70M vs 0.23M (14 vs 5).
+  - 2025: `fillet/fail-together` in 5 of 9 cadai evals (T208 covers it), plus one each of `sliver-from-cut`, `contact-at-earlier-round`, `edges`.
+  - 2026: no failed eval. 3 `cad export … .png` previews + image reads. The drawing gives no mass, so the `--view sheet` comparison of `cadai-from-drawing` is the only shape check. Previews per drawing session over traces -0009 … -1320: 0–4 (one outlier of 14 in 2024 -1134, inside a fillet retry loop). Same level as the plan of -0435: no lever.
+- Cost levers open, not yet measured: T207, T208. tangent-junction: no case in -1320, still no reproducer.
+- No gap with new evidence: no task.
+- Backlog: ready T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
