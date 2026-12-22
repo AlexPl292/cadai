@@ -238,6 +238,48 @@ fn second_round_of_the_sliver_model_has_the_oracle_volume() {
     assert!(!testing::self_intersects(shape).unwrap());
 }
 
+/// T233: on x86_64, OCCT rounds the other edges of the sliver model at R4 and R5 but leaves two
+/// strip faces in each result (1.7e-5 and 4.1e-5 wide, area below 1e-9, folded onto
+/// themselves), which the self-interference check reports; on arm64 R4 fails. A result must
+/// have no face narrower than 1e-6 of the part size (2·area/perimeter), cross nowhere, and
+/// keep a tag on every face. An error is also an answer.
+#[test]
+fn a_round_of_the_sliver_model_leaves_no_strip_face() {
+    for r in [4.0, 5.0] {
+        let model = part(SLIVER);
+        let shape = model.result();
+        let Ok(out) = K.fillet(shape, &other_edges(shape), r, "f") else {
+            continue;
+        };
+        let m = K.metrics(&out).unwrap();
+        assert!(m.valid, "R{r}");
+        assert_eq!(m.solids, 1, "R{r}");
+        let size = (0..3)
+            .map(|i| (m.bbox.max[i] - m.bbox.min[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        let faces = K.faces(&out).unwrap();
+        let edges = K.edges(&out).unwrap();
+        for (i, face) in faces.iter().enumerate() {
+            let perimeter: f64 = K
+                .face_edges(&out, i)
+                .unwrap()
+                .iter()
+                .map(|&e| edges[e].size)
+                .sum();
+            let width = 2.0 * face.size / perimeter;
+            assert!(
+                width >= 1e-6 * size,
+                "R{r}: face {i} ({:?} at {:?}) is {width} wide",
+                face.kind,
+                face.center
+            );
+            assert!(!face.tags.is_empty(), "R{r}: face {i} has no tag");
+        }
+        assert!(!testing::self_intersects(&out).unwrap(), "R{r}");
+    }
+}
+
 /// `testing::self_intersects` sees a crossing: a tube of radius 2 whose last leg runs back
 /// along its first leg (both on the line x = 0), swept with its own check switched off.
 #[test]

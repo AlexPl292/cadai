@@ -240,6 +240,21 @@ fn external_thread_on_a_shaft() {
     assert_rel(m.volume, iso(6.0, 1.0).volume(10.0), 1e-5, "threaded shaft");
 }
 
+/// T233: on x86_64 the plain trim of the M6 thread of length 14 (the golden part `m6_bolt`)
+/// reaches 3.0000062, 6.2e-6 past the major radius, within its edges' tolerance (7.6e-5); the
+/// trim check took that for material left outside and the thread needed a fuzzy retry, with a
+/// warning. Lengths 12, 13 and 15 do not. No retry and no warning on any architecture; the
+/// volume is the analytic one.
+#[test]
+fn an_m6_thread_of_length_14_needs_no_retry() {
+    let src = "shank = cylinder(3, 20).thread(\"M6\", 14)\n";
+    let m = ok(src);
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+    let v = OcctKernel.metrics(m.result()).unwrap().volume;
+    let want = PI * 9.0 * 6.0 + iso(6.0, 1.0).volume(14.0);
+    assert_rel(v, want, 1e-5, "M6 x 14 on a 20 long shank");
+}
+
 #[test]
 fn thread_on_a_shaft_with_a_chamfered_end() {
     let m = metrics(
