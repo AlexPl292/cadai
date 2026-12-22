@@ -4774,19 +4774,26 @@ namespace {
 // poll (test hook `set_self_check_stall`); 0: none.
 thread_local double self_check_stall = 0.0;
 
-// Stops a progress-aware OCCT algorithm once `seconds` have passed.
+// CPU time in seconds used by this thread.
+double thread_cpu_seconds() {
+  struct timespec t {};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_nsec) * 1e-9;
+}
+
+// Stops a progress-aware OCCT algorithm once it has used `seconds` of CPU time
+// on this thread. CPU time, not wall time: a thread that waits for a CPU on a
+// loaded machine uses none, so the outcome does not depend on the load.
 class TimeBudget : public Message_ProgressIndicator {
 public:
-  explicit TimeBudget(double seconds)
-      : end_(Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                std::chrono::duration<double>(seconds))) {}
+  explicit TimeBudget(double seconds) : end_(thread_cpu_seconds() + seconds) {}
   Standard_Boolean UserBreak() override {
     if (!stalled_ && self_check_stall > 0) {
       stalled_ = true;
       std::this_thread::sleep_for(
           std::chrono::duration<double>(self_check_stall));
     }
-    if (Clock::now() > end_) {
+    if (thread_cpu_seconds() >= end_) {
       spent_ = true;
     }
     return spent_;
@@ -4795,7 +4802,7 @@ public:
   bool spent() const { return spent_; }
 
 private:
-  Clock::time_point end_;
+  double end_;
   bool spent_ = false;
   bool stalled_ = false;
 };
@@ -4853,7 +4860,8 @@ bool shape_self_check_skipped(const Shape &s) { return s.self_check_skipped; }
 // Throws a UserError "the <what> intersects itself: <cause>" when faces or
 // edges of `s` cross or touch each other away from their shared boundaries.
 // BRepCheck_Analyzer does not see this on solids; BOPAlgo_ArgumentAnalyzer
-// does. The check stops after `seconds`; an unfinished check rejects nothing
+// does. The check stops after `seconds` of CPU time on this thread (wall time
+// would depend on the machine's load); an unfinished check rejects nothing
 // and returns true (skipped).
 static bool reject_self_intersection(const TopoDS_Shape &s,
                                      const std::string &what,
@@ -4885,7 +4893,7 @@ static bool reject_self_intersection(const TopoDS_Shape &s,
   return false;
 }
 
-// Time budgets of the self-intersection check. Sweep and loft results are
+// CPU-time budgets of the self-intersection check. Sweep and loft results are
 // where it finds faults; shell and offset results are checked more briefly,
 // since a large shell takes seconds to check.
 constexpr double SWEEP_LOFT_CHECK_S = 4.0;

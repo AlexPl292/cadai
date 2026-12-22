@@ -542,8 +542,9 @@ pub enum ShellObstacle {
     SmallRounds(Vec<(usize, f64)>),
 }
 
-/// Test hook: forces the time budget of the self-intersection checks (sweep, loft, shell,
-/// offset2d) that run on this thread to `seconds`; `None` restores the default budgets.
+/// Test hook: forces the CPU-time budget of the self-intersection checks (sweep, loft,
+/// shell, offset2d) that run on this thread to `seconds`; `None` restores the default
+/// budgets.
 /// A budget of 0 stops every check at its first progress poll, so the result carries
 /// [`Kernel::self_check_skipped`].
 pub fn set_self_check_budget(seconds: Option<f64>) {
