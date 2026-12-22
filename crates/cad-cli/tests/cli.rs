@@ -724,6 +724,30 @@ fn spec_states_that_profile_cut_may_give_several_regions() {
     );
 }
 
+/// T219: the reference states that profile `+` may give several regions and that `group`
+/// takes profiles.
+#[test]
+fn spec_states_that_profile_union_and_group_may_give_several_regions() {
+    let o = cad(&["spec", "profiles"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    assert!(
+        spec.contains("`+` of profiles that do not touch"),
+        "spec lacks the rule of separate profiles:\n{spec}"
+    );
+    assert!(
+        !spec.contains("the union gives separate regions"),
+        "spec still names separate regions of a union as an error:\n{spec}"
+    );
+    let o = cad(&["spec", "group"]);
+    assert_ok(&o);
+    let group = stdout(&o);
+    assert!(
+        group.contains("group([p1, p2]) = p1 + p2"),
+        "spec of `group` lacks profiles:\n{group}"
+    );
+}
+
 /// T057: the reference and the modeling skill name `outline` and `offset2d`.
 #[test]
 fn spec_and_skill_describe_outline_and_offset2d() {
