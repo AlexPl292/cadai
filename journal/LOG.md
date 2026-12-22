@@ -2528,3 +2528,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers done after run -0732, not yet measured: T198 (slanted tangent-junction fillet), T199 (rib steering in card and drawing skill), T200 (boolean causes in the trace). T201 is open.
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T201 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-22 Plan: task T202
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 6b06528; new bench run 2026-12-22-0830 (9 simple tasks, ModelMania 2024–2026).
+- Result: cadai 18/18 task checks, ModelMania P1 3/3 + P2 3/3; build123d P1 2/3 + P2 1/3. `mania_failures` and `bench_failures`: no cadai failure (checked the raw files: all `passed`, no `error`).
+- Trace -0830, cadai failed calls: `fillet/mixed-convexity` 4 + 4 more read as `fillet/other` (lead "the selected edges run from concave edges … into convex edges", cut by `cut`), `fillet/other` 3 more (selection list, T201), then 2 each (`draft`, `-/splits-part`, `fillet/kernel`). Mixed-convexity calls: 3 in 2024, 6 in 2025; cadai 2025 used 630k input tokens vs 490k for build123d.
+- Lever: cadai already runs the two steps (concave, then the same convex edges) on this error path and returns an error with the two-step hint when they work. T124 rejected auto-staging only because T086's criterion asked for the error; vision (Robust kernel) asks for the fallback. build123d fails the one-statement fillet too (T086 provenance).
+- T202 (p1, cad-lang): one fillet/chamfer statement returns the two-step result when both steps work; oracle volume from T086 (build123d two stages).
+- Backlog: ready T201 (in progress), T202 (p1; shares cad-lang with T201, runs after it); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
