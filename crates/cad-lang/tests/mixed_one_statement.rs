@@ -6,9 +6,10 @@
 //! - `YOKE` fillet R2: build123d, the same two stages (oracle/measure.py, Gauss-Kronrod:
 //!   40991.25609273811; build123d `.volume` 40991.26419830257 agrees to 2e-7). The T086
 //!   checks (`mixed_convexity_loop.rs`) carry the same value.
-//! - `JOINT` chamfer 2: build123d, the two chamfer stages on cadai's STEP export of `body`
-//!   (`tests/oracle/joint_chamfer_two_steps.py`, oracle/measure.py): 197221.27488090217,
-//!   valid, 1 solid.
+//! - `JOINT` chamfer 2: build123d, the body and the two chamfer stages
+//!   (`tests/oracle/joint_chamfer_two_steps.py`, oracle/measure.py): 197221.27445504142,
+//!   valid, 1 solid. On cadai's STEP export of `body` the same stages give
+//!   197221.27488090217 (2e-9 relative).
 //! - The box: a cube of side a with every edge rounded r is the Minkowski sum of a cube of
 //!   side a − 2r and a ball r: (a−2r)³ + 6(a−2r)²r + 3π(a−2r)r² + 4/3 πr³.
 
@@ -31,7 +32,7 @@ const JOINT: &str = "sph = sphere(35).move(110, 50, 25) & box(80, 80, 50).move(7
                      body = sph + slab\n\
                      sel = body.edges(min_x=70, min_z=1)\n";
 
-const JOINT_C2: f64 = 197221.27488090217;
+const JOINT_C2: f64 = 197221.27445504142;
 
 /// Evaluates in a thread with a time limit.
 fn metrics(src: &str) -> Metrics {

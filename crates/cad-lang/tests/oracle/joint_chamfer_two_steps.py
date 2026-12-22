@@ -1,21 +1,24 @@
 # T202 oracle: the reduced ModelMania 2003 joint (T175/T177) chamfered in two stages.
-# Input: cadai's STEP export of `body` (`cad export` of
+# Body, built here as in the cadai model:
 #   sph = sphere(35).move(110, 50, 25) & box(80, 80, 50).move(70, 10, 0)
 #   slab = box(110, 40, 10).move(0, 10, 40)
-#   result = sph + slab
-# ), path in the environment variable BODY.
+#   body = sph + slab
+# (cadai boxes start at the origin corner).
 # Stage 1: chamfer DIST of the concave edges of the selection (bbox min x >= 70, min z >= 1):
 # the slab/sphere intersection circles (r 35 in x = 110 and y = 50, r 31.6228 in z = 40).
 # Stage 2: chamfer DIST of the edges of stage 1 that lie on the convex selected edges (both
 # ends on one of them, same curve type): the slab end lines at x = 110 and the r 24.4949 arcs
 # on the top plane z = 50.
-# Run: cd oracle && BODY=/tmp/body.step DIST=2 uv run measure.py \
+# Run: cd oracle && DIST=2 uv run measure.py \
 #   ../crates/cad-lang/tests/oracle/joint_chamfer_two_steps.py
 import os
 
-from build123d import GeomType, Vertex, chamfer, import_step
+from build123d import Align, Box, GeomType, Pos, Sphere, Vertex, chamfer
 
-body = import_step(os.environ["BODY"])
+corner = (Align.MIN, Align.MIN, Align.MIN)
+sph = Pos(110, 50, 25) * Sphere(35) & Pos(70, 10, 0) * Box(80, 80, 50, align=corner)
+slab = Pos(0, 10, 40) * Box(110, 40, 10, align=corner)
+body = sph + slab
 dist = float(os.environ.get("DIST", "2"))
 TOL = 1e-6
 
