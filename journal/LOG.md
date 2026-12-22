@@ -2581,3 +2581,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor. (1) journal proof: this entry. (2) oracle independence: 87e49c3. (3) the echo does not say two steps ran: kept as a limit (no criterion; needs its own check).
 - Follow-ups: none. Effect: the next bench run's `fillet/mixed-convexity` count.
 - Retro: no workflow waste; the existing `split()` path made the change small.
+
+## 2026-12-22 T203 Volume of a union with a stray sphere pcurve — done
+- Trigger: parallel autopilot `T203 base-green` (worktree w4); gate not run first. Base 72d8680.
+- Cause (probe, not committed): not the spline fillet face. The sphere ∩ R42.3 cylinder edge of the union has tolerance 0.17; its sphere pcurve lies 0.07–0.1 mm off. The Green's integral follows the pcurve; the STEP reader rebuilds it, so the re-read volume was the right one.
+- Checks dd8ec08: `sphere_cap_union.rs`, volume/area of the reproducer (build123d union of cadai's STEP exports of both operands, `measure.py`; cross-check BRepGProp eps 1e-9, 3e-7 off), round trip of the reproducer and of the full 2003 P1 source, full P1 volume vs `measure.py` on its STEP. 4/4 red for the expected reason.
+- Built 842db9b: `integration_face` integrates a copy of the face with the pcurve projected again from the 3D curve, where it strays > 0.01 mm from the other face's surface. The shape is not changed.
+- Two traps on the way (first gate red, 4 checks): (1) projected pcurves on periodic surfaces landed one period away (rim_kink 3 % off): period alignment + end check. (2) On fillet junctions the 3D curve is the approximation, not the pcurve: judging by distance to the 3D curve moved the T086 yoke 1.5e-6 off build123d. Judge by the other face's surface, and only gross strays (0.01 mm; T086 gaps are ~1e-3, where cadai, build123d and the STEP re-read already spread by ~1e-6). Also fixed slow_shell timeout (fewer candidates). Gate green twice (31/31 evals).
+- Review: 1 minor (comment said "tolerance", code 2×tol): comment fixed.
+- Follow-ups: none.
+- Retro: the planner's lead (spline face) was wrong; a per-face/per-edge dump found the edge in one run. No workflow change.
