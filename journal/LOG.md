@@ -2954,4 +2954,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: its parts are green on the final tree, run at the same time after one build (1738 tests, 31 evals), not through `scripts/gate.sh`.
 - Limits: the OCCT 8 branch was only compared with the 8.0.0 header text, the glibc path was not run. A `longjmp` on another thread can still unblock the signal while a thread is in the handler (macOS, also on the base).
 - Follow-ups: none.
+## 2026-12-22 T215 `created_by=<name>` of statements that move, group or cut — done
+- Trigger: parallel autopilot `T215 base-green` (worktree w1). The gate was not run first. Base 8436047.
+- Built b3c9ac7: faces and edges carry a second kind of name (`SubShape::made_by`, `Kernel::marked`), moved by the same kernel history as tags. A move, rotate, mirror, pattern or `group` statement names its whole result; a cut names its tool. `created_by=` reads these names only when nothing in the shape has the name as a tag.
+- Checks c9e0abd: 10 language, 1 spec, 1 CLI output, analytic values, all red first. `cad inspect` and `cad eval` of every golden part give the same bytes as the base binary.
+- Review: 3 minor, all confirmed. Two fixed, with checks first (4655a2f, both red): a selection of `a` no longer fitted `b = group([a])`; a typo of a group name got no suggestion. The third is older than this task: a tool face that only touches the part gives the part's face its tag. The change extends it to cut names. → T228 (p3, cad-kernel). The review did not repeat after the fixes.
+- Gate: `scripts/gate.sh` green on the final tree, evals 31/31. `grammar/check` is green.
+- Decision: `+`, `&` and an alias (`b = a`) keep the error: it is not clear which operand the name means.
+- The review checks were appended with a shell redirect, not with the edit tool; the skill forbids that. The content is as intended.
+- Limits: the effect on the bench sessions is not measured. T215 also changed `cad-core`; the repo has no `area:cad-core` label, so the issue has only `cad-lang` and `cad-kernel`.
 - Retro: no workflow change.
