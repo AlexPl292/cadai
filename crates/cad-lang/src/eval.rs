@@ -675,6 +675,8 @@ const BUILTINS: &[Builtin] = &[
             p(&["h", "height", "y", "dy"], Kind::Num, REQ),
             PLANE,
             CENTER,
+            // `center=[x, y]` binds to CENTER and means the same (`Args::rect_corner`).
+            p(&["at", "pos", "position"], Kind::Vec2, Default::Absent),
         ],
         op: Op::Rect,
     },
@@ -2696,7 +2698,13 @@ impl<K: Kernel> Ev<'_, K> {
             return Err(err(pos, message, hint));
         };
         let fname = b.names[0];
-        let usage = || format!("Usage: `{}`.", signature(b));
+        let usage = || {
+            let note = match b.op {
+                Op::Rect => " `at=[x, y]` is the centre of the rectangle.",
+                _ => "",
+            };
+            format!("Usage: `{}`.{note}", signature(b))
+        };
 
         // Bind arguments to parameters.
         let mut slots: Vec<Option<(Value<K::Shape>, Pos)>> = vec![None; b.params.len()];
@@ -3903,7 +3911,8 @@ impl<K: Kernel> Ev<'_, K> {
                 Ok(Value::Plane(pl))
             }
             Op::Rect => {
-                let (w, h, pl, c) = (a.num(0)?, a.num(1)?, a.plane(2)?, a.bool(3)?);
+                let (w, h, pl) = (a.num(0)?, a.num(1)?, a.plane(2)?);
+                let [u, v] = a.rect_corner(w, h)?;
                 for (i, v) in [(0, w), (1, h)] {
                     if !(v.is_finite() && v > 0.0) {
                         return Err(err(
@@ -3913,11 +3922,10 @@ impl<K: Kernel> Ev<'_, K> {
                                 a.b.params[i].names[0]
                             ),
                             "Give a positive width and height; to place the rectangle \
-                             elsewhere, use a plane origin or `center=true`.",
+                             elsewhere, give its centre: `at=[x, y]`.",
                         ));
                     }
                 }
-                let (u, v) = if c { (-w / 2.0, -h / 2.0) } else { (0.0, 0.0) };
                 let segs = [
                     Segment::Line([u + w, v]),
                     Segment::Line([u + w, v + h]),
@@ -9853,6 +9861,44 @@ impl<S> Args<S> {
                 _ => unreachable!("required arguments are checked before apply"),
             },
         }
+    }
+
+    /// Lower left corner of a `rect` of size `w` × `h` in plane coordinates. A given point is
+    /// the centre (`at=[x, y]` or `center=[x, y]`), with `center=false` the corner; without a
+    /// point the plane origin is the corner, with `center=true` the centre.
+    fn rect_corner(&self, w: f64, h: f64) -> Result<[f64; 2], LangError> {
+        const CENTER_SLOT: usize = 3;
+        const AT_SLOT: usize = 4;
+        let given = self.slot(AT_SLOT).is_some();
+        let (point, centred) = match self.slot(CENTER_SLOT) {
+            Some((v @ Value::Vector(_), pos)) => {
+                if given {
+                    return Err(err(
+                        *pos,
+                        "the centre of `rect` is given twice: `at` and `center`.",
+                        "Give the centre once, as `at=[x, y]`; `center=` is `true` or `false`.",
+                    ));
+                }
+                (self.point(CENTER_SLOT, v, *pos)?, true)
+            }
+            slot => {
+                let centred = match slot {
+                    Some(_) => self.bool(CENTER_SLOT)?,
+                    None => given,
+                };
+                let point = if given {
+                    self.vec2(AT_SLOT)?
+                } else {
+                    [0.0, 0.0]
+                };
+                (point, centred)
+            }
+        };
+        Ok(if centred {
+            [point[0] - w / 2.0, point[1] - h / 2.0]
+        } else {
+            point
+        })
     }
 
     /// A 2D point value of parameter `i` (also used for list items).

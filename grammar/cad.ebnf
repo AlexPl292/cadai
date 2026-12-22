@@ -137,7 +137,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        projected onto the face; x_dir defaults to Z × normal (X on top/bottom faces), so on a
        side face local y = +Z. part.face(">X").offset(2) works too.
    Profiles (2D, points [x, y] in plane coordinates; plane=XY by default):
-     rect(w, h, plane=XY, center=false)  [rectangle]   corner at the plane origin
+     rect(w, h, plane=XY, center=false, [at])  [rectangle]   corner at the plane origin;
+       at=[x, y] is the centre (with an explicit center=false: the corner)
      circle(r, at=[0, 0], plane=XY)      [disk]
      slot(length, width, at=[0, 0], angle=0, plane=XY)  [slot_overall]   slot with round
        ends: `length` end to end, `width` = diameter of the ends, centred at `at`, long axis
