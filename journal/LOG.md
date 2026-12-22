@@ -2943,3 +2943,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: a result of the first, direct try gets no check for lost faces or self-intersection. The patched OCCT build was not run; the shim passes a syntax check against its headers.
 - Follow-ups: T226 (a failed fillet leaves its input as it was), T227 (the error at an earlier foot round names the one-statement order).
 - Retro: no workflow change.
+## 2026-12-22 T225 A deadline stop never leaves the guard before its watchdog ended — done
+- Trigger: parallel autopilot `T225 base-green` (worktree w2). The gate was not run first. Base 66466cf.
+- Cause: the hypothesis of the issue holds. A jump outside the guard's catch scope goes to an outer scope, and the watchdog runs on with a dead stack frame. Three windows were open: before the scope, after a first stop, after the operation's own exception.
+- Checks daf0561: 3, each a child process that a hook holds in one window until the stop attempt is there. All red: the children crashed (SIGABRT with "mutex lock failed", or SIGSEGV).
+- Rejected: block SIGUSR2 outside the scope. It passed the new checks, but `deadline.rs` hung: on macOS `longjmp` sets the signal mask of every thread, so one stop hid the stops of the others.
+- Built db30aa9: the signal handler declines an attempt unless the guard's own scope is live and holds no error yet. The watchdog repeats it. The body of the hook changed with the fix (it waits for a declined attempt); the test file did not.
+- Load check: 8 loops at once, each 12 runs, in `crates/cad-kernel` with `CADAI_LIFT_TIME_LIMITS=1`: `for l in {1..8}; do (for r in {1..12}; do <deadline test binary>; echo $? >> rc-$l; done) & done; wait`. 96 of 96 pass, also on the final tree with the gate parts at the same time.
+- Review: 1 major, from code reading, not reproduced: `SA_NODEFER` let a second attempt interrupt the handler and skip the safe-point check (T194). The flag is removed, as on the base. No check covers this path: the auto mode check denied the reviewer's experiment that holds the handler in a busy loop, so it was not run in another way. The review did not repeat after the fix.
+- Gate: its parts are green on the final tree, run at the same time after one build (1738 tests, 31 evals), not through `scripts/gate.sh`.
+- Limits: the OCCT 8 branch was only compared with the 8.0.0 header text, the glibc path was not run. A `longjmp` on another thread can still unblock the signal while a thread is in the handler (macOS, also on the base).
+- Follow-ups: none.
+- Retro: no workflow change.
