@@ -2391,3 +2391,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T194 (p1), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T193 and T194 are open.
 - No workflow change.
+## 2026-12-22 T194 A deadline stop no longer leaves OCCT's error-handler lock held — done
+- Trigger: parallel autopilot `T194 base-green` (worktree w1); gate not run first. Base 3ec4aaa.
+- Cause (OCCT 7.9.3 disassembly): every `OCC_CATCH_SIGNALS` scope locks a recursive pthread mutex (static of TKernel, not exported). A jump while the stopped thread holds it leaves it held; other threads and the static destructors at exit block.
+- Approach: SIGUSR2 parks the thread; the watchdog lets it jump only when its PC and link register are not in lock-holding system code and a probe thread finishes `Standard_ErrorHandler::IsInTryBlock()` within 20 ms. Else it resumes; next attempt after 1 ms.
+- Checks 0c2c7b6: 500 stops of an injected `OCC_CATCH_SIGNALS` loop, then a guarded call on a new thread (child process, killed on hang). Red on base 3/3 (lock held after 10–96 stops). CLI loop: 25 stopped `cad eval` runs of the T110 draft exit with code 1 in time; green on base too (one thread, recursive lock), kept as a no-regression guard.
+- First design refused every PC outside OCCT/shim code: never fired, because on macOS the signal arrives at the end of `setjmp`'s `sigprocmask`. Changed to a deny list.
+- Review: (1) unwinder lock not refused → check cc6a4fa (throw loop). The check was green on base: 500 stops from the unwinder/dyld left no lock held. It was red on my implementation, which refused dyld: stops took >5 s (7311 attempts, 99.8% refused). Fix: refuse libunwind/libgcc_s/`os_unfair_lock`, do not refuse dyld, retry after 1 ms. (2) x86_64 has no link register and (3) `dladdr` may wait for the loader lock: written as limits in the code and Result. (4) wrong comment: fixed.
+- Built 9391bd2. Gate green twice (31/31 evals); `deadline_lock` 3/3 green after each change; T138/T191 checks unchanged.
+- Follow-ups: none.
+- Retro: I ran the review check only against my working tree, not against the base, and first read its red as proof of the finding. For a review finding, the skill already says "run the check's inputs on the base commit first"; I skipped it. No workflow change.
