@@ -2918,4 +2918,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green on the final tree (1714 tests, 31 evals). `grammar/check` is green.
 - Limits: a sign meant as "outward" gives the inward wall and the note.
 - Follow-ups: none. A bench run measures the effect on `shelled_box`.
+## 2026-12-22 T220 `hull` takes profiles of lines and arcs — done
+- Trigger: parallel autopilot `T220 base-green` (worktree w4). The gate was not run first. Base a8c6166.
+- Built 035fa46: a profile item becomes points, arcs with their angular range, and full disks. One walk by the direction of the hull normal replaces the gift wrapping of full disks. No kernel change. The spec entry and the modeling skill show a `rect` item.
+- Decision: `radius=` with an item that is not a circle or a point is an error at that item.
+- Checks 7c60195: 16, analytic provenance, all red first. One compares 60 mixed programs with a dense sample.
+- Test-fix 0f92f58, proof: `other_items_are_an_error` used `rect(5, 5)` as an item that `hull` refuses. T220's criteria name `rect` as a valid item. The check uses `ellipse(5, 3)` now, which the criteria refuse; the asserted position and words are the same.
+- Random tests (not committed): 1500 programs with slots, rounded rectangles, `offset2d` and profile booleans agree with a dense sample and keep their face count after a turn. 300000 inputs of circles and points, old code against new: no hull that worked fails or changes its area; about 570 that failed as untraceable give a hull or a specific `radius=` error.
+- Gate: every step of `scripts/gate.sh` is green on the final tree, run at the same time after one build (232 s, 1745 tests, 31 evals). The reviewer ran `scripts/gate.sh` itself on the same tree, green.
+- Review: 1 minor, the missing journal proof of the test-fix; it is above.
+- Limits: a spline or ellipse edge is an error, also on a hole. One concave profile alone is refused (`hull` needs two items). With `radius=`, the error can name another failing side than before.
+- Follow-ups: none. A bench run measures the effect on ModelMania 2021 and 2023.
 - Retro: no workflow change.
