@@ -2556,3 +2556,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Trace -0847, cadai failed calls: `polyline/crosses-itself` 3 (2001, agent outline mistakes, fixed by the agent), `fillet/end-wall` 2, 1 each of the rest. build123d had 23 failed calls vs cadai's 12 diagnostics. No other new lever.
 - Backlog: ready T201, T202 (p1), T203 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 884baff.
+- Newest bench run is still 2026-12-22-0847, triaged in the plan above (T203). No new ModelMania, task or trace file since.
+- Top cadai failed-call causes in trace -0847: `polyline/crosses-itself` 3 (agent outline mistakes, fixed in-session), `fillet/end-wall` 2, then 1 each. Each is triaged; no new lever.
+- Cost levers done or open after run -0847, not yet measured: T201 (done), T202 (two-step fillet fallback), T203 (spline-face volume), T204 (radius note under the search time limit).
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T202, T204 (p1), T203 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
