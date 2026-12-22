@@ -2490,3 +2490,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor. Restored "Draft before fillets", "first" and "only" (paid by other cuts). Not done: `draft=` inside the example (the criterion's oracle is area × thickness; written as a limit in Result).
 - Follow-ups: none. Effect needs the next ModelMania run with 2009 or 2024: count `rib(` in the cadai sources.
 - Retro: grepping the tests for each phrase before a card cut would have saved one round; small cost, no workflow change.
+## 2026-12-22 T200 Trace keeps the cause of boolean errors — done
+- Trigger: parallel autopilot `T200 base-green` (worktree w3); gate not run first. Base c667157.
+- Approach: `BOOLEAN_CAUSES` allowlist in `evals/src/trace.rs` for `+ - & union difference intersection`: `timeout`, `wrong-solid`, `splits-part`, `separate-solids`, `removes-nothing`, `adds-nothing`, `empty-result` (added: the tool removes everything, or an intersection without overlap), `kernel`; else `other` with template.
+- Checks feae81e: 7 real programs, 9 texts from the eval.rs/kernel formats, privacy (no digit or name in the diagnostics), report, README. Red for the expected reasons. `trace_report_prints_the_boolean_cause` was green on the stub: the report already counts `<op>/<cause>` generically; kept as a guard. Three existing `REMOVED_NOTHING` assertions now expect `removes-nothing` (same commit).
+- Built b1a002a. Gate green (31/31 evals).
+- Review: 1 minor: feature builtins (`groove`, `hole`, `sweep_cut`, ...) reuse the texts but get no cause. Kept out of scope (criterion names boolean builtins; trace data shows only `+`/`-`); written as a limit in Result.
+- Follow-ups: none. The next plan reads `error -/<cause>` from the next ModelMania trace.
+- Retro: the privacy precondition assumed every boolean message names a number; the split message has none. Found on the first red run, cheap. No workflow change.
