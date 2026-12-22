@@ -99,17 +99,20 @@ fn walls_that_really_meet_keep_the_too_large_message() {
 }
 
 /// Review finding: R2 corners shell fine at t 4 without the rib (the fallback remakes
-/// them); the 2-wide rib is the cause. The base commit gave the "too large" message here.
+/// them), so they are never blamed. The 2-wide rib stays solid: the cavity is the set of
+/// points at least 4 from every kept face (arc joins). Analytic: solid
+/// 20·(2400 − (4 − π)·2²) + 2·30·10; cavity 52·32·16 plus the bump under the rib,
+/// ∫∫ over the rib footprint of (4 − √(16 − h²)) with h the distance to the footprint edge
+/// = 2.43957 (midpoint rule, 2000² cells); shell 21904.88784.
 #[test]
 fn small_rounds_that_are_not_the_cause_are_not_blamed() {
-    let e = err("b = extrude(rect(60, 40, center=true).fillet2d(2), 20)\n\
-                 r = box(2, 30, 10, center=true).move(0, 0, 25)\n\
-                 u = b + r\n\
-                 result = u.shell(u.faces(\"<Z\"), 4)\n");
-    let text = e.to_string();
-    assert!(text.contains("too large"), "keeps the base message: {text}");
-    assert!(
-        !text.contains("not larger than the thickness"),
-        "does not blame the R2 corners: {text}"
+    let v = volume_of(
+        "b = extrude(rect(60, 40, center=true).fillet2d(2), 20)\n\
+         r = box(2, 30, 10, center=true).move(0, 0, 25)\n\
+         u = b + r\n\
+         result = u.shell(u.faces(\"<Z\"), 4)\n",
     );
+    let solid = 20.0 * (2400.0 - (4.0 - PI) * 4.0) + 600.0;
+    let expected = solid - 52.0 * 32.0 * 16.0 - 2.4395745746;
+    assert!((v - expected).abs() <= 1e-6 * expected, "{v} vs {expected}");
 }
