@@ -4804,6 +4804,15 @@ impl<K: Kernel> Ev<'_, K> {
                             hint,
                         );
                     }
+                    let hint = if e.message.contains("the thickness is not the cause") {
+                        "A smaller thickness does not help. Change the open faces (e.g. also \
+                         open a face that is flush across two parts), or shell each part \
+                         before the union and unite the hollow parts. Nothing was changed."
+                    } else {
+                        "Use a thickness well below half the smallest wall-to-wall size, \
+                         and open faces of this part, e.g. \
+                         `part.faces(\">Z\").shell(2)`. Nothing was changed."
+                    };
                     err(
                         a.call,
                         format!(
@@ -4811,9 +4820,7 @@ impl<K: Kernel> Ev<'_, K> {
                             self.stmt,
                             describe_selection(&faces)
                         ),
-                        "Use a thickness well below half the smallest wall-to-wall size, \
-                             and open faces of this part, e.g. \
-                             `part.faces(\">Z\").shell(2)`. Nothing was changed.",
+                        hint,
                     )
                 })?;
                 self.note_unchecked(a.call, &walls);

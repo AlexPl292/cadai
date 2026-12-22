@@ -801,6 +801,16 @@ pub fn shell_guess(thickness: f64) -> String {
     )
 }
 
+/// The shell hint when a much thinner wall fails too: the thickness is not the cause.
+pub fn shell_not_thickness(thinner: f64) -> String {
+    format!(
+        "A thinner wall ({thinner}) fails too, so the thickness is not the cause: the offset \
+         cannot follow the faces around the open faces. Try other open faces (e.g. also open \
+         a face that is flush across two parts of a union), or shell each part before the \
+         union and unite the hollow parts (this keeps a wall between them)."
+    )
+}
+
 /// How the two faces of a sharp edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Concavity {
@@ -2592,6 +2602,9 @@ impl Kernel for OcctKernel {
         let size = (0..3)
             .map(|i| bbox.max[i] - bbox.min[i])
             .fold(0.0f64, f64::max);
+        let smallest = (0..3)
+            .map(|i| bbox.max[i] - bbox.min[i])
+            .fold(f64::INFINITY, f64::min);
         // The caller names a found obstacle; the generic guess would then be false.
         let hint = || -> Result<String, KernelError> {
             if thickness < 1e-4 * size {
@@ -2603,10 +2616,26 @@ impl Kernel for OcctKernel {
             if self.shell_obstacle(shape, &picked, thickness)?.is_some() {
                 return Ok(String::new());
             }
+            // Walls that may meet across the part leave the thickness a likely cause.
+            let thinner = thickness / 4.0;
+            if 2.0 * thickness < smallest
+                && thinner >= 1e-4 * size
+                && !self.shell_builds(shape, &picked, thinner)?
+            {
+                return Ok(shell_not_thickness(thinner));
+            }
             Ok(shell_guess(thickness))
         };
         let built = match ffi::bridge::shell(shape.inner(), &picked, thickness, tag) {
             Ok(ptr) => self.checked(op.clone(), ptr),
+            Err(e) if e.what().contains("OSD_SIG") => {
+                let text = format!(
+                    "the offset crashed inside the OCCT kernel on this part (the fault was \
+                     caught). {}",
+                    hint()?
+                );
+                return Err(fail(text.trim_end().to_string()));
+            }
             Err(e) => return Err(user_or_occt_err(op.clone(), e, &hint()?)),
         };
         let built = match built {
@@ -3102,6 +3131,24 @@ fn user_or_occt_err(op: String, e: cxx::Exception, hint: &str) -> KernelError {
 }
 
 impl OcctKernel {
+    /// True if the shell of `shape` with the open `faces` gives one valid hollow solid.
+    fn shell_builds(
+        &self,
+        shape: &OcctShape,
+        faces: &[usize],
+        thickness: f64,
+    ) -> Result<bool, KernelError> {
+        let Ok(ptr) = ffi::bridge::shell(shape.inner(), faces, thickness, "") else {
+            return Ok(false);
+        };
+        let Ok(built) = self.checked("shell".into(), ptr) else {
+            return Ok(false);
+        };
+        let m = self.metrics(&built)?;
+        let before = self.volume(shape)?;
+        Ok(m.solids == 1 && m.volume > 0.0 && m.volume < before * (1.0 - 1e-6))
+    }
+
     fn profile_result(
         &self,
         op: String,

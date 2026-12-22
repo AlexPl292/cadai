@@ -8051,14 +8051,17 @@ void tag_new_faces(Algo &algo, const Shape &s, Shape &out, rust::Str tag) {
 
 // `s` made hollow by BRepOffsetAPI_MakeThickSolid with the faces `open`
 // removed, at the offset tolerance `tol`; the new inner faces and their edges
-// carry `tag`.
+// carry `tag`. `intersection` makes OCCT intersect every pair of offset faces,
+// not only the neighbours of an edge.
 std::unique_ptr<Shape> thick_solid(const Shape &s,
                                    const TopTools_ListOfShape &open,
                                    double thickness, rust::Str tag,
-                                   double tol = 1e-6) {
+                                   double tol = 1e-6,
+                                   bool intersection = false) {
   BRepOffsetAPI_MakeThickSolid mk;
   mk.MakeThickSolidByJoin(s.shape, open, -thickness, tol, BRepOffset_Skin,
-                          Standard_False, Standard_False, GeomAbs_Arc);
+                          intersection ? Standard_True : Standard_False,
+                          Standard_False, GeomAbs_Arc);
   mk.Build();
   if (!mk.IsDone()) {
     throw std::runtime_error("BRepOffsetAPI_MakeThickSolid did not finish");
@@ -8140,6 +8143,17 @@ bool is_hollow_of(const TopoDS_Shape &hollow, const TopoDS_Shape &part) {
   BRepGProp::VolumeProperties(hollow, a);
   BRepGProp::VolumeProperties(part, b);
   return a.Mass() > 0.0 && a.Mass() < b.Mass() * (1.0 - 1e-6);
+}
+
+// True if no two faces of `s` touch with the same normal. The full offset
+// intersection builds a shell through such a contact only approximately (a
+// round tangent to a rim from inside comes out off by 3e-5 of its volume).
+bool without_tangent_contact(const Shape &s) {
+  try {
+    return tangent_contacts(s, true).empty();
+  } catch (...) {
+    return false;
+  }
 }
 
 double edge_length(const TopoDS_Edge &edge) {
@@ -8262,6 +8276,11 @@ std::unique_ptr<Shape> shell_without_small_rounds(
     throw std::runtime_error("the open faces were removed with the rounds");
   }
   std::unique_ptr<Shape> hollow = thick_solid(sharp, sharp_open, thickness, tag);
+  if (!is_hollow_of(hollow->shape, sharp.shape) &&
+      without_tangent_contact(sharp)) {
+    // A face flush across two steps (see `shell`).
+    hollow = thick_solid(sharp, sharp_open, thickness, tag, 1e-6, true);
+  }
   // The same sharp edges on the outside of the hollow part (outer faces keep
   // their place, so their edges keep middle and length).
   TopTools_IndexedMapOfShape hollow_edges;
@@ -8530,6 +8549,19 @@ std::unique_ptr<Shape> shell(const Shape &s,
     }
     if (loose && is_hollow_of(loose->shape, s.shape)) {
       return checked(std::move(loose));
+    }
+    // A face that is flush across two steps of a part (an L-shaped back face)
+    // has offset neighbours that are not its neighbours on the part; without
+    // the full intersection OCCT returns the part unchanged.
+    std::unique_ptr<Shape> crossed;
+    if (without_tangent_contact(s)) {
+      try {
+        crossed = thick_solid(s, open, thickness, tag, 1e-6, true);
+      } catch (...) {
+      }
+    }
+    if (crossed && is_hollow_of(crossed->shape, s.shape)) {
+      return checked(std::move(crossed));
     }
     // A failure of the fallback keeps the shell's own result or error.
     std::unique_ptr<Shape> other;
