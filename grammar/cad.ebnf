@@ -99,6 +99,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      but works with the selected edges it meets (a closed pocket rim) is named apart, not as failing.
      A selection that runs from concave into convex edges, which one kernel call cannot make,
      is rounded concave first, then convex (two calls in one statement) when that works.
+     A fillet or chamfer that fails as one call while each edge works alone or with the
+     selected edges it meets is also tried in two steps: the convex edges first, or the concave
+     edges first, then the other selected edges on that result. The error comes only when both fail.
      A fillet or shell at a tangent contact (a cylinder boss tangent to the top face) fails at
      every size, so the error names the contact point and says to move the boss off by 0.001.
      A cut wall just past the tangent line of a profile fillet leaves a sliver face where a

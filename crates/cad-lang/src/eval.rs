@@ -3410,7 +3410,13 @@ impl<K: Kernel> Ev<'_, K> {
                         );
                         // The second step: the convex edges again on the result of the first
                         // step (the concave edges). When it works, its result is the output.
-                        let again = convex_edges_on(k, &part, &pick(convex).indices, first);
+                        let again = edges_on(
+                            k,
+                            &part,
+                            &pick(convex).indices,
+                            first,
+                            Some(cad_kernel::Concavity::Convex),
+                        );
                         if !again.is_empty() {
                             if let Ok(s) = feature_on(first, &again) {
                                 return done(s);
@@ -3582,6 +3588,9 @@ impl<K: Kernel> Ev<'_, K> {
                         }
                     }
                     if alone.is_empty() {
+                        if let Some(s) = self.two_steps(&part, &sharp, op, size) {
+                            return done(s);
+                        }
                         let works = if with_neighbours.is_empty() {
                             "works alone"
                         } else {
@@ -6811,6 +6820,45 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its convex edges,
+    /// then the edges of that result on the other selected edges; when that fails, first its
+    /// concave edges, then the rest. For a selection whose edges fail only all together: one
+    /// order often works where one call does not (a round that ends on a narrow face the
+    /// other order makes). `None` when neither order works or the selection has one kind only.
+    fn two_steps(&self, part: &K::Shape, sharp: &Selection, op: Op, size: f64) -> Option<K::Shape> {
+        use cad_kernel::Concavity;
+        let k = self.k;
+        let kinds = k.edge_concavity(part).ok()?;
+        let feature = |shape: &K::Shape, idx: &[usize]| {
+            if op == Op::Fillet {
+                k.fillet(shape, idx, size, &self.stmt)
+            } else {
+                k.chamfer(shape, idx, size, &self.stmt)
+            }
+        };
+        for kind in [Concavity::Convex, Concavity::Concave] {
+            let (first, rest): (Vec<usize>, Vec<usize>) = sharp
+                .indices
+                .iter()
+                .partition(|&&i| kinds.get(i).copied().flatten() == Some(kind));
+            if first.is_empty() || rest.is_empty() {
+                continue;
+            }
+            TWO_STEPS.with(|n| n.set(n.get() + 1));
+            let Ok(a) = feature(part, &first) else {
+                continue;
+            };
+            let again = edges_on(k, part, &rest, &a, None);
+            if again.is_empty() {
+                continue;
+            }
+            if let Ok(s) = feature(&a, &again) {
+                return Some(s);
+            }
+        }
+        None
+    }
+
     /// The fillet of `sharp` with the radius `radius · (1 − NUDGE)`, and that radius, when it
     /// works and `radius` failed. OCCT often fails when the radius equals a size of the part
     /// exactly (a round that reaches the far edge of a face, or the end of an earlier round).
@@ -8067,15 +8115,17 @@ fn kink_corner(kink: &ShallowKink) -> Option<(&'static str, [f64; 2])> {
     }
 }
 
-/// The convex sharp edges of `after` (the part `before` with other edges rounded) that lie on
-/// the edges `edges` of `before`: both ends on one of them, the same curve kind. A round
-/// trims the edges it meets, it does not move them, so these are the edges that the same
-/// selection keeps on `after`. Empty when the kernel cannot tell.
-fn convex_edges_on<K: Kernel>(
+/// The sharp edges of `after` (the part `before` with other edges rounded) that lie on the
+/// edges `edges` of `before`: both ends on one of them, the same curve kind, and convex or
+/// concave as `kind` says (any with `None`). A round trims the edges it meets, it does not
+/// move them, so these are the edges that the same selection keeps on `after`. Empty when the
+/// kernel cannot tell.
+fn edges_on<K: Kernel>(
     k: &K,
     before: &K::Shape,
     edges: &[usize],
     after: &K::Shape,
+    kind: Option<cad_kernel::Concavity>,
 ) -> Vec<usize> {
     let (Ok(old), Ok(new), Ok(joins), Ok(kinds)) = (
         k.edges(before),
@@ -8101,7 +8151,7 @@ fn convex_edges_on<K: Kernel>(
     };
     (0..new.len())
         .filter(|&i| joins.get(i) == Some(&EdgeJoin::Sharp))
-        .filter(|&i| kinds.get(i).copied().flatten() == Some(cad_kernel::Concavity::Convex))
+        .filter(|&i| kind.is_none() || kinds.get(i).copied().flatten() == kind)
         .filter(|&i| {
             let Ok([s, e]) = k.edge_ends(after, i) else {
                 return false;
@@ -9082,7 +9132,7 @@ pub fn fillet_nudges() -> usize {
 /// Test hook: the number of two-step trials (a first step on the convex or the concave edges
 /// of a selection whose edges fail only all together) this thread has made so far.
 pub fn fillet_two_steps() -> usize {
-    todo!()
+    TWO_STEPS.with(Cell::get)
 }
 
 /// A fillet that fails at radius R is tried once more at R · (1 − `NUDGE`).
@@ -9091,6 +9141,8 @@ const NUDGE: f64 = 1e-4;
 thread_local! {
     /// The count of [`fillet_nudges`].
     static NUDGES: Cell<usize> = const { Cell::new(0) };
+    /// The count of [`fillet_two_steps`].
+    static TWO_STEPS: Cell<usize> = const { Cell::new(0) };
     /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
     static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
 }
