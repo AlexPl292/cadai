@@ -180,3 +180,29 @@ fn a_draft_that_works_builds_once() {
     .unwrap();
     assert_eq!(cad_kernel::testing::draft_builds() - before, 1);
 }
+
+/// Review check: reproducer A from z = −78 to 60. The side planes meet only above XY, still
+/// at 59.56 (analytic, above); below XY they tilt apart. The height that the hint gives for
+/// the side that reaches 60 must not be above 59.56, or its way out fails again.
+#[test]
+fn review_faces_on_both_sides_name_the_height_of_each_side() {
+    let src = A
+        .replace("HEIGHT", "138")
+        .replace(", 138)\n", ", 138).move(0, 0, -78)\n");
+    let e = err(&src);
+    let hint = e.hint.clone();
+    let top = number_after(&hint, "only ");
+    assert!(top <= 59.56, "the height above XY is {top}: {hint}");
+    within(top, 59.56, 0.03, "height above XY", &hint);
+    assert!(hint.contains("cut or intersect"), "{hint}");
+}
+
+/// Review check: a draft of two or more faces that fails at every angle (the top and bottom
+/// faces are parallel to the neutral plane) keeps the kernel's message.
+#[test]
+fn review_several_faces_that_fail_at_every_angle_get_no_limit_sentence() {
+    let e = err("blank = box(40, 30, 20)\nresult = blank.faces().draft(5, XY)\n");
+    let text = e.to_string().to_lowercase();
+    assert!(!text.contains("largest angle"), "{text}");
+    assert!(text.contains("parallel"), "{text}");
+}
