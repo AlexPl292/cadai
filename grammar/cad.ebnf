@@ -90,6 +90,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        a number: the largest radius that fillet takes for these edges, at most tol below the
        limit (the kernel is tried; no working radius is an error). A failed fillet also says
        "The largest radius that works here: R≈x" (or that none was found within 2 s).
+     A fillet that fails at radius R is tried once at a radius 1e-4 smaller (R·(1 − 1e-4)); a
+       result from it gets the note "R2 rounded as R1.9998" (not tried for two selected edges
+       2R apart on one face, where it would leave a strip about 2e-4·R wide: use full_round).
      Seams (the line closing a cylinder face) and smooth edges (tangent faces) are skipped;
      a selection of only such edges is an error. When several edges fail, the error names
      the edges that fail alone (up to 200 edges are tried one by one); an edge that fails alone

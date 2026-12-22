@@ -1346,6 +1346,9 @@ struct Ev<'k, K: Kernel> {
     /// Lines of the calls whose result's self-intersection check did not finish
     /// ([`Model::notes`]).
     unchecked: std::cell::RefCell<Vec<usize>>,
+    /// Fillets made at the nudged radius ([`NUDGE`]): line and note text
+    /// ([`Model::notes`]).
+    nudged: std::cell::RefCell<Vec<(usize, String)>>,
     /// Reports of the `printability` calls so far ([`Model::printability`]).
     prints: std::cell::RefCell<Vec<Rc<crate::Printability>>>,
     /// Results of the `best_orientation` calls so far ([`Model::orientations`]).
@@ -1365,6 +1368,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             warnings: std::cell::RefCell::new(Vec::new()),
             echoes: std::cell::RefCell::new(Vec::new()),
             unchecked: std::cell::RefCell::new(Vec::new()),
+            nudged: std::cell::RefCell::new(Vec::new()),
             prints: std::cell::RefCell::new(Vec::new()),
             orientations: std::cell::RefCell::new(Vec::new()),
             no_match: None,
@@ -1620,12 +1624,25 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         checks,
         density: density.map(|(d, _)| d),
         echoes: ev.echoes.into_inner(),
-        notes: ev
-            .unchecked
-            .into_inner()
-            .iter()
-            .map(|line| format!("line {line}: self-intersection check skipped (too slow)"))
-            .collect(),
+        notes: {
+            let mut notes: Vec<(usize, String)> = ev
+                .unchecked
+                .into_inner()
+                .into_iter()
+                .map(|line| {
+                    (
+                        line,
+                        "self-intersection check skipped (too slow)".to_string(),
+                    )
+                })
+                .chain(ev.nudged.into_inner())
+                .collect();
+            notes.sort_by_key(|(line, _)| *line);
+            notes
+                .into_iter()
+                .map(|(line, text)| format!("line {line}: {text}"))
+                .collect()
+        },
         printability: ev.prints.into_inner(),
         orientations: ev.orientations.into_inner(),
     })
@@ -3052,8 +3069,8 @@ impl<K: Kernel> Ev<'_, K> {
                         k.chamfer(&part, indices, size, &self.stmt)
                     }
                 };
-                // The output of a working feature on the selection.
-                let done = |s: K::Shape| -> Result<Value<K::Shape>, LangError> {
+                // The output of a working feature on the selection, made with `size`.
+                let done_with = |s: K::Shape, size: f64| -> Result<Value<K::Shape>, LangError> {
                     self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
                     let (chain, _, _) = tangent_chain(k, &part, &sharp.indices);
                     let all = k.edges(&part).unwrap_or_default();
@@ -3083,11 +3100,32 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                     Ok(Value::Shape(out))
                 };
+                let done = |s: K::Shape| done_with(s, size);
                 let started = Instant::now();
                 let e = match edge_feature(&sharp.indices) {
                     Ok(s) => return done(s),
                     Err(e) => e,
                 };
+                // The retry at the nudged radius and the trial calls of the diagnosis run in a
+                // probe: a trial that hangs in the kernel ends the diagnosis, and the error is
+                // the failure itself. A diagnosis that finds a way that works (mixed convexity
+                // in two steps) returns its result.
+                let probe = deadline::Probe::start(probe_limit(started.elapsed()));
+                if op == Op::Fillet && !e.is_deadline() {
+                    if let Some((s, used)) = self.nudged_fillet(&part, &sharp, size) {
+                        self.nudged.borrow_mut().push((
+                            a.call.line,
+                            format!(
+                                "fillet in `{}`: R{} rounded as R{} (OCCT fails at exactly R{})",
+                                self.stmt,
+                                radius_text(size),
+                                radius_text(used),
+                                radius_text(size)
+                            ),
+                        ));
+                        return done_with(s, used);
+                    }
+                }
                 let size_name = a.b.params[2].names[0];
                 let head = fail_head(fname, &self.stmt, &sharp);
                 // The lists of an error that names the selection.
@@ -3096,10 +3134,6 @@ impl<K: Kernel> Ev<'_, K> {
                     lists.edges("Selected", &sharp);
                     lists
                 };
-                // The trial calls of the diagnosis run in a probe: a trial that hangs in the
-                // kernel ends the diagnosis, and the error is the failure itself. A diagnosis
-                // that finds a way that works (mixed convexity in two steps) returns its result.
-                let probe = deadline::Probe::start(probe_limit(started.elapsed()));
                 let diagnosis = (|| {
                     // A contact or a sliver is the cause only if a much smaller size fails too.
                     let small_fails = std::cell::OnceCell::new();
@@ -6777,6 +6811,34 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// The fillet of `sharp` with the radius `radius · (1 − NUDGE)`, and that radius, when it
+    /// works and `radius` failed. OCCT often fails when the radius equals a size of the part
+    /// exactly (a round that reaches the far edge of a face, or the end of an earlier round).
+    /// Not tried when two selected edges bound one face from 2 × the smaller radius to
+    /// 2 × `radius` apart: there the smaller radius leaves a strip at most 2 × the nudge wide,
+    /// and the right feature is a full round (the error says so). One kernel call at most.
+    fn nudged_fillet(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        radius: f64,
+    ) -> Option<(K::Shape, f64)> {
+        if !(radius.is_finite() && radius > 0.0) {
+            return None;
+        }
+        let used = radius * (1.0 - NUDGE);
+        let gaps = self
+            .k
+            .narrow_gaps(part, &sharp.indices, 2.0 * radius * (1.0 + 1e-6))
+            .ok()?;
+        if gaps.iter().any(|g| g.distance >= 2.0 * used * (1.0 - 1e-6)) {
+            return None;
+        }
+        NUDGES.with(|n| n.set(n.get() + 1));
+        let s = self.k.fillet(part, &sharp.indices, used, &self.stmt).ok()?;
+        Some((s, used))
+    }
+
     /// Error for a failed fillet of `sharp` when two of its edges bound one face less than
     /// 2 × `radius` apart (or exactly that) and the two rounds overlap there: each edge works
     /// alone, the two together fail, and the two work with 0.9 × half the gap. The narrowest
@@ -9014,10 +9076,15 @@ pub fn with_note_search_probes<R>(probes: usize, f: impl FnOnce() -> R) -> R {
 
 /// Test hook: the number of fillet trials at the nudged radius this thread has made so far.
 pub fn fillet_nudges() -> usize {
-    todo!()
+    NUDGES.with(Cell::get)
 }
 
+/// A fillet that fails at radius R is tried once more at R · (1 − `NUDGE`).
+const NUDGE: f64 = 1e-4;
+
 thread_local! {
+    /// The count of [`fillet_nudges`].
+    static NUDGES: Cell<usize> = const { Cell::new(0) };
     /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
     static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
 }
@@ -9161,6 +9228,14 @@ fn short(v: f64) -> String {
     } else {
         s.to_string()
     }
+}
+
+/// A radius with enough digits that a radius nudged by [`NUDGE`] differs from it in the
+/// text: "2", "1.9998", "2.00004", "0.49995".
+fn radius_text(v: f64) -> String {
+    let digits = (5 - v.abs().log10().floor() as i32).max(4) as usize;
+    let s = format!("{v:.digits$}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// A 2D point with [`short`] numbers: "[7.0711, 0]".
