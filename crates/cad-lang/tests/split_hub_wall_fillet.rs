@@ -246,18 +246,24 @@ fn pocket_over_half_of_the_hub_wall() {
     }
 }
 
-/// A chamfer of the same edges does not depend on the pocket's angle. The reference is the
-/// pocket at 180°, away from the hub's seam, which OCCT chamfers directly.
+/// A chamfer of the same edges does not depend on the pocket's angle. Provenance: plane
+/// geometry. A chamfer of 1 at x = 30 fills a triangle of area 1/2. At the hub it fills the
+/// triangle of the corner P = (√105, 4), the point A = P + (1, 0) on the wall and the point Q
+/// on the hub circle 1 away from P (chord), less the circle segment over PQ, which is hub.
 #[test]
 fn chamfer_with_the_seam_in_the_pocket() {
+    let (body, s) = flat_volumes();
+    let half_step = (0.5f64 / 11.0).asin();
+    let q_y = 11.0 * ((4.0f64 / 11.0).asin() - 2.0 * half_step).sin();
+    let segment = 121.0 / 2.0 * (2.0 * half_step - (2.0 * half_step).sin());
+    let at_hub = (4.0 - q_y) / 2.0 - segment;
+    let want = body - s.pocket + 7.0 * (2.0 * at_hub + 2.0 * 0.5);
     let corners = "p.edges(\"|Z\", created_by=pk, max_x=100).chamfer(1)";
-    let reference = metrics(&flat(0, 180, corners));
-    assert!(reference.valid);
-    for angle in [0, 10] {
+    for angle in [0, 10, 180] {
         assert_volume(
             &format!("pocket at {angle}"),
             &metrics(&flat(0, angle, corners)),
-            reference.volume,
+            want,
         );
     }
 }
