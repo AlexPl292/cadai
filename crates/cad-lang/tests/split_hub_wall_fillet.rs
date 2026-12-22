@@ -184,6 +184,18 @@ fn hub_on_a_cone_at_every_angle() {
     }
 }
 
+/// At these angles the cone's seam meets the pocket rim within 1 mm of the corner at the hub,
+/// so the rim has a vertex there that the round runs over.
+#[test]
+fn the_seam_of_the_cone_next_to_the_corner() {
+    let (body, s) = cone_volumes();
+    let want = body - s.pocket + four_corners(&s);
+    for angle in [20, 21, 339, 340] {
+        let m = metrics(&conical(0, angle, CONE_CORNERS));
+        assert_volume(&format!("pocket at {angle}"), &m, want);
+    }
+}
+
 #[test]
 fn hub_on_a_cone_the_two_corners_at_the_hub() {
     let (body, s) = cone_volumes();
@@ -402,6 +414,28 @@ fn a_radius_that_does_not_fit_is_an_error() {
             Err(e) => e.to_string(),
         };
         assert!(error.contains("`fillet` in `result` failed"), "{error}");
+    }
+}
+
+/// A thin pin stands on the pocket floor where the round fills the corner at the hub, and
+/// rises 4 above the top. An error is fine; a solid without the pin is not.
+#[test]
+fn a_round_does_not_drop_a_pin_in_the_corner() {
+    let (disc, s) = flat_volumes();
+    let pin_top = 4.0 * PI * 0.2 * 0.2;
+    let least = disc - s.pocket + four_corners(&s) + pin_top;
+    for angle in [0, 60] {
+        let src = flat(0, angle, FLAT_CORNERS).replace(
+            "p = body - pk",
+            &format!("p = body - pk + cylinder(0.2, 12).move(10.7, 3.6, 2).rotate({angle}, Z)"),
+        );
+        if let Ok(m) = eval(&OcctKernel, &src) {
+            let volume = OcctKernel.metrics(m.result()).unwrap().volume;
+            assert!(
+                volume >= least - 0.05,
+                "pocket at {angle}: the pin is gone: {volume}, at least {least}"
+            );
+        }
     }
 }
 
