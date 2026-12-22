@@ -2985,3 +2985,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: a fillet that works can still raise the tolerances of its input. The fallbacks inside one call start from the changed input, except T222's rebuilt wall. No committed check stops a fillet in the middle of its build; the reviewer's probe did 58 times, with no change of the input. The patched OCCT build was not run.
 - Follow-ups: none.
 - Retro: no workflow change.
+## 2026-12-22 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 90ea9e2. Ready T227, T228, T229 are all in progress elsewhere.
+- New run -2057: 6 simple tasks, both backends 6/6, no failed cadai call. No ModelMania run after -1320.
+- `trace_report` over -1134, -1320, -1406, -2057, cadai failed calls: `fillet/tangent-junction` 15 (T212, T222, T223), `other` 9 (`+` of separate profiles: T219; the 2020 BRepCheck fillet: T222), `fillet/fail-together` 8 (T208, T214). Each of the top three has a done task that no ModelMania run has measured yet.
+- Read every `cad eval` error in the cadai transcripts of 2019–2025 (-1134, -1320). All have a task or a triage, except one not triaged before: 2021 P1 `edges(min_z=19).fillet(3)` fails on the R30 top circle of the boss. Replayed at 90ea9e2: same error. Cause: the agent's lug reaches z = 58.7, and its faces meet the boss in ellipses at z ≈ 56.5, closer than 3 mm to the top edge, so the R3 round runs into them. The error names this and R≈1.5. Agent reading of the lug, no kernel task.
+- Decision: no new task. A bench run with ModelMania years measures T208–T226 first.
+- Backlog: in progress T227, T228, T229; blocked T158, T044–T047. All open tasks have `area:` labels.
