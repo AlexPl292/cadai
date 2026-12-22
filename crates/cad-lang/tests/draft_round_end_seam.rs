@@ -183,6 +183,30 @@ fn round_end_beside_the_axis_for_every_turn_of_the_tool() {
     }
 }
 
+/// One cylinder around the origin cuts both ends of the strip, so both ends are faces of the
+/// same surface and meet the same R8 round. Drafted: both ends, or the one at x > 0.
+#[test]
+fn round_ends_of_one_cylinder_for_every_turn_of_the_tool() {
+    for (radius, angle, height) in [(18.0, 5.0, 0.0), (30.0, -5.0, 0.0), (18.0, -5.0, 12.0)] {
+        let drafted = |y: f64| radius - (y - height) * f64::tan(angle * PI / 180.0);
+        let both = slab(|y, h| 4.0 * under_circle(drafted(y), h));
+        let one = slab(|y, h| 2.0 * under_circle(drafted(y), h) + 2.0 * under_circle(radius, h));
+        for turn in (0..360).step_by(30) {
+            for (filter, want, cones) in [("", both, 2), (", min_x=5", one, 1)] {
+                let m = metrics(&format!(
+                    "{SEC}body = extrude(sec, 80).move(-40, 0, 0) & \
+                     cylinder({radius}, 60, center=true).rotate({turn}, axis=Z).rotate(-90, axis=X)\n\
+                     result = body.draft(body.faces(type=\"cylinder\", radius={radius}{filter}), \
+                     {angle}, plane(origin=[0, {height}, 0], normal=[0, 1, 0]))\n"
+                ));
+                let what = format!("R{radius} by {angle} about y = {height}, turned by {turn}");
+                assert_volume(&format!("{what}, {cones} drafted"), &m, want);
+                assert_eq!(m.face_types.cone, cones, "{what}");
+            }
+        }
+    }
+}
+
 /// One line per face or edge: kind, place, size and tags, sorted.
 fn described(subs: Vec<SubShape>) -> Vec<String> {
     let mut out: Vec<String> = subs
