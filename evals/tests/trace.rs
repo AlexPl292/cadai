@@ -1458,13 +1458,13 @@ fn arc_item_errors_keep_their_own_op_and_have_no_cause() {
 
 #[test]
 fn profile_cause_reaches_the_trace_without_names_or_numbers() {
-    // The closing side [17, 9]–[0, 0] crosses the side [17, 0]–[0, 9].
-    let src = "zebraoutline = polyline([[0, 0], [17, 0], [0, 9], [17, 9]])\n\
+    // Corner [17, 0] twice: the message names the corner.
+    let src = "zebraoutline = polyline([[0, 0], [17, 0], [17, 9], [17, 0], [0, 9]])\n\
                zebrabody = extrude(zebraoutline, 3)\n";
     let output = cad_error(&cad_kernel::OcctKernel, src);
     assert!(output.contains("zebraoutline"), "{output}");
     assert!(output.contains("17"), "{output}");
-    let expected = json!([{"level": "error", "op": "polyline", "cause": "crosses-itself"}]);
+    let expected = json!([{"level": "error", "op": "polyline", "cause": "touches-itself"}]);
     let claude = claude_trace(&claude_call("cad eval z.cad", &output, Some(true))).unwrap();
     let codex = codex_trace(&codex_call("cad eval z.cad", &output, 1)).unwrap();
     for call in [&claude[0], &codex[0]] {

@@ -226,9 +226,10 @@ fn arc_that_starts_off_tangent_is_an_error() {
 }
 
 #[test]
-fn open_profile_is_an_error() {
-    let e = err("s = sweep(polyline([[0, 0], [3, 0], [3, 3]]), [[0, 0, 0], [0, 0, 5]])\n");
-    assert_mentions(&e, &["close", "end"]);
+fn open_polyline_profile_closes_itself() {
+    // T193: the polyline closes with a straight side; triangle area 3·3/2 = 4.5, × 5 = 22.5.
+    let m = metrics("s = sweep(polyline([[0, 0], [3, 0], [3, 3]]), [[0, 0, 0], [0, 0, 5]])\n");
+    assert_close(m.volume, 22.5);
 }
 
 #[test]
