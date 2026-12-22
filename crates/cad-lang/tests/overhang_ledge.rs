@@ -86,16 +86,19 @@ fn overhang_ledge_is_named_with_its_width() {
     ));
     // `fillet` starts at column 10 of line 7 (counted with awk).
     assert_eq!((e.line, e.col), (7, 10), "{e}");
-    let msg = &e.message;
+    // T201: lists of more than 2 items follow the hint.
+    let text = e.to_string();
+    let msg = &text;
     assert!(
         points(msg).iter().any(|p| (p[0].abs() - 16.3).abs() <= 0.3
             && (p[1].abs() - 4.5).abs() <= 0.5
             && (p[2] - 26.0).abs() <= 0.1),
         "names the ledge near (±16.3, ±4.5, 26): {e}"
     );
+    // The first `<number> wide`: the hint also says "a shoulder wide enough".
     let width = msg
-        .find(" wide")
-        .and_then(|at| numbers(&msg[..at]).last().copied())
+        .match_indices(" wide")
+        .find_map(|(at, _)| numbers(msg[..at].rsplit(' ').next()?).first().copied())
         .unwrap_or_else(|| panic!("gives the ledge width as `<number> wide`: {e}"));
     assert!(
         (0.9..=1.3).contains(&width),

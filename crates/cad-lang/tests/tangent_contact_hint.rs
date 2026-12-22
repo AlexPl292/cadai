@@ -72,7 +72,7 @@ fn round_in_round_contact_hints_a_radius_change() {
     let e = err(&hub("18", "42"));
     // `fillet` in `f = plate.fillet(foot, 3)` on line 8.
     assert_eq!((e.line, e.col), (8, 11), "{e}");
-    let found = contacts(&e.message);
+    let found = contacts(&e.to_string());
     for p in [
         [0.0, 42.0, 20.0],
         [36.3731, -21.0, 20.0],
@@ -111,7 +111,7 @@ fn larger_plate_fillets_like_the_oracle() {
 fn side_wall_contact_hints_a_move_along_its_normal() {
     let e = err(&boss("50, 20, 20"));
     assert!(
-        names(&contacts(&e.message), [60.0, 20.0, 20.0]),
+        names(&contacts(&e.to_string()), [60.0, 20.0, 20.0]),
         "names the contact: {e}"
     );
     assert!(
@@ -125,7 +125,7 @@ fn side_wall_contact_hints_a_move_along_its_normal() {
 fn the_hinted_side_move_removes_the_contact() {
     if let Err(e) = eval(&OcctKernel, &boss("50 - 0.001, 20, 20")) {
         assert!(
-            contacts(&e.message).is_empty() && !e.message.contains("tangent contact"),
+            contacts(&e.to_string()).is_empty() && !e.to_string().contains("tangent contact"),
             "the contact is gone: {e}"
         );
     }
@@ -152,7 +152,7 @@ fn hole_boss(hole: &str) -> String {
 fn a_boss_touching_a_hole_wall_hints_a_smaller_hole() {
     let e = err(&hole_boss("10"));
     assert!(
-        names(&contacts(&e.message), [30.0, 20.0, 20.0]),
+        names(&contacts(&e.to_string()), [30.0, 20.0, 20.0]),
         "names the contact: {e}"
     );
     assert!(
@@ -175,7 +175,7 @@ fn contacts_with_different_plane_normals_get_a_move_each() {
                  j = plate + b1 + b2\n\
                  f = j.fillet(j.edges(min_z=19.9, max_z=20.1, min_y=0.5, max_y=39.5, \
                  max_x=59.5, min_x=0.5), 2)\n");
-    let found = contacts(&e.message);
+    let found = contacts(&e.to_string());
     assert!(names(&found, [60.0, 20.0, 20.0]), "{e}");
     assert!(names(&found, [25.0, 0.0, 20.0]), "{e}");
     assert!(e.hint.contains(".move(-0.001, 0, 0)"), "move off +X: {e}");

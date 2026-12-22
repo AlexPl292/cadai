@@ -60,9 +60,10 @@ fn narrow_floor_is_named_not_the_kink() {
         };
         // The method name of `rim.fillet(2)` on line 7.
         assert_eq!((e.line, e.col), (7, 14), "{e}");
-        let nums = numbers(&e.message);
+        // T201: lists of more than 2 items follow the hint.
+        let nums = numbers(&e.to_string());
         let width = nums.iter().any(|v| (v - 0.641).abs() <= 0.001);
-        let edge = e.message.contains("18.641, 0, 20)");
+        let edge = e.to_string().contains("18.641, 0, 20)");
         assert!(width || edge, "names the 0.641 wide floor or its edge: {e}");
         assert!(
             e.message.contains("narrow"),

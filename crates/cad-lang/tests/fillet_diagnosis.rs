@@ -121,14 +121,16 @@ fn every_edge_that_fails_alone_is_listed_with_its_tags() {
                  rib = box(2, 20, 2).move(5, 0, 10)\n\
                  s = base + rib.pattern_linear(X, 4, 10)\n\
                  r = s.edges(\"|Y\", min_z=11).fillet(3)\n");
+    // T201: lists of more than 2 items follow the hint.
+    let text = e.to_string();
     for x in [5, 7, 15, 17, 25, 27, 35, 37] {
         assert!(
-            e.message.contains(&format!("({x}, 10, 12)")),
+            text.contains(&format!("({x}, 10, 12)")),
             "names the edge at x = {x}: {e}"
         );
     }
-    assert!(!e.message.contains("more]"), "no truncated list: {e}");
-    assert!(e.message.contains("rib"), "shows the tags: {e}");
+    assert!(!text.contains("more]"), "no truncated list: {e}");
+    assert!(text.contains("rib"), "shows the tags: {e}");
 }
 
 /// T069 reproducer. Block 100 × 40 × 40 with a window pocket 15 deep: straight sides at
@@ -152,7 +154,9 @@ fn edges_that_work_with_their_neighbours_are_not_blamed() {
          rib.edges(\">Z\", \"|Y\", created_by=rib), 2)\n"
     ));
     assert_eq!(e.line, 8, "{e}");
-    let m = &e.message;
+    // T201: lists of more than 2 items follow the hint.
+    let text = e.to_string();
+    let m = &text;
     // Culprits come before any "together" sentence; the rim arcs may only appear after it.
     let together = m.find("together").unwrap_or(m.len());
     for rib_edge in ["(-0.5, 15, 50)", "(0.5, 15, 50)"] {

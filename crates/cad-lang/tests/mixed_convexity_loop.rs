@@ -57,7 +57,9 @@ fn metrics(src: &str) -> Metrics {
 /// The message names the concave edges before the convex ones, says which is which, and
 /// the hint gives the order.
 fn assert_split(e: &LangError) {
-    let m = &e.message;
+    // T201: lists of more than 2 items follow the hint.
+    let text = e.to_string();
+    let m = &text;
     assert!(m.contains("concave"), "says concave: {e}");
     assert!(m.contains("convex"), "says convex: {e}");
     let convex_at = m

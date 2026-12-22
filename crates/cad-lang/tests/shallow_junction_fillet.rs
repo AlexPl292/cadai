@@ -102,7 +102,7 @@ fn check_error(e: &LangError) {
         [112.2, -10.0, 123.8],
     ];
     assert!(
-        points(&e.message)
+        points(&e.to_string())
             .iter()
             .any(|&p| junctions.iter().any(|&j| near(p, j, 0.5))),
         "names the shallow junction: {e}"
