@@ -2666,3 +2666,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: test-side wall-clock bounds (`took < limit + margin`, `union_all` < 5 s, `pattern_single_boolean`, slice < 15 s) were green at load ~160 but are still wall-clock.
 - Follow-ups: none.
 - Retro: the first gate under load stops at the first red target. A `--no-fail-fast` run under the hog listed every load-dependent check at once. Cheap here; no workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 8df9e7e.
+- Newest bench run is still 2026-12-22-1134 (triaged in the T208 plan). Since that plan only T206 (gate under load, no product effect) landed; no new ModelMania, task or trace file.
+- Cost levers open after run -1134, not yet measured: T207, T208. tangent-junction still has no reproducer.
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
