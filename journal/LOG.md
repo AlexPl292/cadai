@@ -2908,3 +2908,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: a corner between a line and an arc, walls that lean by different angles, and spline walls stay errors.
 - Follow-ups: none. A bench run measures the effect on the ModelMania 2023 P1 class.
 - Retro: no workflow change.
+## 2026-12-22 T209 Shell with a negative thickness builds the inward wall — done
+- Trigger: parallel autopilot `T209 base-green` (worktree w2). The gate was not run first. Base f5fd80f.
+- Built 5cba98b: the evaluator passes |t| to the kernel and adds one result note when the given thickness is negative. The kernel API stays strict. Spec and modeling card say "inward, sign ignored".
+- Checks f522e93: 5 checks, analytic values (11960 + 418π = 13273.1857), all red first.
+- Test-fix b9bf54b, proof: `shell_rejects_edges_and_bad_thickness` asserted that -2 is an error. T209's criteria replace that rule. The same input now asserts 24000 − 36·26·18 = 7152, and the check for 0 asserts the message.
+- Modeling card: 5239 of 5242 characters. To make room, three unrelated phrases are shorter ("by hand" twice, "Size variables on top", "Repeats, symmetry").
+- Review: 1 minor, confirmed: the first trim dropped "symmetry" from the card. Fixed. The review did not repeat after the fix.
+- Gate green on the final tree (1714 tests, 31 evals). `grammar/check` is green.
+- Limits: a sign meant as "outward" gives the inward wall and the note.
+- Follow-ups: none. A bench run measures the effect on `shelled_box`.
+- Retro: no workflow change.
