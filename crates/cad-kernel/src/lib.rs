@@ -205,6 +205,14 @@ pub mod testing {
         crate::ffi::bridge::test_inject_stall(op, calls.start, calls.end, seconds.max(0.0));
     }
 
+    /// Whether faces or edges of `shape` cross or touch away from their common boundaries
+    /// (OCCT's self-interference check, with no time budget). `BRepCheck_Analyzer`, and so
+    /// [`crate::Metrics::valid`], does not see this.
+    pub fn self_intersects(shape: &crate::OcctShape) -> Result<bool, KernelError> {
+        let _ = shape;
+        todo!()
+    }
+
     /// Overrides the switch `CADAI_LIFT_TIME_LIMITS` on this thread: `Some(true)` lifts the
     /// time limits that no caller set ([`crate::deadline::limits_lifted`]), `Some(false)`
     /// keeps them (a check that tests one of them), `None` lets the env var decide.
