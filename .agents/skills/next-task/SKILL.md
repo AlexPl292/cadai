@@ -64,6 +64,7 @@ Goal: know exactly what to build and how it can fail, before writing checks.
 ## 5. Verify
 
 1. Run `cargo fmt` first (an unformatted diff is the most common first-run red), then `scripts/gate.sh`. The gate takes more than 10 minutes (over 40 when parallel worktrees build at the same time): give its command a timeout of at least 90 minutes (a tool's 10-minute default kills it before the end). If the iteration changed `oracle/`, also run `cd oracle && uv run pytest` (not in the gate; it needs `uv`). If it changed the language syntax, `grammar/` or `crates/cad-lang/src/{lexer,parser}.rs`, also run `cd grammar/check && uv run pytest` (GBNF under llama.cpp). Treat their failure as red.
+   Do not edit `grammar/cad.ebnf` or `skills/` while tests run: the binaries embed these files, and the tests compare them byte for byte.
 2. On red: diagnose the root cause, fix, rerun. Budget: 6 fix cycles.
    The gate stops at the first failing test target: before a fix, run
    `cargo test --workspace --no-fail-fast` (with the same `CADAI_OCCT`) to see every failure at once.
