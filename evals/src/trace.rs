@@ -4,7 +4,7 @@
 //! output, the cumulative input tokens of the API call after it, and for shell calls the kind of
 //! every program of the command line, whether it failed, and for `cad` and failed build123d runs
 //! the level and operation of each message (with a fixed cause key for fillet, chamfer,
-//! polyline and polygon errors). It holds no command text, prompt or model source.
+//! polyline, polygon and boolean messages). It holds no command text, prompt or model source.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -56,7 +56,8 @@ pub struct Diagnostic {
     /// `other`.
     pub op: String,
     /// For `fillet`, `chamfer` and `max_fillet`: a key of [`fillet_causes`] or `other`; for
-    /// `polyline` and `polygon`: a key of [`profile_causes`] or `other`.
+    /// `polyline` and `polygon`: a key of [`profile_causes`] or `other`; for `+`, `-`, `&`,
+    /// `union`, `difference` and `intersection`: a key of [`boolean_causes`] or `other`.
     pub cause: Option<String>,
     /// For cause `other` only: cadai's message with every user-controlled part replaced
     /// ([`message_template`]).
@@ -477,20 +478,55 @@ pub fn profile_causes() -> Vec<&'static str> {
     PROFILE_CAUSES.iter().map(|(key, _)| *key).collect()
 }
 
+/// Operations whose messages get a cause from [`BOOLEAN_CAUSES`].
+const BOOLEAN_OPS: [&str; 6] = ["+", "-", "&", "union", "difference", "intersection"];
+
+/// Cause keys of boolean messages, in match order, each with fixed phrases of cadai's message
+/// texts (`crates/cad-lang/src/eval.rs`: `check_union`, `check_cut`, `check_intersection`,
+/// `connected_union`, `not_split`, `difference_result`; the kernel's `boolean`). The first key
+/// with a phrase in the message wins; no match gives `other`.
+const BOOLEAN_CAUSES: [(&str, &[&str]); 8] = [
+    // A deadline can end any boolean.
+    ("timeout", &["the kernel did not finish `"]),
+    // Before `removes-nothing`: one of its texts says "it removed nothing from".
+    ("wrong-solid", &["gives a wrong solid"]),
+    // Before `separate-solids`: its text says "into N separate solids".
+    ("splits-part", &["splits the part into"]),
+    ("separate-solids", &[" separate solids: "]),
+    (
+        "removes-nothing",
+        &["removes nothing from", "removed nothing from"],
+    ),
+    ("adds-nothing", &["adds nothing: "]),
+    ("empty-result", &["the result is empty (no solid)"]),
+    (
+        "kernel",
+        &[
+            "OCCT raised ",
+            "fails BRepCheck_Analyzer",
+            "OCCT returned no shape",
+            "validity check of the result failed",
+        ],
+    ),
+];
+
 /// The cause keys of boolean messages (`+`, `-`, `&`, `union`, `difference`,
 /// `intersection`), in match order.
 pub fn boolean_causes() -> Vec<&'static str> {
-    todo!()
+    BOOLEAN_CAUSES.iter().map(|(key, _)| *key).collect()
 }
 
 /// The cause of a message of `op`: the first key of its allowlist ([`CAUSES`] for
-/// [`CAUSE_OPS`], [`PROFILE_CAUSES`] for [`PROFILE_OPS`]) whose phrases occur in the message
-/// (the text before ` Hint: `), else `other`. `None` for other ops.
+/// [`CAUSE_OPS`], [`PROFILE_CAUSES`] for [`PROFILE_OPS`], [`BOOLEAN_CAUSES`] for
+/// [`BOOLEAN_OPS`]) whose phrases occur in the message (the text before ` Hint: `), else
+/// `other`. `None` for other ops.
 fn message_cause(op: &str, message: &str) -> Option<&'static str> {
     let causes: &[(&str, &[&str])] = if CAUSE_OPS.contains(&op) {
         &CAUSES
     } else if PROFILE_OPS.contains(&op) {
         &PROFILE_CAUSES
+    } else if BOOLEAN_OPS.contains(&op) {
+        &BOOLEAN_CAUSES
     } else {
         return None;
     };
@@ -655,7 +691,7 @@ fn message_op(message: &str) -> String {
 
 /// Diagnostics of a `cad` call's output: one per line that starts with `cad:` (error) or
 /// `warning:` (warning), in order. Only the level, the operation (`message_op`) and, for the
-/// ops of [`CAUSE_OPS`] and [`PROFILE_OPS`], the cause key (`message_cause`) are kept; for
+/// ops of [`CAUSE_OPS`], [`PROFILE_OPS`] and [`BOOLEAN_OPS`], the cause key (`message_cause`) are kept; for
 /// cause `other`, also the message template (`message_template`).
 pub fn cad_diagnostics(output: &str) -> Vec<Diagnostic> {
     output
