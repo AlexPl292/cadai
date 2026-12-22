@@ -2384,3 +2384,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor findings, all cuts of card guidance. Restored `ellipse` `at=` and `hull` "(no trig)"; kept the rib "(no hand-built side tools)" cut (the features reference keeps it).
 - Follow-ups: none. The effect needs the next ModelMania bench run: count `radius_arc`/`tangent_arc` and 6+-decimal numbers in the cadai sources.
 - Retro: the size cap was found only by the first test run after the edit; the Research step could have measured `wc -m` against the cap first. Small cost, no workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base adf3a6e (T195 closed).
+- Evidence: no bench run after 2026-12-22-0327, which the T195 plan triaged. The T195 effect (`radius_arc`/`tangent_arc` use) needs the next ModelMania run.
+- Backlog: ready T194 (p1), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T193 and T194 are open.
+- No workflow change.
