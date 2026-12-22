@@ -129,10 +129,14 @@ fn shell_failure_names_the_feature_and_the_faces_and_keeps_nothing() {
 fn shell_rejects_edges_and_bad_thickness() {
     let e = err(&format!("{CUP}result = cup.shell(cup.edges(\">Z\"), 2)\n"));
     assert_mentions(&e, &["faces"]);
-    let e = err(&format!("{CUP}result = cup.shell(cup.faces(\">Z\"), -2)\n"));
-    assert_mentions(&e, &["thickness"]);
     let e = err(&format!("{CUP}result = cup.shell(cup.faces(\">Z\"), 0)\n"));
-    assert_mentions(&e, &["thickness"]);
+    assert_mentions(&e, &["thickness = 0.0 is not valid"]);
+}
+
+#[test]
+fn shell_with_a_negative_thickness_is_the_inward_wall() {
+    let m = metrics(&format!("{CUP}result = cup.shell(cup.faces(\">Z\"), -2)\n"));
+    assert_close(m.volume, 7152.0);
 }
 
 #[test]
