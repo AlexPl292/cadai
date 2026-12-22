@@ -185,10 +185,11 @@ fn profiles_on_different_planes_are_an_error() {
 }
 
 #[test]
-fn union_of_separate_profiles_is_an_error() {
-    let e = err("result = rect(10, 10) + circle(3, at=[30, 30])\n");
-    assert_eq!((e.line, e.col), (1, 23), "{e}");
-    assert_mentions_all(&e, &["do not touch"]);
+fn union_of_separate_profiles_gives_two_regions() {
+    // T219: a union may leave several regions. Analytic: 10 · 10 + π·3².
+    let m = metrics("result = extrude(rect(10, 10) + circle(3, at=[30, 30]), 1)\n");
+    assert_eq!(m.solids, 2);
+    assert_close(m.volume, 100.0 + 9.0 * PI);
 }
 
 #[test]
@@ -252,7 +253,7 @@ fn failed_profile_operations_keep_nothing() {
     // The failing statement does not bind its name; the program stops there.
     let e = err("a = rect(10, 10)\nb = a.fillet2d(6)\nresult = extrude(b, 1)\n");
     assert_eq!(e.line, 2, "{e}");
-    let e = err("a = rect(10, 10)\nb = a + circle(1, at=[30, 0])\nresult = extrude(b, 1)\n");
+    let e = err("a = rect(10, 10)\nb = a & circle(1, at=[30, 0])\nresult = extrude(b, 1)\n");
     assert_eq!(e.line, 2, "{e}");
 }
 

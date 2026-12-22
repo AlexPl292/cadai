@@ -148,24 +148,23 @@ fn moved_two_region_profile_pockets_the_top() {
 }
 
 #[test]
-fn union_of_profiles_that_do_not_touch_stays_an_error() {
-    let e = err("result = rect(10, 10) + rect(10, 10, plane=plane([20, 0, 0], Z))\n");
-    assert_eq!((e.line, e.col), (1, 23), "{e}");
-    assert_mentions_all(&e, &["do not touch"]);
+fn union_of_profiles_that_do_not_touch_gives_two_regions() {
+    // T219: a union may leave several regions. Analytic: two 10 × 10 regions, area 200.
+    let m =
+        metrics("result = extrude(rect(10, 10) + rect(10, 10, plane=plane([20, 0, 0], Z)), 1)\n");
+    assert_eq!(m.solids, 2);
+    assert_close(m.volume, 200.0);
 }
 
 #[test]
-fn union_that_leaves_an_input_split_does_not_claim_no_touch() {
+fn union_that_leaves_an_input_split_keeps_both_regions() {
     // The rect shares the edge x = 0 with the left region; the right region stays apart.
-    let e = err(&format!(
-        "{TWO}q = p + rect(5, 5, plane=plane([-5, 0, 0], Z))\n"
+    // T219: two regions, area 200 + 5 · 5.
+    let m = metrics(&format!(
+        "{TWO}result = extrude(p + rect(5, 5, plane=plane([-5, 0, 0], Z)), 1)\n"
     ));
-    assert_eq!(e.line, 2, "{e}");
-    assert_mentions_all(&e, &["2 separate regions"]);
-    assert!(
-        !e.to_string().to_lowercase().contains("do not touch"),
-        "the profiles touch, but the error says they do not: {e}"
-    );
+    assert_eq!(m.solids, 2);
+    assert_close(m.volume, 225.0);
 }
 
 /// `src` (line 2 after `TWO`) fails at column `col` with a message that names the
