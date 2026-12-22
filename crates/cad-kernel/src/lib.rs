@@ -59,7 +59,7 @@ pub mod testing {
     pub const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(300);
 
     /// `op` runs under the shared guard of the long operations. `draft` has its own guard,
-    /// which neither counts calls nor ends the window.
+    /// which counts builds ([`draft_builds`]), not calls.
     fn assert_counted(op: &str) {
         assert!(
             crate::deadline::OPS.contains(&op) && op != "draft",
@@ -70,9 +70,13 @@ pub mod testing {
     /// Makes the `nth` call (1 = the next one) of the long kernel operation `op` on this
     /// thread spin inside its deadline guard, and ends the active time window as that call
     /// starts. So the window always runs out in the same call, on an idle and on a loaded
-    /// machine. For a call that is not part of another long operation.
+    /// machine. For a call that is not part of another long operation. For `draft`, `nth`
+    /// counts builds ([`draft_builds`]).
     pub fn inject_window_end_at(op: &str, nth: usize) {
-        assert_counted(op);
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
         assert!(nth >= 1, "calls count from 1");
         crate::ffi::bridge::test_inject_window_end(op, nth);
     }
@@ -107,7 +111,7 @@ pub mod testing {
     /// The number of OCCT draft builds that started on this thread. One `draft` takes more
     /// than one when it tries other places for the seams of its round faces.
     pub fn draft_builds() -> u64 {
-        todo!("T221")
+        crate::ffi::bridge::test_draft_builds()
     }
 
     /// The triangulation runs of the face check of fillet and chamfer results on this thread,

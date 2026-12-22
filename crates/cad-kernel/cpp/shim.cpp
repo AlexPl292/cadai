@@ -108,6 +108,11 @@
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_CopyModification.hxx>
+#include <BRepTools_Modifier.hxx>
+#include <Geom_ConicalSurface.hxx>
+#include <Geom_ElementarySurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
@@ -167,6 +172,8 @@ std::atomic<std::uint64_t> refused_stop_count{0};
 // Work counts of this thread (testing::boolean_runs, testing::integration_rules).
 thread_local std::uint64_t boolean_run_count = 0;
 thread_local std::uint64_t integration_rule_count = 0;
+// Draft builds that started on this thread (testing::draft_builds).
+thread_local std::uint64_t draft_build_count = 0;
 // Triangulation runs of `refuse_unmeshable` on this thread and the faces in them
 // (testing::fillet_triangulations).
 thread_local std::uint64_t mesh_check_run_count = 0;
@@ -7096,6 +7103,242 @@ bool wall_along(const TopoDS_Face &face, const gp_Dir &pull) {
   }
 }
 
+// One draft build: the faces `ordered` of `s` tilted by `angle_rad` toward
+// `pull` about `neutral`. `run` calls Build() under the caller's time limit.
+// The images of `picked` and of the faces OCCT tilts with them get `tag` unless
+// it is empty. The result is not checked.
+std::unique_ptr<Shape>
+draft_once(const Shape &s, const std::vector<TopoDS_Face> &picked,
+           const std::vector<TopoDS_Face> &ordered, const gp_Dir &pull,
+           double angle_rad, const gp_Pln &neutral, const std::string &tag,
+           const std::function<void(BRepOffsetAPI_DraftAngle &)> &run) {
+  BRepOffsetAPI_DraftAngle mk(s.shape);
+  for (const TopoDS_Face &face : ordered) {
+    mk.Add(face, pull, angle_rad, neutral, Standard_True);
+    if (!mk.AddDone()) {
+      throw UserError(
+          "OCCT could not tilt " + face_label(face, "selected") +
+          " about the neutral plane (the faces next to it cannot be "
+          "extended to meet it). Try a smaller angle, a neutral plane that "
+          "crosses the face, or draft before fillets and chamfers.");
+    }
+  }
+  run(mk);
+  if (!mk.IsDone()) {
+    throw UserError(
+        "OCCT could not rebuild the part after the draft (the tilted faces "
+        "do not meet their neighbours). Try a smaller angle or draft before "
+        "fillets and chamfers.");
+  }
+  auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
+  out->tags = propagate(mk, {&s}, out->shape);
+  // `Modified` misses the drafted faces (their images in the final shape
+  // come from a later wire correction); `ModifiedShape` follows it.
+  TopTools_IndexedMapOfShape present;
+  TopExp::MapShapes(out->shape, TopAbs_FACE, present);
+  TopExp::MapShapes(out->shape, TopAbs_EDGE, present);
+  auto tag_face = [&](const TopoDS_Shape &face,
+                      const std::vector<std::string> &tags) {
+    add_tags(out->tags, face, tags);
+    TopTools_IndexedMapOfShape face_edges;
+    TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+    for (int j = 1; j <= face_edges.Extent(); ++j) {
+      add_tags(out->tags, face_edges(j), tags);
+    }
+  };
+  for (TagMap::Iterator it(s.tags); it.More(); it.Next()) {
+    const TopoDS_Shape image = mk.ModifiedShape(it.Key());
+    if (!present.Contains(image)) {
+      continue;
+    }
+    if (image.ShapeType() == TopAbs_FACE) {
+      tag_face(image, it.Value());
+    } else {
+      add_tags(out->tags, image, it.Value());
+    }
+  }
+  if (tag.empty()) {
+    return out;
+  }
+  TopTools_IndexedMapOfShape drafted;
+  for (const TopoDS_Face &face : picked) {
+    drafted.Add(face);
+    for (TopTools_ListOfShape::Iterator c(mk.ConnectedFaces(face)); c.More();
+         c.Next()) {
+      drafted.Add(c.Value());
+    }
+  }
+  for (int i = 1; i <= drafted.Extent(); ++i) {
+    const TopoDS_Shape image = mk.ModifiedShape(drafted(i));
+    if (image.ShapeType() == TopAbs_FACE && present.Contains(image)) {
+      tag_face(image, {tag});
+    }
+  }
+  return out;
+}
+
+bool one_valid_solid(const Shape &s) {
+  return shape_valid(s) && count(s.shape, TopAbs_SOLID) == 1;
+}
+
+// The seam of a cylinder or cone face that does not close around its axis can
+// lie anywhere outside the face. `with_turned_seams` knows this many places.
+constexpr int SEAM_PLACES = 2;
+
+// The place number `place` for the seam of a face over the angles
+// `umin`..`umax` (less than a full turn) of its surface, in
+// `umax`..`umin + 2 pi`. The neighbours of the face can meet its surface again
+// on the far side: opposite the face if they lie around the axis, else nearer
+// to one of its sides. A quarter turn to one side or to the other is clear of
+// both places.
+double seam_place(double umin, double umax, int place) {
+  const double middle = 0.5 * (umin + umax);
+  const double gap = 2.0 * M_PI - (umax - umin);
+  // At least an eighth of the gap clear of the face.
+  const double side =
+      std::max(0.5 * M_PI, 0.5 * (umax - umin) + 0.125 * gap);
+  return place == 0 ? middle + side : middle - side + 2.0 * M_PI;
+}
+
+// A copy of a shape in which the surfaces of some cylinder and cone faces are
+// turned about their own axis. Points, curves and surfaces keep their place;
+// only the parameters of the turned surfaces change.
+class TurnedSeams : public BRepTools_CopyModification {
+public:
+  TurnedSeams() : BRepTools_CopyModification(Standard_False, Standard_False) {}
+
+  // The seam of `face` goes to the angle `seam` of its present surface; the
+  // face must lie within `seam - 2 pi`..`seam`.
+  void turn(const TopoDS_Face &face, double seam) {
+    seams_.Bind(face, seam - 2.0 * M_PI);
+  }
+  bool empty() const { return seams_.IsEmpty(); }
+
+  Standard_Boolean NewSurface(const TopoDS_Face &face,
+                              Handle(Geom_Surface) & surface,
+                              TopLoc_Location &location, Standard_Real &tol,
+                              Standard_Boolean &reverse_wires,
+                              Standard_Boolean &reverse_face) override {
+    BRepTools_CopyModification::NewSurface(face, surface, location, tol,
+                                           reverse_wires, reverse_face);
+    if (const double *angle = seams_.Seek(face)) {
+      surface = turned(surface, *angle);
+    }
+    return Standard_True;
+  }
+
+  Standard_Boolean NewCurve2d(const TopoDS_Edge &edge, const TopoDS_Face &face,
+                              const TopoDS_Edge &new_edge,
+                              const TopoDS_Face &new_face,
+                              Handle(Geom2d_Curve) & curve,
+                              Standard_Real &tol) override {
+    BRepTools_CopyModification::NewCurve2d(edge, face, new_edge, new_face,
+                                           curve, tol);
+    if (const double *angle = seams_.Seek(face); angle && !curve.IsNull()) {
+      curve = Handle(Geom2d_Curve)::DownCast(
+          curve->Translated(gp_Vec2d(-*angle, 0.0)));
+    }
+    return Standard_True;
+  }
+
+  // The cylinder or cone below a trimmed surface; null for another surface.
+  static Handle(Geom_ElementarySurface)
+      round_surface(Handle(Geom_Surface) surface) {
+    while (!surface.IsNull() &&
+           surface->IsKind(STANDARD_TYPE(Geom_RectangularTrimmedSurface))) {
+      surface = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface)
+                    ->BasisSurface();
+    }
+    if (surface.IsNull() ||
+        !(surface->IsKind(STANDARD_TYPE(Geom_CylindricalSurface)) ||
+          surface->IsKind(STANDARD_TYPE(Geom_ConicalSurface)))) {
+      return Handle(Geom_ElementarySurface)();
+    }
+    return Handle(Geom_ElementarySurface)::DownCast(surface);
+  }
+
+private:
+  // `surface` with its angle 0 at the present angle `angle`.
+  static Handle(Geom_Surface)
+      turned(const Handle(Geom_Surface) & surface, double angle) {
+    Handle(Geom_ElementarySurface) out =
+        Handle(Geom_ElementarySurface)::DownCast(round_surface(surface)->Copy());
+    const gp_Ax3 old = out->Position();
+    const gp_Vec x = gp_Vec(old.XDirection()) * std::cos(angle) +
+                     gp_Vec(old.YDirection()) * std::sin(angle);
+    gp_Ax3 frame(old.Location(), old.Direction(), gp_Dir(x));
+    if (!old.Direct()) {
+      frame.YReverse();
+    }
+    out->SetPosition(frame);
+    return out;
+  }
+
+  // Per turned face: the present angle that becomes 0.
+  NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher> seams_;
+};
+
+// `s` with the seam place number `place` for the round faces among `ordered`
+// and their neighbours; `picked` and `ordered` are replaced by their images.
+// Null if no such face has a free seam (a face that closes around its axis has
+// its seam as an edge).
+std::unique_ptr<Shape> with_turned_seams(
+    const Shape &s,
+    const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge,
+    std::vector<TopoDS_Face> &picked, std::vector<TopoDS_Face> &ordered,
+    int place) {
+  TopTools_IndexedMapOfShape near;
+  for (const TopoDS_Face &face : ordered) {
+    near.Add(face);
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      if (const TopTools_ListOfShape *fs = faces_of_edge.Seek(e.Current())) {
+        for (TopTools_ListOfShape::Iterator f(*fs); f.More(); f.Next()) {
+          near.Add(f.Value());
+        }
+      }
+    }
+  }
+  Handle(TurnedSeams) turn = new TurnedSeams();
+  for (int i = 1; i <= near.Extent(); ++i) {
+    const TopoDS_Face face = TopoDS::Face(near(i));
+    if (TurnedSeams::round_surface(BRep_Tool::Surface(face)).IsNull()) {
+      continue;
+    }
+    bool closed = false;
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More() && !closed; e.Next()) {
+      closed = BRepTools::IsReallyClosed(TopoDS::Edge(e.Current()), face);
+    }
+    double umin = 0.0, umax = 0.0, vmin = 0.0, vmax = 0.0;
+    BRepTools::UVBounds(face, umin, umax, vmin, vmax);
+    if (closed || umax - umin > 2.0 * M_PI - 1e-3) {
+      continue;
+    }
+    turn->turn(face, seam_place(umin, umax, place));
+  }
+  if (turn->empty()) {
+    return nullptr;
+  }
+  BRepTools_Modifier mk(s.shape, turn);
+  if (!mk.IsDone()) {
+    return nullptr;
+  }
+  auto out =
+      std::make_unique<Shape>(Shape{mk.ModifiedShape(s.shape), TagMap()});
+  // OCCT computes a moved vertex on a smooth edge exactly, but it knows such an
+  // edge only by its stored continuity, which some edges lack. Without it the
+  // vertex comes from a curve that touches a face, 1e-4 off.
+  BRepLib::EncodeRegularity(out->shape, 1e-5);
+  for (TagMap::Iterator it(s.tags); it.More(); it.Next()) {
+    out->tags.Bind(mk.ModifiedShape(it.Key()), it.Value());
+  }
+  for (std::vector<TopoDS_Face> *list : {&picked, &ordered}) {
+    for (TopoDS_Face &face : *list) {
+      face = TopoDS::Face(mk.ModifiedShape(face));
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 rust::Vec<double> convex_round_radii(const Shape &s) {
@@ -7258,17 +7501,6 @@ std::unique_ptr<Shape> draft(const Shape &s,
         }
       }
     }
-    BRepOffsetAPI_DraftAngle mk(s.shape);
-    for (const TopoDS_Face &face : ordered) {
-      mk.Add(face, pull, angle_rad, neutral, Standard_True);
-      if (!mk.AddDone()) {
-        throw UserError(
-            "OCCT could not tilt " + face_label(face, "selected") +
-            " about the neutral plane (the faces next to it cannot be "
-            "extended to meet it). Try a smaller angle, a neutral plane that "
-            "crosses the face, or draft before fillets and chamfers.");
-      }
-    }
     char deg[32];
     std::snprintf(deg, sizeof deg, "%g", std::abs(angle_rad) * 180.0 / M_PI);
     const std::string a(deg);
@@ -7278,7 +7510,8 @@ std::unique_ptr<Shape> draft(const Shape &s,
         "inwards is `cone(r, r - h * tan(" + a + "), h)` and a round hole wall "
         "`cone(r, r + h * tan(" + a + "), h)`; cut the hole cones from the "
         "wall cones.";
-    // The draft's own limit, or the end of the window if that comes first.
+    // The draft's own limit, or the end of the window if that comes first. All
+    // builds of this draft share it.
     const Clock::time_point start = Clock::now();
     double limit = limits_lifted() ? LIFTED_S : DRAFT_DEADLINE_S;
     bool by_window = false;
@@ -7292,23 +7525,43 @@ std::unique_ptr<Shape> draft(const Shape &s,
         by_window = true;
       }
     }
-    const bool spin = injected_hang == "draft";
-    if (spin) {
-      injected_hang.clear();
-    }
-    const double stall = take_injected_stall("draft");
-    try {
-      with_deadline(limit, [&] {
+    // Throws DeadlineHit at the end of the shared limit.
+    auto run = [&](BRepOffsetAPI_DraftAngle &mk) {
+      double left = limit - seconds_between(start, Clock::now());
+      if (left <= 0.0) {
+        throw DeadlineHit{};
+      }
+      ++draft_build_count;
+      const bool spin = take_injected_hang("draft");
+      if (spin && injected_window_end) {
+        injected_window_end = false;
+        // Not `now` itself: the watchdog must stop a build that runs.
+        left = std::min(left, 0.05);
+        by_window = true;
+      }
+      const double stall = take_injected_stall("draft");
+      with_deadline(left, [&] {
         if (spin) {
           spin_forever();
         }
         stall_for(stall);
         mk.Build();
       });
+    };
+    auto window_spent = [&] {
+      return window_error("draft", seconds_between(start, Clock::now()),
+                          cones.c_str());
+    };
+    const std::string tag_text(tag);
+    std::unique_ptr<Shape> first;
+    std::exception_ptr failure;
+    try {
+      OCC_CATCH_SIGNALS
+      first = draft_once(s, picked, ordered, pull, angle_rad, neutral,
+                         tag_text, run);
     } catch (const DeadlineHit &) {
       if (by_window) {
-        throw window_error("draft", seconds_between(start, Clock::now()),
-                           cones.c_str());
+        throw window_spent();
       }
       // Not DEADLINE_MARK: a longer window does not lift this limit.
       throw UserError(
@@ -7317,59 +7570,46 @@ std::unique_ptr<Shape> draft(const Shape &s,
           " s: OCCT's intersection of the tilted faces can take many minutes "
           "(a kernel defect, seen with round walls that meet at a sharp "
           "corner). Way out: " + cones);
+    } catch (...) {
+      failure = std::current_exception();
     }
-    if (!mk.IsDone()) {
-      throw UserError(
-          "OCCT could not rebuild the part after the draft (the tilted faces "
-          "do not meet their neighbours). Try a smaller angle or draft before "
-          "fillets and chamfers.");
+    if (first && one_valid_solid(*first)) {
+      return first;
     }
-    auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
-    out->tags = propagate(mk, {&s}, out->shape);
-    // `Modified` misses the drafted faces (their images in the final shape
-    // come from a later wire correction); `ModifiedShape` follows it.
-    TopTools_IndexedMapOfShape present;
-    TopExp::MapShapes(out->shape, TopAbs_FACE, present);
-    TopExp::MapShapes(out->shape, TopAbs_EDGE, present);
-    for (TagMap::Iterator it(s.tags); it.More(); it.Next()) {
-      const TopoDS_Shape image = mk.ModifiedShape(it.Key());
-      if (!present.Contains(image)) {
-        continue;
-      }
-      add_tags(out->tags, image, it.Value());
-      if (image.ShapeType() == TopAbs_FACE) {
-        TopTools_IndexedMapOfShape face_edges;
-        TopExp::MapShapes(image, TopAbs_EDGE, face_edges);
-        for (int j = 1; j <= face_edges.Extent(); ++j) {
-          add_tags(out->tags, face_edges(j), it.Value());
+    // OCCT cuts the intersection curve of a tilted round face at the seams of
+    // the two surfaces and can then take a part of it, or the curve on the far
+    // side. So the draft is tried again with these seams at other places; the
+    // geometry of the part does not change.
+    for (int place = 0; place < SEAM_PLACES; ++place) {
+      try {
+        OCC_CATCH_SIGNALS
+        std::vector<TopoDS_Face> turned_picked = picked;
+        std::vector<TopoDS_Face> turned_ordered = ordered;
+        const std::unique_ptr<Shape> turned = with_turned_seams(
+            s, faces_of_edge, turned_picked, turned_ordered, place);
+        if (!turned) {
+          break;
         }
+        std::unique_ptr<Shape> out =
+            draft_once(*turned, turned_picked, turned_ordered, pull, angle_rad,
+                       neutral, tag_text, run);
+        if (one_valid_solid(*out)) {
+          return out;
+        }
+      } catch (const DeadlineHit &) {
+        if (by_window) {
+          throw window_spent();
+        }
+        break;
+      } catch (...) {
+        // This seam place does not help; the error is the one of the part as
+        // it came.
       }
     }
-    if (tag.empty()) {
-      return out;
+    if (failure) {
+      std::rethrow_exception(failure);
     }
-    TopTools_IndexedMapOfShape drafted;
-    for (const TopoDS_Face &face : picked) {
-      drafted.Add(face);
-      for (TopTools_ListOfShape::Iterator c(mk.ConnectedFaces(face)); c.More();
-           c.Next()) {
-        drafted.Add(c.Value());
-      }
-    }
-    const std::vector<std::string> tags{std::string(tag)};
-    for (int i = 1; i <= drafted.Extent(); ++i) {
-      const TopoDS_Shape image = mk.ModifiedShape(drafted(i));
-      if (image.ShapeType() != TopAbs_FACE || !present.Contains(image)) {
-        continue;
-      }
-      add_tags(out->tags, image, tags);
-      TopTools_IndexedMapOfShape face_edges;
-      TopExp::MapShapes(image, TopAbs_EDGE, face_edges);
-      for (int j = 1; j <= face_edges.Extent(); ++j) {
-        add_tags(out->tags, face_edges(j), tags);
-      }
-    }
-    return out;
+    return first;
   });
 }
 
@@ -7476,6 +7716,8 @@ std::uint64_t test_refused_stops() {
 std::uint64_t test_boolean_runs() { return boolean_run_count; }
 
 std::uint64_t test_integration_rules() { return integration_rule_count; }
+
+std::uint64_t test_draft_builds() { return draft_build_count; }
 
 std::uint64_t test_mesh_check_runs() { return mesh_check_run_count; }
 
