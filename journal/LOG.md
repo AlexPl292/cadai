@@ -2351,3 +2351,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T191 (p1), T194 (p1, OCCT error-handler mutex after a deadline stop), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T191, T193 and T194 are open.
 - No workflow change.
+## 2026-12-22 T191 A hanging fillet diagnosis probe no longer turns into a timeout — done
+- Trigger: parallel autopilot `T191 base-green` (worktree w1); gate not run first. Base 6db02bb. Third session of the task: earlier sessions ended before the close.
+- Approach: kernel `deadline::Probe` inside the run's window. Each long op in a probe gets min(window left, call limit); its stop is not the window's hit; after one stop every further long op fails at once. Fillet/chamfer diagnosis runs in a probe with limit max(5 s, 10 × the failed call); the largest-radius search in a 5 s probe. `testing::inject_hang_at(op, nth)`.
+- Checks ab7bef7 (red on the stub). Test-fix f3db167: a plain fillet failure can say "BRepFilletAPI_MakeFillet did not finish" (shim, `IsDone()` false), so the checks assert the deadline mark ("the kernel did not finish", "time limit") is absent, not every "did not finish".
+- Implementation 5aa81e7: the first session left it uncommitted; the outer loop committed it as "integrate with master" after a green gate.
+- Review: the hint after a stopped diagnosis said "as the message says" for advice the message lacked. Check d622ad6, fix 14ff6e3.
+- Numbers: reproducer under a 10 s window gives an error at `fillet` (line 14, col 13) in about 8 s, no deadline message (before: 62 s, "the kernel did not finish"). This session: `fillet_probe_hang` 4/4 green on master 14ff6e3 (gated by the outer loop).
+- Known limit: a stop of real OCCT code can leave OCCT's error-handler mutex held; the process can then hang. Follow-up T194 (open).
+- Retro: the implementation was left uncommitted and the task needed three sessions. add8de8 (keep an unfinished task's branch) already fixes the cause; no further workflow change.
