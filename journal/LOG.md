@@ -2547,3 +2547,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: the ` Hint: ` start is often past 350 chars, because the cause and the note come first. The criteria do not require it. The next bench run shows whether agents still miss the hint.
 - Follow-ups: none.
 - Retro: the old texts were asserted through `e.message` in 6 tests that the planning grep did not find, because they search for coordinates, not phrases. A check of which tests read `e.message` for list items would have put them in the test commit. Cheap here, so no workflow change.
+
+## 2026-12-22 Plan: task T203
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 72d8680; new bench run 2026-12-22-0847 (9 simple tasks, ModelMania 2001–2003).
+- Result: cadai tasks all pass (`bench_failures` empty); ModelMania P1 2/3, build123d 1/3. `mania_failures`: 2003 P1 (community 138498.97).
+  - 2003 P1: cadai 139255 (+0.55 %), build123d 138930 (+0.31 %). Sharp volumes differ too (cadai reading 138878, build123d 139196): both readings differ, and the agent rounded only 6 concave edges after two fillet errors (`edges-fail-alone` circle r<0.5, `fail-together`) of "ALL FILLETS R3". Probes on the final source (/tmp, not committed): all web edges, convex edges → tangent contact at (119.06, 0, 83.81), which the drawing makes (R12 lobe on Ø46 touches the R35 sphere); concave → end walls. Agent reading plus a drawing-made tangency; no kernel task from it.
+- Found instead: `cad export` of that final source to STEP fails the round-trip check (re-read 139252.76 vs 139255.02). Bisected to `smoothed + cap` (spline fillet face cut by the sphere; edge tolerance 5.7e-4). The STEP file is right: build123d union of the two clean operand exports, Gauss-Kronrod 193596.06, OCCT eps 1e-9 on cadai's STEP 193596.11; cadai's in-memory volume 193598.33 is the outlier (1.2e-5). So `cad eval` volume is off and export refuses a valid part with a "simpler construction" hint. → T203 (p2, cad-kernel).
+- Trace -0847, cadai failed calls: `polyline/crosses-itself` 3 (2001, agent outline mistakes, fixed by the agent), `fillet/end-wall` 2, 1 each of the rest. build123d had 23 failed calls vs cadai's 12 diagnostics. No other new lever.
+- Backlog: ready T201, T202 (p1), T203 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
