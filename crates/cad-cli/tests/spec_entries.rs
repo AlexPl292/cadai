@@ -324,3 +324,18 @@ fn edge_features_say_failed_call_is_tried_in_two_steps() {
         "{out}"
     );
 }
+
+/// T218: the reference and the modeling skill show the edges of a selected face.
+#[test]
+fn edges_of_a_face_are_documented() {
+    for topic in ["selectors", "edges"] {
+        let out = spec(&[topic]);
+        assert!(
+            out.contains("part.face(\">Z\").edges("),
+            "cad spec {topic}:\n{out}"
+        );
+    }
+    let o = cad(&["skills", "show", "cadai-modeling"]);
+    let skill = text(&o.stdout);
+    assert!(skill.contains(".face(\">Z\").edges("), "{skill}");
+}

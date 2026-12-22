@@ -417,3 +417,46 @@ fn selector_errors_name_the_real_cause() {
     );
     assert!(err.contains("Hint"), "{err}");
 }
+
+/// T218: a selector may pick from the edges of selected faces.
+#[test]
+fn select_edges_of_selected_faces() {
+    let f = golden_file("face_edges");
+    let f = f.to_str().unwrap();
+    let kernel = OcctKernel;
+    let total = {
+        let model = cad_lang::eval(&kernel, &golden_source()).unwrap();
+        kernel.edges(model.result()).unwrap().len()
+    };
+    for sel in [
+        "face(\"<X\").edges()",
+        "faces(type=\"cylinder\").edges(\"%CIRCLE\")",
+    ] {
+        let src = format!("{}\nt218_pick = result.{sel}\n", golden_source());
+        let model = cad_lang::eval(&kernel, &src).unwrap_or_else(|e| panic!("{sel}: {e}"));
+        let want: Vec<String> = model
+            .selection("t218_pick")
+            .expect("selection")
+            .indices
+            .iter()
+            .map(|i| format!("e{}", i + 1))
+            .collect();
+        assert!(!want.is_empty() && want.len() < total, "{sel}: {want:?}");
+        let out = ok(&cad(&["inspect", f, "--select", sel]));
+        let ids: Vec<&str> = items(&out).iter().map(|l| id(l)).collect();
+        assert_eq!(ids, want, "{sel}:\n{out}");
+        let count = format!("edges {} of {total}", want.len());
+        assert!(out.lines().any(|l| l == count), "{sel}: `{count}`:\n{out}");
+        let (is_err, text) = mcp_inspect(&golden_source(), json!({ "select": sel }));
+        assert!(!is_err, "{text}");
+        assert_eq!(text.trim_end(), out.trim_end(), "{sel}: MCP text");
+    }
+    // No such face: an empty pick that says which selector matched nothing.
+    let sel = "faces(\">Z\", min_area=1000000).edges()";
+    let out = ok(&cad(&["inspect", f, "--select", sel]));
+    assert!(
+        out.lines().any(|l| l == format!("edges 0 of {total}")),
+        "{out}"
+    );
+    assert!(out.contains("no faces match"), "names the cause:\n{out}");
+}
