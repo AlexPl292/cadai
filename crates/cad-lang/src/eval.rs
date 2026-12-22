@@ -1596,6 +1596,22 @@ fn bare_name(value: &Expr) -> String {
     }
 }
 
+/// Whether the outermost operation of `value` moves, copies or groups shapes, so that all
+/// faces of its result count as made by the statement (`created_by=<name>`).
+fn places_shapes(value: &Expr) -> bool {
+    find_builtin(&bare_name(value)).is_some_and(|b| {
+        matches!(
+            b.op,
+            Op::Move
+                | Op::Rotate
+                | Op::Mirror
+                | Op::PatternLinear
+                | Op::PatternCircular
+                | Op::Group
+        )
+    })
+}
+
 /// Whether `stmt` is a `material(...)` statement.
 fn is_material(stmt: &Stmt) -> bool {
     stmt.name.is_none() && bare_name(&stmt.value) == "material"
@@ -1680,9 +1696,17 @@ impl<'k, K: Kernel> Run<'k, K> {
                 "Choose another name.",
             ));
         }
-        let v = stopped_in(ev.eval(&stmt.value), stmt.value.pos)?;
-        if let Value::Shape(s) = &v {
+        let mut v = stopped_in(ev.eval(&stmt.value), stmt.value.pos)?;
+        if let Value::Shape(s) = &mut v {
             ev.not_empty(stmt.value.pos, s)?;
+            if places_shapes(&stmt.value) {
+                let marked =
+                    ev.k.marked(s, name)
+                        .map_err(|e| kernel_err(stmt.value.pos, &format!("`{name}`"), e))?;
+                // A group or a pattern of one shape is that shape, under its other names too.
+                let one = std::mem::replace(s, Rc::new(marked));
+                ev.replace_shape(&one, s);
+            }
         }
         match ev.env.iter_mut().find(|(n, _)| n == name) {
             Some(slot) => slot.1 = v,
@@ -1815,7 +1839,32 @@ impl<'k, K: Kernel> Run<'k, K> {
     }
 }
 
+/// Puts `new` in place of the shape `old` in `v`, in its lists and as the source of its
+/// selections.
+fn replace_in<S>(v: &mut Value<S>, old: &Rc<S>, new: &Rc<S>) {
+    match v {
+        Value::Shape(s) | Value::Selection(_, s) if Rc::ptr_eq(s, old) => *s = Rc::clone(new),
+        Value::List(items) => items.iter_mut().for_each(|(v, _)| replace_in(v, old, new)),
+        _ => {}
+    }
+}
+
 impl<K: Kernel> Ev<'_, K> {
+    /// Puts `new`, a copy of the shape `old` with the same faces and edges, in place of
+    /// `old` everywhere: selections of `old` fit `new`.
+    fn replace_shape(&mut self, old: &Rc<K::Shape>, new: &Rc<K::Shape>) {
+        for (_, v) in &mut self.env {
+            replace_in(v, old, new);
+        }
+        for round in self.rounds.get_mut() {
+            for s in [&mut round.part, &mut round.out] {
+                if Rc::ptr_eq(s, old) {
+                    *s = Rc::clone(new);
+                }
+            }
+        }
+    }
+
     /// Records a note at the line of `call` when the kernel did not finish the
     /// self-intersection check of `made`, its direct result ([`Kernel::self_check_skipped`]).
     fn note_unchecked(&self, call: Pos, made: &K::Shape) {
@@ -5765,7 +5814,12 @@ impl<K: Kernel> Ev<'_, K> {
         b: &Rc<K::Shape>,
     ) -> Result<Value<K::Shape>, LangError> {
         if cut {
-            return self.boolean_ladder(pos, what, BooleanOp::Difference, a, b, |r| {
+            // The faces of the tool are what the cut statement makes.
+            let tool = self
+                .k
+                .marked(b, &self.stmt)
+                .map_err(|e| kernel_err(pos, what, e))?;
+            return self.boolean_ladder(pos, what, BooleanOp::Difference, a, &tool, |r| {
                 self.difference_result(pos, what, a, b, r)
             });
         }

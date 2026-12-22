@@ -43,8 +43,12 @@ pub enum Filter {
     Perpendicular([f64; 3]),
     /// Geometry type (`%CIRCLE`, `type="circle"`).
     Kind(GeomKind),
-    /// Items that carry this tag (`created_by=bore`).
+    /// Items that carry this tag (`created_by=bore`). If no item of the shape carries it:
+    /// the items of [`Filter::MadeBy`] with this name.
     CreatedBy(String),
+    /// Items that the statement of this name moved, grouped or cut with
+    /// ([`SubShape::made_by`]).
+    MadeBy(String),
     /// Radius in `[min, max]`.
     Radius { min: f64, max: f64 },
     /// Area (faces) or length (edges) in `[min, max]`.
@@ -282,10 +286,29 @@ fn keep(filter: &Filter, i: usize, all: &[SubShape], convexity: &[Option<Concavi
             orientation(item).is_some_and(|n| dot(n, *d).abs() <= ANGLE_TOL)
         }
         Filter::Kind(k) => item.kind == *k,
-        Filter::CreatedBy(tag) => item.tags.iter().any(|t| t == tag),
+        Filter::CreatedBy(tag) => item.tags.contains(tag),
+        Filter::MadeBy(name) => item.made_by.contains(name),
         Filter::Radius { min, max } => item.radius.is_some_and(|r| within(r, *min, *max)),
         Filter::Size { min, max } => within(item.size, *min, *max),
         Filter::Position { axis, min, max } => within(item.center[*axis], *min, *max),
+    }
+}
+
+/// `step`, with a [`Filter::CreatedBy`] whose tag no item of `all` carries turned into the
+/// [`Filter::MadeBy`] of that name, if that one matches an item.
+fn resolve_name(step: &Step, all: &[SubShape]) -> Step {
+    let filter = match &step.filter {
+        Filter::CreatedBy(name)
+            if !all.iter().any(|i| i.tags.contains(name))
+                && all.iter().any(|i| i.made_by.contains(name)) =>
+        {
+            Filter::MadeBy(name.clone())
+        }
+        f => f.clone(),
+    };
+    Step {
+        label: step.label.clone(),
+        filter,
     }
 }
 
@@ -384,6 +407,7 @@ pub fn select(
             ));
         }
     }
+    let steps: Vec<Step> = steps.iter().map(|s| resolve_name(s, all)).collect();
     let ordered: Vec<&Step> = steps
         .iter()
         .filter(|s| !matches!(s.filter, Filter::Extreme(_)))
@@ -454,7 +478,9 @@ pub fn select(
                         " Nothing in the shape is created by `{tag}`; tags of the shape: {}.",
                         known.join(", ")
                     ));
-                    if let Some(s) = suggest(tag, known.iter().copied()) {
+                    let made_by = all.iter().flat_map(|i| i.made_by.iter());
+                    let names = known.iter().copied().chain(made_by.map(String::as_str));
+                    if let Some(s) = suggest(tag, names) {
                         message.push_str(&format!(" Did you mean `{s}`?"));
                     }
                 }

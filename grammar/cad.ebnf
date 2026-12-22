@@ -378,8 +378,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        (planar face normal or line edge), "%CIRCLE" geometry type; axes X, Y, Z;
        words top bottom right left back front = ">Z" "<Z" ">X" "<X" ">Y" "<Y".
      keys: type="circle", created_by=bore (faces/edges that come from the primitives of
-       statement `bore`, through later booleans and moves), radius, min_radius, max_radius,
-       min_length, max_length (edges), min_area, max_area (faces), min_x ... max_z (centre),
+       statement `bore`, through later booleans and moves; if none: all that `bore` moves or
+       groups, or the faces it cuts), radius, min_radius, max_radius, min_length, max_length
+       (edges), min_area, max_area (faces), min_x ... max_z (centre),
        concave=true / convex=true (edges at an inner / outer corner; smooth edges are neither).
      Geometry types: plane, cylinder, cone, sphere, torus, line, circle, ellipse, spline.
      The observation echoes each feature's selection: `select fillet `r` 1 edge +7 tangent

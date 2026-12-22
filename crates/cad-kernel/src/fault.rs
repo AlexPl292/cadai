@@ -229,6 +229,10 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.tagged(shape, tag)
     }
 
+    fn marked(&self, shape: &Self::Shape, name: &str) -> Result<Self::Shape, KernelError> {
+        self.inner.marked(shape, name)
+    }
+
     fn self_check_skipped(&self, shape: &Self::Shape) -> bool {
         self.inner.self_check_skipped(shape)
     }

@@ -456,6 +456,9 @@ pub struct SubShape {
     pub kind: GeomKind,
     /// Tags of the features that created this face or edge, sorted, without duplicates.
     pub tags: Vec<String>,
+    /// Names of the statements that moved, grouped or cut with the shape this face or edge
+    /// comes from ([`Kernel::marked`]), sorted, without duplicates.
+    pub made_by: Vec<String>,
     /// Centre of mass (of the face area or the edge length).
     pub center: [f64; 3],
     /// Area of a face, length of an edge.
@@ -877,6 +880,10 @@ pub trait Kernel {
 
     /// Copy of `shape` whose every face and edge also carries `tag`.
     fn tagged(&self, shape: &Self::Shape, tag: &str) -> Result<Self::Shape, KernelError>;
+
+    /// Copy of `shape` whose every face and edge also carries `name` in
+    /// [`SubShape::made_by`]. The names follow the faces and edges like tags do.
+    fn marked(&self, shape: &Self::Shape, name: &str) -> Result<Self::Shape, KernelError>;
 
     /// `true` if `shape` is the direct result of a sweep, loft, shell, offset2d, fillet or
     /// chamfer whose self-intersection check did not finish: it stopped on its time budget, or
@@ -1748,6 +1755,10 @@ impl Kernel for OcctKernel {
             }),
             Err(e) => Err(occt_err(op, e, "")),
         }
+    }
+
+    fn marked(&self, shape: &OcctShape, name: &str) -> Result<OcctShape, KernelError> {
+        self.tagged(shape, &format!("{MADE_BY_MARK}{name}"))
     }
 
     fn faces(&self, shape: &OcctShape) -> Result<Vec<SubShape>, KernelError> {
@@ -3155,29 +3166,48 @@ impl OcctKernel {
     }
 }
 
+/// First character of a [`SubShape::made_by`] name in the shim's tag lists. No statement name
+/// starts with it.
+const MADE_BY_MARK: char = '~';
+
+/// The tags and the [`SubShape::made_by`] names in one tag list of the shim.
+fn split_marks(list: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let (marks, tags): (Vec<String>, Vec<String>) =
+        list.into_iter().partition(|t| t.starts_with(MADE_BY_MARK));
+    let names = marks
+        .iter()
+        .map(|m| m[MADE_BY_MARK.len_utf8()..].to_string())
+        .collect();
+    (tags, names)
+}
+
 fn sub_shapes(shape: &OcctShape, faces: bool) -> Result<Vec<SubShape>, KernelError> {
     let op = if faces { "faces" } else { "edges" };
     let raw =
         ffi::bridge::sub_shapes(shape.inner(), faces).map_err(|e| occt_err(op.into(), e, ""))?;
     Ok(raw
         .into_iter()
-        .map(|r| SubShape {
-            kind: ffi::KINDS
-                .get(usize::from(r.kind))
-                .copied()
-                .unwrap_or(GeomKind::Other),
-            tags: r.tags,
-            center: r.center,
-            size: r.size,
-            radius: (!r.radius.is_nan()).then_some(r.radius),
-            normal: r.has_normal.then_some(r.normal),
-            direction: r.has_direction.then_some(r.direction),
-            axis: r.has_axis.then_some(r.axis),
-            origin: r.has_origin.then_some(r.origin),
-            bbox: BBox {
-                min: r.bbox_min,
-                max: r.bbox_max,
-            },
+        .map(|r| {
+            let (tags, made_by) = split_marks(r.tags);
+            SubShape {
+                kind: ffi::KINDS
+                    .get(usize::from(r.kind))
+                    .copied()
+                    .unwrap_or(GeomKind::Other),
+                tags,
+                made_by,
+                center: r.center,
+                size: r.size,
+                radius: (!r.radius.is_nan()).then_some(r.radius),
+                normal: r.has_normal.then_some(r.normal),
+                direction: r.has_direction.then_some(r.direction),
+                axis: r.has_axis.then_some(r.axis),
+                origin: r.has_origin.then_some(r.origin),
+                bbox: BBox {
+                    min: r.bbox_min,
+                    max: r.bbox_max,
+                },
+            }
         })
         .collect())
 }
