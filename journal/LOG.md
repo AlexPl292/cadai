@@ -2814,3 +2814,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: the uncured fillet error runs only through a hook. Shells, drafts and booleans have no such check.
 - Follow-ups: none. A bench run measures the effect on 2024 P2.
 - Retro: no workflow change.
+## 2026-12-22 T213 `rect` takes `at=[x, y]` as its centre — done
+- Trigger: parallel autopilot `T213 base-green` (worktree w2). The gate was not run first. Base 60fb240.
+- Built 055d2ff: `at=` (`pos`, `position`) is the centre, with an explicit `center=false` the corner. `center=[x, y]` acts as `at`; both together are an error. The usage line, the size hint, `cad spec rect` and the modeling card name it.
+- Checks 174a548: 10 (8 language, 2 documents), analytic provenance. All red first.
+- Decisions: `at` is the last parameter without a default value, so `rect(w, h, XZ)` and the corner rule of `rect(w, h)` do not change.
+- The modeling card was 2 characters below its limit (5242). Words of the profile line are cut to make room ("Sketch", "(no trig)", the second `fillet2d` form); it has 5237 now.
+- Gate: green on the first run. Review: no findings.
+- Limits: the positional form `rect(20, 8, [30, 5])` is an error whose hint does not name `at=`.
+- Follow-ups: none. A bench run measures the effect.
+- Retro: no workflow change.
