@@ -3048,3 +3048,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Same failure mode as T231 (non-convex kept face). T231 is in progress, so its criteria stay; the new task depends on it and keeps its checks as guards if T231's fix covers it.
 - → T232 (p2, cad-kernel): shell of a part with a recess off an edge (analytic and oracle volumes).
 - Backlog: in progress T230, T231; ready after T231: T232; blocked T158, T044–T047.
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 5c21edb. No bench run after -2218. T230, T231 in progress; T232 waits for T231.
+- Top failed-call causes in `trace_report` -2218 (cadai): `draft` 5 → T230; `shell` 3 → T231, T232; `fillet/edges-fail-alone` 3 and `fillet/tangent-junction` 3, all in the 2003 session.
+- 2003 replay (job 18336-8) with the release `cad` at 5c21edb in /tmp (T227–T229 landed after -2218):
+  - `edges-fail-alone`: the agent's rib edge 1.13 from a spline, and open chains that end at the back wall. Selection choices; the errors name the cause and the radius.
+  - `tangent-junction`: reduced to the hull flange (R20 + two R12 caps on a 46 bolt circle) fused with the half sphere R35. The caps reach 23 + 12 = 35 = R, so they touch the sphere tangentially at the back face. Same error at HEAD; the error names both contact points. Real design tangency, no engine defect.
+  - build123d `fillet` of the same junction "works", but its fuse is wrong: union volume 117089.9 against cadai 133462. Monte Carlo of the overlap (40 000 samples): 56951; cadai's overlap 100718 + 89797 − 133462 = 57053 agrees. So no kernel fallback to copy.
+- Worst units in `advantage.md`: speaker-wall-mount (T232), 2009 P1 (T184 done, agent-side since), 2021 P1 (agent reading, triaged 3 times), 2002 P1 (drafted-pocket reading, -2218 plan). No new evidence.
+- Result: each top cause has an open task or is a correct error on degenerate input. No new task until the next bench run measures T227–T232.
