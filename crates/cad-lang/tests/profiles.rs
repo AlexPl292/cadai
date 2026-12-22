@@ -230,13 +230,6 @@ fn symmetric_blind_pocket() {
 // ---- errors -----------------------------------------------------------------------------
 
 #[test]
-fn open_polyline_is_an_error_at_the_call() {
-    let e = err("a = 1\np = polyline([[0, 0], [10, 0], [10, 5]])\n");
-    assert_eq!(e.line, 2);
-    assert_mentions(&e, &["open", "not closed"]);
-}
-
-#[test]
 fn self_intersecting_profile_is_an_error() {
     let e = err("p = polygon([[0, 0], [10, 10], [10, 0], [0, 10]])\n");
     assert_eq!(e.line, 1);

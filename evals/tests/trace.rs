@@ -1289,11 +1289,11 @@ fn trace_report_prints_the_cause_next_to_the_op() {
 /// and the kernel's `make_profile` (listed in the T188 Research), each with the cause key the
 /// message must give. The key names the mistake of the program, not cadai's output.
 const PROFILE_CAUSE_CASES: [(&str, &str, &str); 17] = [
-    // The last point is not the first: cadai does not close a polyline.
+    // The closing side [20, 5]–[0, 0] crosses the side [10, 0]–[10, 10].
     (
-        "open-path",
+        "crosses-itself",
         "polyline",
-        "p = polyline([[0, 0], [10, 0], [10, 5]])",
+        "p = polyline([[0, 0], [10, 0], [10, 10], [20, 5]])",
     ),
     // Sides [10, 0]–[0, 5] and [10, 5]–[0, 0] cross.
     (
@@ -1415,6 +1415,8 @@ fn profile_cause_keys_are_documented() {
             "{key} not in bench/README.md"
         );
     }
+    // T193: `polyline` closes itself, so no message gives `open-path`.
+    assert!(!readme.contains("`open-path`"), "bench/README.md");
 }
 
 #[test]
@@ -1456,12 +1458,13 @@ fn arc_item_errors_keep_their_own_op_and_have_no_cause() {
 
 #[test]
 fn profile_cause_reaches_the_trace_without_names_or_numbers() {
-    let src = "zebraoutline = polyline([[0, 0], [17, 0], [17, 9]])\n\
+    // The closing side [17, 9]–[0, 0] crosses the side [17, 0]–[0, 9].
+    let src = "zebraoutline = polyline([[0, 0], [17, 0], [0, 9], [17, 9]])\n\
                zebrabody = extrude(zebraoutline, 3)\n";
     let output = cad_error(&cad_kernel::OcctKernel, src);
     assert!(output.contains("zebraoutline"), "{output}");
-    assert!(output.contains("[17, 9]"), "{output}");
-    let expected = json!([{"level": "error", "op": "polyline", "cause": "open-path"}]);
+    assert!(output.contains("17"), "{output}");
+    let expected = json!([{"level": "error", "op": "polyline", "cause": "crosses-itself"}]);
     let claude = claude_trace(&claude_call("cad eval z.cad", &output, Some(true))).unwrap();
     let codex = codex_trace(&codex_call("cad eval z.cad", &output, 1)).unwrap();
     for call in [&claude[0], &codex[0]] {
@@ -1479,8 +1482,8 @@ fn trace_report_prints_the_profile_cause() {
     let e = |op: &str, cause: &str| json!({"level": "error", "op": op, "cause": cause});
     let trace = json!({"sessions": [
         {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
-            d("cad eval", true, json!([e("polyline", "open-path")])),
-            d("cad eval", true, json!([e("polyline", "open-path")])),
+            d("cad eval", true, json!([e("polyline", "no-area")])),
+            d("cad eval", true, json!([e("polyline", "no-area")])),
             d("cad eval", true, json!([e("polygon", "crosses-itself")])),
             // An older trace line: no `cause`.
             d("cad eval", true, json!([{"level": "error", "op": "polyline"}])),
@@ -1497,7 +1500,7 @@ fn trace_report_prints_the_profile_cause() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(out.status.success(), "{out:?}");
     let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.contains("error polyline/open-path 2"), "{text}");
+    assert!(text.contains("error polyline/no-area 2"), "{text}");
     assert!(text.contains("error polygon/crosses-itself 1"), "{text}");
     assert!(text.contains("error polyline 1"), "{text}");
 }
