@@ -3564,6 +3564,16 @@ impl<K: Kernel> Ev<'_, K> {
                                 ));
                             }
                         }
+                        let mut lists = Lists::default();
+                        let corners = blocked_corners(k, &part, &sharp, op, &mut lists);
+                        // A sharp corner that blocks the round is the more specific cause.
+                        if op == Op::Fillet && corners.is_empty() {
+                            if let Some(e) = self.junction_at_earlier_round(
+                                a.call, &head, &part, &sharp, &points, size_name, size,
+                            ) {
+                                return Err(e);
+                            }
+                        }
                         // The kernel rounds such a selection when its ends allow it.
                         let works = if op == Op::Fillet {
                             " A round of lines and arcs that run into the boss works when every \
@@ -3575,8 +3585,6 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             ""
                         };
-                        let mut lists = Lists::default();
-                        let corners = blocked_corners(k, &part, &sharp, op, &mut lists);
                         lists.points("tangent junction", &points);
                         lists.edges("Selected", &sharp);
                         return Err(lists.err(
@@ -7274,6 +7282,83 @@ impl<K: Kernel> Ev<'_, K> {
             format!(
                 "No {size_name} helps here, and there is nothing to move by 0.001: the \
                  contact is the end of a face that {maker} made. {order}{others}"
+            ),
+        ))
+    }
+
+    /// The error for tangent `junctions` (on the chains of `sharp`) where a face made by an
+    /// earlier fillet statement ends tangent to the face next to it (e.g. a foot round of a
+    /// hub that a later cut opens). It names that statement and the order that works: the
+    /// cut first, then the edges of both selections in one fillet statement. `None` when no
+    /// junction is at an edge of an earlier fillet statement.
+    #[allow(clippy::too_many_arguments)]
+    fn junction_at_earlier_round(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        junctions: &[[f64; 3]],
+        size_name: &str,
+        size: f64,
+    ) -> Option<LangError> {
+        let rounds = self.rounds.borrow();
+        let k = self.k;
+        let edges = k.edges(part).ok()?;
+        let (_, ends, tol) = tangent_chain(k, part, &[]);
+        let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+        let at =
+            |c: &[f64; 3], i: usize| ends[i].is_some_and(|e| e.iter().any(|x| near(&x.point, c)));
+        let (round, points) = rounds
+            .iter()
+            .rev()
+            .filter(|r| r.stmt != self.stmt && r.fname == "fillet")
+            .find_map(|r| {
+                let points: Vec<[f64; 3]> = junctions
+                    .iter()
+                    .filter(|c| {
+                        edges
+                            .iter()
+                            .enumerate()
+                            .any(|(i, e)| e.tags.contains(&r.stmt) && at(c, i))
+                    })
+                    .copied()
+                    .collect();
+                (!points.is_empty()).then_some((r, points))
+            })?;
+        let (maker, input) = self.round_names(round);
+        let o = self.fresh_name("o");
+        let radii = if (round.size - size).abs() > 1e-9 {
+            format!(
+                " One statement gives one radius to both: {maker} rounds with radius {}, this \
+                 `fillet` with radius {}. Pick the radius the part needs.",
+                short(round.size),
+                short(size)
+            )
+        } else {
+            String::new()
+        };
+        let mut lists = Lists::default();
+        lists.points("tangent junction", &points);
+        lists.edges("Selected", sharp);
+        Some(lists.err(
+            pos,
+            format!(
+                "{head}: the selected edges run into a tangent junction at the end of a face \
+                 that {maker} made (a `fillet` before this one). That face ends tangent to the \
+                 face next to it, and a fillet cannot change from convex to concave there."
+            ),
+            "",
+            format!(
+                "No {size_name} helps here, and there is nothing to move by 0.001: the \
+                 junction is the end of a face that {maker} made. Cut first, then round both \
+                 in one statement: apply the cuts to {input}, not to the result of {maker}; \
+                 then select these edges and the edges {maker} rounds on the cut part and \
+                 `fillet` them together (e.g. `{o} = (<these edges> + <the edges {r} \
+                 rounds, selected on the cut part>).fillet({s})`). One fillet ends both rounds \
+                 on each other.{radii}",
+                r = round.stmt,
+                s = short(size)
             ),
         ))
     }
