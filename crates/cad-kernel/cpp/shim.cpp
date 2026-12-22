@@ -8,6 +8,12 @@
 #include <csignal>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/ucontext.h>
+#include <time.h>
+
+#include <cstdint>
+#include <cstring>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <cmath>
@@ -257,8 +263,63 @@ using DeadlineFailure = Standard_Failure;
 #endif
 thread_local DeadlineFailure *deadline_failure = nullptr;
 
-void on_deadline(int) {
-  if (deadline_armed != 0 && deadline_failure != nullptr) {
+// One stop attempt, shared by the watchdog and the stopped thread. The signal
+// handler parks the thread and publishes the interrupted program counter; the
+// watchdog decides whether the thread may jump from there.
+struct Park {
+  static constexpr int WAIT = 0;
+  static constexpr int JUMP = 1;
+  static constexpr int RESUME = 2;
+  std::atomic<bool> parked{false};
+  std::atomic<int> verdict{WAIT};
+  // The interrupted program counter and the return address of its function
+  // (the link register; 0 where the platform does not give it).
+  std::atomic<std::uintptr_t> pc{0};
+  std::atomic<std::uintptr_t> caller{0};
+};
+thread_local Park *deadline_park = nullptr;
+
+// Stores the program counter and the link register of the interrupted code;
+// 0 for a value the platform does not give.
+void store_interrupted(void *context, Park &park) {
+  auto *uc = static_cast<ucontext_t *>(context);
+  std::uintptr_t pc = 0;
+  std::uintptr_t lr = 0;
+#if defined(__APPLE__) && defined(__aarch64__)
+  pc = static_cast<std::uintptr_t>(
+      __darwin_arm_thread_state64_get_pc(uc->uc_mcontext->__ss));
+  lr = static_cast<std::uintptr_t>(
+      __darwin_arm_thread_state64_get_lr(uc->uc_mcontext->__ss));
+#elif defined(__APPLE__) && defined(__x86_64__)
+  pc = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rip);
+#elif defined(__linux__) && defined(__x86_64__)
+  pc = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
+#elif defined(__linux__) && defined(__aarch64__)
+  pc = static_cast<std::uintptr_t>(uc->uc_mcontext.pc);
+  lr = static_cast<std::uintptr_t>(uc->uc_mcontext.regs[30]);
+#else
+  (void)uc;
+#endif
+  park.pc.store(pc, std::memory_order_relaxed);
+  park.caller.store(lr, std::memory_order_relaxed);
+}
+
+void on_deadline(int, siginfo_t *, void *context) {
+  if (deadline_armed == 0 || deadline_failure == nullptr ||
+      deadline_park == nullptr) {
+    return;
+  }
+  Park &park = *deadline_park;
+  store_interrupted(context, park);
+  park.parked.store(true, std::memory_order_release);
+  int verdict = Park::WAIT;
+  while ((verdict = park.verdict.load(std::memory_order_acquire)) ==
+         Park::WAIT) {
+    struct timespec pause = {0, 100000};
+    nanosleep(&pause, nullptr);
+  }
+  park.parked.store(false, std::memory_order_release);
+  if (verdict == Park::JUMP) {
 #if OCC_VERSION_HEX >= 0x080000
     Standard_ErrorHandler::Abort(*deadline_failure);
 #else
@@ -267,21 +328,116 @@ void on_deadline(int) {
   }
 }
 
+bool starts_with(const char *s, const char *prefix) {
+  return std::strncmp(s, prefix, std::strlen(prefix)) == 0;
+}
+
+// True when `addr` lies in system code that can hold a lock: the allocator,
+// the thread library, the C and C++ runtimes, the unwinder, or a lock wait.
+// A jump from there can leave that lock held. Signals arrive mostly at the
+// end of a system call, so plain system-call stubs (sigprocmask of setjmp)
+// are not refused. The dynamic loader is not refused: a loop that throws
+// spends most of its time in the loader's unwind-section lookup, and 500
+// stops there left no lock held (crates/cad-kernel/tests/deadline_lock.rs).
+// 0 (not known) is not refused.
+bool lock_holding_code(std::uintptr_t addr) {
+  if (addr == 0) {
+    return false;
+  }
+  Dl_info info{};
+  if (dladdr(reinterpret_cast<void *>(addr), &info) == 0 ||
+      info.dli_fname == nullptr) {
+    return true;
+  }
+  const char *slash = std::strrchr(info.dli_fname, '/');
+  const char *image = slash != nullptr ? slash + 1 : info.dli_fname;
+  for (const char *lib :
+       {"libsystem_malloc", "libsystem_pthread", "libsystem_c.", "libc++",
+        "libstdc++", "libunwind", "libgcc_s", "libc.so", "libpthread"}) {
+    if (starts_with(image, lib)) {
+      return true;
+    }
+  }
+  const char *sym = info.dli_sname != nullptr ? info.dli_sname : "";
+  for (const char *wait : {"__psynch", "__ulock", "_pthread", "pthread_",
+                           "os_unfair_lock", "_os_unfair_lock"}) {
+    if (starts_with(sym, wait)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Every OCCT error-handler scope takes one process-wide lock (a static of
+// TKernel, not exported). With the stopped thread parked, a probe thread asks
+// OCCT whether it is in a try block, which takes and releases that lock. If
+// the probe ends within `wait`, the parked thread does not hold the lock. The
+// probe thread is returned so the caller joins it after the verdict: a probe
+// that waits for the lock ends once the resumed thread releases it.
+bool error_lock_free(std::chrono::milliseconds wait, std::thread &probe) {
+  auto ended = std::make_shared<std::atomic<bool>>(false);
+  probe = std::thread([ended] {
+    (void)Standard_ErrorHandler::IsInTryBlock();
+    ended->store(true, std::memory_order_release);
+  });
+  const auto until = std::chrono::steady_clock::now() + wait;
+  while (!ended->load(std::memory_order_acquire)) {
+    if (std::chrono::steady_clock::now() > until) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  return true;
+}
+
+// One stop attempt of the watchdog on `worker`: SIGUSR2 parks it in
+// on_deadline; it jumps only from a safe point (neither its program counter
+// nor its return address in lock-holding system code, OCCT's error-handler
+// lock free), else it resumes. Returns true when the thread jumped or the
+// build returned (`done`), false when it resumed. Known gaps: x86_64 gives no
+// return address, so a system call made by the allocator is not refused
+// there; dladdr here waits for the loader lock if the parked thread holds it.
+bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
+  park.verdict.store(Park::WAIT, std::memory_order_release);
+  pthread_kill(worker, SIGUSR2);
+  while (!park.parked.load(std::memory_order_acquire)) {
+    if (done.load(std::memory_order_acquire)) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  std::thread probe;
+  const bool safe =
+      !lock_holding_code(park.pc.load(std::memory_order_relaxed)) &&
+      !lock_holding_code(park.caller.load(std::memory_order_relaxed)) &&
+      error_lock_free(std::chrono::milliseconds(20), probe);
+  park.verdict.store(safe ? Park::JUMP : Park::RESUME,
+                     std::memory_order_release);
+  while (park.parked.load(std::memory_order_acquire)) {
+    std::this_thread::sleep_for(std::chrono::microseconds(100));
+  }
+  if (probe.joinable()) {
+    probe.join();
+  }
+  return safe;
+}
+
 // Thrown by with_deadline when `f` did not return in time.
 struct DeadlineHit {};
 
 // Runs `f` on this thread. If it has not returned after `seconds`, a watchdog
-// thread sends SIGUSR2 to this thread every 50 ms until it returns; the handler
-// jumps out of `f` to the OCC_CATCH_SIGNALS below (OCCT's own catch blocks
-// inside `f` may swallow a jump, hence the repeats). Then DeadlineHit is
-// thrown. The jump skips destructors inside `f` and leaks their memory; it
-// only happens to a build that would not return otherwise.
+// thread makes a stop attempt (try_stop) every 50 ms until it returns; from a
+// safe point the handler jumps out of `f` to the OCC_CATCH_SIGNALS below
+// (OCCT's own catch blocks inside `f` may swallow a jump, hence the repeats).
+// Then DeadlineHit is thrown. The jump skips destructors inside `f` and leaks
+// their memory; it only happens to a build that would not return otherwise.
 template <typename F> void with_deadline(double seconds, F f) {
   static const bool installed = [] {
     struct sigaction act {};
-    act.sa_handler = on_deadline;
+    act.sa_sigaction = on_deadline;
     sigemptyset(&act.sa_mask);
-    act.sa_flags = 0;
+    // A resumed thread continues an interrupted system call.
+    act.sa_flags = SA_SIGINFO | SA_RESTART;
     sigaction(SIGUSR2, &act, nullptr);
     return true;
   }();
@@ -298,19 +454,29 @@ template <typename F> void with_deadline(double seconds, F f) {
   const pthread_t worker = pthread_self();
   std::mutex m;
   std::condition_variable cv;
-  bool done = false;
-  bool fired = false;
+  std::atomic<bool> done{false};
+  std::atomic<bool> fired{false};
+  Park park;
+  deadline_park = &park;
   deadline_armed = 1;
   std::thread dog([&] {
     std::unique_lock<std::mutex> lock(m);
     const auto limit = std::chrono::duration<double>(seconds);
-    if (cv.wait_for(lock, limit, [&] { return done; })) {
+    if (cv.wait_for(lock, limit, [&] { return done.load(); })) {
       return;
     }
     fired = true;
     while (!done) {
-      pthread_kill(worker, SIGUSR2);
-      cv.wait_for(lock, std::chrono::milliseconds(50), [&] { return done; });
+      // Unlocked: the worker takes `m` to set `done` while an attempt waits.
+      lock.unlock();
+      const bool jumped = try_stop(worker, park, done);
+      lock.lock();
+      // A jump that OCCT swallowed is repeated after 50 ms; a refused attempt
+      // after 1 ms, so a loop that is mostly inside system code still meets
+      // a safe point soon.
+      const auto pause = jumped ? std::chrono::milliseconds(50)
+                                : std::chrono::milliseconds(1);
+      cv.wait_for(lock, pause, [&] { return done.load(); });
     }
   });
   sigset_t usr2;
@@ -333,6 +499,7 @@ template <typename F> void with_deadline(double seconds, F f) {
       sigwait(&usr2, &sig);
     }
     deadline_failure = nullptr;
+    deadline_park = nullptr;
     pthread_sigmask(SIG_UNBLOCK, &usr2, nullptr);
   };
   try {
