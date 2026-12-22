@@ -2474,3 +2474,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: (1) test-fix proof missing in the journal: this entry. (2) no check of the discard path: 1a4136e, a void in the removed corner keeps the fillet error (green when written; the volume check is the only thing that refuses it). (3) hint did not name what works: fillet-only sentence added, checked by 1a4136e (red before).
 - Follow-ups: T198 (p2, cad-kernel) slanted ends / mitre at any angle.
 - Retro: the planner's volume formula missed one picked edge (`type="line"` also keeps the end line). Running `cad inspect --select` on the task's selector during Research caught it; no workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base e15459e.
+- Evidence: newest bench run is still 2026-12-22-0624, triaged by the plan before (T199, T200). No new data.
+- Top failed-call causes all have a task: `edges-fail-alone` (T197 done, class shows from the next run), `tangent-junction` (T196, T198), `error -` (T200).
+- Backlog: ready T196 (p1), T198 (after T196), T199, T200 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task. No STOP: ready tasks exist.
+- No workflow change.
