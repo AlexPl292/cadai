@@ -2344,3 +2344,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T191 (p1), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T191 and T193 are open.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 14ff6e3.
+- Evidence: no bench run after 2026-12-22-0153 (triaged). Commits since the previous plan: T191 review checks and integration only.
+- Backlog: ready T191 (p1), T194 (p1, OCCT error-handler mutex after a deadline stop), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T191, T193 and T194 are open.
+- No workflow change.
