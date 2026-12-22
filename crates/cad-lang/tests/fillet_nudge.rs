@@ -203,6 +203,21 @@ fn a_fillet_that_works_at_r_is_not_retried() {
     );
 }
 
+/// Review check: the note names the radius as written, not rounded to 4 decimals.
+#[test]
+fn the_note_keeps_the_digits_of_the_requested_radius() {
+    let m = ok(&HUB_WINDOW.replace("fillet(2)", "fillet(2.00004)"));
+    let note = m
+        .notes
+        .iter()
+        .find(|n| n.contains("rounded as"))
+        .unwrap_or_else(|| panic!("notes: {:?}", m.notes));
+    assert!(
+        note.contains("R2.00004 rounded as R1.99984"),
+        "note: {note}"
+    );
+}
+
 #[test]
 fn spec_states_the_retry() {
     let spec = include_str!("../../../grammar/cad.ebnf");
