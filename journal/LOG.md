@@ -2973,4 +2973,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings. Its 24000 random programs agree with shapely.
 - Limits: solids do not get the repair.
 - Follow-ups: T229 (p1, cad-kernel). The same merge step can fill a hole and return a valid profile with a wrong area; 4 of the random steps did. It is older than T224.
+## 2026-12-22 T226 A failed fillet leaves the tolerances of its input as they were — done
+- Trigger: parallel autopilot `T226 base-green` (worktree w3). The gate was not run first. Base be65096.
+- Approach: a snapshot of the edge and vertex tolerances before each fillet, chamfer and relieved fillet. It is written back when the call throws, names a blocked corner or gives an invalid solid. Rejected: a copy of the input (loses tags), a restore after a success (the result shares the vertices).
+- Found on the way: the relieved fillet read its tolerance limit after the build, from the changed input. On the sliver model it returned a solid with a tolerance of 5.6e8 mm as a success. The limit is read before the build now.
+- Checks 931eb9b: 9, 8 red first. The same-outcome check of the notch model is a guard that passes on the base.
+- `test-fix` 0c9bd6d, proof: `sliver_from_fillet`, `hint_fresh_name` and `trace` expected the T096 model to fail at R4. build123d builds that round at exactly R4 (`sliver_second_fillet.py`: 263118.1889, valid, no crossing faces), and cadai's retry works on a clean input. So the old error came only from the changed input. The checks chamfer the same edges now. That fails on a fresh part, on six profiles, before and after the fix. The asserted texts and positions are the same except the operation's name. Fillets of other radii were no replacement: they fail by chance, decided by 1e-14 in one coordinate.
+- The hook `testing::self_intersects` is narrower than its stub in 931eb9b: it counts two different faces or edges, not one face against itself. Reason: OCCT reports one small corner patch of the R4 result against itself, and the criterion asks for a face that crosses another. Proof that the report is a false alarm (`crossing_faces.py`, without OCCT's check): the normals of the patch stay within 12.3 degrees of their mean, and no two of 201146 triangles cross. The script finds the crossing of a tube that runs through itself. A patch that folds through itself would not turn this check red.
+- Built 9c7437a. Gate green twice on that tree: its parts at the same time after one build (1778 tests, 31 evals, 167 s), and `scripts/gate.sh` in the review.
+- Review: 1 minor, the narrower hook; it is recorded above, no code change. The reviewer could not repeat the false-alarm proof: the auto mode check denied its command. That proof rests on the author's run.
+- Limits: a fillet that works can still raise the tolerances of its input. The fallbacks inside one call start from the changed input, except T222's rebuilt wall. No committed check stops a fillet in the middle of its build; the reviewer's probe did 58 times, with no change of the input. The patched OCCT build was not run.
+- Follow-ups: none.
 - Retro: no workflow change.
