@@ -152,6 +152,27 @@ fn all_other_rounds_have_the_requested_radius() {
     }
 }
 
+/// The spline edge at a blocked corner continues tangentially into a spline edge 42.6 long.
+/// The round of that one keeps radius 2 at both corners: the volume of the part in a box
+/// around its middle is the one of an R2 fillet.
+/// Provenance: `tests/oracle/fillet_blocked_corner.py`, "R2 in a box" (build123d volumes at
+/// the radii that OCCT can build, interpolated): 455.13117 and 455.13118, subsets of the radii
+/// within 5e-5. In these boxes 0.01 of radius is 0.27 mm³ (table of the script).
+#[test]
+fn the_round_next_to_a_relieved_edge_keeps_the_radius() {
+    for place in ["3, 0, -26", "3, -14, 10"] {
+        let m = ok(&format!(
+            "{HOOK}{}result = r & box(11, 14, 16).move({place})\n",
+            ROUND.replace("result = r\n", "")
+        ));
+        let v = OcctKernel.volume(m.result()).unwrap();
+        assert!(
+            (v - 455.13118).abs() <= 2e-3,
+            "volume {v} in the box at ({place}), expected 455.13118"
+        );
+    }
+}
+
 #[test]
 fn the_note_names_both_radii_and_the_corners() {
     let m = ok(&hook_src());
