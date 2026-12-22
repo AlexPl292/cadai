@@ -16,8 +16,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use cad_kernel::{step_check, GeomKind, Kernel, Metrics, OcctKernel};
-use cad_lang::eval;
+use cad_kernel::{set_self_check_budget, step_check, GeomKind, Kernel, Metrics, OcctKernel};
+use cad_lang::{eval, Session};
 
 const ANGLES: [u32; 7] = [0, 10, 60, 90, 120, 180, 240];
 
@@ -442,6 +442,26 @@ fn a_round_does_not_drop_a_pin_in_the_corner() {
                 "pocket at {angle}: the pin is gone: {volume}, at least {least}"
             );
         }
+    }
+}
+
+/// The fillet that needs the rebuilt wall checks its result for self-intersections. When that
+/// check stops on its budget (0 s here), the observation says so, as for a sweep or a loft; a
+/// finished check gives no note.
+#[test]
+fn a_stopped_self_intersection_check_gives_a_note() {
+    let observe = |result: &str, budget: Option<f64>| {
+        set_self_check_budget(budget);
+        let out = Session::new(&OcctKernel).eval(&flat(0, 0, result));
+        set_self_check_budget(None);
+        out.unwrap_or_else(|e| panic!("{e}"))
+    };
+    let note = "self-intersection check skipped (too slow)";
+    for result in [FLAT_CORNERS, &FLAT_CORNERS.replace("fillet", "chamfer")] {
+        let obs = observe(result, Some(0.0));
+        assert_eq!(obs.matches(note).count(), 1, "{result}:\n{obs}");
+        let obs = observe(result, None);
+        assert!(!obs.contains(note), "{result}:\n{obs}");
     }
 }
 
