@@ -12,6 +12,8 @@ pub(crate) enum Tok {
     BadStr(String),
     /// One of `+ - * / & ( ) [ ] , = .`
     Sym(char),
+    /// The power operator as written: `**` or `^`.
+    Pow(&'static str),
     Newline,
     /// A number literal that does not parse, e.g. `1e`.
     BadNum(String),
@@ -29,6 +31,7 @@ impl Tok {
             Tok::Str(s) => format!("string `\"{s}\"`"),
             Tok::BadStr(s) => format!("unterminated string `{s}`"),
             Tok::Sym(c) => format!("`{c}`"),
+            Tok::Pow(s) => format!("`{s}`"),
             Tok::Newline => "end of line".into(),
             Tok::BadNum(s) => format!("malformed number `{s}`"),
             Tok::Invalid(c) => format!("character `{c}`"),
@@ -126,6 +129,11 @@ pub(crate) fn lex(src: &str) -> (Vec<(Tok, Pos)>, Vec<bool>) {
                 ')' | ']' => {
                     depth = depth.saturating_sub(1);
                     Tok::Sym(c)
+                }
+                '^' => Tok::Pow("^"),
+                '*' if chars.get(i) == Some(&'*') => {
+                    i += 1;
+                    Tok::Pow("**")
                 }
                 '+' | '-' | '*' | '/' | '&' | ',' | '=' | '.' => Tok::Sym(c),
                 _ => Tok::Invalid(c),

@@ -590,7 +590,7 @@ impl Call {
 const GRAMMAR: &str = include_str!("../../grammar/cad.ebnf");
 
 /// Operators cadai names in messages (`-` (difference) in ...).
-const OPERATORS: [&str; 5] = ["+", "-", "&", "*", "/"];
+const OPERATORS: [&str; 6] = ["+", "-", "&", "*", "/", "**"];
 
 /// Words that start a parser or lexer message.
 const SYNTAX_STARTS: [&str; 4] = ["expected", "unexpected", "unterminated", "malformed"];

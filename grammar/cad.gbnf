@@ -10,14 +10,16 @@ check      ::= (name ".")? ("expect" | "material") call
 expr       ::= sum (ws "&" ws sum)*
 sum        ::= term (ws [-+] ws term)*
 term       ::= unary (ws [*/] ws unary)*
-unary      ::= [-+] ws unary | postfix
+unary      ::= [-+] ws unary | power
+power      ::= postfix (ws ("**" | "^") ws unary)?
 postfix    ::= primary ("." name call | index)*
 primary    ::= number | string | name call? | group | list
 
 bexpr      ::= bsum (bws "&" bws bsum)*
 bsum       ::= bterm (bws [-+] bws bterm)*
 bterm      ::= bunary (bws [*/] bws bunary)*
-bunary     ::= [-+] bws bunary | bpostfix
+bunary     ::= [-+] bws bunary | bpower
+bpower     ::= bpostfix (bws ("**" | "^") bws bunary)?
 bpostfix   ::= bprimary (bws "." name bws call | index)*
 bprimary   ::= number | string | name (bws call)? | group | list
 

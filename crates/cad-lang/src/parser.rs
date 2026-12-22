@@ -4,7 +4,7 @@ use crate::lexer::{lex, Tok};
 use crate::{Arg, BinOp, Expr, ExprKind, LangError, Pos, Program, Stmt};
 
 /// Limit for the depth of an expression tree and for the parser's own recursion
-/// (parentheses, brackets, unary minus). Long operator and method chains build deep trees
+/// (parentheses, brackets, unary minus, exponents). Long operator and method chains build deep trees
 /// too. Deeper input is an error, so neither parsing, evaluating nor dropping the tree can
 /// overflow the stack.
 const MAX_DEPTH: usize = 100;
@@ -102,8 +102,8 @@ impl Parser {
         let (message, hint) = match self.peek() {
             Tok::Invalid(c) => (
                 format!("unexpected character `{c}`."),
-                "Operators are `+` (union), `-` (difference), `&` (intersection), `*` and `/` \
-                 (numbers only); comments start with `#`."
+                "Operators are `+` (union), `-` (difference), `&` (intersection), `*`, `/` and \
+                 `**` (power; numbers only); comments start with `#`."
                     .into(),
             ),
             Tok::BadStr(s) => (
@@ -292,7 +292,23 @@ impl Parser {
             let (inner, d) = self.nested(Parser::unary)?;
             return Self::node(ExprKind::Neg(Box::new(inner)), pos, d + 1);
         }
-        self.postfix()
+        self.power()
+    }
+
+    /// `x ** y`: the exponent is a `unary`, so it may have a sign and `**` groups from right
+    /// to left.
+    fn power(&mut self) -> Parsed {
+        let (base, depth) = self.postfix()?;
+        if !matches!(self.peek(), Tok::Pow(_)) {
+            return Ok((base, depth));
+        }
+        let (_, pos) = self.bump();
+        let (exponent, ed) = self.nested(Parser::unary)?;
+        Self::node(
+            ExprKind::Bin(BinOp::Pow, Box::new(base), Box::new(exponent)),
+            pos,
+            1 + depth.max(ed),
+        )
     }
 
     fn postfix(&mut self) -> Parsed {

@@ -10,12 +10,14 @@ statement   = name , "=" , expr
 (* A check statement has no name and no value: the call alone on its line. *)
 check       = [ name , "." ] , ( "expect" | "material" ) , "(" , [ args ] , ")" ;
 
-(* Precedence, lowest first: & (intersection), + - (union, difference), * /, unary -.
-   All binary operators are left associative. *)
+(* Precedence, lowest first: & (intersection), + - (union, difference), * /, unary -,
+   ** (power, also ^). All binary operators are left associative, except **:
+   2 ** 3 ** 2 = 2 ** 9 and -2 ** 2 = -4, as in Python. *)
 expr        = sum , { "&" , sum } ;
 sum         = term , { ( "+" | "-" ) , term } ;
 term        = unary , { ( "*" | "/" ) , unary } ;
-unary       = ( "-" | "+" ) , unary | postfix ;
+unary       = ( "-" | "+" ) , unary | power ;
+power       = postfix , [ ( "**" | "^" ) , unary ] ;
 postfix     = primary , { "." , name , "(" , [ args ] , ")"      (* a.f(x) = f(a, x) *)
                         | "[" , expr , "]" } ;                  (* v[i]: item i of a list *)
 primary     = number
@@ -350,7 +352,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        each). depth = total depth from the face, flat bottom; or through=true.
        Counterbore: cbore_diameter and cbore_depth. Countersink: csk_diameter (at the face)
        and csk_angle (included cone angle, default 82). Not both. Also face.hole(at=...).
-   Numbers: sqrt(x), abs(x), min(a, b), max(a, b), floor(x), ceil(x), pow(x, y),
+   Numbers: sqrt(x), abs(x), min(a, b), max(a, b), floor(x), ceil(x),
+     x ** y or x ^ y (= pow(x, y)),
      round(x, digits=0) (half away from zero; on a shape or edges `round` is a fillet).
      Angles are in degrees, as everywhere in the language: sin(a), cos(a), tan(a) take
      degrees (exact at multiples of 90; tan(90) is an error); asin(x), acos(x), atan(x) and

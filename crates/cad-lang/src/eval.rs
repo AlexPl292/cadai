@@ -117,6 +117,16 @@ impl<S> Value<S> {
     }
 }
 
+/// Hint for a power without a real finite value (see [`power`]).
+const POWER_HINT: &str = "A negative base needs a whole exponent, and a zero base needs a \
+                          positive exponent. For a root of a positive number use \
+                          `pow(x, 1 / n)` or `sqrt(x)`.";
+
+/// `x` to the power `y`, or `None` if it has no real finite value.
+fn power(x: f64, y: f64) -> Option<f64> {
+    Some(x.powf(y)).filter(|r| r.is_finite())
+}
+
 fn err(pos: Pos, message: impl Into<String>, hint: impl Into<String>) -> LangError {
     LangError {
         line: pos.line,
@@ -2058,11 +2068,12 @@ impl<K: Kernel> Ev<'_, K> {
         pos: Pos,
     ) -> Result<Value<K::Shape>, LangError> {
         let sym = match op {
-            BinOp::Add => '+',
-            BinOp::Sub => '-',
-            BinOp::Mul => '*',
-            BinOp::Div => '/',
-            BinOp::And => '&',
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::And => "&",
+            BinOp::Pow => "**",
         };
         let num = |n: f64| -> Result<Value<K::Shape>, LangError> {
             if n.is_finite() {
@@ -2096,6 +2107,28 @@ impl<K: Kernel> Ev<'_, K> {
             (BinOp::Sub, Value::Num(x), Value::Num(y)) => num(x - y),
             (BinOp::Mul, Value::Num(x), Value::Num(y)) => num(x * y),
             (BinOp::Div, Value::Num(x), Value::Num(y)) => num(x / y),
+            (BinOp::Pow, Value::Num(x), Value::Num(y)) => {
+                power(*x, *y).map(Value::Num).ok_or_else(|| {
+                    err(
+                        pos,
+                        format!(
+                            "`**` (power, also `^`): `({x}) ** ({y})` has no real finite value."
+                        ),
+                        POWER_HINT,
+                    )
+                })
+            }
+            (BinOp::Pow, _, _) => Err(err(
+                pos,
+                format!(
+                    "`**` (power, also `^`) takes numbers, found {} and {}.",
+                    a.type_name(),
+                    b.type_name()
+                ),
+                "Write a power of two numbers, e.g. `r ** 2`, or of one list item, e.g. \
+                 `v[0] ** 2`. Shapes, profiles and selections combine with `+` (union), `-` \
+                 (difference) and `&` (intersection).",
+            )),
             (BinOp::Add | BinOp::Sub, Value::Vector(x), Value::Vector(y)) if x.len() == y.len() => {
                 let s = if op == BinOp::Add { 1.0 } else { -1.0 };
                 vector(x.iter().zip(y).map(|(p, q)| p + s * q).collect())
@@ -2191,7 +2224,7 @@ impl<K: Kernel> Ev<'_, K> {
                     a.type_name(),
                     b.type_name()
                 ),
-                "Numbers combine with `+ - * /`; shapes with `+` (union), `-` (difference) \
+                "Numbers combine with `+ - * / **`; shapes with `+` (union), `-` (difference) \
                  and `&` (intersection); selections of one part with `+ - &`; vectors of \
                  equal length with `+ -`, and `*`/`/` by a number.",
             )),
@@ -4716,17 +4749,13 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Ceil => Ok(Value::Num(a.num(0)?.ceil())),
             Op::Pow => {
                 let (x, y) = (a.num(0)?, a.num(1)?);
-                let r = x.powf(y);
-                if !r.is_finite() {
-                    return Err(err(
+                power(x, y).map(Value::Num).ok_or_else(|| {
+                    err(
                         a.call,
                         format!("`pow({x}, {y})` has no real finite value."),
-                        "A negative base needs a whole exponent, and a zero base needs a \
-                         positive exponent. For a root of a positive number use `pow(x, 1 / n)` \
-                         or `sqrt(x)`.",
-                    ));
-                }
-                Ok(Value::Num(r))
+                        POWER_HINT,
+                    )
+                })
             }
         }
     }

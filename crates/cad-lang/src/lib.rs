@@ -107,6 +107,8 @@ pub enum BinOp {
     Mul,
     Div,
     And,
+    /// `x ** y`, also written `x ^ y`.
+    Pow,
 }
 
 /// A call argument; `keyword` is set for `name=value`.
