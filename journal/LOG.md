@@ -2857,3 +2857,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - `rect` in `hull` (T220), `+` of separate circles (T219) and `created_by=` of a group or cut (T215) failed again as expected.
 - Backlog: ready T216, T218, T219, T221, T222, T223 (p1), T209, T215, T220 (p2); T216 and T221 are in progress elsewhere; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Workflow change: the Plan section of the `next-task` skill says to replay the failed programs of the last transcripts at HEAD when tasks landed after the run. Reason: earlier plans counted a landed task as "done, not measured", and two causes that stayed after T212 were not visible.
+## 2026-12-22 T216 Power operator `x ** y` and `x ^ y` — done
+- Trigger: parallel autopilot `T216 base-green` (worktree w2). The gate was not run first. Base 7c68b73.
+- Built e43cb00: one operator in two spellings, with the value of `pow(x, y)` and the precedence of Python's `**`. Errors are at the operator. Both grammars, the spec and the two operator hints name it. The bench trace counts its errors under `**`.
+- Checks 67478c1: 13 language checks, 1 spec, 1 trace and the GBNF check in both spellings, values from arithmetic. All red first. The invalid example `power_without_exponent.cad` was already rejected on the base; the criteria ask for it.
+- Gate: green. The test packages and the evals ran at the same time first (320 s); then the reviewer ran `scripts/gate.sh` on the same tree. `grammar/check` is green.
+- Review: no findings. One nit not fixed: a doc comment in `parser.rs` is wider than 100 columns.
+- The trailers of the two commits were corrected before the merge (same trees).
+- Limits: numbers only, no element-wise power of a vector. The modeling skill does not name the operator (size limit).
+- Follow-ups: none. A bench run measures the effect.
+- Retro: no workflow change.
