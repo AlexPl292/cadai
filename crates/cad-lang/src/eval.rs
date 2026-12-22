@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use cad_core::observe::{fixed, num};
-use cad_core::select::{self, Entity, Filter, Selection, Step};
+use cad_core::select::{self, Entity, FaceEdges, Filter, Selection, Step};
 use cad_kernel::{
     deadline, BooleanOp, BooleanRetry, Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall,
     Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SubShape,
@@ -1404,7 +1404,7 @@ pub(crate) fn select_part<K: Kernel>(
     let forms = || {
         format!(
             "Write one selector call as after a part, e.g. `faces(\">Z\")`, \
-             `edges(\"|Z\", min_x=10)`, `faces(type=\"cylinder\")`. {} {}",
+             `edges(\"|Z\", min_x=10)`, `faces(type=\"cylinder\")`, `face(\">Z\").edges()`. {} {}",
             selector_usage("faces"),
             select::SELECTOR_SYNTAX
         )
@@ -2354,7 +2354,8 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
-    /// `faces/edges/face/edge(shape, "<selector>"..., keyword=value...)`.
+    /// `faces/edges/face/edge(shape, "<selector>"..., keyword=value...)`; `edges` and `edge`
+    /// also take a selection of faces and pick from the edges around them.
     fn select(
         &self,
         fname: &str,
@@ -2382,15 +2383,45 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             },
         };
-        let Value::Shape(shape) = target else {
-            return Err(err(
-                target_pos,
-                format!(
-                    "`{fname}` selects from a shape, but got {}.",
-                    target.type_name()
-                ),
-                format!("Call it on a part: `part.{fname}(\">Z\")`."),
-            ));
+        // `part.face(">Z").edges(...)` picks from the edges around the selected faces.
+        let (shape, of_faces) = match target {
+            Value::Shape(shape) => (shape, None),
+            Value::Selection(sel, src) if (sel.entity, entity) == (Entity::Face, Entity::Edge) => {
+                (src, Some(sel))
+            }
+            Value::Selection(sel, _) => {
+                let hint = if sel.entity == entity {
+                    format!(
+                        "Put all filters in one call: `part.{fname}(\">Z\", \"%{}\")`.",
+                        if entity == Entity::Face {
+                            "PLANE"
+                        } else {
+                            "CIRCLE"
+                        }
+                    )
+                } else {
+                    format!(
+                        "Select the faces from the part, with all filters in one call: \
+                         `part.{fname}(\">Z\", \"%PLANE\")`. Only the other way works on a \
+                         selection: `part.face(\">Z\").edges()`."
+                    )
+                };
+                return Err(err(
+                    target_pos,
+                    format!(
+                        "`{fname}` selects from a shape, but got a selection of {}.",
+                        sel.entity.plural()
+                    ),
+                    hint,
+                ));
+            }
+            v => {
+                return Err(err(
+                    target_pos,
+                    format!("`{fname}` selects from a shape, but got {}.", v.type_name()),
+                    format!("Call it on a part: `part.{fname}(\">Z\")`."),
+                ));
+            }
         };
 
         let mut steps = Vec::new();
@@ -2591,6 +2622,23 @@ impl<K: Kernel> Ev<'_, K> {
             steps.push(Step { label, filter });
         }
 
+        let within = match &of_faces {
+            Some(faces) => {
+                let mut edges = std::collections::BTreeSet::new();
+                for &face in &faces.indices {
+                    edges.extend(
+                        self.k
+                            .face_edges(&shape, face)
+                            .map_err(|e| kernel_err(pos, &format!("`{fname}`"), e))?,
+                    );
+                }
+                Some(FaceEdges {
+                    faces: faces.indices.len(),
+                    edges: edges.into_iter().collect(),
+                })
+            }
+            None => None,
+        };
         let all = match entity {
             Entity::Face => self.k.faces(&shape),
             Entity::Edge => self.k.edges(&shape),
@@ -2607,13 +2655,14 @@ impl<K: Kernel> Ev<'_, K> {
             Vec::new()
         };
         let picked = if one {
-            select::select_one(entity, &all, &steps, &convexity)
+            select::select_one(entity, &all, &steps, &convexity, within.as_ref())
         } else {
-            select::select(entity, &all, &steps, &convexity)
+            select::select(entity, &all, &steps, &convexity, within.as_ref())
         };
         let picked = match (picked, &self.no_match) {
             (Err(e), Some(why)) if e.no_match => {
-                *why.borrow_mut() = Some(e.message);
+                // The first cause stays: without a face there is no edge to pick from.
+                why.borrow_mut().get_or_insert(e.message);
                 Ok(Selection {
                     entity,
                     indices: Vec::new(),

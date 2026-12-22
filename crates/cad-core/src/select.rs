@@ -73,6 +73,15 @@ pub struct Selection {
     pub items: Vec<SubShape>,
 }
 
+/// The edges around selected faces: what a selection on these faces picks from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceEdges {
+    /// Number of selected faces.
+    pub faces: usize,
+    /// Indices of their edges in the shape's edge list, each once.
+    pub edges: Vec<usize>,
+}
+
 /// A failed selection. Written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectError {
@@ -349,14 +358,21 @@ fn describe(entity: Entity, item: &SubShape) -> String {
 /// after all other filters. An empty result is an error that says which step removed the
 /// last item and what was there. `convexity` holds the corner kind of every edge of `all`
 /// (`Kernel::edge_concavity`); it is needed only for [`Filter::Convexity`] steps and may be
-/// empty otherwise.
+/// empty otherwise. `within` limits an edge selection to the edges of some faces; `None`
+/// picks from all of `all`.
 pub fn select(
     entity: Entity,
     all: &[SubShape],
     steps: &[Step],
     convexity: &[Option<Concavity>],
+    within: Option<&FaceEdges>,
 ) -> Result<Selection, SelectError> {
     let noun = entity.plural();
+    let owner = match within {
+        None => "the shape has".to_string(),
+        Some(w) if w.faces == 1 => "the selected face has".to_string(),
+        Some(w) => format!("the {} selected faces have", w.faces),
+    };
     if entity == Entity::Edge {
         if let Some(s) = steps.iter().find(|s| matches!(s.filter, Filter::Normal(_))) {
             return Err(error(
@@ -380,14 +396,17 @@ pub fn select(
     // Round walls (cylinder/cone faces around the step axis) that a "#" step removed, by
     // the index of that step in `ordered`.
     let mut round_drops: Vec<(usize, Vec<usize>)> = Vec::new();
-    let mut current: Vec<usize> = (0..all.len()).collect();
+    let mut current: Vec<usize> = match within {
+        None => (0..all.len()).collect(),
+        Some(w) => w.edges.clone(),
+    };
     if current.is_empty() {
         return Err(no_match(
-            format!("the shape has no {noun}."),
+            format!("{owner} no {noun}."),
             "Select from a solid part.",
         ));
     }
-    let mut trace = vec![format!("the shape has {} {noun}", all.len())];
+    let mut trace = vec![format!("{owner} {} {noun}", current.len())];
     for (k, step) in ordered.iter().enumerate() {
         let before = current.clone();
         current = match step.filter {
@@ -490,8 +509,9 @@ pub fn select_one(
     all: &[SubShape],
     steps: &[Step],
     convexity: &[Option<Concavity>],
+    within: Option<&FaceEdges>,
 ) -> Result<Selection, SelectError> {
-    let s = select(entity, all, steps, convexity)?;
+    let s = select(entity, all, steps, convexity, within)?;
     if s.items.len() == 1 {
         return Ok(s);
     }

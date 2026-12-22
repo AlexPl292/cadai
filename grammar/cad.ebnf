@@ -363,6 +363,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      radians(deg), degrees(rad) convert. Bolt circle: at=[cx + r*cos(a), cy + r*sin(a), z].
    Selectors (pick faces or edges of a shape; all filters must hold):
      faces(shape, sel..., key=value...)  edges(...)   at least 1 match, else an error
+       part.face(">Z").edges(sel...), part.faces(...).edges(...): the edges around these
+       faces, hole rims included; ">X" ranks among them only
      face(...)  edge(...)                             exactly 1 match, else an error
      selection + selection (union, no duplicates), `-` (difference), `&` (intersection):
        both sides of one kind (edges or faces) from the same part; an empty result is an

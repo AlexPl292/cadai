@@ -40,10 +40,10 @@ result = bore.edges(">Z", created_by=boss).chamfer(1)
 
 ## Selectors
 
-- `face(...)` exactly one; `faces(...)`, `edges(...)` one or more; all filters hold.
+- `face(...)` exactly one; `faces(...)`, `edges(...)` one or more; all filters hold. Edges of a face: `part.face(">Z").edges()`.
 - `">Z"` / `"<Z"` farthest; `"+Z"` planar faces facing +Z; `"|Z"` parallel; `"#Z"` perpendicular; `"%CIRCLE"`, `type="cylinder"`.
-- `created_by=boss`: what `boss` made; survives edits. Ranges: `radius=`, `min_length=`, `min_area=`, `min_x=` .. `max_z=` (centre).
-- Set ops on one part: selection + selection, `-`, `&`. All edges but the bore: `part.edges() - part.edges(created_by=bore)`.
+- `created_by=boss`: what `boss` made; survives edits. `radius=`, `min_length=`, `min_area=`, `min_x=` .. `max_z=` (centre).
+- On one part: selection + selection, `-`, `&`: `part.edges() - part.edges(created_by=bore)`.
 
 ## Strategy
 
