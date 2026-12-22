@@ -42,6 +42,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 - Every geometric operation validates its result (`BRepCheck_Analyzer`). An invalid result is an error, never a silent output.
 - No panics across the FFI boundary. OCCT exceptions become `Result::Err` with a clear message.
 - Error messages are written for an LLM reader: what failed, where (line/col for DSL), what to try.
+- Checks do not depend on wall-clock time or machine load: the gate gives the same result on a busy machine. A product time limit is either counted in work steps or set by the check (a test hook); a check that tests the limit itself forces it.
 - Comments describe the current code, not its history.
 - Edit files directly; do not write scripts that edit files.
 - An iteration never runs `git push`. Only the outer loop scripts (`scripts/autopilot.sh`, `scripts/parallel-autopilot.sh`) push master to `origin` (public GitHub repo), after a commit lands on master.
