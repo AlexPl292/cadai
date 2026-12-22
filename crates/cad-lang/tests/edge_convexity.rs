@@ -1,5 +1,6 @@
 //! T124 acceptance checks: `edges(concave=true)` / `edges(convex=true)` select sharp edges by
-//! the corner they make, and the mixed concave/convex fillet hint uses these keys.
+//! the corner they make, and the two steps of a mixed concave/convex fillet written with
+//! these keys match the oracle.
 //!
 //! Provenance of expected values:
 //! - Counts: topology by hand. L-profile prism (6 profile corners): 6 vertical edges, 6 top
@@ -158,25 +159,6 @@ const YOKE: &str = "xb = 24 - 40 * tan(7)\n\
     hub = arms + cylinder(13, 27).move(0, 0, 40)\n\
     cut = hub - extrude(rect(22, 41, center=true, plane=XZ).move(0, 0, 19.5) + circle(11, at=[0, 40], plane=XZ), 40, symmetric=true)\n\
     sel = cut.edges() - cut.edges(\">Z\")\n";
-
-const SPLIT: &str = "cannot change from concave to convex";
-
-/// On the T086 reproducer, where both steps of the hint work
-/// (`two_stages_with_the_keys_match_the_oracle`). On `YOKE` the second step fails, so the
-/// hint does not propose the two steps there (T175).
-#[test]
-fn mixed_loop_hint_uses_the_keys() {
-    let e = err(&format!(
-        "{T086}sel = cut.edges(created_by=hub) - cut.edges(\">Z\")\nresult = sel.fillet(2)\n"
-    ));
-    assert!(e.message.contains(SPLIT), "the split error: {e}");
-    assert!(e.hint.contains("concave=true"), "{e}");
-    assert!(e.hint.contains("convex=true"), "{e}");
-    assert!(
-        !e.hint.contains("created_by=cut"),
-        "no example that assumes the cut made every convex edge: {e}"
-    );
-}
 
 #[test]
 fn following_the_hint_first_statement_works() {

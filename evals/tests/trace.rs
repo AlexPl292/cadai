@@ -1049,13 +1049,13 @@ result = b.edges("|Z", min_x=14, max_x=16, min_y=7, max_y=13).fillet(2)
         "overlapping-rounds",
         "b = box(10, 10, 10)\nround = b.fillet(b.edges(), 6)\n",
     ),
-    // mixed_convexity_loop.rs
+    // mixed_fix_tried.rs: the two steps fail at distance 4.
     (
         "mixed-convexity",
-        r#"u = extrude(rect(48, 40, center=true, plane=XZ).move(0, 0, 20) + circle(24, at=[0, 40], plane=XZ), 22, symmetric=true)
-hub = u + cylinder(13, 27).move(0, 0, 40)
-cut = hub - extrude(rect(22, 41, center=true, plane=XZ).move(0, 0, 19.5) + circle(11, at=[0, 40], plane=XZ), 40, symmetric=true)
-result = (cut.edges(created_by=hub) - cut.edges(">Z")).fillet(2)
+        r#"sph = sphere(35).move(110, 50, 25) & box(80, 80, 50).move(70, 10, 0)
+slab = box(110, 40, 10).move(0, 10, 40)
+body = sph + slab
+result = body.edges(min_x=70, min_z=1).chamfer(4)
 "#,
     ),
     // One box edge, radius 20 on faces 10 wide.
@@ -1183,7 +1183,7 @@ fn every_fillet_error_branch_gives_its_cause() {
             .collect();
         let op = if key == "no-radius" || key == "bad-tol" {
             "max_fillet"
-        } else if key == "fail-together" || key == "kernel" {
+        } else if key == "fail-together" || key == "kernel" || key == "mixed-convexity" {
             "chamfer"
         } else {
             "fillet"
