@@ -458,6 +458,31 @@ bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
 // Thrown by with_deadline when `f` did not return in time.
 struct DeadlineHit {};
 
+// Watchdog threads of with_deadline that have not ended, in this process
+// (testing::live_watchdogs).
+std::atomic<std::uint64_t> live_watchdog_count{0};
+
+// A place in with_deadline outside its catch scope while the watchdog runs.
+enum class StopWindow { None, Enter, Leave };
+// Where the next with_deadline of this thread waits for a stop attempt
+// (testing::inject_stop_at).
+thread_local StopWindow injected_stop_window = StopWindow::None;
+
+// If `here` is the injected window, holds this thread until a stop signal is
+// blocked and pending. An unblocked signal runs its handler instead, which
+// ends the hold with a jump. The loop calls only sigpending, a plain
+// system-call stub, so the watchdog does not refuse the attempt.
+void hold_for_stop(StopWindow here) {
+  if (injected_stop_window != here) {
+    return;
+  }
+  injected_stop_window = StopWindow::None;
+  sigset_t pending;
+  do {
+    sigpending(&pending);
+  } while (!sigismember(&pending, SIGUSR2));
+}
+
 // Runs `f` on this thread. If it has not returned after `seconds`, a watchdog
 // thread makes a stop attempt (try_stop) every 50 ms until it returns; from a
 // safe point the handler jumps out of `f` to the OCC_CATCH_SIGNALS below
@@ -493,6 +518,10 @@ template <typename F> void with_deadline(double seconds, F f) {
   deadline_park = &park;
   deadline_armed = 1;
   std::thread dog([&] {
+    struct Live {
+      Live() { ++live_watchdog_count; }
+      ~Live() { --live_watchdog_count; }
+    } live;
     std::unique_lock<std::mutex> lock(m);
     const auto limit = std::chrono::duration<double>(seconds);
     if (cv.wait_for(lock, limit, [&] { return done.load(); })) {
@@ -535,6 +564,7 @@ template <typename F> void with_deadline(double seconds, F f) {
     deadline_park = nullptr;
     pthread_sigmask(SIG_UNBLOCK, &usr2, nullptr);
   };
+  hold_for_stop(StopWindow::Enter);
   try {
     OCC_CATCH_SIGNALS
     f();
@@ -542,6 +572,7 @@ template <typename F> void with_deadline(double seconds, F f) {
     // waits until stop() drops it.
     pthread_sigmask(SIG_BLOCK, &usr2, nullptr);
   } catch (...) {
+    hold_for_stop(StopWindow::Leave);
     // The jump restored the mask saved by setjmp (SIGUSR2 unblocked); block
     // it before anything else. A signal in the few instructions before this
     // line would jump to an outer handler; at one signal per 50 ms after the
@@ -595,6 +626,8 @@ thread_local std::size_t injected_skip = 0;
 // (testing::inject_throw_loop) instead of a bare spin.
 thread_local bool injected_scope_loop = false;
 thread_local bool injected_throw_loop = false;
+// The injected hang throws one OCCT exception and ends (testing::inject_stop_at).
+thread_local bool injected_failure = false;
 // The window ends as the injected hang starts (testing::inject_window_end_at).
 thread_local bool injected_window_end = false;
 // Calls of each long operation whose body started on this thread
@@ -708,6 +741,10 @@ bool take_injected_hang(const std::string &op) {
 }
 
 [[noreturn]] void spin_forever() {
+  if (injected_failure) {
+    injected_failure = false;
+    throw Standard_Failure("injected");
+  }
   if (injected_scope_loop) {
     injected_scope_loop = false;
     for (;;) {
@@ -8800,6 +8837,7 @@ void deadline_close() {
   injected_hang.clear();
   injected_skip = 0;
   injected_window_end = false;
+  injected_stop_window = StopWindow::None;
   injected_stall.clear();
 }
 
@@ -8830,8 +8868,18 @@ void test_inject_hang(rust::Str op, std::size_t nth) {
   injected_skip = nth - 1;
   injected_scope_loop = false;
   injected_throw_loop = false;
+  injected_failure = false;
   injected_window_end = false;
+  injected_stop_window = StopWindow::None;
 }
+
+void test_inject_stop_at(rust::Str op, bool enter, bool failure) {
+  test_inject_hang(op, 1);
+  injected_stop_window = enter ? StopWindow::Enter : StopWindow::Leave;
+  injected_failure = failure;
+}
+
+std::uint64_t test_live_watchdogs() { return live_watchdog_count.load(); }
 
 void test_inject_window_end(rust::Str op, std::size_t nth) {
   test_inject_hang(op, nth);

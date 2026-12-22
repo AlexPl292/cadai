@@ -152,6 +152,40 @@ pub mod testing {
         crate::ffi::bridge::test_inject_throw_loop(op);
     }
 
+    /// A place in the deadline guard of a long operation, outside the scope a stop jumps to,
+    /// while the watchdog still runs.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StopWindow {
+        /// The watchdog runs, the operation has not started.
+        BeforeStart,
+        /// The operation spins, a first stop has left it, the watchdog has not ended.
+        AfterStop,
+        /// The operation failed with its own exception, the watchdog has not ended.
+        AfterFailure,
+    }
+
+    /// Makes the next call of the long kernel operation `op` on this thread wait in `window`
+    /// until a stop attempt of the watchdog reaches the thread there. The wait has no time
+    /// limit, so the outcome does not depend on the machine's load. `op` is a name of
+    /// [`crate::deadline::OPS`], and the call must run in a time window.
+    pub fn inject_stop_at(op: &str, window: StopWindow) {
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        crate::ffi::bridge::test_inject_stop_at(
+            op,
+            window == StopWindow::BeforeStart,
+            window == StopWindow::AfterFailure,
+        );
+    }
+
+    /// The number of watchdog threads of the deadline guards that have not ended, on every
+    /// thread of this process. 0 when no long operation runs.
+    pub fn live_watchdogs() -> u64 {
+        crate::ffi::bridge::test_live_watchdogs()
+    }
+
     /// Makes the calls `calls` (1 = the next one) of the long kernel operation `op` on this
     /// thread sleep `seconds` inside their deadline guard before they run, as a thread that
     /// waits for a CPU on a loaded machine. The active window drops it when it ends. `op` is

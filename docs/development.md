@@ -49,6 +49,7 @@ A measured time grows with the machine's load: wall time, and also CPU time (sha
 | `test_measure.py` (`blend_rib_area_finishes`) | the oracle's area integral that does not end (T067) | hang guard |
 | `deadline`, `deadline_eval` | a long operation that the window does not stop (T138) | hang guard; calls that ran; one lower bound on time; one window scaled by a calibration run |
 | `deadline_lock` | a stop that leaves a lock held, or waits long for a safe point (T194) | hang guard; refused stops |
+| `deadline_window` | a stop that leaves the guard before its watchdog has ended (T225) | a stop attempt held in one window of the guard (`testing::inject_stop_at`); running watchdogs (`testing::live_watchdogs`) |
 | `timeout` | a stopped `cad` that does not exit (T194) | hang guard; window scaled by a calibration run |
 | `self_check_load` | a test stall that reaches other threads (T205) | hang guard |
 | `slice`, `mcp_slice` | a slicer that outlives its timeout | the slicer's end marker |
