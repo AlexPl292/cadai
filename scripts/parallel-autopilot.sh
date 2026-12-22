@@ -12,6 +12,14 @@
 #   Work that still cannot integrate is kept on branch auto/failed/<task>-<time>.
 # - Bench: every BENCH_EVERY integrated tasks, scripts/bench.sh runs on master (rule 9).
 #
+# Several machines (HOST_NAME, default the short host name) share the backlog through GitHub:
+# a machine labels each task it takes `host:<HOST>`, and no machine takes a task that
+# another one holds; its areas count as busy. ROLE=main (one machine) integrates, plans
+# and benches as above, and also integrates the branches auto/done/<task>-<host>-<time>
+# that the other machines push. ROLE=worker runs task sessions only: it pushes each
+# finished task to such a branch and swaps its label for `merging`; it keeps an
+# unfinished task under its own label and continues it after a restart.
+#
 # Stops when .autopilot/STOP exists, after MAX_TASKS iterations in all,
 # or a worker stops after MAX_STALL iterations in a row without an integrated commit.
 #
@@ -41,12 +49,16 @@ BENCH_AGENT="${BENCH_AGENT:-claude}"
 BENCH_LIMIT="${BENCH_LIMIT:-12}"
 # An idle worker benches only after this many tasks closed since the newest results.
 BENCH_MIN_TASKS="${BENCH_MIN_TASKS:-3}"
+ROLE="${ROLE:-main}"
+HOST="${HOST_NAME:-$(hostname -s | tr '[:upper:]' '[:lower:]')}"
+[[ "$ROLE" == main || "$ROLE" == worker ]] || { echo "ROLE must be main or worker" >&2; exit 2; }
 # Running tasks that may hold one area (GitHub label area:*) at once.
 AREA_SHARE="${AREA_SHARE:-3}"
-# Claude subscription budget, percent of the fuller window (five-hour or seven-day):
-# no new session at or above SESSION_BUDGET, no bench at or above BENCH_BUDGET.
-SESSION_BUDGET="${SESSION_BUDGET:-80}"
-BENCH_BUDGET="${BENCH_BUDGET:-60}"
+# Claude subscription budget, percent used of the five-hour and the seven-day window
+# ("five seven"): no new session at or above SESSION_BUDGET, no bench at or above
+# BENCH_BUDGET in either window.
+SESSION_BUDGET="${SESSION_BUDGET:-80 60}"
+BENCH_BUDGET="${BENCH_BUDGET:-60 50}"
 MODEL="${MODEL:-opus}"
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
 # Workers share the CPU: each cargo build and test run gets an equal share.
@@ -71,9 +83,10 @@ unlock() { rmdir "$1" 2>/dev/null; }
 
 stopped() { [[ -f .autopilot/STOP ]]; }
 
-# Prints "id status priority touches depends..." for each backlog task (GitHub issue #N is
-# task TN; format in backlog/README.md). status: done (closed as completed), dropped
-# (closed otherwise), blocked (label), ready. touches is a comma list of areas, or "-".
+# Prints "id status priority touches holder depends..." for each backlog task (GitHub
+# issue #N is task TN; format in backlog/README.md). status: done (closed as completed),
+# dropped (closed otherwise), blocked (label), ready. touches is a comma list of areas, or
+# "-". holder: `merging` (label), else the machine of a host:<name> label, else "-".
 # Fails when GitHub cannot be read.
 backlog_table() {
   local rows
@@ -84,15 +97,18 @@ backlog_table() {
          elif any(.labels[]; .name == "blocked") then "blocked" else "ready" end),
         ([.labels[].name | select(test("^p[0-9]+$")) | ltrimstr("p")] | first // "99"),
         ([.labels[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",") | if . == "" then "-" else . end),
+        (([.labels[].name | select(. == "merging")] | first)
+          // ([.labels[].name | select(startswith("host:")) | ltrimstr("host:")] | first) // "-"),
         ((.body | split("\n") | map(select(startswith("Depends on:"))) | first // "")
           | [scan("#([0-9]+)")[0]] | join(" "))] | @tsv')" || return 1
-  awk -F'\t' '{ d = ""; n = split($5, a, " "); for (i = 1; i <= n; i++) d = d sprintf(" T%03d", a[i])
-                printf "T%03d %s %s %s%s\n", $1, $2, $3, $4, d }' <<<"$rows"
+  awk -F'\t' '{ d = ""; n = split($6, a, " "); for (i = 1; i <= n; i++) d = d sprintf(" T%03d", a[i])
+                printf "T%03d %s %s %s %s%s\n", $1, $2, $3, $4, $5, d }' <<<"$rows"
 }
 
 # Prints the task to take next; WAIT when every startable task touches an area that
 # AREA_SHARE running tasks hold, or when GitHub cannot be read; nothing when no task is
-# startable. Tasks that share an area merge through the rebase, gate and fixer.
+# startable. Tasks that share an area merge through the rebase, gate and fixer. Tasks
+# that another machine holds are not startable; their areas count as busy.
 pick_task() {
   local table done_ids busy
   if ! table="$(backlog_table)" || [[ -z "$table" ]]; then
@@ -101,19 +117,40 @@ pick_task() {
   fi
   done_ids=" $(awk '$2 == "done" { printf "%s ", $1 }' <<<"$table")"
   busy=",$(cat "$STATE/claims"/* 2>/dev/null | tr '\n' ',' | tr -d ' '),"
-  awk -v done_ids="$done_ids" -v busy="$busy" -v share="$AREA_SHARE" \
+  busy="$busy$(awk -v host="$HOST" '$2 == "ready" && $5 != "-" && $5 != host && $4 != "-" { print $4 }' \
+    <<<"$table" | tr '\n' ','),"
+  awk -v done_ids="$done_ids" -v busy="$busy" -v share="$AREA_SHARE" -v host="$HOST" \
     -v claims=" $(ls "$STATE/claims" | tr '\n' ' ') " '
     BEGIN { m = split(busy, b, ","); for (j = 1; j <= m; j++) if (b[j] != "") held[b[j]]++ }
-    ($2 == "ready" || $2 == "in-progress") && index(claims, " " $1 " ") == 0 {
+    $2 == "ready" && ($5 == "-" || $5 == host) && index(claims, " " $1 " ") == 0 {
       ok = 1
-      for (i = 5; i <= NF; i++) if (index(done_ids, " " $i " ") == 0) ok = 0
+      for (i = 6; i <= NF; i++) if (index(done_ids, " " $i " ") == 0) ok = 0
       if (!ok) next
       free = 1
       n = split($4, a, ",")
       for (i = 1; i <= n; i++) if (a[i] != "-" && held[a[i]] >= share) free = 0
-      print (free ? 0 : 1), ($2 == "in-progress" ? 0 : $3), $1
+      print (free ? 0 : 1), ($5 == host ? 0 : $3), $1
     }' <<<"$table" | sort -n -k1,1 -k2,2 -k3,3 |
     awk 'NR == 1 { print ($1 == 0 ? $3 : "WAIT") }'
+}
+
+# Labels task $1 for this machine on GitHub. Fails, and takes the label back, when another
+# machine holds it too (of two at once, the smaller host name keeps it) or it is merging.
+claim_issue() { # $1 = task id
+  [[ "$1" == T* ]] || return 0
+  local n=$((10#${1#T})) labels
+  gh issue edit "$n" --add-label "host:$HOST" >/dev/null 2>&1 || return 1
+  labels="$(gh issue view "$n" --json labels --jq '.labels[].name')" || labels=""
+  if grep -qx merging <<<"$labels" ||
+    [[ -n "$(grep '^host:' <<<"$labels" | sed 's/^host://' | awk -v h="$HOST" '$0 != h && $0 < h')" ]]; then
+    release_issue "$1"
+    return 1
+  fi
+}
+
+release_issue() { # $1 = task id
+  [[ "$1" == T* ]] || return 0
+  gh issue edit "$((10#${1#T}))" --remove-label "host:$HOST" >/dev/null 2>&1 || true
 }
 
 # Prints the touches of one task for its claim file.
@@ -306,15 +343,15 @@ push_master() {
   git push -q origin master >>"$LOG_DIR/push.log" 2>&1 || say "push failed, see $LOG_DIR/push.log"
 }
 
-# Percent used (0-100) of the fuller Claude subscription window, five-hour or seven-day,
-# from the newest rate_limit_event in the claude session logs (stream-json). A window
-# whose reset time has passed counts 0; no event yet counts 0.
+# Prints "five seven": percent used (0-100) of the five-hour and the seven-day Claude
+# subscription window, from the newest rate_limit_event in the claude session logs
+# (stream-json). A window whose reset time has passed counts 0; no event yet counts 0.
 budget_used() {
   local f
   f="$(ls -t "$LOG_DIR"/*.claude.log 2>/dev/null | head -40 |
     xargs grep -l '"rate_limit_event"' 2>/dev/null | head -1)"
-  [[ -n "$f" ]] || { echo 0; return; }
-  python3 - "$f" <<'EOF' 2>/dev/null || echo 0
+  [[ -n "$f" ]] || { echo 0 0; return; }
+  python3 - "$f" <<'EOF' 2>/dev/null || echo 0 0
 import json, sys, time
 last = None
 for line in open(sys.argv[1], errors="replace"):
@@ -323,18 +360,68 @@ for line in open(sys.argv[1], errors="replace"):
             last = json.loads(line)["rate_limit_info"]
         except Exception:
             pass
-used = 0.0
-for w in (last or {}).get("unifiedWindows", {}).values():
+windows = (last or {}).get("unifiedWindows", {})
+used = []
+for name in ("five_hour", "seven_day"):
+    w = windows.get(name, {})
+    u = 0.0
     if w.get("resetsAt", 0) > time.time():
-        used = max(used, 1.0 if w.get("status") == "rejected" else w.get("utilization", 0))
-print(int(used * 100))
+        u = 1.0 if w.get("status") == "rejected" else w.get("utilization", 0)
+    used.append(str(int(u * 100)))
+print(" ".join(used))
 EOF
 }
 
-# True when the Claude windows are below $1 percent. Keeps part of the owner's
-# subscription free: work that would pass the limit waits.
+# True when each Claude window is below its limit in $1 ("five seven", percent). Keeps
+# part of the owner's subscription free: work that would pass a limit waits.
 budget_ok() {
-  (($(budget_used) < $1))
+  local five seven max_five max_seven
+  read -r five seven <<<"$(budget_used)"
+  read -r max_five max_seven <<<"$1"
+  ((five < max_five && seven < max_seven))
+}
+
+# Takes master from origin when it moved there (other machines' merges, owner commits).
+sync_master() {
+  [[ "${PUSH:-1}" == 1 ]] && git remote get-url origin >/dev/null 2>&1 || return 0
+  lock "$STATE/integrate.lock"
+  git fetch -q origin master 2>/dev/null && git merge -q --ff-only origin/master >/dev/null 2>&1
+  unlock "$STATE/integrate.lock"
+}
+
+# ROLE=worker: publishes a finished task for the main machine to integrate.
+ship_task() { # $1 = worker, $2 = task
+  local branch="auto/done/$2-$HOST-$(date +%m%d-%H%M%S)"
+  if ! git push -q origin "auto/w$1:refs/heads/$branch" >>"$LOG_DIR/push.log" 2>&1; then
+    say "w$1: $2 push of $branch failed, see $LOG_DIR/push.log"
+    return 1
+  fi
+  gh issue edit "$((10#${2#T}))" --add-label merging --remove-label "host:$HOST" >/dev/null 2>&1
+  say "w$1: $2 shipped on $branch"
+}
+
+# ROLE=main: integrates the auto/done/* branches that worker machines pushed.
+remote_integrator() {
+  setup_worktree r || { say "remote: worktree setup failed"; return 1; }
+  local ref branch task log
+  while ! stopped; do
+    git fetch -q --prune origin '+refs/heads/auto/done/*:refs/remotes/origin/auto/done/*' 2>/dev/null
+    for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin/auto/done/); do
+      stopped && break
+      branch="${ref#origin/}"
+      task="${branch#auto/done/}"
+      task="${task%%-*}"
+      log="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-remote-$task"
+      reset_worktree r none
+      git -C "$WT_ROOT/wr" checkout -q -B auto/wr "$ref"
+      say "remote: $task from $branch"
+      integrate r "$task" "$log" || keep_failed r "$task"
+      git push -q origin --delete "$branch" >>"$LOG_DIR/push.log" 2>&1
+      [[ "$task" == T* ]] &&
+        gh issue edit "$((10#${task#T}))" --remove-label merging >/dev/null 2>&1
+    done
+    sleep 60
+  done
 }
 
 maybe_bench() {
@@ -367,7 +454,7 @@ closed_since_bench() {
 run_bench() {
   [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 1
   if [[ "$BENCH_AGENT" == claude ]] && ! budget_ok "$BENCH_BUDGET"; then
-    say "benchmark skipped: Claude limits at $(budget_used)% (bench needs < $BENCH_BUDGET%)"
+    say "benchmark skipped: Claude 5h/7d at $(budget_used | tr ' ' /)% (bench needs < ${BENCH_BUDGET// //}%)"
     return 1
   fi
   local blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
@@ -397,14 +484,19 @@ worker() { # $1 = worker number
   setup_worktree "$k" || { say "w$k: worktree setup failed"; return 1; }
   while ! stopped; do
     if [[ "$AGENT" == claude ]] && ! budget_ok "$SESSION_BUDGET"; then
-      say "w$k: Claude limits at $(budget_used)%, no new session until < $SESSION_BUDGET%"
+      say "w$k: Claude 5h/7d at $(budget_used | tr ' ' /)%, no new session until < ${SESSION_BUDGET// //}%"
       sleep 600
       continue
     fi
+    sync_master
     lock "$STATE/claim.lock"
     n=$(cat "$STATE/started")
     if ((n >= MAX_TASKS)) || stopped; then unlock "$STATE/claim.lock"; break; fi
     task="$(pick_task)"
+    # Only the main machine plans and benches.
+    if [[ "$ROLE" == worker && ( -z "$task" || "$task" == WAIT ) ]]; then
+      unlock "$STATE/claim.lock"; sleep 300; continue
+    fi
     # A worker that waits on busy areas plans new tasks while the ready queue is short.
     # It does not plan again while the newest master commit is a plan that added
     # nothing: the evidence is the same until another commit (task, bench) lands.
@@ -425,6 +517,9 @@ worker() { # $1 = worker number
         unlock "$STATE/claim.lock"; idle_bench || sleep 300; continue
       fi
       task=PLAN
+    fi
+    if ! claim_issue "$task"; then
+      unlock "$STATE/claim.lock"; say "w$k: $task is held by another machine"; sleep 30; continue
     fi
     task_touches "$task" >"$STATE/claims/$task"
     echo $((n + 1)) >"$STATE/started"
@@ -455,6 +550,7 @@ worker() { # $1 = worker number
     fi
 
     if [[ -z "$(git -C "$wt" rev-list "master..auto/w$k")" ]]; then
+      release_issue "$task"
       stall=$((stall + 1))
     elif unfinished "$k" "$task"; then
       # Checks without their implementation would make master red: keep the branch for
@@ -462,6 +558,15 @@ worker() { # $1 = worker number
       git -C "$wt" branch -q -f "auto/wip/$task" "auto/w$k"
       say "w$k: $task unfinished, kept on auto/wip/$task for the next session"
       stall=$((stall + 1))
+    elif [[ "$ROLE" == worker ]]; then
+      if ship_task "$k" "$task"; then
+        git branch -q -D "auto/wip/$task" 2>/dev/null
+        stall=0
+      else
+        keep_failed "$k" "$task"
+        release_issue "$task"
+        stall=$((stall + 1))
+      fi
     else
       if integrate "$k" "$task" "$log"; then
         git branch -q -D "auto/wip/$task" 2>/dev/null
@@ -470,6 +575,7 @@ worker() { # $1 = worker number
         keep_failed "$k" "$task"
         stall=$((stall + 1))
       fi
+      release_issue "$task"
     fi
     rm -f "$STATE/claims/$task"
     if ((want_bench)); then
@@ -486,10 +592,24 @@ worker() { # $1 = worker number
   say "w$k: done"
 }
 
-say "parallel autopilot: $WORKERS workers, max $MAX_TASKS tasks, worktrees in $WT_ROOT"
+say "parallel autopilot: $ROLE on $HOST, $WORKERS workers, max $MAX_TASKS tasks, worktrees in $WT_ROOT"
+gh label create "host:$HOST" --color ededed --description "an autopilot machine works on it" >/dev/null 2>&1
+gh label create merging --color ededed --description "done on a worker machine, waiting for integration" >/dev/null 2>&1
+# Labels of this machine from an earlier run: a task without its kept branch is free again.
+for n in $(gh issue list --author @me --state open --label "host:$HOST" --json number --jq '.[].number' 2>/dev/null); do
+  git rev-parse -q --verify "auto/wip/$(printf 'T%03d' "$n")" >/dev/null || release_issue "$(printf 'T%03d' "$n")"
+done
+integrator=""
+if [[ "$ROLE" == main ]]; then
+  remote_integrator &
+  integrator=$!
+fi
+workers=()
 for ((k = 1; k <= WORKERS; k++)); do
   worker "$k" &
+  workers+=($!)
   sleep "${START_SPREAD:-30}" # spread the starts: first builds do not collide
 done
-wait
+wait "${workers[@]}"
+[[ -n "$integrator" ]] && kill "$integrator" 2>/dev/null
 say "parallel autopilot: all workers stopped"

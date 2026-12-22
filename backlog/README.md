@@ -14,7 +14,7 @@ reading other issues. Do not write criteria as "use T030 and T039 for ...".
 
 | field | where | values |
 |---|---|---|
-| status | issue state and labels | open = ready; label `blocked`; label `in-progress` (a session works on it); closed as completed = done; closed as not planned = dropped |
+| status | issue state and labels | open = ready; label `blocked`; label `in-progress` (a session works on it); label `host:<name>` (the autopilot machine that holds it); label `merging` (done on a worker machine, waiting for integration); closed as completed = done; closed as not planned = dropped |
 | priority | label `p<N>` | lower = earlier |
 | depends | first line of the body: `Depends on: #12, #40` or `Depends on: none` | tasks that must be done first: their code or results are needed |
 | touches | labels `area:<x>` | code areas the task changes (list below) |

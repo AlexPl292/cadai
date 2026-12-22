@@ -12,7 +12,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 - Backlog: GitHub issues of this repo; task `TN` is issue `#N` (format in `backlog/README.md`). Use `gh`.
 - Journal: `journal/LOG.md`, append-only. Read the last entries before you start.
 - Autopilot: `scripts/autopilot.sh` runs iterations in fresh headless sessions until a stop condition.
-- Parallel autopilot: `scripts/parallel-autopilot.sh` runs several iterations at once, each in its own git worktree (`../cadai-worktrees/w<k>`, branch `auto/w<k>`) on a different task. The script claims tasks, then rebases, gates and fast-forwards each branch into master. An iteration in a worktree never touches master or other branches.
+- Parallel autopilot: `scripts/parallel-autopilot.sh` runs several iterations at once, each in its own git worktree (`../cadai-worktrees/w<k>`, branch `auto/w<k>`) on a different task. The script claims tasks, then rebases, gates and fast-forwards each branch into master. An iteration in a worktree never touches master or other branches. Several machines can run it at once: a machine labels the task it works on `host:<name>`; one machine (`ROLE=main`) integrates, plans and benches; the others (`ROLE=worker`) push finished tasks to `auto/done/*` branches, which the main machine integrates.
 
 ## Tool-neutral repo (Claude Code and Codex both work here)
 
@@ -46,7 +46,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 - Checks do not depend on wall-clock time or machine load: the gate gives the same result on a busy machine. A product time limit is either counted in work steps or set by the check (a test hook); a check that tests the limit itself forces it. A check never compares a measured time (wall or CPU) with a fixed limit: it counts work or waits with `testing::HANG_GUARD` (`docs/development.md`, Checks and time; `checks_without_clocks.rs` scans the tests).
 - Comments describe the current code, not its history.
 - Edit files directly; do not write scripts that edit files.
-- An iteration never runs `git push`. Only the outer loop scripts (`scripts/autopilot.sh`, `scripts/parallel-autopilot.sh`) push master to `origin` (public GitHub repo), after a commit lands on master.
+- An iteration never runs `git push`. Only the outer loop scripts (`scripts/autopilot.sh`, `scripts/parallel-autopilot.sh`) push master to `origin` (public GitHub repo), after a commit lands on master, and `auto/done/*` branches of worker machines.
 - Never `git reset --hard`, never force-push, never rewrite published history.
 
 ## Commits
