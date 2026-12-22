@@ -3106,3 +3106,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: parts with a tangent contact skip the retry and keep a thin wall.
 - Follow-ups: T234 (p3, cad-kernel): a recess as deep as the wall fails with "inner walls cross" (pre-existing; build123d 139965.805).
 - Retro: no workflow change.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base f3894b3.
+- Since the last plan (8f0c443): T232 landed. No bench run after -2218, so T227–T232 are not measured.
+- Backlog: T233 in progress (`host:server`), T234 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. The top causes of -2218 (`draft`, `shell`, `fillet/*`) have done tasks or are triaged as agent reading or design tangency (plan entries of 2026-12-22). No new task until the next bench run.
