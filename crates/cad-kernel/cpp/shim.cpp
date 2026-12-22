@@ -936,11 +936,10 @@ void add_tags(TagMap &map, const TopoDS_Shape &sub,
 // history of `algo`: a tagged sub-shape passes its tags to its modified
 // images (or to itself if it is kept unchanged); a tagged face also passes
 // them to the edges it generated (section edges of a boolean). Only faces
-// and edges of `result` keep tags; each edge then also gets the tags of its
-// faces.
+// and edges of `result` keep tags.
 template <typename Algo>
-TagMap propagate(Algo &algo, const std::vector<const Shape *> &sources,
-                 const TopoDS_Shape &result) {
+TagMap moved_tags(Algo &algo, const std::vector<const Shape *> &sources,
+                  const TopoDS_Shape &result) {
   TagMap moved;
   for (const Shape *src : sources) {
     for (TagMap::Iterator it(src->tags); it.More(); it.Next()) {
@@ -973,9 +972,13 @@ TagMap propagate(Algo &algo, const std::vector<const Shape *> &sources,
       kept.Bind(it.Key(), it.Value());
     }
   }
-  // An edge also carries the tags of the faces it bounds. History alone
-  // misses this when a tool face is flush with a target face: the result
-  // keeps the tool's edge unchanged and the target face generates nothing.
+  return kept;
+}
+
+// Gives each edge of `result` also the tags of the faces it bounds. History
+// alone misses this when a tool face is flush with a target face: the result
+// keeps the tool's edge unchanged and the target face generates nothing.
+void tag_edges_by_faces(TagMap &kept, const TopoDS_Shape &result) {
   TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
   TopExp::MapShapesAndAncestors(result, TopAbs_EDGE, TopAbs_FACE,
                                 faces_of_edge);
@@ -988,6 +991,14 @@ TagMap propagate(Algo &algo, const std::vector<const Shape *> &sources,
       }
     }
   }
+}
+
+// moved_tags(), then each edge also gets the tags of its faces.
+template <typename Algo>
+TagMap propagate(Algo &algo, const std::vector<const Shape *> &sources,
+                 const TopoDS_Shape &result) {
+  TagMap kept = moved_tags(algo, sources, result);
+  tag_edges_by_faces(kept, result);
   return kept;
 }
 
@@ -1227,6 +1238,81 @@ struct ReShapeHistory {
   bool IsDeleted(const TopoDS_Shape &s) { return history->IsRemoved(s); }
 };
 
+// Faces of `result` that are images of faces of `shapes` in the history of
+// `algo` (or such a face itself, kept unchanged).
+template <typename Algo>
+TopTools_MapOfShape face_images(Algo &algo,
+                                const std::vector<const Shape *> &shapes,
+                                const TopoDS_Shape &result) {
+  TopTools_IndexedMapOfShape present;
+  TopExp::MapShapes(result, TopAbs_FACE, present);
+  TopTools_MapOfShape images;
+  for (const Shape *s : shapes) {
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s->shape, TopAbs_FACE, faces);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      const TopTools_ListOfShape &modified = algo.Modified(faces(i));
+      if (!modified.IsEmpty()) {
+        for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+          if (present.Contains(m.Value())) {
+            images.Add(m.Value());
+          }
+        }
+      } else if (!algo.IsDeleted(faces(i)) && present.Contains(faces(i))) {
+        images.Add(faces(i));
+      }
+    }
+  }
+  return images;
+}
+
+// Tags of the General Fuse result `gf` of `op` on `in`. In a difference, a
+// face that is an image of a face of an argument and of a tool lies where a
+// tool face only touches the argument from outside (the faces coincide with
+// opposite normals): it bounds no removed material, so it gets no tool tag.
+// Nor does an edge that bounds no other image of a tool face.
+template <typename Algo>
+TagMap boolean_tags(Algo &algo, const Operands &in, std::uint8_t op,
+                    const TopoDS_Shape &gf) {
+  TagMap tags = moved_tags(algo, in.arguments, gf);
+  TagMap tool_tags = moved_tags(algo, in.tools, gf);
+  if (op == 1) {
+    const TopTools_MapOfShape from_arguments =
+        face_images(algo, in.arguments, gf);
+    TopTools_MapOfShape cutting = face_images(algo, in.tools, gf);
+    cutting.Subtract(from_arguments);
+    TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+    TopExp::MapShapesAndAncestors(gf, TopAbs_EDGE, TopAbs_FACE, faces_of_edge);
+    auto cuts = [&](const TopoDS_Shape &sub) {
+      if (sub.ShapeType() == TopAbs_FACE) {
+        return cutting.Contains(sub);
+      }
+      const TopTools_ListOfShape *faces = faces_of_edge.Seek(sub);
+      if (faces == nullptr) {
+        return false;
+      }
+      for (TopTools_ListOfShape::Iterator f(*faces); f.More(); f.Next()) {
+        if (cutting.Contains(f.Value())) {
+          return true;
+        }
+      }
+      return false;
+    };
+    TagMap kept;
+    for (TagMap::Iterator it(tool_tags); it.More(); it.Next()) {
+      if (cuts(it.Key())) {
+        kept.Bind(it.Key(), it.Value());
+      }
+    }
+    tool_tags = kept;
+  }
+  for (TagMap::Iterator it(tool_tags); it.More(); it.Next()) {
+    add_tags(tags, it.Key(), it.Value());
+  }
+  tag_edges_by_faces(tags, gf);
+  return tags;
+}
+
 // `s` with every closed face (a full cylinder, cone, sphere, torus) split in
 // two along its seam and the opposite line, tags kept.
 Shape split_closed_faces(const Shape &s) {
@@ -1390,18 +1476,17 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
         chosen.unify.reset();
       }
     }
-    TopoDS_Shape result = algo->Shape();
+    const Shape fused{algo->Shape(),
+                      boolean_tags(*algo, used, op, algo->Shape())};
+    auto out = std::make_unique<Shape>(fused);
     if (chosen.unify) {
-      // The algorithm's history then maps the operands to the merged shapes,
-      // so tags follow merged faces and edges too.
-      algo->History()->Merge(chosen.copy_history);
-      algo->History()->Merge(chosen.unify->History());
-      result = chosen.unify->Shape();
+      // Tags follow the merged faces and edges too.
+      Handle(BRepTools_History) history = chosen.copy_history;
+      history->Merge(chosen.unify->History());
+      ReShapeHistory merge{history};
+      out->shape = chosen.unify->Shape();
+      out->tags = propagate(merge, {&fused}, out->shape);
     }
-    auto out = std::make_unique<Shape>(Shape{result, TagMap()});
-    std::vector<const Shape *> sources = used.arguments;
-    sources.insert(sources.end(), used.tools.begin(), used.tools.end());
-    out->tags = propagate(*algo, sources, out->shape);
     // A chosen merge passed `valid`; the unmerged result is known only when
     // the analyzer ran on it (no seam split after it).
     if (chosen.unify || gf_valid) {
