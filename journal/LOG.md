@@ -2693,3 +2693,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limit: a single round that reaches a face's far edge exactly (2003) leaves a strip 1e-4·R wide. This is accepted, because the criteria require this case to succeed.
 - Follow-ups: none. A bench run measures the effect on `fillet/edges-fail-alone`.
 - Retro: the original sources gave the reduction quickly (a parameter equal to a sum of sizes). No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base ec00507.
+- Newest bench run is still 2026-12-22-1320 (triaged in the previous plan). Since then only T207 landed; no new ModelMania, task or trace file.
+- Cost levers open, not yet measured: T207 (landed), T208 (now startable). tangent-junction: still no reproducer.
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T208 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
