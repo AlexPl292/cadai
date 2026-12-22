@@ -43,7 +43,7 @@ A measured time grows with the machine's load: wall time, and also CPU time (sha
 | `slow_shell` | area and volume integrals that split noise (T113) | integration rules |
 | `area_budget`, `precise_area` | area integral without a work bound (T067) | integration rules |
 | `test_measure.py` (`offset_faces_area_in_time`) | the same in the oracle (T121) | integration rules |
-| `mixed_fix_tried`, `mixed_one_statement`, `fail_together_two_steps` | fillet or chamfer trials outside the time window | window end in call n, calls that ran |
+| `mixed_fix_tried`, `mixed_one_statement`, `fail_together_two_steps`, `fillet_blocked_corner` | fillet or chamfer trials outside the time window | window end in call n, calls that ran |
 | `fillet_probe_hang` | a hanging trial reported as a timeout (T191) | window end in call n, calls that ran |
 | `test_measure.py` (`blend_rib_area_finishes`) | the oracle's area integral that does not end (T067) | hang guard |
 | `deadline`, `deadline_eval` | a long operation that the window does not stop (T138) | hang guard; calls that ran; one lower bound on time; one window scaled by a calibration run |

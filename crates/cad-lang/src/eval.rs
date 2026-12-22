@@ -3803,6 +3803,15 @@ impl<K: Kernel> Ev<'_, K> {
                         if let Some(s) = self.two_steps(&part, &sharp, op, size) {
                             return done(s);
                         }
+                        let relieved = (op == Op::Fillet)
+                            .then(|| self.relieved_fillet(&part, &sharp, size))
+                            .flatten();
+                        if let Some(r) = relieved {
+                            self.nudged
+                                .borrow_mut()
+                                .push((a.call.line, r.note(&self.stmt, size)));
+                            return done(r.shape);
+                        }
                         let works = if with_neighbours.is_empty() {
                             "works alone"
                         } else {
@@ -7071,6 +7080,113 @@ impl<K: Kernel> Ev<'_, K> {
         None
     }
 
+    /// The fillet of `sharp` on `part` with `radius` when OCCT cannot close some corners at that
+    /// radius: at each such corner one edge gets the radius `radius · (1 − RELIEF)`, all others
+    /// keep `radius`. For a selection whose edges fail only all together. The kernel names the
+    /// corner; the edges that meet there are tried one by one (free curves first, lines last)
+    /// until the corner closes, then the next corner. `None` when no corner is named, when no
+    /// edge at a corner helps, or after [`MAX_RELIEF_CALLS`] kernel calls.
+    /// The volume change must match the one of a fillet with a smaller radius on all edges,
+    /// scaled by the square of the radius; else the result is discarded.
+    fn relieved_fillet(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        radius: f64,
+    ) -> Option<Relieved<K::Shape>> {
+        use cad_kernel::{GeomKind, RelievedFillet};
+        let same = |a: [f64; 3], b: [f64; 3]| {
+            (0..3).all(|c| (a[c] - b[c]).abs() <= 1e-6 * (1.0 + radius + a[c].abs()))
+        };
+        let k = self.k;
+        let used = radius * (1.0 - RELIEF);
+        let calls = Cell::new(0usize);
+        let call = || {
+            let more = calls.get() < MAX_RELIEF_CALLS;
+            if more {
+                calls.set(calls.get() + 1);
+                RELIEFS.with(|n| n.set(n.get() + 1));
+            }
+            more
+        };
+        let attempt = |relieved: &[usize]| {
+            call()
+                .then(|| {
+                    k.fillet_relieved(part, &sharp.indices, radius, relieved, used, &self.stmt)
+                })
+                .and_then(Result::ok)
+        };
+        let mut blocked = match attempt(&[])? {
+            RelievedFillet::Blocked(b) => b,
+            RelievedFillet::Done(_) => return None,
+        };
+        let before = k.volume(part).ok()?;
+        // The volume change per radius², from the first smaller radius that works.
+        let change = [used, RELIEF_REFERENCE * radius]
+            .into_iter()
+            .find_map(|r| {
+                let s = call().then(|| k.fillet(part, &sharp.indices, r, &self.stmt).ok())??;
+                Some((k.volume(&s).ok()? - before) / (r * r))
+            })?;
+        let want = change * radius * radius;
+        let edges = k.edges(part).ok()?;
+        let rank = |i: usize| {
+            let e = &edges[i];
+            let kind = match e.kind {
+                GeomKind::Line => 2,
+                GeomKind::Circle => 1,
+                _ => 0,
+            };
+            (kind, e.size)
+        };
+        let mut relieved: Vec<usize> = Vec::new();
+        let mut corners: Vec<[f64; 3]> = Vec::new();
+        loop {
+            let mut tries: Vec<usize> = blocked
+                .edges
+                .iter()
+                .copied()
+                .filter(|&i| i < edges.len() && !relieved.contains(&i))
+                .collect();
+            tries.sort_by(|&i, &j| {
+                let ((a, x), (b, y)) = (rank(i), rank(j));
+                a.cmp(&b).then(x.total_cmp(&y))
+            });
+            let mut next = None;
+            for i in tries {
+                let mut set = relieved.clone();
+                set.push(i);
+                match attempt(&set) {
+                    Some(RelievedFillet::Done(s)) => {
+                        let change = k.volume(&s).ok()? - before;
+                        if (change - want).abs() <= RELIEF_VOLUME_TOL * want.abs() {
+                            corners.push(blocked.point);
+                            return Some(Relieved {
+                                shape: s,
+                                used,
+                                edges: set.iter().map(|&i| edges[i].clone()).collect(),
+                                corners,
+                            });
+                        }
+                    }
+                    // The corner is closed when OCCT stops at a new one.
+                    Some(RelievedFillet::Blocked(b))
+                        if !same(b.point, blocked.point)
+                            && !corners.iter().any(|&c| same(b.point, c)) =>
+                    {
+                        next = Some((set, b));
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let (set, b) = next?;
+            corners.push(blocked.point);
+            relieved = set;
+            blocked = b;
+        }
+    }
+
     /// The error of a fillet or chamfer whose result has a face that cannot be triangulated
     /// (`e` names it). For a chamfer the smaller size `size · (1 − NUDGE)` is tried, and the
     /// hint gives it when it works; for a fillet that retry has already failed.
@@ -9401,19 +9517,79 @@ pub fn fillet_two_steps() -> usize {
 }
 
 /// Test hook: the number of kernel fillets this thread has made so far to close corners that
-/// OCCT cannot close at the requested radius.
+/// OCCT cannot close at the requested radius (at most [`MAX_RELIEF_CALLS`] per statement).
 pub fn fillet_reliefs() -> usize {
-    todo!("T214")
+    RELIEFS.with(Cell::get)
 }
 
 /// A fillet that fails at radius R is tried once more at R · (1 − `NUDGE`).
 const NUDGE: f64 = 1e-4;
+
+/// An edge at a corner that OCCT cannot close at radius R gets R · (1 − `RELIEF`).
+const RELIEF: f64 = 0.01;
+
+/// The most kernel fillets of one search for the edges that need [`RELIEF`].
+const MAX_RELIEF_CALLS: usize = 16;
+
+/// The second radius, as a fraction of the requested one, of the uniform fillet whose volume
+/// checks the result; the first is 1 − [`RELIEF`].
+const RELIEF_REFERENCE: f64 = 0.95;
+
+/// Largest relative error of the volume change of a fillet with relieved edges. The radius of
+/// those edges alone makes up to 0.02 (their change is 2 % smaller); the rest is for the
+/// square law, which corners and curved edges do not follow exactly.
+const RELIEF_VOLUME_TOL: f64 = 0.03;
+
+/// A fillet with a smaller radius on one edge at each corner that OCCT cannot close.
+struct Relieved<S> {
+    shape: S,
+    /// The radius of `edges`.
+    used: f64,
+    edges: Vec<SubShape>,
+    corners: Vec<[f64; 3]>,
+}
+
+impl<S> Relieved<S> {
+    /// "fillet in `r`: R2 rounded as R1.98 on 1 edge at the corner (1, 2, 3), which OCCT
+    /// cannot close at R2: spline (length 10) at (1, 2, 4). All other edges have R2".
+    fn note(&self, stmt: &str, radius: f64) -> String {
+        let (n, at) = (self.edges.len(), radius_text(radius));
+        let plural = if n == 1 { "" } else { "s" };
+        let (corners, which) = if self.corners.len() == 1 {
+            ("the corner", "which")
+        } else {
+            ("the corners", "each of which")
+        };
+        let points: Vec<String> = self
+            .corners
+            .iter()
+            .map(|p| {
+                let [x, y, z] = p.map(short);
+                format!("({x}, {y}, {z})")
+            })
+            .collect();
+        let edges: Vec<String> = self
+            .edges
+            .iter()
+            .map(|e| describe_item(e, "length"))
+            .collect();
+        format!(
+            "fillet in `{stmt}`: R{at} rounded as R{} on {n} edge{plural} at {corners} {}, \
+             {which} OCCT cannot close at R{at}: {}. All other edges have R{at}",
+            radius_text(self.used),
+            points.join(" and "),
+            edges.join(", "),
+        )
+    }
+}
 
 thread_local! {
     /// The count of [`fillet_nudges`].
     static NUDGES: Cell<usize> = const { Cell::new(0) };
     /// The count of [`fillet_two_steps`].
     static TWO_STEPS: Cell<usize> = const { Cell::new(0) };
+    /// The count of [`fillet_reliefs`].
+    static RELIEFS: Cell<usize> = const { Cell::new(0) };
     /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
     static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
 }

@@ -235,6 +235,20 @@ pub(crate) mod bridge {
             chamfer: bool,
             tag: &str,
         ) -> Result<UniquePtr<Shape>>;
+        /// Fillet with `radius`, and with `relief` on the edges `relieved`. Null when OCCT
+        /// cannot close a corner: `corner` is then its point and `meeting` the rounded edges
+        /// that end there.
+        #[allow(clippy::too_many_arguments)]
+        fn fillet_relieved(
+            s: &Shape,
+            edges: &[usize],
+            radius: f64,
+            relieved: &[usize],
+            relief: f64,
+            tag: &str,
+            corner: &mut Vec<f64>,
+            meeting: &mut Vec<usize>,
+        ) -> Result<UniquePtr<Shape>>;
 
         /// Planar face bounded by the closed path; errors on self-intersection or zero area.
         fn make_profile(

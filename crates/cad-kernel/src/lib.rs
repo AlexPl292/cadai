@@ -937,7 +937,8 @@ pub trait Kernel {
     ) -> Result<Self::Shape, KernelError>;
 
     /// [`Kernel::fillet`] with the radius `relief` on the edges `relieved` (selected edges or
-    /// their tangent continuations) and `radius` on all others. Plain OCCT, without the
+    /// their tangent continuations) and `radius` on all others; a relieved edge changes to
+    /// `radius` toward an end where another edge continues it. Plain OCCT, without the
     /// fallbacks of `fillet`, but it names the corner that OCCT cannot close. A result that is
     /// invalid, cannot be triangulated or has a tolerance above 1e-3 (or above that of
     /// `shape`) is an error.
@@ -1896,8 +1897,46 @@ impl Kernel for OcctKernel {
         relief: f64,
         tag: &str,
     ) -> Result<RelievedFillet<OcctShape>, KernelError> {
-        let _ = (shape, edges, radius, relieved, relief, tag);
-        todo!("T214")
+        let mut picked = edges.to_vec();
+        picked.sort_unstable();
+        picked.dedup();
+        let op = format!(
+            "fillet(radius {radius:?}, {} edges, {} of them with radius {relief:?})",
+            picked.len(),
+            relieved.len()
+        );
+        let positive = |r: f64| r.is_finite() && r > 0.0;
+        if picked.is_empty() || !positive(radius) || !positive(relief) {
+            return Err(KernelError {
+                op,
+                message: "at least one edge and positive finite radii are needed.".into(),
+            });
+        }
+        let (mut corner, mut meeting) = (Vec::new(), Vec::new());
+        let built = ffi::bridge::fillet_relieved(
+            shape.inner(),
+            &picked,
+            radius,
+            relieved,
+            relief,
+            tag,
+            &mut corner,
+            &mut meeting,
+        )
+        .map_err(|e| user_or_occt_err(op.clone(), e, "Try a smaller radius or fewer edges."))?;
+        if !built.is_null() {
+            return Ok(RelievedFillet::Done(OcctShape::new(built)));
+        }
+        let &[x, y, z] = corner.as_slice() else {
+            return Err(KernelError {
+                op,
+                message: "OCCT returned no shape".into(),
+            });
+        };
+        Ok(RelievedFillet::Blocked(BlockedCorner {
+            point: [x, y, z],
+            edges: meeting,
+        }))
     }
 
     fn chamfer(

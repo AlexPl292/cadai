@@ -167,6 +167,22 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag);
 
+// Fillet of the edges `edges` and their tangent continuations with `radius`,
+// but with `relief` on those of them listed in `relieved`; such an edge changes
+// to `radius` toward an end where another edge continues it. The result is valid,
+// can be triangulated and has no tolerance above 1e-3 (or that of `s`, when
+// larger). When OCCT cannot close a corner, or closes it with edges loose by up
+// to a quarter of the radius, returns null and fills `corner` with its point
+// [x, y, z] and `meeting` with the rounded edges that end there (indices into
+// the sub_shapes edge list).
+std::unique_ptr<Shape> fillet_relieved(const Shape &s,
+                                       rust::Slice<const std::size_t> edges,
+                                       double radius,
+                                       rust::Slice<const std::size_t> relieved,
+                                       double relief, rust::Str tag,
+                                       rust::Vec<double> &corner,
+                                       rust::Vec<std::size_t> &meeting);
+
 struct RawPlane;
 struct RawSegment;
 

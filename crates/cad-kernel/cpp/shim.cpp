@@ -3005,18 +3005,14 @@ rust::Vec<std::size_t> face_edges(const Shape &s, std::size_t index) {
 
 namespace {
 
-// Builds `mk` (a fillet or chamfer maker with its edges added), moves the
-// tags of `s` through its history and tags the faces generated from the
-// contour edges (the picked edges and their tangent continuations) and their
-// vertices, plus the edges of those faces.
+// The result of `mk` (a fillet or chamfer maker that is done): moves the tags
+// of `s` through its history and tags the faces generated from the contour
+// edges (the picked edges and their tangent continuations) and their vertices,
+// plus the edges of those faces.
 template <typename Maker>
-std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
+std::unique_ptr<Shape> tagged_edge_feature(Maker &mk, const Shape &s,
                                            const std::vector<TopoDS_Edge> &picked,
-                                           rust::Str tag, const char *name) {
-  mk.Build();
-  if (!mk.IsDone()) {
-    throw std::runtime_error(std::string(name) + " did not finish");
-  }
+                                           rust::Str tag) {
   auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
   out->tags = propagate(mk, {&s}, out->shape);
   if (tag.empty()) {
@@ -3057,6 +3053,19 @@ std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
     tag_generated(sources(i));
   }
   return out;
+}
+
+// Builds `mk` (a fillet or chamfer maker with its edges added) and returns its
+// tagged result (tagged_edge_feature).
+template <typename Maker>
+std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
+                                           const std::vector<TopoDS_Edge> &picked,
+                                           rust::Str tag, const char *name) {
+  mk.Build();
+  if (!mk.IsDone()) {
+    throw std::runtime_error(std::string(name) + " did not finish");
+  }
+  return tagged_edge_feature(mk, s, picked, tag);
 }
 
 // Largest tolerance of an edge or vertex of `s`.
@@ -4937,13 +4946,131 @@ double shape_max_tolerance(const Shape &s) {
   return guarded([&] { return max_tolerance(s.shape); });
 }
 
+// OCCT's fillet and chamfer code keeps state between calls that is not
+// thread-local: two at once in one process can give different results on a
+// close case. One at a time keeps the result the same as in a single thread.
+static std::mutex edge_feature_mutex;
+
+std::unique_ptr<Shape> fillet_relieved(const Shape &s,
+                                       rust::Slice<const std::size_t> edges,
+                                       double radius,
+                                       rust::Slice<const std::size_t> relieved,
+                                       double relief, rust::Str tag,
+                                       rust::Vec<double> &corner,
+                                       rust::Vec<std::size_t> &meeting) {
+  const std::lock_guard<std::mutex> lock(edge_feature_mutex);
+  return guarded_op("fillet", [&]() -> std::unique_ptr<Shape> {
+    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
+    std::vector<TopoDS_Edge> picked;
+    BRepFilletAPI_MakeFillet mk(s.shape);
+    for (std::size_t index : edges) {
+      if (index >= all.size()) {
+        throw std::runtime_error("edge index out of range");
+      }
+      picked.push_back(all[index]);
+      mk.Add(radius, picked.back());
+    }
+    // The edges of the rounds (the picked ones and their tangent
+    // continuations) with their vertices.
+    struct Along {
+      std::size_t index;
+      int contour;
+      int place; // in the contour, from 1
+      TopTools_IndexedMapOfShape vertices;
+    };
+    std::vector<Along> along;
+    for (int c = 1; c <= mk.NbContours(); ++c) {
+      for (int e = 1; e <= mk.NbEdges(c); ++e) {
+        const TopoDS_Edge edge = mk.Edge(c, e);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+          if (all[i].IsSame(edge)) {
+            along.push_back({i, c, e, {}});
+            TopExp::MapShapes(edge, TopAbs_VERTEX, along.back().vertices);
+          }
+        }
+      }
+    }
+    // OCCT keeps one radius per joint of a contour, the last one set. The
+    // relieved edges come first, so a joint with another edge gets `radius`:
+    // the relieved edge changes from `relief` to `radius` along its length, and
+    // the other edge keeps `radius` everywhere.
+    for (const bool less : {true, false}) {
+      for (const Along &edge : along) {
+        const bool listed = std::find(relieved.begin(), relieved.end(),
+                                      edge.index) != relieved.end();
+        if (listed == less) {
+          mk.SetRadius(less ? relief : radius, edge.contour, edge.place);
+        }
+      }
+    }
+    const auto blocked_at = [&](const TopoDS_Vertex &vertex) {
+      const gp_Pnt at = BRep_Tool::Pnt(vertex);
+      for (int axis = 1; axis <= 3; ++axis) {
+        corner.push_back(at.Coord(axis));
+      }
+      for (const Along &edge : along) {
+        if (edge.vertices.Contains(vertex)) {
+          meeting.push_back(edge.index);
+        }
+      }
+      return nullptr;
+    };
+    mk.Build();
+    if (!mk.IsDone()) {
+      if (mk.NbFaultyVertices() == 0) {
+        throw std::runtime_error("BRepFilletAPI_MakeFillet did not finish");
+      }
+      return blocked_at(mk.FaultyVertex(1));
+    }
+    std::unique_ptr<Shape> out = tagged_edge_feature(mk, s, picked, tag);
+    const double limit = std::max(1e-3, max_tolerance(s.shape));
+    const double worst = max_tolerance(out->shape);
+    // OCCT can also close a corner badly instead of reporting it: the vertices
+    // of the rounds there are then loose by a part of the radius.
+    if (worst > limit && worst <= radius / 4.0) {
+      TopoDS_Vertex loosest;
+      for (TopExp_Explorer v(out->shape, TopAbs_VERTEX); v.More(); v.Next()) {
+        const TopoDS_Vertex &vertex = TopoDS::Vertex(v.Current());
+        if (loosest.IsNull() ||
+            BRep_Tool::Tolerance(vertex) > BRep_Tool::Tolerance(loosest)) {
+          loosest = vertex;
+        }
+      }
+      TopoDS_Vertex nearest;
+      double distance = std::numeric_limits<double>::infinity();
+      for (const Along &edge : along) {
+        for (int i = 1; i <= edge.vertices.Extent(); ++i) {
+          const TopoDS_Vertex &vertex = TopoDS::Vertex(edge.vertices(i));
+          const auto meets = std::count_if(
+              along.begin(), along.end(),
+              [&](const Along &e) { return e.vertices.Contains(vertex); });
+          const double d = BRep_Tool::Pnt(vertex).Distance(BRep_Tool::Pnt(loosest));
+          if (meets >= 3 && d < distance) {
+            distance = d;
+            nearest = vertex;
+          }
+        }
+      }
+      if (!nearest.IsNull()) {
+        return blocked_at(nearest);
+      }
+    }
+    if (worst > limit) {
+      std::ostringstream message;
+      message << "the result has a tolerance of " << worst << ", above " << limit;
+      throw std::runtime_error(message.str());
+    }
+    if (!shape_valid(*out)) {
+      throw std::runtime_error("the result fails BRepCheck_Analyzer");
+    }
+    refuse_unmeshable(*out, s.shape, std::string(tag));
+    return out;
+  });
+}
+
 std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag) {
-  // OCCT's fillet and chamfer code keeps state between calls that is not
-  // thread-local: two at once in one process can give different results on a
-  // close case. One at a time keeps the result the same as in a single thread.
-  static std::mutex edge_feature_mutex;
   const std::lock_guard<std::mutex> lock(edge_feature_mutex);
   return guarded_op(chamfer ? "chamfer" : "fillet",
                     [&]() -> std::unique_ptr<Shape> {
