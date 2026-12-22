@@ -162,6 +162,9 @@ pub(crate) mod bridge {
         fn shape_self_check_skipped(s: &Shape) -> bool;
         /// Budget in seconds of this thread's self-intersection checks; negative: default.
         fn set_self_check_budget(seconds: f64);
+        /// Seconds this thread's self-intersection checks sleep at their first progress
+        /// poll; 0: none.
+        fn set_self_check_stall(seconds: f64);
 
         fn tagged(s: &Shape, tag: &str) -> Result<UniquePtr<Shape>>;
         /// Faces (`faces = true`) or non-degenerated edges.

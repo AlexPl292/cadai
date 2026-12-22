@@ -4770,6 +4770,10 @@ std::unique_ptr<Shape> face_profile(const Shape &s, std::size_t index) {
 
 namespace {
 
+// Seconds this thread's self-intersection checks sleep at their first progress
+// poll (test hook `set_self_check_stall`); 0: none.
+thread_local double self_check_stall = 0.0;
+
 // Stops a progress-aware OCCT algorithm once `seconds` have passed.
 class TimeBudget : public Message_ProgressIndicator {
 public:
@@ -4777,6 +4781,11 @@ public:
       : end_(Clock::now() + std::chrono::duration_cast<Clock::duration>(
                                 std::chrono::duration<double>(seconds))) {}
   Standard_Boolean UserBreak() override {
+    if (!stalled_ && self_check_stall > 0) {
+      stalled_ = true;
+      std::this_thread::sleep_for(
+          std::chrono::duration<double>(self_check_stall));
+    }
     if (Clock::now() > end_) {
       spent_ = true;
     }
@@ -4788,6 +4797,7 @@ public:
 private:
   Clock::time_point end_;
   bool spent_ = false;
+  bool stalled_ = false;
 };
 
 // True when `a` and `b` share a vertex and touch only at shared vertices: a
@@ -4835,6 +4845,8 @@ static thread_local double self_check_budget_override = -1.0;
 void set_self_check_budget(double seconds) {
   self_check_budget_override = seconds;
 }
+
+void set_self_check_stall(double seconds) { self_check_stall = seconds; }
 
 bool shape_self_check_skipped(const Shape &s) { return s.self_check_skipped; }
 

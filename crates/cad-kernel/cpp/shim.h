@@ -83,6 +83,7 @@ std::uint64_t analyzer_runs();
 double shape_max_tolerance(const Shape &s);
 bool shape_self_check_skipped(const Shape &s);
 void set_self_check_budget(double seconds);
+void set_self_check_stall(double seconds);
 
 std::unique_ptr<Shape> tagged(const Shape &s, rust::Str tag);
 // Faces (faces = true) or non-degenerated edges, in TopExp::MapShapes order.

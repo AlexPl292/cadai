@@ -550,6 +550,13 @@ pub fn set_self_check_budget(seconds: Option<f64>) {
     ffi::bridge::set_self_check_budget(seconds.map_or(-1.0, |s| s.max(0.0)));
 }
 
+/// Test hook: makes the self-intersection checks that run on this thread sleep `seconds`
+/// at their first progress poll, as a thread that waits for a CPU on a loaded machine;
+/// `None` removes the stall.
+pub fn set_self_check_stall(seconds: Option<f64>) {
+    ffi::bridge::set_self_check_stall(seconds.map_or(0.0, |s| s.max(0.0)));
+}
+
 /// Test hook: the number of `BRepCheck_Analyzer` runs in this process, on every thread.
 pub fn analyzer_runs() -> u64 {
     ffi::bridge::analyzer_runs()
