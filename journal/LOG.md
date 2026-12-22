@@ -2833,3 +2833,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2022: both errors have a task (T216, T218); a third is an `edges` filter with no match, and the message names it.
 - Backlog: ready T216, T218, T219, T221 (p1), T209, T215, T220 (p2); T214 in progress elsewhere; blocked T158, T044–T047. T221 does not touch cad-lang, so it can run beside the ready cad-lang tasks except T214 and T219. All open tasks have `area:` labels.
 - No workflow change.
+## 2026-12-22 T214 Fillet blocked by one corner keeps its radius — done
+- Trigger: parallel autopilot `T214 base-green` (worktree w2). The gate was not run first. Base ae06738.
+- Approach: after T208's two steps, the kernel names the corner that OCCT cannot close; one edge at that corner gets R·0.99, then the next corner. At most 16 kernel fillets, inside the diagnosis probe. With the first corner closed, OCCT does not report the second one: it returns a solid with a tolerance of 0.065. The kernel then takes the corner next to the loosest vertex.
+- Oracle: `crates/cad-lang/tests/oracle/fillet_blocked_corner.py` rebuilds `hook` in build123d and interpolates to R2: 54599.2524 (issue: 54599.2575).
+- Checks 1e31ee0: 10 language checks and 1 spec check, all red first. The error texts of three other failing selections come from the base binary.
+- Volume check of a result: the volume change of a uniform fillet at 0.99·R or 0.95·R, scaled by R², within 3 %. The known bad solid is 14 % off.
+- Review: 1 major, 1 minor, both confirmed. The radius change ran out along the 42.6 long neighbour of a relieved edge, while the note said that it keeps R2; the radius check read only cylinders and spheres. Check 3b25334 (volume in a box around that neighbour, red at 455.2955 against 455.1312), then the fix: OCCT keeps the last radius set at a joint, so the other edges are set last.
+- Built a3b7eb6. Gate green on the final tree (577 s). The grammar and oracle test suites are green. The review did not repeat after the fix.
+- Limits: the reduction is always 1 %, so R2.01 and R2.02 on the reproducer keep the error (R1.995, 1.996, 2.002 and 2.005 work). Fillets only; `max_fillet` does not use the repair. The full bench part and the patched OCCT build were not run.
+- Follow-ups: none. A bench run measures the effect on 2025 P2.
+- Retro: no workflow change.
