@@ -460,3 +460,14 @@ fn select_edges_of_selected_faces() {
     );
     assert!(out.contains("no faces match"), "names the cause:\n{out}");
 }
+
+/// Review of T218: a wrong edge selector is an error also when the face selector matches
+/// nothing.
+#[test]
+fn edge_selector_is_checked_without_a_face() {
+    let f = golden_file("face_edges_review");
+    let f = f.to_str().unwrap();
+    let sel = "faces(\">Z\", min_area=1000000).edges(\"+Z\")";
+    let err = fails(&cad(&["inspect", f, "--select", sel]));
+    assert!(err.contains("edges have no normal"), "{err}");
+}
