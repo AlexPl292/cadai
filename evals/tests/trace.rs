@@ -1000,13 +1000,13 @@ win = body - box(25, 10, 20).move(30, 10, 10 - 20)
 f = win.fillet(win.edges(created_by=win), 1)
 "#,
     ),
-    // tangent_junction.rs: the plate with a slanted end.
+    // tangent_junction.rs: the plate with a spline end.
     (
         "tangent-junction",
-        r#"plate = extrude(polygon([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5]]), 6)
+        r#"plate = extrude(polyline([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5], spline([[3, 0], [0, -12.5]])]), 6)
 boss = cylinder(12.5, 20).move(100, 0, 0)
 body = plate + boss
-f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1, type="line"), 2)
+f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1) - body.edges(type="circle"), 2)
 "#,
     ),
     // shallow_junction_fillet.rs, two statements.

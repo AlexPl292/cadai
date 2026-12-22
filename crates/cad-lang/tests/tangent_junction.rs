@@ -78,17 +78,17 @@ fn assert_junction_hint(e: &LangError) {
     assert!(hint.contains("narrower"), "names the narrower face: {e}");
 }
 
-/// Reproducer A with a slanted end at x = 0..10: its corners with the side lines are not
-/// square, so the round cannot be built as straight strips that end against the boss.
-const SLANTED: &str =
-    "plate = extrude(polygon([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5]]), 6)\n\
+/// Reproducer A with a spline end from (10, 12.5) through (3, 0) to (0, -12.5), picked with
+/// the side lines: the junction fallback rounds lines and arcs only.
+const SPLINE_END: &str =
+    "plate = extrude(polyline([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5], spline([[3, 0], [0, -12.5]])]), 6)\n\
      boss = cylinder(12.5, 20).move(100, 0, 0)\n\
      body = plate + boss\n\
-     f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1, type=\"line\"), 2)\n";
+     f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1) - body.edges(type=\"circle\"), 2)\n";
 
 #[test]
 fn fillet_into_a_tangent_junction_names_it() {
-    let e = err(SLANTED);
+    let e = err(SPLINE_END);
     // `fillet` starts at column 10 of line 4 (counted with awk).
     assert_eq!((e.line, e.col), (4, 10), "{e}");
     assert_names_junction(&e, &[[100.0, 12.5, 6.0], [100.0, -12.5, 6.0]], 0.01);

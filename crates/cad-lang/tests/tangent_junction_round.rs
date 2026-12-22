@@ -81,16 +81,16 @@ fn a_round_over_a_void_keeps_the_fillet_error() {
     }
 }
 
-/// Review check: the error of a refused case names the ends that work.
+/// Review check: the error of a refused case (a spline end) names the ends that work.
 #[test]
 fn the_refused_case_names_the_ends_that_work() {
-    let src = "plate = extrude(polygon([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5]]), 6)\n\
+    let src = "plate = extrude(polyline([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5], spline([[3, 0], [0, -12.5]])]), 6)\n\
                boss = cylinder(12.5, 20).move(100, 0, 0)\n\
                body = plate + boss\n\
-               f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1, type=\"line\"), 2)\n";
+               f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1) - body.edges(type=\"circle\"), 2)\n";
     let e = eval(&OcctKernel, src).err().expect("an error");
     let hint = e.hint.to_lowercase();
-    assert!(hint.contains("square"), "names square ends: {e}");
+    assert!(hint.contains("plane"), "names plane ends: {e}");
     assert!(hint.contains("lines and arcs"), "names the edge kinds: {e}");
 }
 
