@@ -247,7 +247,8 @@ fn the_way_out_of_the_corner_error_works() {
     let round_end = "(rect(30, 14).move(-30, -7) & circle(40, at=[10, 0]))";
     let e = error(&window(round_end, "top"));
     assert!(e.hint.contains("fillet2d"), "{e}");
-    let rounded = "fillet2d(rect(30, 14).move(-30, -7) & circle(40, at=[10, 0]), 2, at=[[10 - sqrt(1551), -7], [10 - sqrt(1551), 7]])";
+    // `at=` is in the plane of the profile, which `move` moves by (-30, -7).
+    let rounded = "fillet2d(rect(30, 14).move(-30, -7) & circle(40, at=[10, 0]), 2, at=[[40 - sqrt(1551), 0], [40 - sqrt(1551), 14]])";
     let m = model(&window(rounded, "top"));
     assert!(OcctKernel.is_valid(m.result()).unwrap());
 }
