@@ -2410,3 +2410,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 major (both the test-fix commit, already planned), 3 minor: long doc-comment line fixed; near-closed end point (1e-7…1e-5) says "crosses itself" and the stale kernel open-path text written as limits in Result.
 - Follow-ups: none.
 - Retro: the old-behaviour grep searched message texts only; a check of the opposite behaviour (an open input expecting any error) needs a grep for the input shape too. Small cost, one test-fix; no workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base 4d7f296; new bench run 2026-12-22-0435 (ModelMania 2017–2026, 10 years; tasks stock, pin).
+- Result: cadai P1 8/9 + P2 6/7, build123d P1 9/9 + P2 5/7. `bench_failures`: none.
+- `mania_failures` 2021 P1: cadai 989.80 g, answer 984.58 (+0.53 %), build123d passes. The cadai pocket tool starts from an 80 × 80 blank, so the pocket stops at x = ±40 where the R75 side arcs reach past it (x ≈ 43 at y = 30); build123d uses a 94 × 94 blank. Agent modelling mistake, valid solid, no task.
+- `mania_failures` 2024 P2: cadai 196.29 g, official 201.62 (−2.6 %), build123d 201.97 passes. The source hand-builds the drafted rib (prism ∩ rotated trapezoid, hand `tan 5°`) although the card names `rib` (T184). Probe (scratch, not committed): the same model with `rib(smooth, [[5, 0], [55, 50*a]], 4, plane=XZ, draft=5)` gives the same volume (25148.1 mm³) as the hand-built web, so the 683 mm³ gap is in the agent's reading of the change order, not the rib. No engine defect, no task. Cost of the hand-built rib was small (cadai 240k vs 438k input tokens).
+- T195 effect: `radius_arc` now used in 2019, 2021 (9), 2022, 2025, 2026 (3 per phase); before T195 0 uses. Hand-computed 6+-decimal numbers: 0–2 per source (before: 14–58 in 2008, 35–37 in 2001).
+- Cost: cadai input tokens higher on 2025 (676k vs 243k, 28 calls, 13 `error fillet` calls over 6 causes), 2020 (407k vs 175k), 2017 (163k vs 86k). Trace over -0107 … -0435: `fillet/edges-fail-alone` 22, `tangent-junction` 15, `polyline/open-path` 15 (T193), `-` 10, `contact-at-earlier-round` 8, `kernel` 7, `fillet/other` 6 (templates: `` `_` in `_` failed on # edges [_] `` 3, three variants 1 each). The `edges-fail-alone` error already names the failing edges and the largest radius that works; no message-side lever without the session texts. Fillet causes stay spread: no new task.
+- Backlog: ready T194 (p1), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task. No STOP: T193 and T194 are open.
+- No workflow change.
