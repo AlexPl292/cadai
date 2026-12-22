@@ -21,6 +21,11 @@ const CLOCKS: &[(&str, usize, &str)] = &[
         2,
         "a calibration: the window is a multiple of a run timed right before",
     ),
+    (
+        "crates/cad-lang/tests/deadline_eval.rs",
+        2,
+        "a calibration: the window is at least a multiple of a run timed right before",
+    ),
 ];
 
 const CLOCK_READS: &[&str] = &[
@@ -35,7 +40,14 @@ const CLOCK_READS: &[&str] = &[
     "time.time(",
 ];
 
-const WAITS: &[&str] = &["recv_timeout(", "wait_timeout("];
+/// The calls that wait with a time limit: file extension, call, and the argument it must have.
+const WAITS: &[(&str, &str, &str)] = &[
+    ("rs", "recv_timeout(", "HANG_GUARD)"),
+    ("rs", "wait_timeout(", "HANG_GUARD)"),
+    ("rs", "set_read_timeout(", "Some(HANG_GUARD))"),
+    ("rs", "set_write_timeout(", "Some(HANG_GUARD))"),
+    ("py", "timeout=", "HANG_GUARD"),
+];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
@@ -84,9 +96,12 @@ fn no_check_compares_a_measured_time_with_a_fixed_limit() {
             if CLOCK_READS.iter().any(|c| code.contains(c)) {
                 reads.push(format!("{name}:{}: reads a clock: {code}", i + 1));
             }
-            for wait in WAITS {
+            for (extension, wait, guard) in WAITS {
+                if !name.ends_with(extension) {
+                    continue;
+                }
                 if let Some((_, arg)) = code.split_once(wait) {
-                    if !arg.starts_with("HANG_GUARD)") {
+                    if !arg.starts_with(guard) {
                         wrong.push(format!(
                             "{name}:{}: waits without HANG_GUARD: {code}",
                             i + 1

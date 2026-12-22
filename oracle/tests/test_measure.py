@@ -14,6 +14,10 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 REL = 1e-9
 
+# Seconds until a run counts as a hang (the same as cad_kernel::testing::HANG_GUARD): only
+# for work that either ends in seconds or takes far longer. It does not measure speed.
+HANG_GUARD = 300
+
 
 def run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -145,7 +149,7 @@ def test_blend_rib_area_finishes_and_is_precise():
         capture_output=True,
         text=True,
         cwd=ORACLE,
-        timeout=120,
+        timeout=HANG_GUARD,
     )
     assert proc.returncode == 0, proc.stderr
     m = json.loads(proc.stdout)

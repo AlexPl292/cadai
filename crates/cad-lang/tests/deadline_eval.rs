@@ -7,7 +7,7 @@
 //! the oracle with a 30 s timeout, T110 Research).
 
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cad_kernel::deadline::Scope;
 use cad_kernel::testing::HANG_GUARD;
@@ -95,11 +95,15 @@ fn the_draft_own_limit_does_not_advise_a_longer_timeout() {
 #[test]
 fn the_crescent_draft_stops_at_the_eval_limit() {
     // T110 reproducer A at 3°: OCCT needs 9.5 min. Under a 2 s window it stops at 2 s, not
-    // at the draft's own 8 s.
-    let src = "tool = extrude(circle(10) - circle(8, at=[12, 0]), 40)\n\
-               result = tool.draft(tool.faces(type=\"cylinder\"), 3, XY)\n";
-    let e = stopped(src, Duration::from_secs(2), None);
-    assert_stopped(&e, "draft", 2, 15, "2 s");
+    // at the draft's own 8 s. The draft must start inside the window, so the window grows
+    // when line 1 alone takes more than 0.5 s right then (a loaded machine, T210).
+    let tool = "tool = extrude(circle(10) - circle(8, at=[12, 0]), 40)\n";
+    let src = format!("{tool}result = tool.draft(tool.faces(type=\"cylinder\"), 3, XY)\n");
+    let start = Instant::now();
+    eval(&OcctKernel, tool).expect("line 1 evaluates");
+    let seconds = (4.0 * start.elapsed().as_secs_f64()).ceil().max(2.0) as u64;
+    let e = stopped(&src, Duration::from_secs(seconds), None);
+    assert_stopped(&e, "draft", 2, 15, &format!("{seconds} s"));
     assert!(
         e.message.contains("cylinder (radius 10)"),
         "names the faces: {e}"

@@ -594,7 +594,7 @@ fn eval_timeout_sets_the_time_limit() {
         "plate = box(40, 20, 5)\nhole = cylinder(3, 5).move(20, 10, 0)\nresult = plate - hole\n";
     let text = s.fails("eval", json!({"source": src, "timeout": 0.000001}));
     contains(&text, &["line 3", "`difference`", "did not finish"]);
-    let text = s.ok("eval", json!({"source": src, "timeout": 30}));
+    let text = s.ok("eval", json!({"source": src, "timeout": 3600}));
     contains(&text, &["volume"]);
 
     for bad in [json!(-1), json!(0), json!("ten")] {
