@@ -63,6 +63,37 @@ fn a_hull_arm_rounds_up_to_its_boss() {
     assert_close(solid_volume(src), 48720.84218234582);
 }
 
+/// Review check: a fallback result with the wrong volume is discarded. A void (R0.15 rod,
+/// x 20..60) inside the material the round removes makes the cut remove less than the
+/// round's pieces: the fillet's own error stays, no solid.
+#[test]
+fn a_round_over_a_void_keeps_the_fillet_error() {
+    let src = plate("0", LINES).replace(
+        "body = plate + boss\n",
+        "body = plate + boss - cylinder(0.15, 40).rotate(90, Y).move(20, 12.2, 5.7)\n",
+    );
+    assert!(src.contains("cylinder(0.15"), "{src}");
+    if let Ok(m) = eval(&OcctKernel, &src) {
+        panic!(
+            "expected the fillet error, got a solid of volume {}",
+            OcctKernel.volume(m.result()).unwrap()
+        );
+    }
+}
+
+/// Review check: the error of a refused case names the ends that work.
+#[test]
+fn the_refused_case_names_the_ends_that_work() {
+    let src = "plate = extrude(polygon([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5]]), 6)\n\
+               boss = cylinder(12.5, 20).move(100, 0, 0)\n\
+               body = plate + boss\n\
+               f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1, type=\"line\"), 2)\n";
+    let e = eval(&OcctKernel, src).err().expect("an error");
+    let hint = e.hint.to_lowercase();
+    assert!(hint.contains("square"), "names square ends: {e}");
+    assert!(hint.contains("lines and arcs"), "names the edge kinds: {e}");
+}
+
 /// The selection with the concave arc where the plate top meets the boss wall: the chain
 /// changes from convex to concave. Either an error that names the tangent junction, or a
 /// valid solid between the two bounds: at most the line strips removed (A), and less than
