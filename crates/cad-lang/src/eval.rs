@@ -3572,8 +3572,8 @@ impl<K: Kernel> Ev<'_, K> {
                          `{fname}` on some of these edges ran too long in the kernel."
                     ),
                     format!(
-                        "Change the {size_name} or the edge selection as the message says, \
-                         e.g. `part.edges(\"|Z\").{fname}(1)`."
+                        "Try a smaller {size_name}, or {fname} fewer edges per call to find \
+                         the edges that fail, e.g. `part.edges(\"|Z\").{fname}(1)`."
                     ),
                 ))
             }
