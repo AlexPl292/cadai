@@ -16,7 +16,7 @@ mod path3;
 mod session;
 
 pub use eval::{fillet_nudges, fillet_two_steps, with_note_search_probes};
-pub use session::{Session, SessionError};
+pub use session::{PartEvalError, Session, SessionError};
 
 /// A language error at a source position. Written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
@@ -148,6 +148,9 @@ pub struct Model<S> {
     pub printability: Vec<Rc<Printability>>,
     /// One result per `best_orientation(...)` call, in evaluation order.
     pub orientations: Vec<Rc<BestOrientation>>,
+    /// Number of statements after the output part that were not evaluated
+    /// ([`Session::eval_part`]); 0 for a whole program.
+    pub left_out: usize,
 }
 
 /// The stable flat-face print orientations of one part (`best_orientation(part, ...)`).

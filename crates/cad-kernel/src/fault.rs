@@ -47,6 +47,8 @@ pub enum Fault {
     BooleansFailUnlessGlue,
     /// Every boolean fails with a kernel error, except a `boolean_retry` with split seams.
     BooleansFailUnlessSplitSeams,
+    /// `make_sphere` panics: shows that a statement with a sphere does not reach the kernel.
+    SpherePanics,
 }
 
 /// `inner` with the operation of `fault` returning a wrong shape.
@@ -99,6 +101,7 @@ impl<K: Kernel> Kernel for Faulty<K> {
     }
 
     fn make_sphere(&self, radius: f64) -> Result<Self::Shape, KernelError> {
+        assert!(!self.is(Fault::SpherePanics), "make_sphere was called");
         self.inner.make_sphere(radius)
     }
 

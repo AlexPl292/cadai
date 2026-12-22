@@ -1645,6 +1645,7 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
         },
         printability: ev.prints.into_inner(),
         orientations: ev.orientations.into_inner(),
+        left_out: 0,
     })
 }
 

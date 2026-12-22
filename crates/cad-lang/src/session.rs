@@ -25,6 +25,24 @@ impl fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
+/// Why [`Session::eval_part`] gave no model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartEvalError {
+    /// The error text: a [`LangError`] with its position, or that the asked name is no part.
+    pub message: String,
+    /// The last part finished before the failing statement, when [`Session::eval_part`] can
+    /// evaluate it: no later statement assigns its name again.
+    pub last_part: Option<String>,
+}
+
+impl fmt::Display for PartEvalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for PartEvalError {}
+
 /// Report lines of the `expect` checks, each after a line feed: one `expect ok: ...` line
 /// that names the passed quantities, then one `expect FAILED ...` line per failed check.
 fn check_lines(checks: &[Check]) -> String {
@@ -214,6 +232,13 @@ impl<'k, K: Kernel> Session<'k, K> {
         }));
         let room = OBSERVATION_BUDGET.saturating_sub(tokens(&text));
         Ok(text + &echo_lines(&echoes, room) + &checks + &warnings)
+    }
+
+    /// [`Session::eval`] of `src` up to the last assignment of `part`, with `part` as the
+    /// output part. The later statements are parsed but not evaluated; the model counts them
+    /// in [`Model::left_out`]. `None`: the whole program.
+    pub fn eval_part(&mut self, src: &str, part: Option<&str>) -> Result<String, PartEvalError> {
+        todo!("eval_part {src} {part:?}")
     }
 
     /// Returns to the model before the last commit and returns its observation against the
