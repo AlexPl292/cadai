@@ -3050,38 +3050,40 @@ impl<K: Kernel> Ev<'_, K> {
                         k.chamfer(&part, indices, size, &self.stmt)
                     }
                 };
+                // The output of a working feature on the selection.
+                let done = |s: K::Shape| -> Result<Value<K::Shape>, LangError> {
+                    self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
+                    let (chain, _, _) = tangent_chain(k, &part, &sharp.indices);
+                    let all = k.edges(&part).unwrap_or_default();
+                    let added: Vec<SubShape> = chain
+                        .iter()
+                        .filter(|i| !sharp.indices.contains(i))
+                        .filter(|&&i| joins.get(i) == Some(&EdgeJoin::Sharp))
+                        .filter_map(|&i| all.get(i).cloned())
+                        .collect();
+                    let skipped = edges.indices.len() - sharp.indices.len();
+                    self.echo(fname, &sharp, &added, skipped);
+                    // The tag marks only the round's faces when the part had none yet
+                    // (a primitive of the same statement carries it too).
+                    let own_tag = k
+                        .edges(&part)
+                        .is_ok_and(|edges| !edges.iter().any(|e| e.tags.contains(&self.stmt)));
+                    let out = Rc::new(s);
+                    if own_tag {
+                        self.rounds.borrow_mut().push(Round {
+                            stmt: self.stmt.clone(),
+                            fname,
+                            input: self.name_of(&part),
+                            part: Rc::clone(&part),
+                            out: Rc::clone(&out),
+                            size,
+                        });
+                    }
+                    Ok(Value::Shape(out))
+                };
                 let started = Instant::now();
                 let e = match edge_feature(&sharp.indices) {
-                    Ok(s) => {
-                        self.changed(a.call, &format!("`{fname}`"), &part, &s)?;
-                        let (chain, _, _) = tangent_chain(k, &part, &sharp.indices);
-                        let all = k.edges(&part).unwrap_or_default();
-                        let added: Vec<SubShape> = chain
-                            .iter()
-                            .filter(|i| !sharp.indices.contains(i))
-                            .filter(|&&i| joins.get(i) == Some(&EdgeJoin::Sharp))
-                            .filter_map(|&i| all.get(i).cloned())
-                            .collect();
-                        let skipped = edges.indices.len() - sharp.indices.len();
-                        self.echo(fname, &sharp, &added, skipped);
-                        // The tag marks only the round's faces when the part had none yet
-                        // (a primitive of the same statement carries it too).
-                        let own_tag = k
-                            .edges(&part)
-                            .is_ok_and(|edges| !edges.iter().any(|e| e.tags.contains(&self.stmt)));
-                        let out = Rc::new(s);
-                        if own_tag {
-                            self.rounds.borrow_mut().push(Round {
-                                stmt: self.stmt.clone(),
-                                fname,
-                                input: self.name_of(&part),
-                                part: Rc::clone(&part),
-                                out: Rc::clone(&out),
-                                size,
-                            });
-                        }
-                        return Ok(Value::Shape(out));
-                    }
+                    Ok(s) => return done(s),
                     Err(e) => e,
                 };
                 let size_name = a.b.params[2].names[0];
@@ -3093,7 +3095,8 @@ impl<K: Kernel> Ev<'_, K> {
                     lists
                 };
                 // The trial calls of the diagnosis run in a probe: a trial that hangs in the
-                // kernel ends the diagnosis, and the error is the failure itself.
+                // kernel ends the diagnosis, and the error is the failure itself. A diagnosis
+                // that finds a way that works (mixed convexity in two steps) returns its result.
                 let probe = deadline::Probe::start(probe_limit(started.elapsed()));
                 let diagnosis = (|| {
                     // A contact or a sliver is the cause only if a much smaller size fails too.
@@ -3337,7 +3340,7 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                     if let Some((
                         MixedConvexity {
-                            concave,
+                            concave: _,
                             convex,
                             meets,
                         },
@@ -3369,40 +3372,13 @@ impl<K: Kernel> Ev<'_, K> {
                             &describe_points("junction", meets),
                             meets.len(),
                         );
-                        // The second step as the hint describes it: the convex edges again on the
-                        // result of the first step.
+                        // The second step: the convex edges again on the result of the first
+                        // step (the concave edges). When it works, its result is the output.
                         let again = convex_edges_on(k, &part, &pick(convex).indices, first);
-                        let two_steps_work = !again.is_empty() && feature_on(first, &again).is_ok();
-                        if two_steps_work {
-                            // Both lists in one place, the concave edges first.
-                            let n = concave.len().max(convex.len());
-                            lists.add(
-                                "The concave edges (they work as one selection)",
-                                &describe_items(&pick(concave), MAX_EDGE_PROBES, true),
-                                n,
-                            );
-                            lists.add(
-                                "The convex edges (they work on that result)",
-                                &describe_items(&pick(convex), MAX_EDGE_PROBES, true),
-                                n,
-                            );
-                            return Err(lists.err(
-                            a.call,
-                            lead,
-                            kinds,
-                            format!(
-                                "Apply `{fname}` to the concave edges first, in one \
-                                 statement: keep the concave edges of your selection, \
-                                 `{a} = (<your selection> & {p}.edges(concave=true)).{fname}({s})`. \
-                                 Then apply `{fname}` to the convex edges in a second \
-                                 statement: make the same selection on `{a}` and keep its \
-                                 convex edges, `(<the same selection on {a}> - \
-                                 {a}.edges(created_by={a}) & {a}.edges(convex=true)).{fname}({s})`.",
-                                p = self.var_of(&part).unwrap_or("part"),
-                                s = short(size),
-                                a = self.fresh_name("a")
-                            ),
-                        ));
+                        if !again.is_empty() {
+                            if let Ok(s) = feature_on(first, &again) {
+                                return done(s);
+                            }
                         }
                         // The same size on every sharp edge of the part, when that works.
                         let all: Vec<usize> = (0..joins.len())
@@ -3624,7 +3600,7 @@ impl<K: Kernel> Ev<'_, K> {
                         ),
                     ))
                 })();
-                if !probe.stopped() {
+                if diagnosis.is_ok() || !probe.stopped() {
                     return diagnosis;
                 }
                 Err(selected().err(
