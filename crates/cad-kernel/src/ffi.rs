@@ -398,6 +398,7 @@ pub(crate) mod bridge {
         fn test_inject_scope_loop(op: &str);
         fn test_inject_throw_loop(op: &str);
         fn test_inject_stall(op: &str, from: usize, to: usize, seconds: f64);
+        fn test_inject_profile_area_change(results: usize);
         fn limits_lifted() -> bool;
         fn set_limits_lifted(mode: i8);
 

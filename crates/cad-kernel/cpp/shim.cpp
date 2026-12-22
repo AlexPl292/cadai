@@ -182,6 +182,9 @@ thread_local std::uint64_t boolean_run_count = 0;
 thread_local std::uint64_t integration_rule_count = 0;
 // Draft builds that started on this thread (testing::draft_builds).
 thread_local std::uint64_t draft_build_count = 0;
+// Profile booleans that still see their merged result as one with another area
+// (testing::inject_profile_area_change).
+thread_local std::size_t injected_profile_area_change = 0;
 // Triangulation runs of `refuse_unmeshable` on this thread and the faces in them
 // (testing::fillet_triangulations).
 thread_local std::uint64_t mesh_check_run_count = 0;
@@ -7139,6 +7142,99 @@ TopoDS_Shape regions_shape(const std::vector<TopoDS_Face> &faces) {
   return c;
 }
 
+// Sum of the face areas of `s`, each taken positive.
+double total_face_area(const TopoDS_Shape &s) {
+  double total = 0.0;
+  for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+    total += std::abs(face_area(TopoDS::Face(e.Current())));
+  }
+  return total;
+}
+
+// True when the faces of `merged` have the area of the faces of `raw`. The
+// fixed-order area is checked first; where it differs, the Gauss-Kronrod area
+// decides, because the fixed-order rule can be off by ~1e-4 on splines. A
+// throw of that integrator leaves the fixed-order area with the bound 1e-5.
+bool same_profile_area(const TopoDS_Shape &merged, const TopoDS_Shape &raw) {
+  auto close = [](double v, double ref, double bound) {
+    return std::abs(v - ref) <= bound * std::max(1.0, std::abs(ref));
+  };
+  const double fast = total_face_area(raw);
+  const double fast_merged = total_face_area(merged);
+  if (close(fast_merged, fast, 1e-9)) {
+    return true;
+  }
+  try {
+    return close(precise_area(merged), precise_area(raw), 1e-8);
+  } catch (...) {
+    return close(fast_merged, fast, 1e-5);
+  }
+}
+
+// The faces of the profile boolean result `raw`, built again on the plane of
+// its first piece from the edges that only one piece has, with collinear edges
+// merged when that keeps the area. Null when a piece lies on another plane or
+// a built face is invalid.
+TopoDS_Shape rebuilt_profile(const TopoDS_Shape &raw) {
+  TopExp_Explorer first(raw, TopAbs_FACE);
+  if (!first.More()) {
+    return TopoDS_Shape();
+  }
+  const TopoDS_Face base =
+      TopoDS::Face(first.Current().Oriented(TopAbs_FORWARD));
+  if (BRepAdaptor_Surface(base).GetType() != GeomAbs_Plane) {
+    return TopoDS_Shape();
+  }
+  const gp_Pln plane = BRepAdaptor_Surface(base).Plane();
+  const gp_Dir normal = face_normal(base);
+  TopTools_IndexedDataMapOfShapeListOfShape edge_faces;
+  TopExp::MapShapesAndAncestors(raw, TopAbs_EDGE, TopAbs_FACE, edge_faces);
+  TopTools_ListOfShape edges;
+  for (TopExp_Explorer f(raw, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face piece = TopoDS::Face(f.Current());
+    const BRepAdaptor_Surface surf(piece);
+    if (surf.GetType() != GeomAbs_Plane ||
+        !surf.Plane().Axis().IsParallel(plane.Axis(), Precision::Angular()) ||
+        plane.Distance(surf.Plane().Location()) > Precision::Confusion()) {
+      return TopoDS_Shape();
+    }
+    // An edge has the orientation of its piece; on the base face it needs the
+    // orientation for the normal of that face.
+    const bool flip = face_normal(piece).Dot(normal) < 0;
+    for (TopExp_Explorer e(piece, TopAbs_EDGE); e.More(); e.Next()) {
+      if (edge_faces.FindFromKey(e.Current()).Extent() == 1) {
+        edges.Append(flip ? e.Current().Reversed() : e.Current());
+      }
+    }
+  }
+  BOPAlgo_BuilderFace builder;
+  builder.SetFace(base);
+  builder.SetShapes(edges);
+  builder.Perform();
+  if (builder.HasErrors() || builder.Areas().IsEmpty()) {
+    return TopoDS_Shape();
+  }
+  BRep_Builder b;
+  TopoDS_Compound faces;
+  b.MakeCompound(faces);
+  for (const TopoDS_Shape &s : builder.Areas()) {
+    if (!analyzed_valid(s)) {
+      return TopoDS_Shape();
+    }
+    b.Add(faces, s);
+  }
+  ShapeUpgrade_UnifySameDomain unify(faces, Standard_True, Standard_False,
+                                     Standard_True);
+  unify.Build();
+  const TopoDS_Shape joined = unify.Shape();
+  for (TopExp_Explorer f(joined, TopAbs_FACE); f.More(); f.Next()) {
+    if (!analyzed_valid(f.Current())) {
+      return faces;
+    }
+  }
+  return same_profile_area(joined, faces) ? joined : faces;
+}
+
 std::string point_text(const gp_Pnt &p) {
   std::ostringstream s;
   auto num = [](double x) { return std::abs(x) < 5e-10 ? 0.0 : x; };
@@ -7250,11 +7346,34 @@ std::unique_ptr<Shape> profile_boolean(const Shape &a, const Shape &b,
       raw = mk.Shape();
     }
     // The boolean keeps the pieces split along the shared edges; merge the
-    // coplanar pieces and the collinear edges.
+    // coplanar pieces and the collinear edges. UnifySameDomain can drop a hole
+    // that touches the outline in one point: then the faces are built again
+    // from the outer edges of the pieces.
     ShapeUpgrade_UnifySameDomain unify(raw, Standard_True, Standard_True,
                                        Standard_True);
     unify.Build();
-    const TopoDS_Shape merged = unify.Shape();
+    TopoDS_Shape merged = unify.Shape();
+    const bool forced = injected_profile_area_change > 0;
+    if (forced) {
+      --injected_profile_area_change;
+    }
+    if (forced || !same_profile_area(merged, raw)) {
+      const TopoDS_Shape rebuilt = rebuilt_profile(raw);
+      if (forced || rebuilt.IsNull() || !same_profile_area(rebuilt, raw)) {
+        std::ostringstream m;
+        m << "the profile boolean could not merge the pieces of its result "
+             "without a change of the area (from "
+          << total_face_area(raw) << " to " << total_face_area(merged);
+        if (!rebuilt.IsNull()) {
+          m << "; a rebuild from the outer edges gives "
+            << total_face_area(rebuilt);
+        }
+        m << "). This happens where a hole touches the outline in one point. "
+             "Move the hole a little, or cut it after the unions.";
+        throw UserError(m.str());
+      }
+      merged = rebuilt;
+    }
     std::vector<TopoDS_Face> faces;
     TopTools_IndexedMapOfShape map;
     TopExp::MapShapes(merged, TopAbs_FACE, map);
@@ -9085,6 +9204,10 @@ void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,
   injected_stall_to = to;
   injected_stall_calls = 0;
   injected_stall_s = seconds;
+}
+
+void test_inject_profile_area_change(std::size_t results) {
+  injected_profile_area_change = results;
 }
 
 // -1: the env var CADAI_LIFT_TIME_LIMITS decides; 0: product limits; 1: lifted

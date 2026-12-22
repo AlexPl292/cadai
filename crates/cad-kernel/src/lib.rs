@@ -117,7 +117,7 @@ pub mod testing {
     /// Makes the next `results` profile booleans on this thread see every merged result, and
     /// every repair of it, as one whose area differs from the area of the OCCT boolean.
     pub fn inject_profile_area_change(results: usize) {
-        todo!("force {results} profile merges to change the area")
+        crate::ffi::bridge::test_inject_profile_area_change(results);
     }
 
     /// The triangulation runs of the face check of fillet and chamfer results on this thread,

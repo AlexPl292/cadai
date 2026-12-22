@@ -418,6 +418,9 @@ void test_inject_throw_loop(rust::Str op);
 // operation `op` sleep `seconds` inside their guard.
 void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,
                        double seconds);
+// Test hook: the next `results` profile booleans on this thread see every
+// merged result, and every repair of it, as one with another area.
+void test_inject_profile_area_change(std::size_t results);
 // True when the time limits that no caller set never run out: the env var
 // CADAI_LIFT_TIME_LIMITS=1, or this thread's override (set_limits_lifted).
 bool limits_lifted();
