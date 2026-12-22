@@ -2929,4 +2929,17 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor, the missing journal proof of the test-fix; it is above.
 - Limits: a spline or ellipse edge is an error, also on a hole. One concave profile alone is refused (`hull` needs two items). With `radius=`, the error can name another failing side than before.
 - Follow-ups: none. A bench run measures the effect on ModelMania 2021 and 2023.
+## 2026-12-22 T222 Fillet of a pocket beside a hub works when the cut split the hub wall — done
+- Trigger: parallel autopilot `T222 base-green` (worktree w3). The gate was not run first. Base 9e74070.
+- Cause 1: after the cut the hub wall is several faces on one cylinder or cone, or one face with its seam in the pocket. OCCT cannot round an edge along such a wall.
+- Cause 2: a failed OCCT fillet writes a wrong tolerance (33 mm on the cone model) into the vertices of its input. The next try on the same part then fails too.
+- Approach: retry only, for fillets and chamfers. The copy has each round wall beside a selected straight edge as one face, with the seam away from the corners. The part does not change. Rejected: merge in every boolean, `BRepAlgoAPI_Splitter`, `ShapeUpgrade_UnifySameDomain`, T221's turned seams (reasons in the issue).
+- Oracle: quadrature with no CAD kernel, in the check. 270 random programs agree within 2e-6.
+- Checks 7285bd9, 96fac2c, cef9ced: 16 checks. 13 were red first. The R5 error, the tag check and the pin check are guards that pass on the base. The pin check was red on a prototype: OCCT dropped a pin in the corner and called the solid valid. The retry now refuses a result that lost a face.
+- `test-fix` f93107e: the chamfer check took its expected value from cadai's own result at 180°, against rule 2. Proof of the new value: plane geometry gives 53762.73998324, with 1 mm as a chord on the hub circle. The STEP export of the same part measures 53762.73998324 at 0° and 53762.73998183 at 180°. The tolerance did not change, and 180° is checked too.
+- Review: no major, 3 minor. Two fixed: the chamfer value, and a self-intersection check that stopped on its budget without a note (check 986c76e, red first). The third is T226: the input keeps the wrong tolerances when there is no wall to rebuild. A restore there makes the T096 sliver model succeed, and existing checks expect its failure. The review did not repeat after the fixes.
+- Built ddd787a. Gate green on the final tree. The trailers of the six commits were corrected after the gate (same trees).
+- Bench: programs of 2020 P2 rebuilt from the transcript. The statement of call 19 (53 edges, R1) failed on the base and works in one call now. The order that rounds the hub foot before the pocket (call 21) still fails; build123d fails on a reduced model of it too.
+- Limits: a result of the first, direct try gets no check for lost faces or self-intersection. The patched OCCT build was not run; the shim passes a syntax check against its headers.
+- Follow-ups: T226 (a failed fillet leaves its input as it was), T227 (the error at an earlier foot round names the one-statement order).
 - Retro: no workflow change.
