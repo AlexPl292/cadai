@@ -172,12 +172,28 @@ setup_worktree() { # $1 = worker
 }
 
 # Puts the worktree on a fresh branch at master. Leftovers are stashed, never discarded.
-reset_worktree() { # $1 = worker
+reset_worktree() { # $1 = worker, $2 = task
   local wt="$WT_ROOT/w$1"
   if [[ -n "$(git -C "$wt" status --porcelain)" ]]; then
     git -C "$wt" stash push -q -u -m "autopilot leftover $(date +%F-%H%M%S)"
   fi
+  # An unfinished task continues on its kept branch, rebased onto master when that is clean.
+  if git rev-parse -q --verify "auto/wip/$2" >/dev/null; then
+    git -C "$wt" checkout -q -B "auto/w$1" "auto/wip/$2"
+    git -C "$wt" rebase -q master >/dev/null 2>&1 || git -C "$wt" rebase --abort >/dev/null 2>&1
+    return
+  fi
   git -C "$wt" checkout -q -B "auto/w$1" master
+}
+
+# True when a task session ended before its task was done or blocked: no close commit on the
+# branch and the issue has no blocked label. A plan is never unfinished.
+unfinished() { # $1 = worker, $2 = task
+  [[ "$2" == T* ]] || return 1
+  [[ -n "$(git -C "$WT_ROOT/w$1" log --format=%s "master..auto/w$1" |
+    grep -F "docs($2): close task")" ]] && return 1
+  [[ -z "$(gh issue view "$((10#${2#T}))" --json labels --jq '.labels[].name' 2>/dev/null |
+    grep -x blocked)" ]]
 }
 
 keep_failed() { # $1 = worker, $2 = task
@@ -345,7 +361,7 @@ worker() { # $1 = worker number
     echo $((n + 1)) >"$STATE/started"
     unlock "$STATE/claim.lock"
 
-    reset_worktree "$k"
+    reset_worktree "$k" "$task"
     log="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-w$k-$task"
     if [[ "$task" == PLAN ]]; then
       claude_prompt="/next-task PLAN base-green"
@@ -371,8 +387,15 @@ worker() { # $1 = worker number
 
     if [[ -z "$(git -C "$wt" rev-list "master..auto/w$k")" ]]; then
       stall=$((stall + 1))
+    elif unfinished "$k" "$task"; then
+      # Checks without their implementation would make master red: keep the branch for
+      # the next session of the task (reset_worktree starts it there).
+      git -C "$wt" branch -q -f "auto/wip/$task" "auto/w$k"
+      say "w$k: $task unfinished, kept on auto/wip/$task for the next session"
+      stall=$((stall + 1))
     else
       if integrate "$k" "$task" "$log"; then
+        git branch -q -D "auto/wip/$task" 2>/dev/null
         stall=0
       else
         keep_failed "$k" "$task"
