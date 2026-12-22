@@ -2733,3 +2733,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `created_by=<name>` of a group, move or cut statement matches nothing: one failed call each in 3 of 6 sessions (`cavs` 2020, `cut1` 2023, `hooks` 2025). Reproduced. The previous plan saw two of them and gave no task; the third makes it a pattern. → T215 (p2, cad-lang).
 - Seen, no task: `draft` errors in 2019 and 2024 (4 calls, four different causes); `cad eval --help` reads `--help` as a file name (one call); the note "largest radius R≈1.9" hides that 1.99 works (T214 removes this case).
 - Backlog: ready T208, T210, T211, T213, T214 (p1; T214 waits for T208), T209, T212, T215 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-22 T208 Fail-together fillet in two steps — done
+- Trigger: parallel autopilot `T208 base-green` (worktree w4). The gate was not run first. Base ec00507.
+- Approach: at the `fail-together` branch of the diagnosis, `two_steps` tries the convex selected edges first, then the edges of that result on the other selected edges (`edges_on`, the T202 helper with an optional concavity filter); else concave first. It runs inside the diagnosis probe and the kernel window.
+- Oracle: build123d two stages (`crates/cad-lang/tests/oracle/fail_together_two_steps.py`, own convexity test, 14 convex + 5 concave edges): 91367.5179832387, valid. cadai's two-statement result matched before the change.
+- Checks e4d4e73: reproducer volume, statement tags of both steps, negative case (reproducer + T202 yoke by a bar: convex first fails on the yoke, concave first on the ring) keeps the error after 2 trials (hook `fillet_two_steps()`, stub `todo!()`), box guard with 0 trials, time window, spec text. Red for the expected reasons, except the time-window guard (green on the base).
+- Test-fix 704f5af, proof: in the first gate run the T208 time-window check took 3.9 s in a 0.9 s window. Timing prints showed the user's own failed fillet call (before any diagnosis) returning at 1.39 s on the loaded machine: OCCT checks the window late when it waits for a CPU. Same limit and margin, now on thread CPU time (T206 precedent).
+- Test-fix 86e6b77 (review), proof: the T202 copy of the same check failed in the reviewer's gate at load ~45 ("300 ms window: took 3.35 s"), passed in 7 quieter runs; the YOKE case does not reach the T208 code. Same change.
+- Built b90d3f1. Gate green.
+- Review: 1 major (T202 check under load: 86e6b77), 3 minor: the time-window check stops before `two_steps` (regression guard only, a limit); no chamfer case runs the two-step path (none found: the reproducer chamfer fails convex first; a limit); journal proof of 704f5af (this entry).
+- Limits: each order is one first step and one second step; a selection whose groups need different orders (the negative case) still fails.
+- Follow-ups: none. A bench run measures the effect on `fillet/fail-together`.
+- Retro: the wall-clock bound in the copied T202 check broke under parallel worktrees. T206 fixed similar checks; a grep for `Instant::now` in tests with `Scope::start` finds the rest. No workflow change in this iteration.
