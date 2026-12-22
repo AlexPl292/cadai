@@ -3012,5 +3012,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: `scripts/gate.sh` green on the final tree, evals 31/31. The reviewer ran it too, green.
 - Review: 1 major, 1 minor. Major: the golden diff for the journal; it is above. Minor: a compound argument of touching solids could lose a tool tag on their interface. Not reproduced: `group([a, b]) - k` with the floor of `k` on the a/b interface keeps `k` on the floor, as on the base. No code change.
 - Limits: shape-specific cuts that call `propagate` directly do not get the filter.
+## 2026-12-22 T227 Fillet error at an earlier foot round names the one-statement order — done
+- Trigger: parallel autopilot `T227 base-green` (worktree w1). The gate was not run first. Base 2b7061e.
+- Built 01a7679: a tangent junction at the end of a face of an earlier `fillet` statement gives an error that names that statement and the order: cut its input first, then round both selections in one statement. A blocked sharp corner (T223) keeps its own error.
+- Checks d268005: 3. One red first; two are guards that pass on the base (the one-statement program is valid since T222; the generic hint for a junction away from the earlier round).
+- A temporary marker run over the workspace tests: only the new reproducer reaches the new hint. The first version also changed the `sharp_pocket_corner` error; the corner check now comes first.
+- Review: 2 minor, both confirmed. The hint gave the failing radius to both selections with no word when the earlier round had another one; the example `<the edges of foot>` pointed at edges that do not exist on the cut part. Checks 0cf008e (red), then the fix. The review did not repeat after the fix.
+- Gate: `scripts/gate.sh` green on the final tree, evals 31/31.
+- Limits: a chamfer after an earlier round keeps the generic error. A bench run measures the effect on 2020 P2.
 - Follow-ups: none.
 - Retro: no workflow change.
