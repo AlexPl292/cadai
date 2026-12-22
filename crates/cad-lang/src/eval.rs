@@ -3151,8 +3151,9 @@ impl<K: Kernel> Ev<'_, K> {
                         // The kernel rounds such a selection when its ends allow it.
                         let works = if op == Op::Fillet {
                             " A round of lines and arcs that run into the boss works when every \
-                             other end of the selection is square (a plane at a right angle to \
-                             the edge) or joins another selected edge tangentially; else:"
+                             other end of the selection ends against plane faces at a convex \
+                             corner (an arc only against a plane at a right angle to it) or \
+                             joins another selected edge tangentially; else:"
                         } else {
                             ""
                         };

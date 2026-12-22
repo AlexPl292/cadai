@@ -100,7 +100,7 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      fillet fails at every size; the error names it: move the wall off the line or clearly past it.
      An arm whose side is tangent to a boss wall (hull of the boss circle) makes a
      tangent junction; a round of its top lines and arcs ends against the boss wall. If
-     it fails (other edge kinds, a slanted end), the error names the junction: make the
+     it fails (other edge kinds, an end at a curved face), the error names the junction: make the
      arm narrower there by 1% of the boss radius, at least 0.1.
      A cut that ends on the same plane as an outer face (a window cut up to a plate top that
      also cuts a wall rising from it) makes a tangent junction too; end the cut past the
