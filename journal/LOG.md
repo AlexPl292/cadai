@@ -2897,4 +2897,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: its parts ran at the same time (fmt, clippy, then the test packages with `cad-lang` in 4 groups, and the evals). `cad-kernel` failed once in that run: the `deadline` test binary crashed with SIGSEGV. This task changes no kernel file. The full kernel suite passed on a rerun, all other parts were green, evals 31/31. The last code change came before these runs. `scripts/gate.sh` itself ran only in the review, before the fix.
 - The crash is a real defect, not only a flaky check: 2 of 96 runs of that binary crashed under load, with the watchdog locking a mutex on a dead stack frame. → T225 (p2, cad-kernel).
 - Limits: `faces(...)` on edges stays an error. The modeling skill is at 5241 of 5242 characters: the next line there must replace another.
+## 2026-12-22 T223 Rim fillet with a sharp pocket corner at a wall — done
+- Trigger: parallel autopilot `T223 base-green` (worktree w4). The gate was not run first. Base 9e74070.
+- Approach: a new end rule in `junction_fillet`. At a sharp inner corner of two lines between plane walls that lean by the same angle, both rounds run on to the plane that bisects the corner. Every other corner between two selected edges stays refused, and the wall and tangent-junction errors now name it.
+- Oracle: `crates/cad-lang/tests/oracle/sharp_pocket_corner.py`, quadrature in two ways. It gives the volumes of the issue. Its mitre at 60 and 120 degrees equals OCCT's own fillet of a pocket with no wall near (`--occt`).
+- Checks f07b5f6: 7, all red first. 23 random slots (30 to 115 degrees) also agree with the formula.
+- `test-fix` 3b3822e: the way-out check gave `fillet2d(at=)` world coordinates, but `move` moves the plane of a profile and `at=` takes plane coordinates. Proof: the error of `fillet2d` lists the corners of that profile, at the check's points plus (30, 7). Only the input of one program changed, no expected value or tolerance.
+- Review: 1 minor, confirmed. The hint proposed `fillet2d` for a corner at a leaning wall, which is no corner of the sketch. Check b3354d4 (red), then the fix: the hint depends on the edge below the corner. The review did not repeat after the fix.
+- Built ce3d587. Gate green on the final tree: its steps ran at the same time after one build (414 s), not through `scripts/gate.sh`.
+- Limits: a corner between a line and an arc, walls that lean by different angles, and spline walls stay errors.
+- Follow-ups: none. A bench run measures the effect on the ModelMania 2023 P1 class.
 - Retro: no workflow change.
