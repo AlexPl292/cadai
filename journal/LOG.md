@@ -2634,3 +2634,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers open after run -1009, not yet measured: T206, T207. tangent-junction still has no reproducer.
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T206, T207 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-22 Plan: task T208
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 7484e08; new bench run 2026-12-22-1134 (ModelMania 2019–2024, no simple tasks).
+- Result: cadai P1 4/6 + P2 3/3, build123d P1 4/6 + P2 2/3. `mania_failures`: 2021 P1, 2022 P1.
+  - 2021 P1: cadai 1091.43 g vs 984.58 (+11 %). The agent's pocket profile also subtracts `circle(30 + wall)`, so a 5 mm ring stays around the Ø60 boss. Section A-A shows the pocket against the boss wall. π(35²−30²)·15 ≈ 15 300 mm³ ≈ the 14 040 mm³ excess. Agent reading, no task.
+  - 2022 P1: cadai 130.80 g, build123d 130.54 g, official 128.69 (both ~+1.5 %, similar elbow readings). Shared drawing reading, no task.
+- Cost: cadai 2023 used 3.5M input tokens vs 0.69M (53 vs 14 calls), 2024 used 3.0M vs 0.9M (45 vs 18). Trace -1134, cadai failed calls: `fillet/tangent-junction` 15 calls (21 diagnostics, the most so far), then `other` 9, `fail-together` 3.
+- tangent-junction: still no reproducer. Probes in /tmp (not committed) of plausible all-edge selections on the final 2020, 2023, 2024 P1/P2 sources at HEAD: all work or give other causes. The trace has no program text. No task.
+- fail-together, 2023 P1: `body0.edges().fillet(2)` (ring + arm tangent to it + ear) fails all together at HEAD. Convex edges first, then the rest, works. Concave first fails on a 0.5 mm face. build123d fails the one-statement fillet too. T202's fallback tries only concave→convex on the mixed-convexity path. → T208 (p1, cad-lang; after T207, same code): try both two-step orders on `fail-together`; build123d two-stage oracle.
+- Backlog: ready T206, T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
