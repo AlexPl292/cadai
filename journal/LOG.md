@@ -2482,3 +2482,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T196 (p1), T198 (after T196), T199, T200 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task. No STOP: ready tasks exist.
 - No workflow change.
+## 2026-12-22 T199 Card and drawing skill steer drafted and bent webs to rib — done
+- Trigger: parallel autopilot `T199 base-green` (worktree w4); gate not run first. Base 9878744.
+- Approach: card rib line shows a bent free edge (`tangent_arc`) grown down with `direction=[0, -1]`, names `draft=4`, says "never trimmed extrusions or lofts". Drawing skill step 3: one rib rule (drafted, bent, sloped → one `rib(...)`; no hand `tan`).
+- Checks 73ffad1: card line strings; card example on `box(100, 20, 5).move(0, -10, 0)` gives 10000 + 3 × (40·25 + 150 + 312.5·asin 0.8 + 40·15) = 16119.34 (tangent arc centre [40, 5], R 25; tol 1e-6); drawing skill names `rib(`. Red on the base.
+- Docs 4410d9c. Card 5240 of its 5242-char cap; no cap raised. First cuts hit existing assertions (T070 profile transforms, T195 polyline example): reverted, cut elsewhere. Gate green (31/31 evals).
+- Review: 3 minor. Restored "Draft before fillets", "first" and "only" (paid by other cuts). Not done: `draft=` inside the example (the criterion's oracle is area × thickness; written as a limit in Result).
+- Follow-ups: none. Effect needs the next ModelMania run with 2009 or 2024: count `rib(` in the cadai sources.
+- Retro: grepping the tests for each phrase before a card cut would have saved one round; small cost, no workflow change.
