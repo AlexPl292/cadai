@@ -2606,3 +2606,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor. (1) test-fix proof: this entry. (2) "or more" no longer says the time limit stopped the search: kept, it is still a true lower bound and the room is 61 chars in `overlapping-rounds`. Reviewer's gate was red once in `sliver_cause` (cause-search deadline at load ~268, code this task does not touch); my gate after it was green.
 - Follow-ups: none.
 - Retro: the first check of this task hard-coded the wording of the text it guards, which cost a test-fix. Cheap here; no workflow change.
+
+## 2026-12-22 T205 Self-intersection check independent of CPU load — done
+- Trigger: parallel autopilot `T205 base-green` (worktree w3); gate not run first. Base 1cbe466.
+- Cause: `reject_self_intersection` (shim.cpp) stopped the check on a wall-clock budget (sweep/loft 4 s). A stopped check flags the result skipped (T157 note) and rejects nothing, so under load the twisted loft came back as a solid. Probe at load ~240: twisted-loft check 0.68 s thread CPU, 3.3–4.7 s wall.
+- Fix 3764e6a: the budget counts thread CPU time (`CLOCK_THREAD_CPUTIME_ID`), same values. Rejected a poll-count budget: one poll costs from µs (box shell) to ms (R5 cover), so no single count fits.
+- Checks 1ddf011: test hook `set_self_check_stall` sleeps the check thread at its first poll (no CPU used, as under load). With a 5 s stall the twisted loft and looping sweep stay errors; sound loft/shell/offset2d checks finish. 6 red on the base for the expected reason; the per-thread guard green. The hook is in the test commit because the red reason (skip under load) needs it.
+- Gate: first run red on `fillet_probe_hang` (wall-clock 14.2 s at load 100–250, fillet does not use this check; green alone). That class is T206. Reviewer's gate green (31/31 evals).
+- Review: 2 minor, recorded as limits: (1) a check over its CPU budget still gives a solid with the T157 note (criterion 2 now holds for load, not for work); (2) CPU time grows ~1.8× under heavy load, so a shell/offset check near 0.5 s could flip to the note.
+- Follow-ups: none (T206 covers the other wall-clock checks).
+- Retro: no workflow waste.
