@@ -2844,3 +2844,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: the reduction is always 1 %, so R2.01 and R2.02 on the reproducer keep the error (R1.995, 1.996, 2.002 and 2.005 work). Fillets only; `max_fillet` does not use the repair. The full bench part and the patched OCCT build were not run.
 - Follow-ups: none. A bench run measures the effect on 2025 P2.
 - Retro: no workflow change.
+
+## 2026-12-22 Plan: tasks T222, T223
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 7c68b73. No bench run after -1406.
+- Method: the `.cad` commands of the cadai sessions 2020, 2023, 2024 (-1134) and 2025 (-1320) were replayed in a scratch dir with the `cad` binary of 7c68b73. This shows which failed calls still fail after T208, T211–T214 and T217. It is not a bench result: a new session writes other programs.
+- Fixed by landed tasks: 2025 P2 is valid at its first eval (before: 5 failed evals until R1.99). 2024 P2 meshes and exports to PNG and STL, with the R1.9998 note. Three failed body fillets of 2023 P1 work (T208).
+- Still failing, reduced:
+  - 2020 P2: a pocket cut with the hub circle subtracted leaves the hub wall split into faces on one cylinder (kept on purpose since T072). Every fillet that ends at the hub fails. With the hub added after the pocket, the 51-edge R1 statement works in one call. On the flat case build123d works and cadai fails (seam in the pocket). → T222 (p1, cad-kernel). Correction: T212 and its plan blamed the rim on a cone. For this statement order the split wall is the cause; the order that rounds the hub foot before the pocket was not retried with a wall in one piece.
+  - Pocket rims at a wall (2023 P1 class): T212's construction refuses as soon as two selected rims meet at a sharp pocket corner. The T212 checks have rounded corners only. build123d returns a wrong solid that it calls valid on the slot case. Volumes by quadrature and a second method. → T223 (p1, cad-kernel). It is not a split of T212: another end condition, found after it.
+- Seen, no task:
+  - The STEP export of 2024 P2 is still refused (volume 2.8e-6 off). The R2 round at the tangent boss has edge tolerances up to 0.033, and three volume measures of the solid differ by up to 1.4e-5. No independent exact value exists, and the refusal is correct.
+  - `rect` in `hull` (T220), `+` of separate circles (T219) and `created_by=` of a group or cut (T215) failed again as expected.
+- Backlog: ready T216, T218, T219, T221, T222, T223 (p1), T209, T215, T220 (p2); T216 and T221 are in progress elsewhere; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Workflow change: the Plan section of the `next-task` skill says to replay the failed programs of the last transcripts at HEAD when tasks landed after the run. Reason: earlier plans counted a landed task as "done, not measured", and two causes that stayed after T212 were not visible.
