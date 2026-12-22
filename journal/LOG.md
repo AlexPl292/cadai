@@ -2714,3 +2714,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers open, not yet measured: T207 (landed before -1406, but -1406 had no ModelMania year), T208, T209.
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T208 (p1), T209 (p2, after T208: same area); blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-22 Plan: tasks T211, T212, T213
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base af37be3. No bench run after -1406.
+- New evidence: the local Claude transcripts of runs -1134, -1320 and -1406 still exist (`~/.claude*/projects/*cadai-job-*`). They hold the program text that the traces lack. Earlier plans gave no task for `fillet/tangent-junction` (15 failed calls in -1134, no open task) because no reproducer existed. Those calls come from 2020 (4), 2023 (7) and 2024 (4) by message text.
+- 2024 P2: the fillet that `cad eval` calls valid has faces OCCT cannot triangulate. STL/PNG export fails; one reduced case is also invalid after a STEP re-read. The agent spent calls 29–45 on it. build123d gives the same bad solid on reproducer B. R·(1 − 1e-4) meshes in all four cases tried. → T211 (p1, cad-kernel, cad-lang).
+- 2023 P1: the window rims at the ring. The bottom rim works at HEAD, the top rim (end on a cylinder at an ordinary angle) fails alone, and both together fail with the tangent-junction error. build123d fails both rims. Analytic volumes by quadrature; the bottom one matches the solid cadai builds to 1e-9. → T212 (p2, cad-kernel; can run beside T208).
+- `rect(..., at=...)` is an error in 2023 and 2024 (both mean the centre); 2010 in -1009 had 4 `rect` diagnostics (no transcript). → T213 (p1, cad-lang, grammar).
+- 2020 P2: pocket rim on a cone into a hub (edge kinds `other`, `spline`). Reproduced, noted in T212 as a second class; no own task before T212 shows what the construction covers.
+- Seen, no task: `created_by=<group>` matches nothing after a pattern group is cut (2020 `cavs`, 2025 `hooks`; the 2020 error names the right tag, one call each); `full_round` beside a drafted boss cone (2024, one call).
+- Backlog: ready T208, T210, T211, T213 (p1), T209, T212 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Workflow change: the Plan section of the `next-task` skill now says to read these transcripts when a top cause has no reproducer. Reason: since the T207 plan, every plan ended without a task for this cause although the evidence of -1134 was on disk.
