@@ -2436,3 +2436,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: no ready task; blocked T158, T044–T047. All have `area:` labels.
 - Decision: no task. `.autopilot/STOP` = `STOP: backlog empty`. No task landed after -0525.
 - No workflow change.
+
+## 2026-12-22 Plan: tasks T196, T197
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 639f46d (workflow: plan for the top failed-call causes, spread or not).
+- Evidence: no new bench run after -0525. `trace_report` over -0107 … -0435, cadai failed-call causes: `fillet/edges-fail-alone` 22, `fillet/tangent-junction` 15, `polyline/open-path` 15. Open-path has T193 (done, effect not measured: -0525 had no ModelMania). The other two have no task.
+- Session logs are gone (job dirs deleted after each session), so the failing geometry of `edges-fail-alone` is unknown; the trace keeps no text for that cause.
+- T196 (p1, cad-kernel, cad-lang): kernel fallback for a fillet whose edges end where a side runs tangentially into a boss wall (T077 reproducers: plate on boss, hull arm). Expected volumes by quadrature of the corner section up to the boss wall, and Pappus for the arc round. The T077 checks that expect an error for these inputs need a `test-fix:` commit.
+- T197 (p2, cad-evals, bench): trace keeps `edge_kinds` and `radius_ratio` of `edges-fail-alone` errors, so the next plan can pick the fallback for the most common class.
+- Backlog: blocked T158, T044–T047; all open tasks have `area:` labels.
+- No workflow change.
