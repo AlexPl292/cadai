@@ -102,7 +102,9 @@ task_touches() { # $1 = task id
 }
 
 LIMIT_RE='usage_limit_reached|rate_limit_exceeded|You.ve hit your'
-HANG_WAIT=${HANG_WAIT:-300} # seconds a session may stay alive after its final result
+# Seconds a session may stay alive after its final result. A session that ends its turn
+# while a background command (the gate: ~10 min under load) runs waits for it, then goes on.
+HANG_WAIT=${HANG_WAIT:-1800}
 
 # True if the session log holds its final event (claude: result, codex: turn.completed).
 session_finished() { # $1 = log
