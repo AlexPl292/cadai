@@ -2725,8 +2725,8 @@ impl<K: Kernel> Ev<'_, K> {
                 radius,
                 complete: false,
             } => format!(
-                "The largest radius that works here: R≈{} or a little more (the search \
-                 stopped at its limit of {secs} s).",
+                "The largest radius that works here: R≈{} or more (search hit its {secs} s \
+                 limit).",
                 sig2_down(radius)
             ),
             Largest::None { smallest } => format!(
