@@ -2564,3 +2564,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers done or open after run -0847, not yet measured: T201 (done), T202 (two-step fillet fallback), T203 (spline-face volume), T204 (radius note under the search time limit).
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T202, T204 (p1), T203 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base e738511.
+- Newest bench run is still 2026-12-22-0847 (triaged in the T203 plan). Since the last plan only T204's fix and a workflow change landed; no new ModelMania, task or trace file.
+- Cost levers open or done after run -0847, not yet measured: T202, T203, T204 (fix landed, close pending).
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T202, T204 (p1), T203 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
