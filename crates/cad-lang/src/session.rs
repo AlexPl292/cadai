@@ -6,7 +6,7 @@ use std::rc::Rc;
 use cad_core::observe::{num, observe, Snapshot};
 use cad_kernel::{Kernel, KernelError};
 
-use crate::{Check, Echo, LangError, Model};
+use crate::{Check, Echo, LangError, Model, Program};
 
 /// A session operation that cannot run (nothing to undo, unknown checkpoint, ...).
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +181,30 @@ impl<'k, K: Kernel> Session<'k, K> {
     pub fn eval(&mut self, src: &str) -> Result<String, LangError> {
         let program = crate::parse(src)?;
         let model = crate::eval::run(self.kernel, &program)?;
+        self.commit_model(src, &program, model)
+    }
+
+    /// [`Session::eval`] of `src` up to the last assignment of `part`, with `part` as the
+    /// output part. The later statements are parsed but not evaluated; the model counts them
+    /// in [`Model::left_out`]. `None`: the whole program.
+    pub fn eval_part(&mut self, src: &str, part: Option<&str>) -> Result<String, PartEvalError> {
+        let no_part = |e: LangError| PartEvalError {
+            message: e.to_string(),
+            last_part: None,
+        };
+        let program = crate::parse(src).map_err(no_part)?;
+        let model = crate::eval::run_part(self.kernel, &program, part)?;
+        self.commit_model(src, &program, model).map_err(no_part)
+    }
+
+    /// Measures and commits `model`, the evaluation of `program` with the text `src`; returns
+    /// the observation of its result part against the previous model.
+    fn commit_model(
+        &mut self,
+        src: &str,
+        program: &Program,
+        model: Model<K::Shape>,
+    ) -> Result<String, LangError> {
         let result = model.result();
         let at = program
             .statements
@@ -232,13 +256,6 @@ impl<'k, K: Kernel> Session<'k, K> {
         }));
         let room = OBSERVATION_BUDGET.saturating_sub(tokens(&text));
         Ok(text + &echo_lines(&echoes, room) + &checks + &warnings)
-    }
-
-    /// [`Session::eval`] of `src` up to the last assignment of `part`, with `part` as the
-    /// output part. The later statements are parsed but not evaluated; the model counts them
-    /// in [`Model::left_out`]. `None`: the whole program.
-    pub fn eval_part(&mut self, src: &str, part: Option<&str>) -> Result<String, PartEvalError> {
-        todo!("eval_part {src} {part:?}")
     }
 
     /// Returns to the model before the last commit and returns its observation against the

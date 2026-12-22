@@ -14,7 +14,7 @@ use cad_kernel::deadline;
 use cad_kernel::preview::{encode_png, render_part, Layout, View};
 use cad_kernel::step_check::step_roundtrip;
 use cad_kernel::{export, Kernel, KernelError, Mesh, OcctKernel, SubShape};
-use cad_lang::Session;
+use cad_lang::{PartEvalError, Session};
 
 /// The language reference.
 pub const SPEC: &str = include_str!("../../../grammar/cad.ebnf");
@@ -222,13 +222,17 @@ pub const USAGE: &str = "\
 usage: cad <command> [args] [--timeout <seconds>]
 --timeout: time limit of the kernel work of one command (default 60); for mcp, of one tool call
 commands:
-  eval <file.cad>                     evaluate a model, print its observation
+  eval <file.cad> [--part NAME]       evaluate a model, print its observation; --part: of
+                                      NAME, evaluated only up to its last assignment (a
+                                      later statement that fails does not matter)
   inspect <file.cad> [--part NAME] [--select SEL]
-                                      list the faces and edges of a part (default: result)
-                                      with tags; SEL, a selector as written after a part
-                                      (faces(\">Z\"), edges(\"|Z\", min_x=10)), lists only those
-  export <file.cad> <out> [--view V] [--no-step-check]
-                                      write the result part; format from the extension:
+                                      list the faces and edges of the result part, or of
+                                      NAME (evaluated only up to it), with tags; SEL, a
+                                      selector as written after a part (faces(\">Z\"),
+                                      edges(\"|Z\", min_x=10)), lists only those
+  export <file.cad> <out> [--part NAME] [--view V] [--no-step-check]
+                                      write the result part, or NAME (evaluated only up to
+                                      it); format from the extension:
                                       .step/.stp, .stl, .3mf, .glb, .png (V: front, top,
                                       right, iso, sheet; default iso). 3MF: mm, one object
                                       per solid (slicer input). A STEP file is re-read and
@@ -517,12 +521,36 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     };
+    if let [cmd, rest @ ..] = a.as_slice() {
+        if rest.iter().any(|x| matches!(*x, "--help" | "-h")) {
+            if let Some(text) = command_usage(cmd) {
+                println!("{text}");
+                return 0;
+            }
+        }
+    }
     let kernel = OcctKernel;
     // `mcp` gives each tool call its own window, `view` each evaluation.
     let _window =
         (!matches!(a.first(), Some(&"mcp" | &"view"))).then(|| deadline::Scope::start(limit));
     let result = match a.as_slice() {
-        ["eval", file] => load(&kernel, file).map(|(_, obs)| println!("{obs}")),
+        ["eval", file, rest @ ..] => {
+            let part = match rest {
+                [] => None,
+                ["--part", v] => Some(*v),
+                _ => return usage(&format!("unexpected arguments {rest:?}")),
+            };
+            load_part(&kernel, file, part)
+                .map(|(_, obs)| println!("{obs}"))
+                .map_err(|e| match e.last_part {
+                    Some(p) => format!(
+                        "{}\ninspect: cad inspect {} --part {p}",
+                        e.message,
+                        shell_word(file)
+                    ),
+                    None => e.message,
+                })
+        }
         ["inspect", file, rest @ ..] => {
             let mut part = None;
             let mut select = None;
@@ -541,20 +569,27 @@ pub fn run(args: &[String]) -> i32 {
                     _ => return usage(&format!("unexpected arguments {rest:?}")),
                 }
             }
-            load(&kernel, file).and_then(|(s, _)| {
-                let model = s.model().expect("a model is committed");
-                inspect_part(&kernel, model, part, select)
-                    .map(|t| print!("{t}"))
-                    .map_err(|e| format!("{file}: {e}"))
-            })
+            load_part(&kernel, file, part)
+                .map_err(|e| e.message)
+                .and_then(|(s, _)| {
+                    let model = s.model().expect("a model is committed");
+                    inspect_part(&kernel, model, part, select)
+                        .map(|t| print!("{t}"))
+                        .map_err(|e| format!("{file}: {e}"))
+                })
         }
         ["export", file, out, rest @ ..] => {
+            let mut part = None;
             let mut view = "iso";
             let mut step_check = true;
             let mut opts = rest;
             loop {
                 match opts {
                     [] => break,
+                    ["--part", v, more @ ..] => {
+                        part = Some(*v);
+                        opts = more;
+                    }
                     ["--view", v, more @ ..] => {
                         view = v;
                         opts = more;
@@ -568,7 +603,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             layout(view).and_then(|lay| {
                 Format::of(Path::new(out))?;
-                let (s, _) = load(&kernel, file)?;
+                let (s, _) = load_part(&kernel, file, part).map_err(|e| e.message)?;
                 let shape = s.model().expect("a model is committed").result();
                 let report = export_to(&kernel, shape, Path::new(out), lay, step_check)?;
                 println!("{report}");
@@ -613,7 +648,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             presets.printer = printer.to_string();
             slice::find_installed().and_then(|slicer| {
-                let (s, _) = load(&kernel, file)?;
+                let (s, _) = load_part(&kernel, file, None).map_err(|e| e.message)?;
                 let shape = s.model().expect("a model is committed").result();
                 let r = slice::slice(&kernel, shape, &slicer, &presets, Path::new(out), limit)?;
                 print!("{r}");
@@ -670,14 +705,63 @@ fn usage(problem: &str) -> i32 {
     2
 }
 
-/// Reads and evaluates `file` in a new session; returns the session and the observation.
-fn load<'k>(
+/// The usage of `cmd`: its entries in [`USAGE`] (`skills` has two) and the `--timeout` line.
+/// `None`: no such command.
+fn command_usage(cmd: &str) -> Option<String> {
+    let (head, commands) = USAGE.split_once("commands:\n")?;
+    let mut text = String::new();
+    let mut inside = false;
+    for line in commands.lines() {
+        // An entry starts at 2 spaces; its description lines are indented deeper.
+        if let Some(entry) = line.strip_prefix("  ").filter(|l| !l.starts_with(' ')) {
+            inside = entry.split_whitespace().next() == Some(cmd);
+            if inside {
+                text.push_str(&format!("usage: cad {entry}\n"));
+            }
+        } else if inside {
+            text.push_str(&format!("{line}\n"));
+        }
+    }
+    let timeout = head.lines().find(|l| l.starts_with("--timeout"))?;
+    (!text.is_empty()).then(|| text + timeout)
+}
+
+/// `text` as one word of a POSIX shell command line, quoted only when it needs quotes.
+fn shell_word(text: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-+=:,@%".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
+/// Reads `file` and evaluates it in a new session, with `part` only up to that part
+/// ([`Session::eval_part`]); returns the session and the observation. Statements left out
+/// are reported on stderr, so stdout is the text of the shorter program. Error messages
+/// start with the file name.
+fn load_part<'k>(
     kernel: &'k OcctKernel,
     file: &str,
-) -> Result<(Session<'k, OcctKernel>, String), String> {
-    let src = std::fs::read_to_string(file)
-        .map_err(|e| format!("{file}: cannot read the model file: {e}."))?;
+    part: Option<&str>,
+) -> Result<(Session<'k, OcctKernel>, String), PartEvalError> {
+    let src = std::fs::read_to_string(file).map_err(|e| PartEvalError {
+        message: format!("{file}: cannot read the model file: {e}."),
+        last_part: None,
+    })?;
     let mut session = Session::new(kernel);
-    let obs = session.eval(&src).map_err(|e| format!("{file}: {e}"))?;
+    let obs = session.eval_part(&src, part).map_err(|e| PartEvalError {
+        message: format!("{file}: {}", e.message),
+        ..e
+    })?;
+    let model = session.model().expect("a model is committed");
+    if model.left_out > 0 {
+        eprintln!(
+            "note: evaluated only up to `{}`; {} later statement{} left out and not checked",
+            model.result_name,
+            model.left_out,
+            if model.left_out == 1 { "" } else { "s" }
+        );
+    }
     Ok((session, obs))
 }

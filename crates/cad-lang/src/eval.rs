@@ -15,7 +15,9 @@ use cad_kernel::{
 
 use crate::hull::{self, Disk, Hull, HullError};
 use crate::path3::{self, PathError};
-use crate::{Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, Pos, Program};
+use crate::{
+    Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, PartEvalError, Pos, Program, Stmt,
+};
 
 mod checks;
 mod printability;
@@ -1500,28 +1502,148 @@ struct Round<S> {
     size: f64,
 }
 
+/// Evaluates the whole `program`.
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
-    let mut ev = Ev::new(k);
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::default_limit());
-    let mut checks: Vec<Check> = Vec::new();
-    let mut mass_checks: Vec<checks::MassCheck> = Vec::new();
-    // Density in g/cm³ and the position of its `material` statement.
-    let mut density: Option<(f64, Pos)> = None;
+    let mut run = Run::new(k);
     for stmt in &program.statements {
+        run.step(stmt)?;
+    }
+    run.finish(program, None)
+}
+
+/// Evaluates `program` up to the last assignment of `part`, which is the output part.
+/// `None`: the whole program.
+pub(crate) fn run_part<K: Kernel>(
+    k: &K,
+    program: &Program,
+    part: Option<&str>,
+) -> Result<Model<K::Shape>, PartEvalError> {
+    let _window = deadline::Scope::start(deadline::default_limit());
+    let mut run = Run::new(k);
+    let statements = &program.statements;
+    let end = match part {
+        None => statements.len(),
+        Some(name) => statements
+            .iter()
+            .rposition(|s| s.name.as_deref() == Some(name))
+            .map_or(0, |i| i + 1),
+    };
+    for (i, stmt) in statements[..end].iter().enumerate() {
+        if let Err(e) = run.step(stmt) {
+            return Err(PartEvalError {
+                message: e.to_string(),
+                last_part: run.last_part(program, i),
+            });
+        }
+    }
+    if let Some(name) = part.filter(|n| !run.is_part(n)) {
+        let what = match run.ev.env.iter().find(|(n, _)| n == name) {
+            Some((_, v)) => format!("`{name}` is {}, not a part.", v.type_name()),
+            None => format!("no part named `{name}`."),
+        };
+        // The rest is evaluated only to list its parts.
+        let stop = statements[end..]
+            .iter()
+            .find_map(|s| run.step(s).err())
+            .map_or(String::new(), |e| {
+                format!(" before the error at line {}", e.line)
+            });
+        let parts: Vec<String> = run
+            .ev
+            .env
+            .iter()
+            .filter(|(n, _)| run.is_part(n))
+            .map(|(n, _)| format!("`{n}`"))
+            .collect();
+        let parts = if parts.is_empty() {
+            "none".to_string()
+        } else {
+            parts.join(", ")
+        };
+        return Err(PartEvalError {
+            message: format!("{what} Hint: parts of the model{stop}: {parts}."),
+            last_part: None,
+        });
+    }
+    let last_part = run.last_part(program, end);
+    run.finish(program, part.map(|name| (name, end)))
+        .map_err(|e| PartEvalError {
+            message: e.to_string(),
+            last_part,
+        })
+}
+
+/// The function name of the bare statement `value`, in lower case.
+fn bare_name(value: &Expr) -> String {
+    match &value.kind {
+        ExprKind::Call { name, .. } | ExprKind::Method { name, .. } => name.to_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// Whether `stmt` is a `material(...)` statement.
+fn is_material(stmt: &Stmt) -> bool {
+    stmt.name.is_none() && bare_name(&stmt.value) == "material"
+}
+
+/// One evaluation of a program, statement by statement.
+struct Run<'k, K: Kernel> {
+    ev: Ev<'k, K>,
+    checks: Vec<Check>,
+    mass_checks: Vec<checks::MassCheck>,
+    /// Density in g/cm³ and the position of its `material` statement.
+    density: Option<(f64, Pos)>,
+}
+
+impl<'k, K: Kernel> Run<'k, K> {
+    fn new(k: &'k K) -> Self {
+        Run {
+            ev: Ev::new(k),
+            checks: Vec::new(),
+            mass_checks: Vec::new(),
+            density: None,
+        }
+    }
+
+    /// Whether `name` holds a shape now.
+    fn is_part(&self, name: &str) -> bool {
+        self.ev
+            .env
+            .iter()
+            .any(|(n, v)| n == name && matches!(v, Value::Shape(_)))
+    }
+
+    /// The part assigned last before statement `at`, if [`run_part`] can evaluate it. It
+    /// cannot when a statement from `at` on assigns the name again (it would not stop before
+    /// that one), or when a mass check before the part has no `material` in the program.
+    fn last_part(&self, program: &Program, at: usize) -> Option<String> {
+        let (done, rest) = program.statements.split_at(at);
+        let (name, pos) = done
+            .iter()
+            .rev()
+            .filter_map(|s| Some((s.name.as_deref()?, s.pos)))
+            .find(|(n, _)| self.is_part(n))?;
+        let again = rest.iter().any(|s| s.name.as_deref() == Some(name));
+        let mass_error = !program.statements.iter().any(is_material)
+            && self.mass_checks.iter().any(|m| m.pos.line < pos.line);
+        (!again && !mass_error).then(|| name.to_string())
+    }
+
+    /// Evaluates the next statement.
+    fn step(&mut self, stmt: &Stmt) -> Result<(), LangError> {
+        let ev = &mut self.ev;
         let Some(name) = &stmt.name else {
             // Errors and tags inside the arguments name the statement by its function.
-            ev.stmt = match &stmt.value.kind {
-                ExprKind::Call { name, .. } | ExprKind::Method { name, .. } => name.to_lowercase(),
-                _ => String::new(),
-            };
+            ev.stmt = bare_name(&stmt.value);
             match stopped_in(ev.bare(&stmt.value), stmt.value.pos)? {
                 checks::Bare::Expect { checks: c, mass } => {
-                    checks.extend(c);
-                    mass_checks.extend(mass);
+                    self.checks.extend(c);
+                    self.mass_checks.extend(mass);
                 }
                 checks::Bare::Material(d) => {
-                    if let Some((_, first)) = density {
+                    if let Some((_, first)) = self.density {
                         return Err(err(
                             stmt.value.pos,
                             format!(
@@ -1532,10 +1654,10 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
                              statement.",
                         ));
                     }
-                    density = Some((d, stmt.value.pos));
+                    self.density = Some((d, stmt.value.pos));
                 }
             }
-            continue;
+            return Ok(());
         };
         ev.stmt.clone_from(name);
         if CONSTANTS.contains(&name.as_str()) {
@@ -1553,100 +1675,131 @@ pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>
             Some(slot) => slot.1 = v,
             None => ev.env.push((name.clone(), v)),
         }
+        Ok(())
     }
-    for m in mass_checks {
-        let Some((d, _)) = density else {
-            return Err(err(
-                m.pos,
-                "`expect(mass=...)` needs a density, but the model has no `material`.",
-                "Add a line `material(result, \"steel\")` (or `material(result, \
+
+    /// The model after the last evaluated statement. `cut`: the output part, which must be
+    /// one, and the number of statements evaluated; `None`: all statements are evaluated and
+    /// the program names the output.
+    fn finish(
+        self,
+        program: &Program,
+        cut: Option<(&str, usize)>,
+    ) -> Result<Model<K::Shape>, LangError> {
+        let left_out = cut.map_or(&[][..], |(_, end)| &program.statements[end..]);
+        let Run {
+            ev,
+            mut checks,
+            mut mass_checks,
+            density,
+        } = self;
+        // Mass checks before the cut whose `material` comes after it.
+        let mut unweighed: Vec<(usize, String)> = Vec::new();
+        if density.is_none() && left_out.iter().any(is_material) {
+            unweighed.extend(mass_checks.drain(..).map(|m| {
+                (
+                    m.pos.line,
+                    "not checked: it needs the `material` that is left out".to_string(),
+                )
+            }));
+        }
+        for m in mass_checks {
+            let Some((d, _)) = density else {
+                return Err(err(
+                    m.pos,
+                    "`expect(mass=...)` needs a density, but the model has no `material`.",
+                    "Add a line `material(result, \"steel\")` (or `material(result, \
                  density=7.85)`, g/cm3); mass in g = volume mm³ × density / 1000.",
-            ));
+                ));
+            };
+            checks.push(Check {
+                pos: m.pos,
+                quantity: "mass".to_string(),
+                measured: m.volume * d / 1000.0,
+                expected: m.expected,
+                tol: m.tol,
+            });
+        }
+        checks.sort_by_key(|c| (c.pos.line, c.pos.col));
+        let is_shape = |name: &str| {
+            ev.env
+                .iter()
+                .any(|(n, v)| n == name && matches!(v, Value::Shape(_)))
         };
-        checks.push(Check {
-            pos: m.pos,
-            quantity: "mass".to_string(),
-            measured: m.volume * d / 1000.0,
-            expected: m.expected,
-            tol: m.tol,
-        });
-    }
-    checks.sort_by_key(|c| (c.pos.line, c.pos.col));
-    let is_shape = |name: &str| {
-        ev.env
-            .iter()
-            .any(|(n, v)| n == name && matches!(v, Value::Shape(_)))
-    };
-    let result_name = if let Some((_, v)) = ev.env.iter().find(|(n, _)| n == "result") {
-        if !matches!(v, Value::Shape(_)) {
-            let pos = program
+        let result_name = if let Some((name, _)) = cut {
+            name.to_string()
+        } else if let Some((_, v)) = ev.env.iter().find(|(n, _)| n == "result") {
+            if !matches!(v, Value::Shape(_)) {
+                let pos = program
+                    .statements
+                    .iter()
+                    .rev()
+                    .find(|s| s.name.as_deref() == Some("result"))
+                    .map_or(Pos { line: 1, col: 1 }, |s| s.pos);
+                return Err(err(
+                    pos,
+                    format!("`result` must be a shape, but it is {}.", v.type_name()),
+                    "Assign the final part to `result`, e.g. `result = plate - hole`.",
+                ));
+            }
+            "result".to_string()
+        } else {
+            program
                 .statements
                 .iter()
                 .rev()
-                .find(|s| s.name.as_deref() == Some("result"))
-                .map_or(Pos { line: 1, col: 1 }, |s| s.pos);
-            return Err(err(
-                pos,
-                format!("`result` must be a shape, but it is {}.", v.type_name()),
-                "Assign the final part to `result`, e.g. `result = plate - hole`.",
-            ));
-        }
-        "result".to_string()
-    } else {
-        program
-            .statements
-            .iter()
-            .rev()
-            .filter_map(|s| s.name.clone())
-            .find(|n| is_shape(n))
-            .ok_or_else(|| {
-                err(
-                    Pos { line: 1, col: 1 },
-                    "the program defines no shape to output.",
-                    "Assign the final part to `result`, e.g. `result = box(10, 10, 10)`.",
-                )
-            })?
-    };
-    let mut parts = Vec::new();
-    let mut selections = Vec::new();
-    for (n, v) in ev.env {
-        match v {
-            Value::Shape(s) => parts.push((n, s)),
-            Value::Selection(s, _) => selections.push((n, Rc::unwrap_or_clone(s))),
-            _ => {}
-        }
-    }
-    Ok(Model {
-        parts,
-        selections,
-        result_name,
-        warnings: ev.warnings.into_inner(),
-        checks,
-        density: density.map(|(d, _)| d),
-        echoes: ev.echoes.into_inner(),
-        notes: {
-            let mut notes: Vec<(usize, String)> = ev
-                .unchecked
-                .into_inner()
-                .into_iter()
-                .map(|line| {
-                    (
-                        line,
-                        "self-intersection check skipped (too slow)".to_string(),
+                .filter_map(|s| s.name.clone())
+                .find(|n| is_shape(n))
+                .ok_or_else(|| {
+                    err(
+                        Pos { line: 1, col: 1 },
+                        "the program defines no shape to output.",
+                        "Assign the final part to `result`, e.g. `result = box(10, 10, 10)`.",
                     )
-                })
-                .chain(ev.nudged.into_inner())
-                .collect();
-            notes.sort_by_key(|(line, _)| *line);
-            notes
-                .into_iter()
-                .map(|(line, text)| format!("line {line}: {text}"))
-                .collect()
-        },
-        printability: ev.prints.into_inner(),
-        orientations: ev.orientations.into_inner(),
-        left_out: 0,
-    })
+                })?
+        };
+        let mut parts = Vec::new();
+        let mut selections = Vec::new();
+        for (n, v) in ev.env {
+            match v {
+                Value::Shape(s) => parts.push((n, s)),
+                Value::Selection(s, _) => selections.push((n, Rc::unwrap_or_clone(s))),
+                _ => {}
+            }
+        }
+        Ok(Model {
+            parts,
+            selections,
+            result_name,
+            warnings: ev.warnings.into_inner(),
+            checks,
+            density: density.map(|(d, _)| d),
+            echoes: ev.echoes.into_inner(),
+            notes: {
+                let mut notes: Vec<(usize, String)> = ev
+                    .unchecked
+                    .into_inner()
+                    .into_iter()
+                    .map(|line| {
+                        (
+                            line,
+                            "self-intersection check skipped (too slow)".to_string(),
+                        )
+                    })
+                    .chain(ev.nudged.into_inner())
+                    .chain(unweighed)
+                    .collect();
+                notes.sort_by_key(|(line, _)| *line);
+                notes
+                    .into_iter()
+                    .map(|(line, text)| format!("line {line}: {text}"))
+                    .collect()
+            },
+            printability: ev.prints.into_inner(),
+            orientations: ev.orientations.into_inner(),
+            left_out: left_out.len(),
+        })
+    }
 }
 
 impl<K: Kernel> Ev<'_, K> {
