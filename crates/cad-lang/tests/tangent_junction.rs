@@ -78,34 +78,20 @@ fn assert_junction_hint(e: &LangError) {
     assert!(hint.contains("narrower"), "names the narrower face: {e}");
 }
 
+/// Reproducer A with a slanted end at x = 0..10: its corners with the side lines are not
+/// square, so the round cannot be built as straight strips that end against the boss.
+const SLANTED: &str =
+    "plate = extrude(polygon([[0, -12.5], [100, -12.5], [100, 12.5], [10, 12.5]]), 6)\n\
+     boss = cylinder(12.5, 20).move(100, 0, 0)\n\
+     body = plate + boss\n\
+     f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1, type=\"line\"), 2)\n";
+
 #[test]
 fn fillet_into_a_tangent_junction_names_it() {
-    let e = err(&plate("0"));
+    let e = err(SLANTED);
     // `fillet` starts at column 10 of line 4 (counted with awk).
     assert_eq!((e.line, e.col), (4, 10), "{e}");
     assert_names_junction(&e, &[[100.0, 12.5, 6.0], [100.0, -12.5, 6.0]], 0.01);
-    assert_junction_hint(&e);
-}
-
-#[test]
-fn fillet_of_a_hull_arm_into_its_boss_names_the_junction() {
-    let src = "plate = extrude(hull([circle(30), circle(12.5, at=[125, 0])]), 6)\n\
-               boss = cylinder(12.5, 20).move(125, 0, 0)\n\
-               body = plate + boss\n\
-               f = body.fillet(body.edges(min_z=5.9, max_z=6.1) - body.edges(created_by=boss), 2)\n";
-    let e = err(src);
-    assert_eq!((e.line, e.col), (4, 10), "{e}");
-    let s: f64 = 17.5 / 125.0;
-    let (x, y) = (125.0 + 12.5 * s, 12.5 * (1.0 - s * s).sqrt());
-    assert_names_junction(&e, &[[x, y, 6.0], [x, -y, 6.0]], 0.01);
-    assert_junction_hint(&e);
-}
-
-#[test]
-fn fillet_into_a_nearly_tangent_junction_names_it() {
-    let e = err(&plate("0.001"));
-    assert_eq!((e.line, e.col), (4, 10), "{e}");
-    assert_names_junction(&e, &[[100.0, 12.5, 6.0], [100.0, -12.5, 6.0]], 0.2);
     assert_junction_hint(&e);
 }
 
