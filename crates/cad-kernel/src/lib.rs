@@ -62,6 +62,17 @@ pub mod testing {
         );
         crate::ffi::bridge::test_inject_scope_loop(op);
     }
+
+    /// Makes the next call of the long kernel operation `op` on this thread throw and catch
+    /// an OCCT exception in an endless loop inside its deadline guard, as an OCCT loop over
+    /// failing evaluations would. `op` is a name of [`crate::deadline::OPS`].
+    pub fn inject_throw_loop(op: &str) {
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        crate::ffi::bridge::test_inject_throw_loop(op);
+    }
 }
 
 /// The time limit of the long kernel operations (booleans, fillet, chamfer, shell, offset,

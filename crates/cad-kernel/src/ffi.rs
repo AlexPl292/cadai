@@ -359,6 +359,7 @@ pub(crate) mod bridge {
         fn deadline_probe_close();
         fn test_inject_hang(op: &str, nth: usize);
         fn test_inject_scope_loop(op: &str);
+        fn test_inject_throw_loop(op: &str);
 
         fn test_null_handle_deref() -> Result<()>;
         fn signal_handlers_installed() -> bool;

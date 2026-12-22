@@ -343,6 +343,9 @@ void test_inject_hang(rust::Str op, std::size_t nth);
 // Test hook: the next call of the long operation `op` enters and leaves OCCT
 // error-handler scopes (OCC_CATCH_SIGNALS) in an endless loop.
 void test_inject_scope_loop(rust::Str op);
+// Test hook: the next call of the long operation `op` throws and catches an
+// OCCT exception in an endless loop.
+void test_inject_throw_loop(rust::Str op);
 
 // Test hook: calls a virtual method through a null handle inside guarded().
 void test_null_handle_deref();

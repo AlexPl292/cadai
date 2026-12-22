@@ -390,9 +390,11 @@ thread_local int timed_depth = 0;
 // guard (testing::inject_hang_at).
 thread_local std::string injected_hang;
 thread_local std::size_t injected_skip = 0;
-// The injected hang loops through error-handler scopes instead of a bare spin
-// (testing::inject_scope_loop).
+// The injected hang loops through error-handler scopes
+// (testing::inject_scope_loop) or throws and catches an OCCT exception
+// (testing::inject_throw_loop) instead of a bare spin.
 thread_local bool injected_scope_loop = false;
+thread_local bool injected_throw_loop = false;
 
 // Marks a deadline error for the Rust side (KernelError::is_deadline).
 constexpr const char *DEADLINE_MARK = "the kernel did not finish `";
@@ -480,6 +482,15 @@ bool take_injected_hang(const std::string &op) {
     injected_scope_loop = false;
     for (;;) {
       OCC_CATCH_SIGNALS
+    }
+  }
+  if (injected_throw_loop) {
+    injected_throw_loop = false;
+    for (;;) {
+      try {
+        throw Standard_Failure("injected");
+      } catch (const Standard_Failure &) {
+      }
     }
   }
   volatile unsigned long n = 0;
@@ -5905,12 +5916,21 @@ void test_inject_hang(rust::Str op, std::size_t nth) {
   injected_hang = std::string(op);
   injected_skip = nth - 1;
   injected_scope_loop = false;
+  injected_throw_loop = false;
 }
 
 void test_inject_scope_loop(rust::Str op) {
   injected_hang = std::string(op);
   injected_skip = 0;
   injected_scope_loop = true;
+  injected_throw_loop = false;
+}
+
+void test_inject_throw_loop(rust::Str op) {
+  injected_hang = std::string(op);
+  injected_skip = 0;
+  injected_scope_loop = false;
+  injected_throw_loop = true;
 }
 
 bool signal_handlers_installed() {

@@ -101,3 +101,69 @@ fn stops_never_leave_the_error_handler_lock_held() {
         Some(s) => assert!(s.success(), "the stress run failed ({s}):\n{err}"),
     }
 }
+
+/// T194 review check: a stop must not land in the C++ unwinder either, whose lock every
+/// later exception needs. The stopped call throws and catches an OCCT exception in a tight
+/// loop (`testing::inject_throw_loop`); after each stop a new thread runs a guarded call
+/// that throws inside OCCT (`BRepPrimAPI_MakeBox` with a zero side raises
+/// `Standard_DomainError`) and must return within a few seconds.
+#[test]
+#[ignore = "run by stops_never_leave_the_unwinder_lock_held in a child process"]
+fn throw_stress_child() {
+    for i in 0..STOPS {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let cube = K.make_box(10.0, 10.0, 10.0).unwrap();
+            let rod = K.make_cylinder(2.0, 20.0).unwrap();
+            let _scope = Scope::start(WINDOW);
+            testing::inject_throw_loop("union");
+            let _ = tx.send(K.union(&cube, &rod).map(|_| ()));
+        });
+        let Ok(stopped) = rx.recv_timeout(AFTER) else {
+            eprintln!("HELD LOCK: stop {i} did not return in {AFTER:?}");
+            std::process::abort();
+        };
+        let e = stopped.expect_err("the looping union must stop with an error");
+        assert!(e.is_deadline(), "stop {i}: not a deadline error: {e}");
+
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(K.make_box(0.0, 2.0, 3.0).map(|_| ()));
+        });
+        if rx.recv_timeout(AFTER).is_err() {
+            eprintln!("HELD LOCK: a throwing call after stop {i} did not return in {AFTER:?}");
+            std::process::abort();
+        }
+    }
+}
+
+#[test]
+fn stops_never_leave_the_unwinder_lock_held() {
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["throw_stress_child", "--exact", "--ignored", "--nocapture"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the throw stress child");
+    let start = Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break Some(s);
+        }
+        if start.elapsed() > CHILD {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut err = String::new();
+    if let Some(mut e) = child.stderr.take() {
+        use std::io::Read;
+        let _ = e.read_to_string(&mut err);
+    }
+    match status {
+        None => panic!("the throw stress run did not end within {CHILD:?}:\n{err}"),
+        Some(s) => assert!(s.success(), "the throw stress run failed ({s}):\n{err}"),
+    }
+}
