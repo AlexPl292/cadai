@@ -374,3 +374,57 @@ fn docs_name_part_for_the_three_commands() {
         assert!(line.contains(w), "{line}");
     }
 }
+
+/// Review check: an `expect(mass=)` before the last good part, in a program without a
+/// `material`, fails `--part` too, so no line names that part. A check after the part is cut
+/// off, so the line stays.
+#[test]
+fn review_the_named_part_can_be_shown() {
+    let fails_at_end = "c = b.edges(\"|Z\").fillet(30)\n";
+    let a = "a = box(9, 9, 9)\nexpect(a, mass=1)\n";
+    let b = "b = box(8, 8, 8)\n";
+    for (name, src) in [
+        ("no_error_line.cad", format!("{a}{b}")),
+        ("late_fillet.cad", format!("{a}{b}{fails_at_end}")),
+    ] {
+        let (_, rest) = after_error(&src, "review_shown", name);
+        assert_eq!(rest, "", "{name}");
+    }
+    for (name, src, part) in [
+        ("after.cad", a.to_string(), "a"),
+        (
+            "material.cad",
+            format!("{a}{b}{fails_at_end}material(c, \"steel\")\n"),
+            "b",
+        ),
+    ] {
+        let (f, rest) = after_error(&src, "review_shown", name);
+        assert!(rest.contains(&format!("--part {part}")), "{name}: {rest:?}");
+        ok(&cad(&["inspect", f.to_str().unwrap(), "--part", part]));
+    }
+}
+
+/// Review check: a check before the part that needs a left-out `material` is reported by its
+/// line as not checked.
+#[test]
+fn review_a_dropped_mass_check_is_reported() {
+    let f = file(
+        "review_dropped",
+        "m.cad",
+        "a = box(2, 3, 4)\nexpect(a, mass=1)\nb = box(1, 1, 1)\nmaterial(b, \"steel\")\n",
+    );
+    let out = ok(&cad(&["eval", f.to_str().unwrap(), "--part", "b"]));
+    let all = format!("{}{}", out.0, out.1);
+    assert!(
+        all.lines()
+            .any(|l| l.contains("line 2") && l.contains("not checked")),
+        "{all}"
+    );
+}
+
+/// Review check: `--timeout` before the command does not hide `--help`.
+#[test]
+fn review_help_after_a_timeout() {
+    let want = ok(&cad(&["eval", "--help"]));
+    assert_eq!(ok(&cad(&["--timeout", "60", "eval", "--help"])), want);
+}
