@@ -2401,3 +2401,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Built 9391bd2. Gate green twice (31/31 evals); `deadline_lock` 3/3 green after each change; T138/T191 checks unchanged.
 - Follow-ups: none.
 - Retro: I ran the review check only against my working tree, not against the base, and first read its red as proof of the finding. For a review finding, the skill already says "run the check's inputs on the base commit first"; I skipped it. No workflow change.
+## 2026-12-22 T193 `polyline` closes itself with a straight side — done
+- Trigger: parallel autopilot `T193 base-green` (worktree w2); gate not run first. Base 3ec4aaa.
+- Approach: new `Args::closed_path` for `polygon`/`polyline` adds a straight side from the last point to the first when they are more than 1e-7 apart (the kernel's tolerance). `rib` keeps the open `path`. Fewer than 3 points on a straight path: "needs at least 3 points" at the call name for both ops.
+- Checks 9753290: triangle 75, half disc 100π, closed rectangle 150, 2-point error at the name, closing side crossing → crosses-itself, hint and spec text, trace key list and README. Red for the expected reasons.
+- Test-fix 39ea5ca. Proof: (1) my new trace privacy input `[[0,0],[17,0],[0,9],[17,9]]` gives a crossing message with no coordinates (cad output: "the profile path crosses itself (self-intersecting)..."), so `contains("17")` could never pass; input changed to a touches-itself path whose message names [17, 0]. (2) `sweep.rs::open_profile_is_an_error` asserted the open-path error that the task removes; my grep missed it (it asserts "close"/"end", not the message text). Now asserts the swept triangle volume 22.5.
+- Built 6fb23ed. Gate green, evals 31/31, grammar/check 25/25.
+- Review: 2 major (both the test-fix commit, already planned), 3 minor: long doc-comment line fixed; near-closed end point (1e-7…1e-5) says "crosses itself" and the stale kernel open-path text written as limits in Result.
+- Follow-ups: none.
+- Retro: the old-behaviour grep searched message texts only; a check of the opposite behaviour (an open input expecting any error) needs a grep for the input shape too. Small cost, one test-fix; no workflow change.
