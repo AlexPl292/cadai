@@ -2259,7 +2259,12 @@ fn radius_note_stays_in_the_first_350_chars_when_the_search_stops_at_its_limit()
                 continue;
             };
             notes += 1;
-            if probes == 1 && !note.contains("limit") && !note.contains("within") {
+            // A limit form marks the radius as a lower bound (`or more`) or names the
+            // search time (`... s`), in any wording.
+            let limit_form = [" or more", " or a little more", " s)", " s "]
+                .iter()
+                .any(|w| note.contains(w));
+            if probes == 1 && !limit_form {
                 wrong.push(format!(
                     "{key} (1 trial): note {note:?} is not a limit form:\n{line}"
                 ));
