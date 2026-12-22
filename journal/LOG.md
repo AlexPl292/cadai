@@ -3022,3 +3022,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: a chamfer after an earlier round keeps the generic error. A bench run measures the effect on 2020 P2.
 - Follow-ups: none.
 - Retro: no workflow change.
+## 2026-12-22 Plan: T230
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 28561fe = new bench run 2026-12-22-2218 (ModelMania 2001–2004, hose-adapter-m24, speaker-wall-mount).
+- Result: ModelMania cadai P1 0/4 + P2 1/1, build123d P1 1/4 + P2 0/1. `bench_failures`: none. `mania_failures`: 2001–2004 P1.
+  - 2001: cadai +0.60 %, build123d −0.71 %. No engine error in the session (2 selection errors, fixed by the agent). Agent reading.
+  - 2002: cadai −5.8 %. The same drafted-pocket reading as in the 2026-12-19 triage. build123d passes.
+  - 2003: cadai −0.61 %, build123d +0.62 %. Fillet errors (`overlapping-rounds`, `edges-fail-alone`, `end-wall`); the agent rounded fewer edges. These are the known 2003 causes with tasks (T207, T212, T222, T227). Agent reading.
+  - 2004 P1: cadai −2.6 % (P2 passes), build123d +1.6 %. Agent reading, with draft errors on the way (below).
+- `trace_report` -2218, cadai failed calls: `draft` 5 (new top cause), `shell` 3, `fillet/edges-fail-alone` 3, `fillet/tangent-junction` 3.
+- Draft errors, rebuilt from the transcripts (2002, 2004) at 28561fe in /tmp: all 4 are topology changes inside the drafted height. Tilted walls meet, a 1 mm face disappears, or side planes stop cutting a shrinking concave arc. Analytic limits agree with the probes (2004: 14.92° at height 60, 14.8° valid and 14.95° fails; 2002 tool: height 32.0 at −7°, 31 valid and 34 fails). build123d `draft` on reproducer A gives an invalid solid at height 60 and a valid one at 55, so the limit is OCCT's. cadai's error names no angle or height, and its BRepCheck variant blames "sizes that are too small". → T230 (p2, cad-lang, cad-kernel): the error names the largest angle and the distance where the faces meet.
+- Shell errors (2004, 3): thickness 4 on a sphere-capped drafted body before the fillets. The final shell after the fillets works. Not reduced. No task yet, because the evidence is one session.
