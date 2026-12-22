@@ -102,6 +102,9 @@
 #include <dlfcn.h>
 #include <BRepTools_History.hxx>
 #include <ShapeBuild_ReShape.hxx>
+#include <ShapeExtend_Status.hxx>
+#include <ShapeFix_Edge.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <BRepTools.hxx>
@@ -1590,6 +1593,194 @@ double face_volume_precise(const TopoDS_Face &input, const gp_Pnt &c,
   return input.Orientation() == TopAbs_REVERSED ? -signed_flux : signed_flux;
 }
 
+// A pcurve that strays more than this (mm) from the face on the other side of
+// its edge is projected again for the integrals. A boolean can widen the
+// tolerance of a new edge to cover a pcurve that is ~0.1 mm off (sphere ∩
+// cylinder); the Green's integral follows the pcurve, so the face's region is
+// off by a band that wide. The other face judges the pcurve, not the 3D
+// curve: on fillets the pcurves are exact and the 3D curve is the
+// approximation. Smaller gaps (~1e-3 on fillet junctions) are left alone:
+// the volume over such a band is ~1e-6 of the part, the same spread other
+// tools give on the same B-rep, and a projected pcurve is no truer there.
+constexpr double kStrayPcurve = 1e-2;
+constexpr int kGapSamples = 32;
+
+// Largest distance between the pcurve of `edge` on `face`, mapped onto the
+// surface, and the 3D curve at the same parameter. A cheap filter: a pcurve
+// that stays this close to the 3D curve stays within the edge's tolerance of
+// the other face.
+double pcurve_gap_same_parameter(const TopoDS_Edge &edge,
+                                 const TopoDS_Face &face) {
+  const BRepAdaptor_Curve2d pcurve(edge, face);
+  const BRepAdaptor_Surface surf(face);
+  const BRepAdaptor_Curve curve(edge);
+  const double t0 = pcurve.FirstParameter(), t1 = pcurve.LastParameter();
+  double gap = 0.0;
+  for (int k = 0; k <= kGapSamples; ++k) {
+    const double t = t0 + (t1 - t0) * k / kGapSamples;
+    const gp_Pnt2d uv = pcurve.Value(t);
+    gap = std::max(gap, surf.Value(uv.X(), uv.Y()).Distance(curve.Value(t)));
+  }
+  return gap;
+}
+
+// Largest distance from the pcurve of `edge` on `face`, mapped onto the
+// surface, to `other` (the surface of the face on the other side of the
+// edge), sampled. Infinity where a projection fails.
+double pcurve_gap(const TopoDS_Edge &edge, const TopoDS_Face &face,
+                  const Handle(Geom_Surface) & other) {
+  const BRepAdaptor_Curve2d pcurve(edge, face);
+  const BRepAdaptor_Surface surf(face);
+  const double t0 = pcurve.FirstParameter(), t1 = pcurve.LastParameter();
+  double gap = 0.0;
+  for (int k = 0; k <= kGapSamples; ++k) {
+    const gp_Pnt2d uv = pcurve.Value(t0 + (t1 - t0) * k / kGapSamples);
+    GeomAPI_ProjectPointOnSurf proj(surf.Value(uv.X(), uv.Y()), other);
+    if (!proj.IsDone() || proj.NbPoints() == 0) {
+      return std::numeric_limits<double>::infinity();
+    }
+    gap = std::max(gap, proj.LowerDistance());
+  }
+  return gap;
+}
+
+// The surface of the other face of `edge` (`edge_faces`: the shape's edges
+// with their faces), or null unless the edge bounds exactly two faces.
+Handle(Geom_Surface)
+    other_surface(const TopoDS_Edge &edge, const TopoDS_Face &face,
+                  const TopTools_IndexedDataMapOfShapeListOfShape &edge_faces) {
+  const TopTools_ListOfShape *faces = edge_faces.Seek(edge);
+  if (faces == nullptr || faces->Extent() != 2) {
+    return nullptr;
+  }
+  for (TopTools_ListOfShape::Iterator it(*faces); it.More(); it.Next()) {
+    if (!it.Value().IsSame(face)) {
+      return BRep_Tool::Surface(TopoDS::Face(it.Value()));
+    }
+  }
+  return nullptr;
+}
+
+// The distance from the pcurve of `edge` on `face` to `other` if it is above
+// kStrayPcurve, else 0. Seam and degenerated edges count as 0: they keep
+// their pcurves.
+double stray_gap(const TopoDS_Edge &edge, const TopoDS_Face &face,
+                 const Handle(Geom_Surface) & other) {
+  double first, last;
+  if (other.IsNull() || BRep_Tool::Tolerance(edge) <= kStrayPcurve ||
+      BRep_Tool::Degenerated(edge) || BRep_Tool::IsClosed(edge, face) ||
+      BRep_Tool::Curve(edge, first, last).IsNull() ||
+      pcurve_gap_same_parameter(edge, face) <= kStrayPcurve) {
+    return 0.0;
+  }
+  const double gap = pcurve_gap(edge, face, other);
+  return gap > kStrayPcurve && std::isfinite(gap) ? gap : 0.0;
+}
+
+// Projects the 3D curve of `edge` onto `face` again, in place of its pcurve.
+// The new pcurve is moved by whole periods to start where the old one starts.
+// It is kept only if it lies closer to `other` than the old one and both its
+// ends stay at the old ends (within twice the edge's tolerance in 3D and less
+// than a quarter period in UV); else the old pcurve is put back.
+void reproject_pcurve(const TopoDS_Edge &edge, const TopoDS_Face &face,
+                      const Handle(Geom_Surface) & other, double old_gap) {
+  double first, last;
+  const Handle(Geom2d_Curve) old_pcurve =
+      BRep_Tool::CurveOnSurface(edge, face, first, last);
+  const double tol = BRep_Tool::Tolerance(edge);
+  BRep_Builder builder;
+  auto restore = [&] {
+    builder.UpdateEdge(edge, old_pcurve, face, tol);
+    builder.Range(edge, face, first, last);
+  };
+  builder.UpdateEdge(edge, Handle(Geom2d_Curve)(), face, tol);
+  ShapeFix_Edge fix;
+  if (!fix.FixAddPCurve(edge, face, Standard_False, Precision::Confusion()) ||
+      fix.Status(ShapeExtend_FAIL)) {
+    restore();
+    return;
+  }
+  double nfirst, nlast;
+  const Handle(Geom2d_Curve) pcurve =
+      BRep_Tool::CurveOnSurface(edge, face, nfirst, nlast);
+  if (pcurve.IsNull()) {
+    restore();
+    return;
+  }
+  const BRepAdaptor_Surface surf(face);
+  const gp_Pnt2d old0 = old_pcurve->Value(first), old1 = old_pcurve->Value(last);
+  const gp_Pnt2d new0 = pcurve->Value(nfirst);
+  gp_Vec2d shift(0.0, 0.0);
+  if (surf.IsUPeriodic()) {
+    const double p = surf.UPeriod();
+    shift.SetX(p * std::round((old0.X() - new0.X()) / p));
+  }
+  if (surf.IsVPeriodic()) {
+    const double p = surf.VPeriod();
+    shift.SetY(p * std::round((old0.Y() - new0.Y()) / p));
+  }
+  if (shift.Magnitude() > 0.0) {
+    pcurve->Translate(shift);
+  }
+  auto same_end = [&](const gp_Pnt2d &a, const gp_Pnt2d &b) {
+    if (surf.IsUPeriodic() &&
+        std::abs(a.X() - b.X()) >= 0.25 * surf.UPeriod()) {
+      return false;
+    }
+    if (surf.IsVPeriodic() &&
+        std::abs(a.Y() - b.Y()) >= 0.25 * surf.VPeriod()) {
+      return false;
+    }
+    return surf.Value(a.X(), a.Y()).Distance(surf.Value(b.X(), b.Y())) <=
+           2.0 * tol;
+  };
+  if (!same_end(old0, pcurve->Value(nfirst)) ||
+      !same_end(old1, pcurve->Value(nlast)) ||
+      pcurve_gap(edge, face, other) >= old_gap) {
+    restore();
+  }
+}
+
+// The face to integrate: `face` itself, or, if the pcurve of an edge strays
+// from the face on the edge's other side by more than kStrayPcurve, a copy
+// where such pcurves are projected again. `edge_faces`: the shape's edges
+// with their faces.
+TopoDS_Face
+integration_face(const TopoDS_Face &face,
+                 const TopTools_IndexedDataMapOfShapeListOfShape &edge_faces) {
+  struct Stray {
+    TopoDS_Edge edge;
+    Handle(Geom_Surface) other;
+    double gap;
+  };
+  std::vector<Stray> strays;
+  for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+    const Handle(Geom_Surface) other = other_surface(edge, face, edge_faces);
+    const double gap = stray_gap(edge, face, other);
+    if (gap > 0.0) {
+      strays.push_back({edge, other, gap});
+    }
+  }
+  if (strays.empty()) {
+    return face;
+  }
+  BRepBuilderAPI_Copy copy(face);
+  const TopoDS_Face out = TopoDS::Face(copy.Shape());
+  for (const Stray &s : strays) {
+    reproject_pcurve(TopoDS::Edge(copy.ModifiedShape(s.edge)), out, s.other,
+                     s.gap);
+  }
+  return TopoDS::Face(out.Oriented(face.Orientation()));
+}
+
+TopTools_IndexedDataMapOfShapeListOfShape
+edge_face_map(const TopoDS_Shape &shape) {
+  TopTools_IndexedDataMapOfShapeListOfShape map;
+  TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_EDGE, TopAbs_FACE, map);
+  return map;
+}
+
 // Volume by the divergence theorem: the sum of the faces' fluxes of
 // (r − c)/3, c the middle of the bounding box, each by the same
 // Gauss-Kronrod Green's integral as the area. OCCT's VolumePropertiesGK
@@ -1608,10 +1799,13 @@ double precise_volume(const TopoDS_Shape &shape,
   bbox.Get(x0, y0, z0, x1, y1, z1);
   const gp_Pnt centre(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1));
   const double radius = 0.5 * gp_Pnt(x0, y0, z0).Distance(gp_Pnt(x1, y1, z1));
+  const TopTools_IndexedDataMapOfShapeListOfShape edge_faces =
+      edge_face_map(shape);
   double total = 0.0;
   for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
-    total += face_volume_precise(TopoDS::Face(ex.Current()), centre, radius,
-                                 face_budget);
+    total += face_volume_precise(
+        integration_face(TopoDS::Face(ex.Current()), edge_faces), centre,
+        radius, face_budget);
   }
   return total;
 }
@@ -1621,9 +1815,12 @@ double precise_volume_default(const TopoDS_Shape &shape) {
 }
 
 double precise_area(const TopoDS_Shape &shape, long face_budget = kFaceBudget) {
+  const TopTools_IndexedDataMapOfShapeListOfShape edge_faces =
+      edge_face_map(shape);
   double total = 0.0;
   for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
-    total += face_area_precise(TopoDS::Face(ex.Current()), face_budget);
+    total += face_area_precise(
+        integration_face(TopoDS::Face(ex.Current()), edge_faces), face_budget);
   }
   return total;
 }
