@@ -7,9 +7,10 @@
 use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
     cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind, command_programs,
-    diagnostic_markdown, diagnostic_summary, fillet_causes, find_rollout, join_rollout, markdown,
-    profile_causes, program_markdown, program_summary, python_diagnostic, summary,
-    template_markdown, template_summary, Call, Diagnostic,
+    diagnostic_markdown, diagnostic_summary, fail_alone_markdown, fail_alone_summary,
+    fillet_causes, find_rollout, join_rollout, markdown, profile_causes, program_markdown,
+    program_summary, python_diagnostic, summary, template_markdown, template_summary, Call,
+    Diagnostic,
 };
 use cad_evals::usage::codex_usage;
 use serde_json::json;
@@ -1160,7 +1161,15 @@ fn every_fillet_error_branch_gives_its_cause() {
         } else {
             cad_error(&cad_kernel::OcctKernel, src)
         };
-        let got = cad_diagnostics(&output);
+        // T197: the geometry class of `edges-fail-alone` has its own checks.
+        let got: Vec<Diagnostic> = cad_diagnostics(&output)
+            .into_iter()
+            .map(|d| Diagnostic {
+                edge_kinds: None,
+                radius_ratio: None,
+                ..d
+            })
+            .collect();
         let op = if key == "no-radius" || key == "bad-tol" {
             "max_fillet"
         } else if key == "fail-together" || key == "kernel" {
@@ -1650,4 +1659,243 @@ fn template_is_documented() {
         readme.contains("`<level> <op>/other: <template>`"),
         "bench/README.md"
     );
+}
+
+/// T197: a line edge case. The convex edge at the top (z = 12) and the concave edge at the
+/// bottom (z = 10) of the 2 high step wall at x = 10 both need room on that wall: two rounds
+/// of radius r fit only while 2r ≤ 2, so the largest radius that works is 1 (analytic). The
+/// requested radius 3 is above the wall height, so each of them fails alone; ratio 1/3.
+const FAIL_ALONE_STEP: &str = "zebrabase = box(40, 20, 10)\n\
+     zebrastep = zebrabase + box(10, 20, 2).move(0, 0, 10)\n\
+     zebraround = zebrastep.edges(\"|Y\", min_x=9).fillet(3)\n";
+
+/// T197: a circle edge case, the same wall as a 2 high boss of radius 5: the rim (z = 12)
+/// and the root (z = 10) circles fit together only while 2r ≤ 2 → largest radius 1, ratio
+/// 1/3.
+const FAIL_ALONE_BOSS: &str = "zebraplate = box(40, 40, 10)\n\
+     zebraboss = zebraplate + cylinder(5, 2).move(20, 20, 10)\n\
+     zebrarim = zebraboss.edges(\"%CIRCLE\").fillet(3)\n";
+
+/// The one diagnostic of a cadai error output.
+fn only_diagnostic(output: &str) -> Diagnostic {
+    let got = cad_diagnostics(output);
+    assert_eq!(got.len(), 1, "{output}");
+    got.into_iter().next().unwrap()
+}
+
+fn kinds(words: &[&str]) -> Option<Vec<String>> {
+    Some(words.iter().map(|w| w.to_string()).collect())
+}
+
+#[test]
+fn fail_alone_line_and_circle_cases_give_their_class() {
+    let chamfer = FAIL_ALONE_STEP.replace("fillet(3)", "chamfer(3)");
+    for (src, op, kind, ratio) in [
+        (FAIL_ALONE_STEP, "fillet", "line", Some("lt-0.5")),
+        (FAIL_ALONE_BOSS, "fillet", "circle", Some("lt-0.5")),
+        // A failed chamfer names no working size: no ratio.
+        (chamfer.as_str(), "chamfer", "line", None),
+    ] {
+        let output = cad_error(&cad_kernel::OcctKernel, src);
+        let got = only_diagnostic(&output);
+        assert_eq!(
+            (got.op.as_str(), got.cause.as_deref()),
+            (op, Some("edges-fail-alone")),
+            "{output}"
+        );
+        assert_eq!(got.edge_kinds, kinds(&[kind]), "{output}");
+        assert_eq!(got.radius_ratio.as_deref(), ratio, "{output}");
+    }
+}
+
+#[test]
+fn fail_alone_class_reaches_the_trace_without_numbers_or_names() {
+    for (src, kind) in [(FAIL_ALONE_STEP, "line"), (FAIL_ALONE_BOSS, "circle")] {
+        let output = cad_error(&cad_kernel::OcctKernel, src);
+        let claude = claude_trace(&claude_call("cad eval z.cad", &output, Some(true))).unwrap();
+        let codex = codex_trace(&codex_call("cad eval z.cad", &output, 1)).unwrap();
+        for call in [&claude[0], &codex[0]] {
+            let published = call.to_json()["diagnostics"].clone();
+            assert_eq!(
+                published,
+                json!([{"level": "error", "op": "fillet", "cause": "edges-fail-alone",
+                        "edge_kinds": [kind], "radius_ratio": "lt-0.5"}]),
+                "{output}"
+            );
+            let text = published.to_string();
+            // Names, coordinates, lengths, radii and the found radius of the programs.
+            for secret in [
+                "zebra", "z.cad", "40", "20", "10", "12", "(3", " 3", ":3", "0.99", "R≈", "tags",
+            ] {
+                assert!(!text.contains(secret), "{secret}: {text}");
+            }
+        }
+    }
+}
+
+/// `edges-fail-alone` message texts as cadai writes them (`crates/cad-lang/src/eval.rs`: the
+/// "failed on {} edges. Tried alone ..." format with `describe_items`, then the note of
+/// `with_largest_radius`), with chosen numbers. Ratios: 1.95/4 = 0.4875, 2/4 = 0.5,
+/// 3.5/4 = 0.875, 3.8/4 = 0.95.
+fn fail_alone_output(list: &str, note: &str) -> String {
+    format!(
+        "Exit code 1\ncad: m.cad: line 3, col 28: `fillet` in `r` failed on 5 edges. Tried \
+         alone and with the selected edges they meet, these fail with radius 4: {list}. The \
+         other edges work alone. These fail alone but work together with the selected edges \
+         they meet; keep them in one selection: 1 edge [ellipse (length 7) at (1, 1, 1)].{note} \
+         Hint: Leave the failing edges out (narrow the selector with `min_x=`... or \
+         `created_by=`), fillet the rest first, then the failing ones with a smaller radius."
+    )
+}
+
+#[test]
+fn fail_alone_kinds_are_sorted_distinct_words_of_the_failing_list() {
+    let list = "4 edges [spline (length 12.5) at (1, 2, 3) tags line, circle, line (length 3) \
+                at (0, 0, 0), spline (length 2) at (5, 5, 5), and 1 more]";
+    let got = only_diagnostic(&fail_alone_output(
+        list,
+        " The largest radius that works here: R≈1.95.",
+    ));
+    // The tag words and the edge of the "work together" list are not failing edges.
+    assert_eq!(got.edge_kinds, kinds(&["line", "spline"]));
+    assert_eq!(got.radius_ratio.as_deref(), Some("lt-0.5"));
+}
+
+#[test]
+fn fail_alone_ratio_buckets() {
+    let list = "2 edges [circle (radius 5) at (0, 0, 0), line (length 3) at (1, 0, 0)]";
+    for (note, bucket) in [
+        (
+            " The largest radius that works here: R≈1.95.",
+            Some("lt-0.5"),
+        ),
+        (" The largest radius that works here: R≈2.", Some("0.5-0.9")),
+        (
+            " The largest radius that works here: R≈3.5.",
+            Some("0.5-0.9"),
+        ),
+        (
+            " The largest radius that works here: R≈3.8.",
+            Some("ge-0.9"),
+        ),
+        (
+            " The largest radius that works here: R≈3.8 or a little more (the search stopped \
+             at its limit of 20 s).",
+            Some("ge-0.9"),
+        ),
+        (
+            " cadai could not find a radius that works here (tried from 2 down to 0.0039).",
+            Some("none"),
+        ),
+        (
+            " cadai could not find a radius that works here within 20 s (tried from 2 down \
+             to 0.5).",
+            Some("none"),
+        ),
+        // The search stopped in the kernel: no note, no ratio.
+        ("", None),
+    ] {
+        let got = only_diagnostic(&fail_alone_output(list, note));
+        assert_eq!(got.cause.as_deref(), Some("edges-fail-alone"), "{note}");
+        assert_eq!(got.edge_kinds, kinds(&["circle", "line"]), "{note}");
+        assert_eq!(got.radius_ratio.as_deref(), bucket, "{note}");
+    }
+    // Other causes get no class.
+    let other = only_diagnostic(&cad_error(
+        &cad_kernel::OcctKernel,
+        "b = box(10, 10, 10)\nround = b.fillet(b.edges(), 6)\n",
+    ));
+    assert_eq!(other.cause.as_deref(), Some("overlapping-rounds"));
+    assert_eq!((other.edge_kinds, other.radius_ratio), (None, None));
+}
+
+fn fail_alone_traces() -> Vec<serde_json::Value> {
+    let e = |kinds: serde_json::Value, ratio: Option<&str>| {
+        let mut item = json!({"level": "error", "op": "fillet", "cause": "edges-fail-alone",
+                              "edge_kinds": kinds});
+        if let Some(ratio) = ratio {
+            item["radius_ratio"] = json!(ratio);
+        }
+        item
+    };
+    vec![json!({"sessions": [
+        {"suite": "modelmania", "unit": "2020-1", "backend": "cadai", "error": null, "calls": [
+            d("cad eval", true, json!([e(json!(["line"]), Some("lt-0.5"))])),
+            d("cad eval", true, json!([e(json!(["line"]), Some("lt-0.5"))])),
+            d("cad eval", true, json!([e(json!(["circle", "line"]), Some("ge-0.9"))])),
+            d("cad eval", true, json!([e(json!(["circle"]), None)])),
+            // An older trace line: the cause without a class.
+            d("cad eval", true, json!([{"level": "error", "op": "fillet",
+                                        "cause": "edges-fail-alone"}])),
+            // Other causes count nowhere here.
+            d("cad eval", true, json!([{"level": "error", "op": "fillet",
+                                        "cause": "overlapping-rounds"}])),
+        ]},
+    ]})]
+}
+
+#[test]
+fn fail_alone_summary_counts_calls_per_class() {
+    let s = fail_alone_summary(&fail_alone_traces()).unwrap();
+    assert_eq!(
+        s,
+        json!({"cadai": {"line lt-0.5": 2, "circle+line ge-0.9": 1, "circle -": 1, "- -": 1}})
+    );
+    let table = fail_alone_markdown(&s);
+    assert!(
+        table.starts_with("| backend | calls | edge kinds | radius ratio |\n|---|---|---|---|\n"),
+        "{table}"
+    );
+    let first = table.find("| cadai | 2 | line | lt-0.5 |").expect(&table);
+    for row in [
+        "| cadai | 1 | circle+line | ge-0.9 |",
+        "| cadai | 1 | circle | - |",
+        "| cadai | 1 | - | - |",
+    ] {
+        assert!(table.find(row).expect(&table) > first, "{table}");
+    }
+    let bad = json!({"sessions": [{"backend": "cadai", "calls": [
+        {"kind": "cad eval", "diagnostics": [{"level": "error", "op": "fillet",
+            "cause": "edges-fail-alone", "edge_kinds": "line"}]}]}]});
+    assert!(fail_alone_summary(&[bad])
+        .unwrap_err()
+        .contains("edge_kinds"));
+}
+
+#[test]
+fn trace_report_prints_the_fail_alone_table_and_loads_older_traces() {
+    let dir = std::env::temp_dir().join(format!("cadai-trace-fail-alone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trace.json");
+    let older = dir.join("older.json");
+    std::fs::write(&path, fail_alone_traces()[0].to_string()).unwrap();
+    std::fs::write(&older, diagnostic_traces()[0].to_string()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .arg(&path)
+        .arg(&older)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains("| backend | calls | edge kinds | radius ratio |"),
+        "{text}"
+    );
+    assert!(text.contains("| cadai | 2 | line | lt-0.5 |"), "{text}");
+    assert!(text.contains("error fillet/edges-fail-alone 5"), "{text}");
+}
+
+#[test]
+fn fail_alone_keys_are_documented() {
+    let readme = include_str!("../../bench/README.md");
+    for key in [
+        "`edge_kinds`",
+        "`radius_ratio`",
+        "`lt-0.5`",
+        "`0.5-0.9`",
+        "`ge-0.9`",
+    ] {
+        assert!(readme.contains(key), "{key} not in bench/README.md");
+    }
 }

@@ -61,6 +61,13 @@ pub struct Diagnostic {
     /// For cause `other` only: cadai's message with every user-controlled part replaced
     /// ([`message_template`]).
     pub template: Option<String>,
+    /// For cause `edges-fail-alone` only: the sorted distinct kind words (`line`, `circle`,
+    /// ...) of the edges the message lists as failing alone ([`fail_alone_class`]).
+    pub edge_kinds: Option<Vec<String>>,
+    /// For cause `edges-fail-alone` only: the largest working radius / the requested size,
+    /// as a bucket `none`, `lt-0.5`, `0.5-0.9` or `ge-0.9`; `None` when the message lacks a
+    /// number ([`fail_alone_class`]).
+    pub radius_ratio: Option<String>,
 }
 
 impl Diagnostic {
@@ -70,6 +77,8 @@ impl Diagnostic {
             op: op.to_owned(),
             cause: None,
             template: None,
+            edge_kinds: None,
+            radius_ratio: None,
         }
     }
 
@@ -211,6 +220,26 @@ pub fn template_markdown(summary: &Value) -> String {
         ));
     }
     out
+}
+
+/// The geometry class of an `edges-fail-alone` message: its edge kinds and radius ratio
+/// bucket (see [`Diagnostic::edge_kinds`], [`Diagnostic::radius_ratio`]).
+pub fn fail_alone_class(message: &str) -> (Option<Vec<String>>, Option<String>) {
+    let _ = message;
+    todo!()
+}
+
+/// Calls of `edges-fail-alone` diagnostics per geometry class over trace files:
+/// `{backend: {"<kinds> <ratio>": calls}}`.
+pub fn fail_alone_summary(traces: &[Value]) -> Result<Value, String> {
+    let _ = traces;
+    todo!()
+}
+
+/// The `edges-fail-alone` summary as a Markdown table.
+pub fn fail_alone_markdown(summary: &Value) -> String {
+    let _ = summary;
+    todo!()
 }
 
 /// Operations whose messages get a cause from [`CAUSES`].
