@@ -231,8 +231,8 @@ fn collinear_points_are_an_error() {
 
 #[test]
 fn other_items_are_an_error() {
-    // A profile that is not a circle: at the item.
-    let e = err("result = hull([circle(10), rect(5, 5)])\n");
+    // A profile with an edge that is no line and no arc: at the item.
+    let e = err("result = hull([circle(10), ellipse(5, 3)])\n");
     assert_eq!((e.line, e.col), (1, 28), "{e}");
     assert_mentions_all(&e, &["hull", "circle"]);
     // A 3D point.
