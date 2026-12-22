@@ -2866,4 +2866,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The trailers of the two commits were corrected before the merge (same trees).
 - Limits: numbers only, no element-wise power of a vector. The modeling skill does not name the operator (size limit).
 - Follow-ups: none. A bench run measures the effect.
+## 2026-12-22 T221 Draft of a round end face does not depend on the tool's seam — done
+- Trigger: parallel autopilot `T221 base-green` (worktree w4). The gate was not run first. Base 7c68b73.
+- Cause 1: OCCT's draft takes the cone ∩ cylinder curve in pieces cut at the surface seams, and keeps only the pieces that start at angle 0. A seam in the face or on its far side gives a wrong curve.
+- Cause 2: a moved vertex on a smooth edge is exact only if the edge has its continuity stored. One tangent line of a hull body lacks it; its vertex was 1.2e-4 off.
+- Approach: retry only. After a failed or invalid build, the draft runs on a copy with the seams of the round faces a quarter turn from the face, then to the other side, and with the continuity stored. At most 3 builds in one time limit. Rejected: always turn (changes working drafts), an OCCT patch (helps only the patched build), `ShapeFix_Shape` (wrong volume).
+- Oracle: quadrature over the height, no CAD kernel, in the check. About 2300 probe programs agree to 1e-5.
+- A prototype of the retry existed before the checks, as research. It was removed for the check commit ade2969: 11 checks, all red (7 with the BRepCheck error, 4 on the stub hook).
+- Review: 1 major, 1 minor, both confirmed. One cylinder that cuts both ends of the strip still failed at some turns (cause 2). Check first, red on the reviewed code; then one line in the copy. The comment of the minor finding holds with the fix. The review did not repeat after the fix.
+- Built ee4c008. Gate green on the final tree.
+- Limits: a face that closes around its axis cannot be turned. The patched OCCT build was not run; the shim passes a syntax check against the OCCT 8.0.2 headers.
+- Follow-ups: none. A bench run measures the effect on 2019 P2.
 - Retro: no workflow change.
