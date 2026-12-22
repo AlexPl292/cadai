@@ -3095,3 +3095,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (0c3b19b): T230 and T231 landed. No bench run after -2218, so their effect is not measured.
 - Backlog: T232 in progress (`host:laptop`), T233 in progress (`host:server`, x86 gate); blocked T158, T044–T047.
 - Result: no new evidence. The top causes of -2218 (`draft`, `shell`) have done or open tasks; the fillet causes are agent choices or design tangency (plan entry of 2026-12-22). No new task until the next bench run measures T227–T232.
+## 2026-12-23 T232 Shell of a part with a recess off an edge or inside a face — done
+- Trigger: parallel autopilot `T232 base-green` (worktree w1). The gate was not run first. Base 8f0c443.
+- Finding: T231's full-intersection fallback already builds reproducers A (50181.419), B (50171.612, build123d) and C (58410.750). Their checks are guards.
+- Defect found: the issue's control "recess inside the top" (49747.9 at 04dd693) was a silent wrong result. 49747.892 is the volume with no cavity step under the recess floor: a wall of 0.4 instead of 2.4. Analytic arc join 49747.892 + ∫ over d ∈ [0.4, 2.4] of π(8 + ρ)² = 50351.163; build123d 50351.16287. OCP probe: `Intersection=false` gives 49747.892, `true` gives 50351.163. The check asserts the oracle value, not the planning value (that came from cadai output), so the criterion "controls keep their current volumes" changed for this control.
+- Checks ac6f355: 5; 1 red first (the control), 4 guards.
+- Built 3275be4: `has_thin_wall` measures each inner face of the shell against the kept faces. If one comes closer than the thickness, `shell` retries with the full intersection and keeps that if it is hollow and not thin; else the first result stays.
+- Review: no major finding. Minor: the changed control value must be in Result and journal (done). Reviewer timing: 49 recesses on a 200 × 200 block, 3.1 s against 1.1 s.
+- Gate: `scripts/gate.sh` green before the fix commit (31/31 evals).
+- Limits: parts with a tangent contact skip the retry and keep a thin wall.
+- Follow-ups: T234 (p3, cad-kernel): a recess as deep as the wall fails with "inner walls cross" (pre-existing; build123d 139965.805).
+- Retro: no workflow change.
