@@ -279,9 +279,12 @@ template <typename F> auto guarded(F f) -> decltype(f()) {
   }
 }
 
-// The build that runs under a deadline on this thread: while `deadline_armed`
-// is set, SIGUSR2 aborts it with `deadline_failure`.
-thread_local volatile sig_atomic_t deadline_armed = 0;
+// The catch scope of the deadline guard on this thread, while a stop may jump
+// to it: from the start of the build until the build is left.
+thread_local Standard_ErrorHandler *volatile deadline_scope = nullptr;
+// Stop attempts that arrived on this thread outside that scope.
+thread_local volatile sig_atomic_t declined_stops = 0;
+// The failure a stop jumps with.
 #if OCC_VERSION_HEX >= 0x080000
 // OCCT 8 jumps only with the signal exception types of
 // Standard_ErrorHandler::SignalException; with_deadline tells its own jump
@@ -299,6 +302,11 @@ struct Park {
   static constexpr int WAIT = 0;
   static constexpr int JUMP = 1;
   static constexpr int RESUME = 2;
+  // Set by the watchdog before it sends the signal, taken by the handler: a
+  // signal of an attempt that is over does nothing.
+  std::atomic<bool> asked{false};
+  // The attempt arrived outside the catch scope; the thread did not park.
+  std::atomic<bool> declined{false};
   std::atomic<bool> parked{false};
   std::atomic<int> verdict{WAIT};
   // The interrupted program counter and the return address of its function
@@ -306,7 +314,7 @@ struct Park {
   std::atomic<std::uintptr_t> pc{0};
   std::atomic<std::uintptr_t> caller{0};
 };
-thread_local Park *deadline_park = nullptr;
+thread_local Park *volatile deadline_park = nullptr;
 
 // Stores the program counter and the link register of the interrupted code;
 // 0 for a value the platform does not give.
@@ -333,12 +341,32 @@ void store_interrupted(void *context, Park &park) {
   park.caller.store(lr, std::memory_order_relaxed);
 }
 
+// True when a jump now ends in the deadline guard's scope or in a scope inside
+// it. OCCT stores the error in the target scope before it jumps, so a scope
+// with an error is already used up: the next jump would go to an outer one.
+bool scope_takes_jump() {
+  const Standard_ErrorHandler *scope = deadline_scope;
+  if (scope == nullptr) {
+    return false;
+  }
+#if OCC_VERSION_HEX >= 0x080000
+  return std::holds_alternative<std::monostate>(scope->Error());
+#else
+  return scope->Error().IsNull();
+#endif
+}
+
 void on_deadline(int, siginfo_t *, void *context) {
-  if (deadline_armed == 0 || deadline_failure == nullptr ||
-      deadline_park == nullptr) {
+  Park *const asking = deadline_park;
+  if (asking == nullptr || !asking->asked.exchange(false)) {
     return;
   }
-  Park &park = *deadline_park;
+  Park &park = *asking;
+  if (!scope_takes_jump()) {
+    declined_stops = declined_stops + 1;
+    park.declined.store(true, std::memory_order_release);
+    return;
+  }
   store_interrupted(context, park);
   park.parked.store(true, std::memory_order_release);
   int verdict = Park::WAIT;
@@ -423,15 +451,20 @@ bool error_lock_free(std::chrono::milliseconds wait, std::thread &probe) {
 // on_deadline; it jumps only from a safe point (neither its program counter
 // nor its return address in lock-holding system code, OCCT's error-handler
 // lock free), else it resumes. Returns true when the thread jumped or the
-// build returned (`done`), false when it resumed. Known gaps: x86_64 gives no
-// return address, so a system call made by the allocator is not refused
-// there; dladdr here waits for the loader lock if the parked thread holds it.
+// build returned (`done`), false when it resumed or was outside the catch scope
+// of its guard. Known gaps: x86_64 gives no return address, so a system call
+// made by the allocator is not refused there; dladdr here waits for the loader
+// lock if the parked thread holds it.
 bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
   park.verdict.store(Park::WAIT, std::memory_order_release);
+  park.asked.store(true, std::memory_order_release);
   pthread_kill(worker, SIGUSR2);
   while (!park.parked.load(std::memory_order_acquire)) {
     if (done.load(std::memory_order_acquire)) {
       return true;
+    }
+    if (park.declined.exchange(false)) {
+      return false;
     }
     std::this_thread::sleep_for(std::chrono::microseconds(200));
   }
@@ -468,33 +501,37 @@ enum class StopWindow { None, Enter, Leave };
 // (testing::inject_stop_at).
 thread_local StopWindow injected_stop_window = StopWindow::None;
 
-// If `here` is the injected window, holds this thread until a stop signal is
-// blocked and pending. An unblocked signal runs its handler instead, which
-// ends the hold with a jump. The loop calls only sigpending, a plain
-// system-call stub, so the watchdog does not refuse the attempt.
+// If `here` is the injected window, holds this thread until a stop attempt has
+// arrived and was declined. The loop calls nothing, so the watchdog never
+// refuses an attempt for the code it interrupts.
 void hold_for_stop(StopWindow here) {
   if (injected_stop_window != here) {
     return;
   }
   injected_stop_window = StopWindow::None;
-  sigset_t pending;
-  do {
-    sigpending(&pending);
-  } while (!sigismember(&pending, SIGUSR2));
+  const sig_atomic_t before = declined_stops;
+  while (declined_stops == before) {
+  }
 }
 
 // Runs `f` on this thread. If it has not returned after `seconds`, a watchdog
 // thread makes a stop attempt (try_stop) every 50 ms until it returns; from a
-// safe point the handler jumps out of `f` to the OCC_CATCH_SIGNALS below
-// (OCCT's own catch blocks inside `f` may swallow a jump, hence the repeats).
-// Then DeadlineHit is thrown. The jump skips destructors inside `f` and leaks
-// their memory; it only happens to a build that would not return otherwise.
+// safe point the handler jumps out of `f` to the catch scope below (OCCT's own
+// catch blocks inside `f` may swallow a jump, hence the repeats). An attempt
+// that arrives outside that scope is declined: its jump would go to an outer
+// scope and leave the watchdog running with a dead stack frame. Then
+// DeadlineHit is thrown. The jump skips destructors inside `f` and leaks their
+// memory; it only happens to a build that would not return otherwise.
 template <typename F> void with_deadline(double seconds, F f) {
   static const bool installed = [] {
     struct sigaction act {};
     act.sa_sigaction = on_deadline;
     sigemptyset(&act.sa_mask);
     // A resumed thread continues an interrupted system call.
+    // SIGUSR2 is blocked only inside its handler, so an attempt always sees the
+    // program counter of the build. No other code may block it: on macOS
+    // longjmp sets the saved mask on every thread of the process, so a scope
+    // set up with the signal blocked would hide the stops of other threads.
     act.sa_flags = SA_SIGINFO | SA_RESTART;
     sigaction(SIGUSR2, &act, nullptr);
     return true;
@@ -516,7 +553,6 @@ template <typename F> void with_deadline(double seconds, F f) {
   std::atomic<bool> fired{false};
   Park park;
   deadline_park = &park;
-  deadline_armed = 1;
   std::thread dog([&] {
     struct Live {
       Live() { ++live_watchdog_count; }
@@ -541,43 +577,48 @@ template <typename F> void with_deadline(double seconds, F f) {
       cv.wait_for(lock, pause, [&] { return done.load(); });
     }
   });
-  sigset_t usr2;
-  sigemptyset(&usr2);
-  sigaddset(&usr2, SIGUSR2);
-  // Called with SIGUSR2 blocked on this thread: stops the watchdog, drops a
-  // signal it sent before it stopped, and unblocks SIGUSR2.
+  // A stop may jump to `scope` while an Armed lives.
+  struct Armed {
+    explicit Armed(Standard_ErrorHandler &scope) { deadline_scope = &scope; }
+    ~Armed() { deadline_scope = nullptr; }
+  };
+  // Stops the watchdog. A signal it sent before it ended does nothing: there
+  // is no Park any more, or a later one that did not ask.
   auto stop = [&] {
+    deadline_park = nullptr;
     {
       std::lock_guard<std::mutex> lock(m);
       done = true;
     }
     cv.notify_all();
     dog.join();
-    deadline_armed = 0;
-    sigset_t pending;
-    sigpending(&pending);
-    if (sigismember(&pending, SIGUSR2)) {
-      int sig = 0;
-      sigwait(&usr2, &sig);
-    }
     deadline_failure = nullptr;
-    deadline_park = nullptr;
-    pthread_sigmask(SIG_UNBLOCK, &usr2, nullptr);
   };
   hold_for_stop(StopWindow::Enter);
   try {
-    OCC_CATCH_SIGNALS
+    // OCC_CATCH_SIGNALS, but a landed jump first closes the scope for further
+    // stops. Until that line runs, the error stored in the scope declines them
+    // (scope_takes_jump).
+    Standard_ErrorHandler scope;
+    if (setjmp(scope.Label())) {
+      deadline_scope = nullptr;
+      // On glibc a jump out of the handler keeps the handler's mask.
+      sigset_t usr2;
+      sigemptyset(&usr2);
+      sigaddset(&usr2, SIGUSR2);
+      pthread_sigmask(SIG_UNBLOCK, &usr2, nullptr);
+#if OCC_VERSION_HEX >= 0x080000
+      scope.Raise();
+#else
+      scope.Catches(STANDARD_TYPE(Standard_Failure));
+      scope.Error()->Reraise();
+#endif
+    }
+    // Declared after the scope, so it ends first, also when `f` throws.
+    const Armed armed(scope);
     f();
-    // Still inside the catch scope: a signal that comes after `f` returns
-    // waits until stop() drops it.
-    pthread_sigmask(SIG_BLOCK, &usr2, nullptr);
   } catch (...) {
     hold_for_stop(StopWindow::Leave);
-    // The jump restored the mask saved by setjmp (SIGUSR2 unblocked); block
-    // it before anything else. A signal in the few instructions before this
-    // line would jump to an outer handler; at one signal per 50 ms after the
-    // deadline this window is not reached in practice.
-    pthread_sigmask(SIG_BLOCK, &usr2, nullptr);
     stop();
     if (fired) {
       throw DeadlineHit{};
@@ -836,7 +877,7 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
 
 // guarded() of the long operation `op`, under the watchdog of the window. The
 // watchdog's catch scope is the innermost one around `f`, so a stop lands
-// there, with SIGUSR2 blocked before any cleanup. A lock that `f` needs is
+// there, and no further stop jumps from the cleanup. A lock that `f` needs is
 // taken before this call, so a jump out of `f` never leaves it held.
 template <typename F>
 auto guarded_op(const std::string &op, F f) -> decltype(f()) {
