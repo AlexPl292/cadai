@@ -227,6 +227,11 @@ fn the_error_names_a_corner_that_blocks_the_round() {
     );
     let e = error(&slot_rim(&leaning));
     names_corners(&e, &[[50.0, 16.0, 10.0], [50.0, 24.0, 10.0]]);
+    // The sketch of this pocket is its side view, which has no such corner to round.
+    assert!(
+        !e.hint.contains("fillet2d"),
+        "a way out that does not exist: {e}"
+    );
 
     // A wall error without such a corner does not speak of one: a pocket rim R20 that ends
     // at a spherical hub (round_end_wall.rs).
