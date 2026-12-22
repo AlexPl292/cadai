@@ -50,6 +50,18 @@ pub mod testing {
         assert!(nth >= 1, "calls count from 1");
         crate::ffi::bridge::test_inject_hang(op, nth);
     }
+
+    /// Makes the next call of the long kernel operation `op` on this thread enter and leave
+    /// OCCT error-handler scopes (`OCC_CATCH_SIGNALS`) in an endless loop inside its deadline
+    /// guard, as an OCCT loop over guarded evaluations would. `op` is a name of
+    /// [`crate::deadline::OPS`].
+    pub fn inject_scope_loop(op: &str) {
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        crate::ffi::bridge::test_inject_scope_loop(op);
+    }
 }
 
 /// The time limit of the long kernel operations (booleans, fillet, chamfer, shell, offset,
