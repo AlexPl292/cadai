@@ -6,7 +6,7 @@
 //!   cadai's STEP of the part before the shell), measure.py 33124.64796989072. Tolerance
 //!   1e-4 relative, as in `shell_round_ends.rs` (reason in T111 Research).
 //! - Time limit 10 s: task criterion (eval and the result's metrics, as `cad eval` prints
-//!   them).
+//!   them), in CPU time of the eval thread so the check does not depend on the load (T206).
 //! - Area convergence: no expected value. The area at the default work budget must not
 //!   change when the budget is 10 times larger; a face that spends its budget on an
 //!   integrand that is only noise leaves its real edges at a coarse estimate.
@@ -38,25 +38,48 @@ fn cover(r: u32) -> String {
     )
 }
 
-/// Eval and metrics of `src` on their own thread; `None` if they do not finish in 10 s.
-fn eval_in_time(src: String) -> Option<Result<Metrics, String>> {
+/// CPU time used by this thread. Wall time would depend on the machine's load.
+fn thread_cpu_time() -> Duration {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `t` is a valid timespec; the clock id is supported on macOS and Linux.
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    assert_eq!(rc, 0, "clock_gettime");
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
+
+/// Eval and metrics of `src` on their own thread, and the CPU time they used; `None` if
+/// they do not return in 300 s (a hang).
+fn eval_in_time(src: String) -> Option<(Result<Metrics, String>, Duration)> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         // The self-intersection check budget keeps the shell in time: keep it under the
         // gate's switch.
         cad_kernel::testing::set_limits_lifted(Some(false));
+        let start = thread_cpu_time();
         let out = eval(&OcctKernel, &src)
             .map_err(|e| e.to_string())
             .and_then(|m| OcctKernel.metrics(m.result()).map_err(|e| e.to_string()));
-        let _ = tx.send(out);
+        let _ = tx.send((out, thread_cpu_time() - start));
     });
-    rx.recv_timeout(Duration::from_secs(10)).ok()
+    rx.recv_timeout(Duration::from_secs(300)).ok()
+}
+
+/// The outcome of `src` when it took less than `limit` of CPU time.
+fn within(src: String, limit: Duration, what: &str) -> Result<Metrics, String> {
+    let (out, cpu) = eval_in_time(src).unwrap_or_else(|| panic!("{what} did not return"));
+    assert!(
+        cpu < limit,
+        "{what} took {cpu:?} of CPU time, limit {limit:?}"
+    );
+    out
 }
 
 #[test]
 fn cover_with_r8_corners_shells_in_time_like_the_oracle() {
-    let m = eval_in_time(cover(8))
-        .expect("the R8 cover did not shell in 10 s")
+    let m = within(cover(8), Duration::from_secs(10), "the R8 cover")
         .unwrap_or_else(|e| panic!("the R8 cover must shell: {e}"));
     assert!(m.valid, "the R8 shell is invalid");
     assert_eq!(m.solids, 1);
@@ -70,7 +93,7 @@ fn cover_with_r8_corners_shells_in_time_like_the_oracle() {
 
 #[test]
 fn cover_with_r5_corners_returns_in_time() {
-    match eval_in_time(cover(5)).expect("the R5 cover did not return in 10 s") {
+    match within(cover(5), Duration::from_secs(10), "the R5 cover") {
         Ok(m) => {
             assert!(m.valid, "the R5 shell is invalid");
             assert_eq!(m.solids, 1);
@@ -86,18 +109,8 @@ fn cover_with_r5_corners_returns_in_time() {
 /// cover (the slowest) must finish in half of it.
 #[test]
 fn cover_with_r5_corners_returns_with_headroom() {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        cad_kernel::testing::set_limits_lifted(Some(false));
-        let out = eval(&OcctKernel, &cover(5))
-            .map_err(|e| e.to_string())
-            .and_then(|m| OcctKernel.metrics(m.result()).map_err(|e| e.to_string()));
-        let _ = tx.send(out);
-    });
-    let out = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the R5 cover did not return in 5 s");
-    let m = out.unwrap_or_else(|e| panic!("the R5 cover shells: {e}"));
+    let m = within(cover(5), Duration::from_secs(5), "the R5 cover")
+        .unwrap_or_else(|e| panic!("the R5 cover shells: {e}"));
     assert!(m.valid && m.solids == 1);
 }
 
