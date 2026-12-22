@@ -104,6 +104,18 @@ pub mod testing {
         crate::ffi::bridge::test_integration_rules()
     }
 
+    /// The triangulation runs of the face check of fillet and chamfer results on this thread,
+    /// and the number of faces in them.
+    pub fn fillet_triangulations() -> (u64, u64) {
+        todo!("T211")
+    }
+
+    /// Makes the face check of the next `results` fillet or chamfer results on this thread
+    /// report a face the feature made as one that cannot be triangulated.
+    pub fn inject_unmeshable(results: usize) {
+        todo!("T211: {results}")
+    }
+
     /// Makes the next call of the long kernel operation `op` on this thread enter and leave
     /// OCCT error-handler scopes (`OCC_CATCH_SIGNALS`) in an endless loop inside its deadline
     /// guard, as an OCCT loop over guarded evaluations would. `op` is a name of
@@ -292,6 +304,12 @@ impl KernelError {
     /// True when the operation was stopped by the time limit of [`deadline`].
     pub fn is_deadline(&self) -> bool {
         self.message.starts_with(deadline::MARK)
+    }
+
+    /// True when a fillet or chamfer was refused because a face of its result cannot be
+    /// triangulated. The message names the face.
+    pub fn is_unmeshable(&self) -> bool {
+        todo!("T211")
     }
 }
 
