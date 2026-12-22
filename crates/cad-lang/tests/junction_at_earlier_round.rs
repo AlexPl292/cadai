@@ -71,3 +71,21 @@ fn a_junction_away_from_an_earlier_round_keeps_the_generic_hint() {
     assert!(e.hint.contains("narrower"), "generic advice: {e}");
     assert!(!e.hint.contains("one statement"), "no order advice: {e}");
 }
+
+/// Review check: the earlier round has another radius (R2) than the failing fillet (R1). The
+/// hint names the radius of `foot`, so that the one statement does not change it silently.
+#[test]
+fn the_hint_names_the_radius_of_the_earlier_round() {
+    let e = err(&REPRO.replace("max_z=10.5).fillet(1)", "max_z=10.5).fillet(2)"));
+    assert!(e.hint.contains("one statement"), "order advice: {e}");
+    assert!(e.hint.contains("radius 2"), "names R2 of `foot`: {e}");
+}
+
+/// Review check: the example does not point at edges of the part `foot` (on the part cut
+/// first, those edges are still sharp and `foot` made none of them).
+#[test]
+fn the_example_selects_the_sharp_edges_on_the_cut_part() {
+    let e = err(REPRO);
+    assert!(!e.hint.contains("edges of foot>"), "{e}");
+    assert!(!e.hint.contains("created_by=foot"), "{e}");
+}
