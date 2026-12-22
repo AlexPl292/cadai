@@ -2801,3 +2801,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: a hang shows as red only after 5 min. Time inside OCCT that no counter covers is not checked.
 - Follow-ups: none.
 - Retro: T163, T202, T206 and T208 each fixed single time limits. The rule in `AGENTS.md` and the scan now stop new ones. No change to the skill.
+## 2026-12-22 T211 Fillet result with a face that cannot be meshed — done
+- Trigger: parallel autopilot `T211 base-green` (worktree w4). The gate was not run first. Base 2bf8162.
+- Cause: a cylinder face of zero width between two coincident edges, where the round ends in one point with the corner arc. BRepCheck_Analyzer accepts it.
+- Approach: the kernel triangulates the faces that a fillet or chamfer made or changed, once per result (8 ms for a 50 ms fillet on A), and refuses a result with a face without triangles. The existing retry at R·(1 − 1e-4) then cures A and B, with a note. Not cured: an error that names the face. Rejected: a zero-area test only (it covers one cause).
+- Oracle: `crates/cad-lang/tests/oracle/unmeshable_fillet.py` (build123d, own body, `measure.py`): A 24809.65505293142, B 18979.84255472416. The planning value for B (18980.6228) is 4.1e-5 off, inside the limit of the issue. At R2 build123d refuses A; it makes the bad faces on B only.
+- `chamfer(2)` on B has the same defect without a hook. It is an error; the hint gives 1.9998 after cadai's own trial.
+- Checks b65311b: 11, all red first (real failures, or `todo!()` in the new hooks).
+- Second defect, found by the closed-mesh check on A: mesh points of faces with different locations were ~2e-16 apart, so 3MF export refused A and also its body without a fillet. Every mesh point and preview line now lies on a 1e-9 grid. This changes all mesh outputs by at most 5e-10 per coordinate.
+- Built e5eee4e. Gate green. The GBNF check (`grammar/check`) is green.
+- Review: 2 minor. (1) `fillet_works` hides a time-limit stop of the retry: not a defect for a user. `stopped_in` makes any stopped kernel call the error of the statement; a check that ends the window in the last probe's retry got the time-limit error without a fix. The comment now says so. (2) The mesh grid was not recorded: it is in the commit, the issue and this entry; the code comment names its limit.
+- Limits: the uncured fillet error runs only through a hook. Shells, drafts and booleans have no such check.
+- Follow-ups: none. A bench run measures the effect on 2024 P2.
+- Retro: no workflow change.
