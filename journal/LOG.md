@@ -2616,3 +2616,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor, recorded as limits: (1) a check over its CPU budget still gives a solid with the T157 note (criterion 2 now holds for load, not for work); (2) CPU time grows ~1.8× under heavy load, so a shell/offset check near 0.5 s could flip to the note.
 - Follow-ups: none (T206 covers the other wall-clock checks).
 - Retro: no workflow waste.
+
+## 2026-12-22 Plan: task T207
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 0900f2e; new bench run 2026-12-22-1009 (ModelMania 2004–2018, 12 years; runs after T196–T203).
+- Result: cadai P1 10/11 + P2 3/4, build123d P1 9/11 + P2 3/4. `mania_failures`: 2004 P2, 2010 P1.
+  - 2010 P1: cadai 344.7 g vs official 318.63 (+8 %); it passed in every earlier run. Agent selection mistake: `fork.edges("|Z",min_x=34,max_x=75.01).fillet(20)` also picks the slot apex edge at x 38.87 (5 edges, not 4) and fills the slot bottom with R20. Probe (/tmp, not committed): R20 on x 34..36 and 74.9..75.1 only gives 318.05 g. The echo shows no count for that statement; one case, no task.
+  - 2004 P2: cadai 57889 mm³ (below its P1), build123d 59024 passes. Agent reading plus a hand-built hollow: `shell(4)` of cadai's P2 body fails (`Geom_BSplineSurface: Weights values too small`), and build123d `hollow`/`offset` fail on cadai's STEP of that body too: a shared OCCT limit, no task.
+- Trace -1009 (`trace_report`), cadai failed calls: `fillet/edges-fail-alone` 9, `fillet/tangent-junction` 4 (2007, 2008, 2013, after T196/T198), `rect` 4, `fillet/contact-at-earlier-round` 3. Over all traces since 2026-12-20: edges-fail-alone 67, tangent-junction 40.
+- edges-fail-alone classes (T197 keys, runs -0732 … -1009): circle-only 9 (`none` 6), spline 7, mixed 6; `ge-0.9` 4 (2008, 2014 ×2, 2024). Agents nudge radii by hand: `fillet(1.999)`, `1.9999`, `2.999` in cadai sources of 2003, 2008, 2024. Probe: R·(1−1e-4) works on all three where R fails (2008 R2 window arc, 2003 R3 end wall, 2024 R2 rib two edges 2R apart). → T207 (p1, cad-lang, cad-kernel): retry once at the nudged radius, note in the echo; the 2R-apart case keeps its full-round error.
+- tangent-junction still fires after T196/T198; the bench logs hold no program text, so its remaining class is unknown. No task until a reproducer exists.
+- Backlog: T206 (p1, in progress), T207 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
