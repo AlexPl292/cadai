@@ -2878,3 +2878,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: a face that closes around its axis cannot be turned. The patched OCCT build was not run; the shim passes a syntax check against the OCCT 8.0.2 headers.
 - Follow-ups: none. A bench run measures the effect on 2019 P2.
 - Retro: no workflow change.
+## 2026-12-22 T219 Union of separate profiles gives several regions — done
+- Trigger: parallel autopilot `T219 base-green` (worktree w2). The gate was not run first. Base 9e74070.
+- Built c3357f4: profile `+` returns one face per region, like `-` and `&`; `group([...])` takes profiles on one plane. Spec, modeling card (5242 characters, exactly its limit) and `features.md` state the rule.
+- Checks 07f2907: 11 language checks and 1 spec check, analytic provenance, all red first.
+- Test-fix 308d01b, proof: `union_of_separate_profiles_is_an_error`, `union_of_profiles_that_do_not_touch_stays_an_error` and `union_that_leaves_an_input_split_does_not_claim_no_touch` asserted the one-region rule of `+`. T219's criteria replace that rule and name these files. The same inputs now assert analytic areas (100 + 9π, 200, 225). `failed_profile_operations_keep_nothing` used the removed error as its failing statement; it uses an empty intersection now. The criterion does not name that check; what it tests is the same.
+- Decision: `mirror(profile, keep=true)` still needs one region. An existing check asserts it, and T219 does not name that check. The hint names `profile + profile.mirror(plane)`.
+- Random test (not committed): 1500 unions of 2–6 circles and rects against shapely areas. 1499 agree to 2e-5; 1 is a BRepCheck error that master gives too.
+- Gate: every part of `scripts/gate.sh` is green on the implementation tree, run at the same time per package (1708 tests, 31 evals). The reviewer ran the same parts again, green. `scripts/gate.sh` itself was not run as one command. `grammar/check` is green.
+- Review: no findings.
+- Limits: two profiles that are apart by mistake are no longer an error at `+`; the solid count or a one-region operation shows it. `union(p1, p2)` as a function still takes solids only.
+- Follow-ups: T224 (p3, cad-kernel), the BRepCheck error that depends on the operand order. A bench run measures the effect on 2020 and 2021.
+- Retro: no workflow change.
