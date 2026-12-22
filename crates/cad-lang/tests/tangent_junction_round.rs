@@ -1,0 +1,88 @@
+//! T196 acceptance checks: a fillet whose edges end where a side runs tangentially into a
+//! boss wall gives a solid; the round ends against the boss wall.
+//!
+//! Provenance: `tests/oracle/tangent_junction_rounds.py` (analytic formulas, quadrature in
+//! two orders that agree to 1e-9). The round of each picked line removes its corner section
+//! S (area 4 - π for R2) from its square end up to the boss wall; two rounds that meet at a
+//! square corner meet in a mitre (overlap 16 - 8/3 - 4π counted once); the R30 arc round is
+//! by Pappus. The same model gives the build123d oracle volume of the 0.1 inset plate
+//! (`tests/oracle/tangent_junction_nudged.py`, OCCT's own fillet) to 7e-12.
+//! In reproducer A, `type="line"` picks the two side lines and the 25 long end line at x = 0.
+
+use cad_kernel::{Kernel, OcctKernel};
+use cad_lang::eval;
+
+/// Reproducer A with the plate `inset` narrower on each side.
+fn plate(inset: &str, edges: &str) -> String {
+    format!(
+        "plate = extrude(rect(100, 25 - 2 * {inset}, plane=plane([0, -12.5 + {inset}, 0], Z)), 6)\n\
+         boss = cylinder(12.5, 20).move(100, 0, 0)\n\
+         body = plate + boss\n\
+         f = body.fillet({edges}, 2)\n"
+    )
+}
+
+const LINES: &str = "body.edges(created_by=plate, min_z=5.9, max_z=6.1, type=\"line\")";
+
+/// Volume of the valid result of `src` (largest tolerance <= 1e-3).
+fn solid_volume(src: &str) -> f64 {
+    let m = eval(&OcctKernel, src).unwrap_or_else(|e| panic!("expected a solid: {e}\n{src}"));
+    assert!(OcctKernel.is_valid(m.result()).unwrap(), "valid: {src}");
+    let tol = OcctKernel.max_tolerance(m.result()).unwrap();
+    assert!(tol <= 1e-3, "largest tolerance {tol}: {src}");
+    OcctKernel.volume(m.result()).unwrap()
+}
+
+fn assert_close(v: f64, expected: f64) {
+    assert!(
+        (v - expected).abs() <= 1e-6 * expected,
+        "volume {v} vs {expected} (diff {})",
+        v - expected
+    );
+}
+
+#[test]
+fn a_plate_tangent_to_the_boss_rounds_up_to_the_wall() {
+    // tangent_junction_rounds.py nudged(0.0)
+    assert_close(solid_volume(&plate("0", LINES)), 23158.35928436834);
+}
+
+#[test]
+fn a_plate_nearly_tangent_to_the_boss_rounds_up_to_the_wall() {
+    // tangent_junction_rounds.py nudged(0.001): side at 0.7° to the boss wall.
+    assert_close(solid_volume(&plate("0.001", LINES)), 23157.17275711974);
+}
+
+#[test]
+fn a_hull_arm_rounds_up_to_its_boss() {
+    let src = "plate = extrude(hull([circle(30), circle(12.5, at=[125, 0])]), 6)\n\
+               boss = cylinder(12.5, 20).move(125, 0, 0)\n\
+               body = plate + boss\n\
+               f = body.fillet(body.edges(min_z=5.9, max_z=6.1) - body.edges(created_by=boss), 2)\n";
+    // tangent_junction_rounds.py hull()
+    assert_close(solid_volume(src), 48720.84218234582);
+}
+
+/// The selection with the concave arc where the plate top meets the boss wall: the chain
+/// changes from convex to concave. Either an error that names the tangent junction, or a
+/// valid solid between the two bounds: at most the line strips removed (A), and less than
+/// the body (the convex strips remove more than the concave round on the arc adds).
+/// On the base OCCT's own fillet already gives a valid solid here (largest tolerance 0.12,
+/// so no tolerance bound): this guards that the fallback does not change it.
+#[test]
+fn a_chain_through_the_junction_gives_a_solid_or_names_it() {
+    let src = plate("0", "body.edges(min_z=5.9, max_z=6.1)");
+    match eval(&OcctKernel, &src) {
+        Err(e) => assert!(
+            e.message.contains("tangent junction"),
+            "names the tangent junction: {e}"
+        ),
+        Ok(m) => {
+            assert!(OcctKernel.is_valid(m.result()).unwrap(), "valid");
+            let v = OcctKernel.volume(m.result()).unwrap();
+            let pi = std::f64::consts::PI;
+            let body = 100.0 * 25.0 * 6.0 + pi * 12.5 * 12.5 * 20.0 - 6.0 * pi * 12.5 * 12.5 / 2.0;
+            assert!(v > 23158.35928436834 && v < body, "volume {v}");
+        }
+    }
+}
