@@ -2152,3 +2152,287 @@ fn boolean_cause_keys_are_documented() {
     }
     assert!(readme.contains("`separate-solids`"), "bench/README.md");
 }
+
+/// T201: agents often read `cad eval` output through `head -c` / `cut -c`; the head of a
+/// fillet error must carry the cause, the radius note and the hint start.
+const CUT: usize = 350;
+
+/// The `cad: m.cad: <error>` line of a cadai error output.
+fn error_line(output: &str) -> &str {
+    output
+        .lines()
+        .find(|l| l.starts_with("cad: "))
+        .expect("an error line")
+}
+
+/// Diagnostics without the `edges-fail-alone` class (T197, checked on its own).
+fn op_and_cause(line: &str) -> Vec<Diagnostic> {
+    cad_diagnostics(line)
+        .into_iter()
+        .map(|d| Diagnostic {
+            edge_kinds: None,
+            radius_ratio: None,
+            ..d
+        })
+        .collect()
+}
+
+/// The first `n` chars of `s`.
+fn head_chars(s: &str, n: usize) -> &str {
+    s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
+}
+
+/// The real error line of every cause case; the shallow kink only where OCCT fails on it.
+fn cause_case_lines() -> Vec<(&'static str, String)> {
+    CAUSE_CASES
+        .iter()
+        .filter(|(key, _)| !(*key == "shallow-kink" && kink_rounds()))
+        .map(|(key, src)| {
+            let output = cad_error(&cad_kernel::OcctKernel, src);
+            (*key, error_line(&output).to_owned())
+        })
+        .collect()
+}
+
+/// The largest-radius note of `with_largest_radius` in `line`: from its first words up to
+/// the end of its sentence.
+fn radius_note(line: &str) -> Option<&str> {
+    let start = [
+        "The largest radius that works here: R≈",
+        "cadai could not find a radius that works here",
+    ]
+    .iter()
+    .filter_map(|p| line.find(p))
+    .min()?;
+    let rest = &line[start..];
+    Some(rest.find(". ").map_or(rest, |i| &rest[..=i]))
+}
+
+#[test]
+fn fillet_error_cut_to_350_chars_keeps_the_cause_and_the_radius_note() {
+    let mut wrong = Vec::new();
+    for (key, line) in cause_case_lines() {
+        let cut = head_chars(&line, CUT);
+        let full = op_and_cause(&line);
+        if op_and_cause(cut) != full {
+            wrong.push(format!(
+                "{key}: cut gives {:?}, full {full:?}:\n{line}",
+                op_and_cause(cut)
+            ));
+        }
+        if let Some(note) = radius_note(&line) {
+            if !cut.contains(note) {
+                wrong.push(format!(
+                    "{key}: note {note:?} not in the first {CUT}:\n{line}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// Byte offsets of the edge and face lists (`3 edges [`, `1 face [`) in `line`, with their
+/// item count.
+fn item_lists(line: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for noun in [" edge [", " edges [", " face [", " faces ["] {
+        let mut from = 0;
+        while let Some(at) = line[from..].find(noun) {
+            let at = from + at;
+            let digits = line[..at]
+                .rsplit(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("");
+            if let Ok(n) = digits.parse::<usize>() {
+                out.push((at - digits.len(), n));
+            }
+            from = at + noun.len();
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// Byte offsets of runs of more than 2 points (`<what> at (x, y, z), <what> at (...), ...`)
+/// in `line`: consecutive ` at (` items joined by `, ` without a sentence end between them.
+fn point_runs(line: &str) -> Vec<usize> {
+    let mut points = Vec::new();
+    let mut from = 0;
+    while let Some(at) = line[from..].find(" at (") {
+        let at = from + at;
+        let end = line[at..].find(')').map_or(line.len(), |i| at + i + 1);
+        points.push((at, end));
+        from = end;
+    }
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for i in 1..=points.len() {
+        let joined = i < points.len() && {
+            let gap = &line[points[i - 1].1..points[i].0];
+            gap.starts_with(", ") && !gap.contains(". ") && !gap.contains(';') && gap.len() < 80
+        };
+        if !joined {
+            if i - start > 2 {
+                runs.push(points[start].0);
+            }
+            start = i;
+        }
+    }
+    runs
+}
+
+/// The length of the shortest head of `line` that gives its full diagnostic: the end of the
+/// cause phrase.
+fn cause_end(line: &str) -> usize {
+    let full = op_and_cause(line);
+    line.char_indices()
+        .map(|(i, _)| i)
+        .chain([line.len()])
+        .find(|&i| op_and_cause(&line[..i]) == full)
+        .unwrap()
+}
+
+#[test]
+fn fillet_error_lists_come_after_the_cause_and_long_ones_after_the_hint() {
+    let mut wrong = Vec::new();
+    for (key, line) in cause_case_lines() {
+        let cause = cause_end(&line);
+        let hint = line.find(" Hint: ").expect("a hint");
+        for (at, n) in item_lists(&line) {
+            if at < cause {
+                wrong.push(format!(
+                    "{key}: list at {at} before the cause (ends {cause})"
+                ));
+            }
+            if n > 2 && at < hint {
+                wrong.push(format!(
+                    "{key}: list of {n} at {at} before the hint ({hint})"
+                ));
+            }
+        }
+        for at in point_runs(&line) {
+            if at < hint {
+                wrong.push(format!(
+                    "{key}: point list at {at} before the hint ({hint})"
+                ));
+            }
+        }
+        if !wrong.is_empty() && wrong.last().unwrap().starts_with(key) {
+            wrong.push(line.clone());
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The edge items (`line (length 20) at (10, 10, 12) tags s`) of `text`, sorted, and the
+/// counts of its edge lists and of its `and N more` parts.
+fn named_edges(text: &str) -> (Vec<String>, Vec<String>) {
+    const KINDS: [&str; 5] = ["line", "circle", "ellipse", "spline", "other"];
+    let mut items = Vec::new();
+    for kind in KINDS {
+        let pat = format!("{kind} (");
+        let mut from = 0;
+        while let Some(at) = text[from..].find(&pat) {
+            let at = from + at;
+            from = at + pat.len();
+            if text[..at].ends_with(|c: char| c.is_ascii_alphanumeric()) {
+                continue;
+            }
+            let rest = &text[at..];
+            let Some(open) = rest.find(") at (") else {
+                continue;
+            };
+            let Some(close) = rest[open + 6..].find(')') else {
+                continue;
+            };
+            let mut end = open + 6 + close + 1;
+            if let Some(tags) = rest[end..].strip_prefix(" tags ") {
+                let stop = KINDS
+                    .iter()
+                    .filter_map(|k| tags.find(&format!(", {k} (")))
+                    .chain(
+                        ["]", ", and ", ". ", " and "]
+                            .iter()
+                            .filter_map(|s| tags.find(s)),
+                    )
+                    .min()
+                    .unwrap_or(tags.len());
+                end += " tags ".len() + stop;
+            }
+            items.push(rest[..end].to_owned());
+        }
+    }
+    items.sort();
+    let mut counts: Vec<String> = item_lists(text)
+        .iter()
+        .map(|(_, n)| format!("list {n}"))
+        .collect();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(" more") {
+        let at = from + at;
+        let n = text[..at].rsplit(' ').next().unwrap_or("");
+        counts.push(format!("more {n}"));
+        from = at + 1;
+    }
+    counts.sort();
+    (items, counts)
+}
+
+/// Error lines of three cause cases, run with `cad eval m.cad` at 2bb2170 (before T201) on
+/// the Homebrew OCCT: the edges they name.
+const BEFORE_T201: [(&str, &str); 3] = [
+    (
+        "edges-fail-alone",
+        "cad: m.cad: line 3, col 28: `fillet` in `r` failed on 4 edges. Tried alone and with the selected edges they meet, these fail with radius 3: 2 edges [line (length 20) at (10, 10, 12) tags s, line (length 20) at (10, 10, 10) tags base, s]. The other edges work alone. The largest radius that works here: R≈0.99. Hint: Leave the failing edges out (narrow the selector with `min_x=`... or `created_by=`), fillet the rest first, then the failing ones with a smaller radius.",
+    ),
+    (
+        "overlapping-rounds",
+        "cad: m.cad: line 2, col 11: `fillet` in `round` failed on 12 edges [line (length 10) at (0, 0, 5), line (length 10) at (0, 5, 10), line (length 10) at (0, 10, 5), line (length 10) at (0, 5, 0), line (length 10) at (10, 0, 5), line (length 10) at (10, 5, 10), and 6 more]: each edge works alone, but the edges line (length 10) at (0, 0, 5) and line (length 10) at (0, 10, 5) fail together: they are 10 apart on the face between them, and two rounds need 2 × radius = 12 there, so they overlap. The largest radius that works here: R≈4.9. Hint: Use a radius below 5 for these edges, or leave one of them out of the selection (narrow it with `min_x=`... or `created_by=`) and round it alone with a smaller radius, or not at all.",
+    ),
+    (
+        "contact-at-earlier-round",
+        "cad: m.cad: line 19, col 15: `fillet` in `result` failed on 24 edges [ellipse (length 9.9113) at (9.5723, 11.2153, 44.6272), ellipse (length 9.9113) at (9.5723, -11.2153, 44.6272), ellipse (length 9.9113) at (-9.5723, 11.2153, 44.6272), ellipse (length 9.9113) at (-9.5723, -11.2153, 44.6272), line (length 30.3675) at (11, 10.5238, 24.8255), ellipse (length 29.0162) at (18.5707, 11.5014, 52.8199), and 18 more]: the selected edges run into a tangent contact at (-5.6296, -11.9047, 64.3691), tangent contact at (5.6296, -11.9047, 64.3691), tangent contact at (-8.5053, -11.8374, 62.4424), tangent contact at (-5.6296, 11.9047, 64.3691), 4 more. There a face that `cc` made (a `fillet` before this one) ends tangent to the face next to it, and a fillet cannot end or pass there. The edges that cannot be rounded after it (they run into it, or meet those at a corner): 14 edges [ellipse (length 29.0162) at (18.5707, 11.5014, 52.8199) tags arms, side, line (length 30.5953) at (22.1368, 10.5238, 24.8255) tags arms, side, ellipse (length 29.0162) at (18.5707, -11.5014, 52.8199) tags arms, side, line (length 30.5953) at (22.1368, -10.5238, 24.8255) tags arms, side, ellipse (length 29.0162) at (-18.5707, 11.5014, 52.8199) tags arms, side, line (length 30.5953) at (-22.1368, 10.5238, 24.8255) tags arms, side, ellipse (length 29.0162) at (-18.5707, -11.5014, 52.8199) tags arms, side, line (length 30.5953) at (-22.1368, -10.5238, 24.8255) tags arms, side, line (length 22.1074) at (-24, 0, 40) tags arms, line (length 22.1074) at (24, 0, 40) tags arms, ellipse (length 15.4153) at (19.5184, 6.2915, 3.5007) tags arms, side, ellipse (length 15.4153) at (19.5184, -6.2915, 3.5007) tags arms, side, ellipse (length 15.4153) at (-19.5184, -6.2915, 3.5007) tags arms, side, ellipse (length 15.4153) at (-19.5184, 6.2915, 3.5007) tags arms, side]. cadai could not find a radius that works here (tried from 1 down to 0.0019). Hint: No radius helps here, and there is nothing to move by 0.001: the contact is the end of a face that `cc` made. Round those edges before `cc`: apply `fillet` to them on `cut`, the part `cc` changes (e.g. `o = (<those edges>).fillet(2)`, selected with `created_by=` and range keys), then `cc` on `o` instead. Keep the other 10 selected edges in a statement after `cc`.",
+    ),
+];
+
+#[test]
+fn fillet_error_names_the_same_edges_as_before() {
+    let lines = cause_case_lines();
+    for (key, before) in BEFORE_T201 {
+        let (_, now) = lines.iter().find(|(k, _)| *k == key).unwrap();
+        assert_eq!(named_edges(now), named_edges(before), "{key}:\n{now}");
+    }
+    // The edge class of the trace reads the moved list.
+    let (_, now) = lines
+        .iter()
+        .find(|(k, _)| *k == "edges-fail-alone")
+        .unwrap();
+    let full = only_diagnostic(now);
+    let before = only_diagnostic(BEFORE_T201[0].1);
+    assert_eq!(full.edge_kinds, kinds(&["line"]), "{now}");
+    assert_eq!(
+        (full.edge_kinds, full.radius_ratio),
+        (before.edge_kinds, before.radius_ratio),
+        "{now}"
+    );
+}
+
+#[test]
+fn trace_report_runs_on_the_published_traces() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/results");
+    let traces: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("trace-") && n.ends_with(".json"))
+        })
+        .collect();
+    assert!(!traces.is_empty(), "no published trace in {dir}");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .args(&traces)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
