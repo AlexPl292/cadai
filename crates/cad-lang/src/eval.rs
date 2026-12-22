@@ -1,5 +1,6 @@
 //! Evaluator: runs a parsed program against a `Kernel`.
 
+use std::cell::Cell;
 use std::f64::consts::TAU;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -2712,7 +2713,8 @@ impl<K: Kernel> Ev<'_, K> {
             &|lo| 0.01 * lo,
             Some(NOTE_SEARCH_BUDGET),
         );
-        let secs = NOTE_SEARCH_BUDGET.as_secs();
+        // The note keeps its length close to the finished form when the search stops at its
+        // limit: agents read the head of the error (`head -c 350`).
         let note = match found {
             Largest::Found {
                 radius,
@@ -2725,8 +2727,7 @@ impl<K: Kernel> Ev<'_, K> {
                 radius,
                 complete: false,
             } => format!(
-                "The largest radius that works here: R≈{} or more (search hit its {secs} s \
-                 limit).",
+                "The largest radius that works here: R≈{} or more.",
                 sig2_down(radius)
             ),
             Largest::None { smallest } => format!(
@@ -2735,10 +2736,11 @@ impl<K: Kernel> Ev<'_, K> {
                 sig2_down(smallest)
             ),
             Largest::OutOfTime { smallest } => format!(
-                "cadai could not find a radius that works here within {secs} s (tried from \
-                 {} down to {}).",
+                "cadai could not find a radius that works here (tried from {} down to {} in \
+                 {} s).",
                 short(size / 2.0),
-                sig2_down(smallest)
+                sig2_down(smallest),
+                NOTE_SEARCH_BUDGET.as_secs()
             ),
             Largest::Stopped(_) => return e,
         };
@@ -8999,8 +9001,19 @@ const NOTE_SEARCH_BUDGET: Duration = Duration::from_secs(2);
 /// `probes` fillet trials instead of [`NOTE_SEARCH_BUDGET`]. The note then takes the form of
 /// a search stopped at its limit, whatever the machine load.
 pub fn with_note_search_probes<R>(probes: usize, f: impl FnOnce() -> R) -> R {
-    let _ = (probes, f);
-    todo!()
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NOTE_SEARCH_PROBES.with(|p| p.set(self.0));
+        }
+    }
+    let _restore = Restore(NOTE_SEARCH_PROBES.with(|p| p.replace(Some(probes))));
+    f()
+}
+
+thread_local! {
+    /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
+    static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
 /// The finest `max_fillet` tolerance, as a fraction of the part size: it bounds the number of
@@ -9031,7 +9044,17 @@ fn largest_working(
     budget: Option<Duration>,
 ) -> Largest {
     let start = Instant::now();
-    let out_of_time = || budget.is_some_and(|b| start.elapsed() >= b);
+    let probe_limit = NOTE_SEARCH_PROBES.with(Cell::get);
+    let probes = Cell::new(0usize);
+    let mut works = |r: f64| {
+        probes.set(probes.get() + 1);
+        works(r)
+    };
+    let out_of_time = || match (budget, probe_limit) {
+        (None, _) => false,
+        (Some(_), Some(n)) => probes.get() >= n,
+        (Some(b), None) => start.elapsed() >= b,
+    };
     let mut hi = hi;
     let mut r = hi / 2.0;
     let mut smallest = hi;
