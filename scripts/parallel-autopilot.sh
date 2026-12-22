@@ -19,17 +19,30 @@
 #        scripts/parallel-autopilot.sh [MAX_TASKS]
 set -uo pipefail
 
-cd "$(dirname "$0")/.."
+# Bash reads a script while it runs, so a commit that changes this file would change the
+# running code mid-loop. The loop runs from a private copy; changes apply at the next start.
+if [[ -z "${AUTOPILOT_MAIN:-}" ]]; then
+  AUTOPILOT_MAIN="$(cd "$(dirname "$0")/.." && pwd)"
+  export AUTOPILOT_MAIN
+  copy="$(mktemp -t parallel-autopilot)"
+  cp "$0" "$copy"
+  exec bash "$copy" "$@"
+fi
+cd "$AUTOPILOT_MAIN"
 MAIN="$PWD"
 MAX_TASKS="${1:-60}"
 WORKERS="${WORKERS:-3}"
 MAX_STALL="${MAX_STALL:-2}"
 AGENT="${AGENT:-claude}"
-FALLBACK="${FALLBACK:-codex}"
+FALLBACK="${FALLBACK:-none}"
 LIMIT_WAIT="${LIMIT_WAIT:-1800}"
-BENCH_EVERY="${BENCH_EVERY:-10}"
-BENCH_AGENT="${BENCH_AGENT:-codex}"
-BENCH_LIMIT="${BENCH_LIMIT:-24}"
+BENCH_EVERY="${BENCH_EVERY:-20}"
+BENCH_AGENT="${BENCH_AGENT:-claude}"
+BENCH_LIMIT="${BENCH_LIMIT:-12}"
+# Claude subscription budget, percent of the fuller window (five-hour or seven-day):
+# no new session at or above SESSION_BUDGET, no bench at or above BENCH_BUDGET.
+SESSION_BUDGET="${SESSION_BUDGET:-80}"
+BENCH_BUDGET="${BENCH_BUDGET:-60}"
 MODEL="${MODEL:-opus}"
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
 # Workers share the CPU: each cargo build and test run gets an equal share.
@@ -286,6 +299,37 @@ push_master() {
   git push -q origin master >>"$LOG_DIR/push.log" 2>&1 || say "push failed, see $LOG_DIR/push.log"
 }
 
+# Percent used (0-100) of the fuller Claude subscription window, five-hour or seven-day,
+# from the newest rate_limit_event in the claude session logs (stream-json). A window
+# whose reset time has passed counts 0; no event yet counts 0.
+budget_used() {
+  local f
+  f="$(ls -t "$LOG_DIR"/*.claude.log 2>/dev/null | head -40 |
+    xargs grep -l '"rate_limit_event"' 2>/dev/null | head -1)"
+  [[ -n "$f" ]] || { echo 0; return; }
+  python3 - "$f" <<'EOF' 2>/dev/null || echo 0
+import json, sys, time
+last = None
+for line in open(sys.argv[1], errors="replace"):
+    if '"rate_limit_event"' in line:
+        try:
+            last = json.loads(line)["rate_limit_info"]
+        except Exception:
+            pass
+used = 0.0
+for w in (last or {}).get("unifiedWindows", {}).values():
+    if w.get("resetsAt", 0) > time.time():
+        used = max(used, 1.0 if w.get("status") == "rejected" else w.get("utilization", 0))
+print(int(used * 100))
+EOF
+}
+
+# True when the Claude windows are below $1 percent. Keeps part of the owner's
+# subscription free: work that would pass the limit waits.
+budget_ok() {
+  (($(budget_used) < $1))
+}
+
 maybe_bench() {
   local n
   n=$(cat "$STATE/integrated")
@@ -307,7 +351,11 @@ new_since_bench() {
 }
 
 run_bench() {
-  [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 0
+  [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 1
+  if [[ "$BENCH_AGENT" == claude ]] && ! budget_ok "$BENCH_BUDGET"; then
+    say "benchmark skipped: Claude limits at $(budget_used)% (bench needs < $BENCH_BUDGET%)"
+    return 1
+  fi
   local blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
   say "benchmark ($BENCH_AGENT) -> $blog"
   BENCH_DATE="$(date +%F-%H%M)" BENCH_AGENT="$BENCH_AGENT" \
@@ -323,10 +371,7 @@ idle_bench() {
   mkdir "$STATE/bench.lock" 2>/dev/null || return 1
   local ran=1
   lock "$STATE/integrate.lock"
-  if new_since_bench; then
-    run_bench
-    ran=0
-  fi
+  if new_since_bench && run_bench; then ran=0; fi
   unlock "$STATE/integrate.lock"
   rmdir "$STATE/bench.lock"
   return $ran
@@ -336,6 +381,11 @@ worker() { # $1 = worker number
   local k="$1" wt="$WT_ROOT/w$1" stall=0 task n log claude_prompt codex_prompt want_bench
   setup_worktree "$k" || { say "w$k: worktree setup failed"; return 1; }
   while ! stopped; do
+    if [[ "$AGENT" == claude ]] && ! budget_ok "$SESSION_BUDGET"; then
+      say "w$k: Claude limits at $(budget_used)%, no new session until < $SESSION_BUDGET%"
+      sleep 600
+      continue
+    fi
     lock "$STATE/claim.lock"
     n=$(cat "$STATE/started")
     if ((n >= MAX_TASKS)) || stopped; then unlock "$STATE/claim.lock"; break; fi
