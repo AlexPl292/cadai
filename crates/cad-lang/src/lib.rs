@@ -15,7 +15,7 @@ mod parser;
 mod path3;
 mod session;
 
-pub use eval::{fillet_nudges, fillet_two_steps, with_note_search_probes};
+pub use eval::{fillet_nudges, fillet_reliefs, fillet_two_steps, with_note_search_probes};
 pub use session::{PartEvalError, Session, SessionError};
 
 /// A language error at a source position. Written for an LLM reader.

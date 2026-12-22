@@ -10,8 +10,8 @@ use std::path::Path;
 
 use crate::{
     BooleanOp, BooleanRetry, Concavity, DistPart, EdgeEnd, EdgeGap, EdgeJoin, EndLedge, EndWall,
-    Kernel, KernelError, Mesh, Metrics, PathSegment, Plane, ProfileOp, Segment, ShellObstacle,
-    SideWidth, SubShape, TangentContact, TangentJunction,
+    Kernel, KernelError, Mesh, Metrics, PathSegment, Plane, ProfileOp, RelievedFillet, Segment,
+    ShellObstacle, SideWidth, SubShape, TangentContact, TangentJunction,
 };
 
 /// The operation that returns a wrong result, and the wrong result.
@@ -27,6 +27,8 @@ pub enum Fault {
     IntersectionKeepsFirst,
     /// `fillet` returns a copy of its input.
     FilletKeepsInput,
+    /// `fillet_relieved` with relieved edges returns a copy of its input.
+    RelievedFilletKeepsInput,
     /// `chamfer` returns a copy of its input.
     ChamferKeepsInput,
     /// `shell` returns a copy of its input.
@@ -326,6 +328,24 @@ impl<K: Kernel> Kernel for Faulty<K> {
             return self.copy(shape);
         }
         self.inner.fillet(shape, edges, radius, tag)
+    }
+
+    fn fillet_relieved(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        radius: f64,
+        relieved: &[usize],
+        relief: f64,
+        tag: &str,
+    ) -> Result<RelievedFillet<Self::Shape>, KernelError> {
+        if self.is(Fault::FilletKeepsInput)
+            || self.is(Fault::RelievedFilletKeepsInput) && !relieved.is_empty()
+        {
+            return self.copy(shape).map(RelievedFillet::Done);
+        }
+        self.inner
+            .fillet_relieved(shape, edges, radius, relieved, relief, tag)
     }
 
     fn chamfer(

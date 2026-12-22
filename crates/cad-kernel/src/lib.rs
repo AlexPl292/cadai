@@ -643,6 +643,24 @@ pub struct SideWidth {
     pub point: [f64; 3],
 }
 
+/// Outcome of [`Kernel::fillet_relieved`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum RelievedFillet<S> {
+    /// The rounded shape.
+    Done(S),
+    /// OCCT cannot close the rounds at one corner.
+    Blocked(BlockedCorner),
+}
+
+/// A corner where OCCT cannot close the rounds that meet there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlockedCorner {
+    pub point: [f64; 3],
+    /// The rounded edges that end at the corner (indices into [`Kernel::edges`]), also the
+    /// ones not selected that continue a selected edge tangentially.
+    pub edges: Vec<usize>,
+}
+
 /// How the faces on both sides of an edge meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeJoin {
@@ -917,6 +935,21 @@ pub trait Kernel {
         radius: f64,
         tag: &str,
     ) -> Result<Self::Shape, KernelError>;
+
+    /// [`Kernel::fillet`] with the radius `relief` on the edges `relieved` (selected edges or
+    /// their tangent continuations) and `radius` on all others. Plain OCCT, without the
+    /// fallbacks of `fillet`, but it names the corner that OCCT cannot close. A result that is
+    /// invalid, cannot be triangulated or has a tolerance above 1e-3 (or above that of
+    /// `shape`) is an error.
+    fn fillet_relieved(
+        &self,
+        shape: &Self::Shape,
+        edges: &[usize],
+        radius: f64,
+        relieved: &[usize],
+        relief: f64,
+        tag: &str,
+    ) -> Result<RelievedFillet<Self::Shape>, KernelError>;
 
     /// Copy of `shape` with the edges `edges` (indices into [`Kernel::edges`]) bevelled by
     /// `distance` on both adjacent faces. Tags as for [`Kernel::fillet`].
@@ -1852,6 +1885,19 @@ impl Kernel for OcctKernel {
         tag: &str,
     ) -> Result<OcctShape, KernelError> {
         self.edge_feature(shape, edges, radius, false, tag)
+    }
+
+    fn fillet_relieved(
+        &self,
+        shape: &OcctShape,
+        edges: &[usize],
+        radius: f64,
+        relieved: &[usize],
+        relief: f64,
+        tag: &str,
+    ) -> Result<RelievedFillet<OcctShape>, KernelError> {
+        let _ = (shape, edges, radius, relieved, relief, tag);
+        todo!("T214")
     }
 
     fn chamfer(

@@ -9400,6 +9400,12 @@ pub fn fillet_two_steps() -> usize {
     TWO_STEPS.with(Cell::get)
 }
 
+/// Test hook: the number of kernel fillets this thread has made so far to close corners that
+/// OCCT cannot close at the requested radius.
+pub fn fillet_reliefs() -> usize {
+    todo!("T214")
+}
+
 /// A fillet that fails at radius R is tried once more at R · (1 − `NUDGE`).
 const NUDGE: f64 = 1e-4;
 

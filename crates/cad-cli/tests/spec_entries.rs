@@ -299,6 +299,18 @@ fn edge_features_say_mixed_selection_runs_concave_first() {
     );
 }
 
+/// T214: the edge-feature reference says that a corner OCCT cannot close gets one edge with a
+/// radius 1 % smaller.
+#[test]
+fn edge_features_say_a_blocked_corner_gets_a_smaller_radius_on_one_edge() {
+    let out = spec(&["edge-features"]);
+    let one_line = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        one_line.contains("one edge at that corner gets a radius 1% smaller"),
+        "{out}"
+    );
+}
+
 /// T208: the edge-feature reference says that a fillet or chamfer that fails as one call is
 /// also tried in two steps, in either order.
 #[test]
