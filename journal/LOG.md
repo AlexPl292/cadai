@@ -2327,3 +2327,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T191 (p1), T193 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T191 and T193 are open.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 6db02bb; new bench run 2026-12-22-0153 (ModelMania 2022–2026, 5 years).
+- Result: cadai P1 5/5 + P2 3/4, build123d P1 3/5 + P2 1/4. Input tokens cadai higher on 2022 (332k vs 253k), 2024 (446k vs 365k), 2025 (258k vs 173k).
+- `mania_failures`: 2025 P2 only (cadai 2520.49 g, build123d 2338.84 g, official 2483.33 g). Both backends fail; same hook misreading as triaged on 2026-12-20 (cadai 2524.28 g then). Ambiguous drawing / agent choice, no task.
+- `bench_failures`: none.
+- Trace: `polyline/open-path` 4 more calls → T193 already covers it. Fillet causes spread over 6 keys, 1–3 calls each: no new bucket. One `error +` (2025 cadai, one call, the session passed P1): one-off, no evidence for a task. No `fillet/other` in this run, so no T192 templates yet.
+- Backlog: T191 (p1) in progress, T193 (p2) ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T191 and T193 are open.
+- No workflow change.
