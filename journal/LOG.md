@@ -2598,3 +2598,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers done or open after run -0847, not yet measured: T202, T203 (done), T204 (fix landed, close pending).
 - No gap with new evidence: no task. The next plan reads the next bench run.
 - Backlog: ready T204 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-22 T204 Radius note in the first 350 chars at the search limit — done
+- Trigger: parallel autopilot `T204 base-green` (worktree w1); gate not run first. Base a054f57 (hot fix 90ca8fe already shortened the note; criteria 1–2 were open).
+- Checks fe57bf8: test hook `cad_lang::with_note_search_probes(n, f)` (stub `todo!()`), check runs all 19 `CAUSE_CASES` with 1–3 trials: cause and note in the first 350 chars, and with 1 trial the note is a limit form. Red on the stub; with the hook alone, red for `overlapping-rounds` (note from char 289, limit form ends at 366): a second flaky case the load had not hit yet.
+- Test-fix 6f454bf, proof: the check took a note as a limit form only when it held "limit" or "within", the words of the old text. The criteria fix no wording; a limit form marks a lower bound ("or more") or names the search time ("… s)"). The new detector matches every old limit text, and still rejects both finished forms ("R≈X." and "(tried from A down to B).").
+- Built 6775608: limit forms "R≈X or more." and "(tried from A down to B in 2 s)."; the hook replaces the clock by a trial count only where a budget is set (not `max_fillet`). Gate green twice, the second at load ~244.
+- Review: 2 minor. (1) test-fix proof: this entry. (2) "or more" no longer says the time limit stopped the search: kept, it is still a true lower bound and the room is 61 chars in `overlapping-rounds`. Reviewer's gate was red once in `sliver_cause` (cause-search deadline at load ~268, code this task does not touch); my gate after it was green.
+- Follow-ups: none.
+- Retro: the first check of this task hard-coded the wording of the text it guards, which cost a test-fix. Cheap here; no workflow change.
