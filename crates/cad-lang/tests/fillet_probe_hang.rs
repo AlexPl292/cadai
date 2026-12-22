@@ -99,6 +99,20 @@ fn a_hanging_diagnosis_probe_gives_the_fillet_failure() {
     assert_not_deadline(&e);
 }
 
+/// Review check: the error after a stopped diagnosis names the failed fillet and says the
+/// search for the cause stopped; its hint does not point at advice the message lacks.
+#[test]
+fn a_stopped_diagnosis_says_so_and_its_hint_stands_alone() {
+    let (e, _) = failed(TOO_BIG, Duration::from_secs(2), Some(("fillet", 2)));
+    assert!(e.message.contains("`fillet` in `"), "{e}");
+    assert!(e.message.contains("failed on"), "{e}");
+    assert!(
+        e.message.contains("stopped its search for the cause"),
+        "{e}"
+    );
+    assert!(!e.hint.contains("as the message says"), "hint: {}", e.hint);
+}
+
 #[test]
 fn a_hang_in_the_users_own_fillet_is_still_a_deadline_error() {
     let limit = Duration::from_secs(1);
