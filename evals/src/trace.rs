@@ -477,6 +477,12 @@ pub fn profile_causes() -> Vec<&'static str> {
     PROFILE_CAUSES.iter().map(|(key, _)| *key).collect()
 }
 
+/// The cause keys of boolean messages (`+`, `-`, `&`, `union`, `difference`,
+/// `intersection`), in match order.
+pub fn boolean_causes() -> Vec<&'static str> {
+    todo!()
+}
+
 /// The cause of a message of `op`: the first key of its allowlist ([`CAUSES`] for
 /// [`CAUSE_OPS`], [`PROFILE_CAUSES`] for [`PROFILE_OPS`]) whose phrases occur in the message
 /// (the text before ` Hint: `), else `other`. `None` for other ops.

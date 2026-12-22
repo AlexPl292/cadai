@@ -6,11 +6,11 @@
 
 use cad_evals::bench::claude_usage;
 use cad_evals::trace::{
-    cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind, command_programs,
-    diagnostic_markdown, diagnostic_summary, fail_alone_markdown, fail_alone_summary,
-    fillet_causes, find_rollout, join_rollout, markdown, profile_causes, program_markdown,
-    program_summary, python_diagnostic, summary, template_markdown, template_summary, Call,
-    Diagnostic,
+    boolean_causes, cad_diagnostics, claude_trace, codex_thread, codex_trace, command_kind,
+    command_programs, diagnostic_markdown, diagnostic_summary, fail_alone_markdown,
+    fail_alone_summary, fillet_causes, find_rollout, join_rollout, markdown, profile_causes,
+    program_markdown, program_summary, python_diagnostic, summary, template_markdown,
+    template_summary, Call, Diagnostic,
 };
 use cad_evals::usage::codex_usage;
 use serde_json::json;
@@ -682,7 +682,11 @@ fn cad_messages_give_level_and_operation() {
             "overlapping-rounds"
         )]
     );
-    assert_eq!(cad_diagnostics(REMOVED_NOTHING), diag(&[("warning", "-")]));
+    // T200: a boolean message carries its cause.
+    assert_eq!(
+        cad_diagnostics(REMOVED_NOTHING),
+        vec![Diagnostic::with_cause("warning", "-", "removes-nothing")]
+    );
     assert_eq!(cad_diagnostics(MISSING_PAREN), diag(&[("error", "syntax")]));
     assert_eq!(
         cad_diagnostics(UNKNOWN_FUNCTION),
@@ -698,7 +702,7 @@ fn cad_messages_give_level_and_operation() {
     assert_eq!(
         cad_diagnostics(&both),
         vec![
-            Diagnostic::new("warning", "-"),
+            Diagnostic::with_cause("warning", "-", "removes-nothing"),
             Diagnostic::with_cause("error", "fillet", "overlapping-rounds")
         ]
     );
@@ -789,7 +793,14 @@ fn failed_calls_and_diagnostics_reach_the_trace() {
     let events = claude_call("cad eval m.cad", REMOVED_NOTHING, Some(false));
     let trace = claude_trace(&events).unwrap();
     assert_eq!(trace[0].failed, Some(false));
-    assert_eq!(trace[0].diagnostics, Some(diag(&[("warning", "-")])));
+    assert_eq!(
+        trace[0].diagnostics,
+        Some(vec![Diagnostic::with_cause(
+            "warning",
+            "-",
+            "removes-nothing"
+        )])
+    );
     // No `is_error`: no `failed` key.
     let events = claude_call("cad eval m.cad", "ok", None);
     let published = claude_trace(&events).unwrap()[0].to_json();
@@ -1211,7 +1222,7 @@ fn unknown_fillet_message_is_other_and_other_ops_have_no_cause() {
         "{output}"
     );
     // Other ops: no cause, also not in the published call.
-    assert_eq!(cad_diagnostics(REMOVED_NOTHING), diag(&[("warning", "-")]));
+    assert_eq!(cad_diagnostics(USER_VARIABLE), diag(&[("error", "other")]));
     let events = claude_call("cad eval x.cad", USER_VARIABLE, Some(true));
     let published = claude_trace(&events).unwrap()[0].to_json();
     assert_eq!(
@@ -1898,4 +1909,246 @@ fn fail_alone_keys_are_documented() {
     ] {
         assert!(readme.contains(key), "{key} not in bench/README.md");
     }
+}
+
+/// The output of `cad eval m.cad`: on success one `warning: <message>` line per warning, on
+/// failure `cad: m.cad: <error>`.
+fn cad_output(src: &str) -> String {
+    match cad_lang::eval(&cad_kernel::OcctKernel, src) {
+        Ok(model) => model
+            .warnings
+            .iter()
+            .map(|w| format!("warning: {w}\n"))
+            .collect(),
+        Err(e) => format!("Exit code 1\ncad: m.cad: {e}"),
+    }
+}
+
+/// T200: one program per boolean cause a simple program reaches, with the level, op and
+/// cause key that follow from its geometry (all boxes axis-aligned, corner at the origin
+/// before `.move`).
+const BOOLEAN_CAUSE_CASES: [(&str, &str, &str, &str); 7] = [
+    // The 2 wide tool crosses the whole 20 deep plate at x 20..22: two pieces remain.
+    (
+        "error",
+        "-",
+        "splits-part",
+        "plate = box(40, 20, 4)\nresult = plate - box(2, 30, 10).move(20, -5, -1)\n",
+    ),
+    // The tool at x 100..105 lies beside the plate (x 0..40).
+    (
+        "warning",
+        "-",
+        "removes-nothing",
+        "plate = box(40, 20, 4)\nresult = plate - box(5, 5, 5).move(100, 0, 0)\n",
+    ),
+    // Boxes at x 0..10 and x 50..60 do not touch.
+    (
+        "error",
+        "+",
+        "separate-solids",
+        "a = box(10, 10, 10)\nresult = a + box(10, 10, 10).move(50, 0, 0)\n",
+    ),
+    (
+        "error",
+        "union",
+        "separate-solids",
+        "a = box(10, 10, 10)\nresult = union(a, box(10, 10, 10).move(50, 0, 0))\n",
+    ),
+    // The 2 cube lies inside the 10 cube.
+    (
+        "warning",
+        "+",
+        "adds-nothing",
+        "a = box(10, 10, 10)\nresult = a + box(2, 2, 2).move(4, 4, 4)\n",
+    ),
+    // The 20 cube at -5..15 covers the whole 10 cube.
+    (
+        "error",
+        "-",
+        "empty-result",
+        "a = box(10, 10, 10)\nresult = a - box(20, 20, 20).move(-5, -5, -5)\n",
+    ),
+    // Boxes at x 0..10 and x 50..60 share no volume.
+    (
+        "error",
+        "&",
+        "empty-result",
+        "a = box(10, 10, 10)\nresult = a & box(10, 10, 10).move(50, 0, 0)\n",
+    ),
+];
+
+#[test]
+fn boolean_programs_give_their_cause() {
+    let mut wrong = Vec::new();
+    for (level, op, key, src) in BOOLEAN_CAUSE_CASES {
+        let output = cad_output(src);
+        let got = cad_diagnostics(&output);
+        if got != vec![Diagnostic::with_cause(level, op, key)] {
+            wrong.push(format!("{key}: got {got:?} for\n{output}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// T200: messages no simple program reaches, built from the format strings of
+/// `crates/cad-lang/src/eval.rs` (`check_union`, `check_cut`, `check_intersection`,
+/// `connected_union`, `kernel_err`) and the kernel's `boolean` / `occt_err` /
+/// `INVALID_BOOLEAN` and deadline texts (`crates/cad-kernel/src/lib.rs`).
+const BOOLEAN_CAUSE_TEXTS: [(&str, &str, &str); 9] = [
+    (
+        "wrong-solid",
+        "+",
+        "cad: m.cad: line 3, col 12: `+` (union) in `result` gives a wrong solid: the kernel returned volume 900, but the union of `a` (volume 1000) and `b` (volume 8) must have volume V(a) + V(b) − V(a ∩ b) = 1004. The result is valid but material is lost or added. Hint: This is a kernel fault, not a modeling mistake.",
+    ),
+    // Holds "removed nothing from" too: `wrong-solid` comes first.
+    (
+        "wrong-solid",
+        "difference",
+        "cad: m.cad: line 3, col 10: `difference` in `result` gives a wrong solid: it removed nothing from `a`, although the tool `b` overlaps it by volume 8. The result is valid but wrong. Hint: This is a kernel fault, not a modeling mistake.",
+    ),
+    (
+        "wrong-solid",
+        "&",
+        "cad: m.cad: line 3, col 12: `&` (intersection) in `result` gives a wrong solid: the kernel returned volume 2000, more than `a` (volume 1000) or `b` (volume 8). An intersection is never larger than an operand. Hint: This is a kernel fault, not a modeling mistake.",
+    ),
+    (
+        "splits-part",
+        "intersection",
+        "cad: m.cad: line 3, col 10: `intersection` in `result` splits the part into 2 separate solids (or leaves pieces that touch only along an edge or at a point). One part must be one connected solid. Hint: The intersection keeps only the shared volume.",
+    ),
+    (
+        "separate-solids",
+        "+",
+        "cad: m.cad: line 3, col 12: `+` (union) in `result` gives 3 separate solids: one operand has 4 solids (a pattern or a group), and not all of its copies (members) share a face with the single solid. One part must be one connected solid. Hint: Add a pattern or a group to a part only where every member touches it.",
+    ),
+    (
+        "kernel",
+        "-",
+        "cad: m.cad: line 3, col 12: `-` (difference) failed: difference failed: OCCT raised Standard_Failure: BOPAlgo_AlertTooFewArguments. Coincident or tangent faces often cause this; move or resize one operand slightly. Hint: The kernel message says what is wrong; change the arguments or operands of this operation accordingly.",
+    ),
+    (
+        "kernel",
+        "+",
+        "cad: m.cad: line 3, col 12: `+` (union) failed: union failed: the result fails BRepCheck_Analyzer (invalid topology or geometry). Coincident or tangent faces of the two operands often cause this (e.g. faces that touch along a curve): move or resize one operand slightly, or build the part in another order. Sizes below ~1e-6 or very large sizes cause it too. Hint: The kernel message says what is wrong; change the arguments or operands of this operation accordingly.",
+    ),
+    (
+        "timeout",
+        "-",
+        "cad: m.cad: line 3, col 12: `-` (difference) failed: the kernel did not finish `difference` within the time limit of 0.5 s of this run (stopped after 0.6 s; `difference` ran 0.5 s). Hint: Follow the way out in the message, or raise the time limit.",
+    ),
+    (
+        "other",
+        "-",
+        "cad: m.cad: line 3, col 12: `-` (difference) in `result` does something new. Hint: none.",
+    ),
+];
+
+#[test]
+fn boolean_message_texts_give_their_cause() {
+    for (key, op, output) in BOOLEAN_CAUSE_TEXTS {
+        let got = cad_diagnostics(output);
+        assert_eq!(got.len(), 1, "{output}");
+        assert_eq!(got[0].op, op, "{output}");
+        assert_eq!(got[0].cause.as_deref(), Some(key), "{output}");
+    }
+    // Every allowlisted key has a program or a text case.
+    let mut covered: Vec<&str> = BOOLEAN_CAUSE_CASES
+        .iter()
+        .map(|(_, _, key, _)| *key)
+        .chain(BOOLEAN_CAUSE_TEXTS.iter().map(|(key, ..)| *key))
+        .filter(|key| *key != "other")
+        .collect();
+    covered.sort_unstable();
+    covered.dedup();
+    let mut keys = boolean_causes();
+    keys.sort_unstable();
+    assert_eq!(covered, keys);
+    for key in [
+        "splits-part",
+        "removes-nothing",
+        "separate-solids",
+        "adds-nothing",
+        "wrong-solid",
+        "kernel",
+    ] {
+        assert!(keys.contains(&key), "{key}");
+    }
+}
+
+#[test]
+fn boolean_cause_reaches_the_trace_without_names_or_numbers() {
+    let cases = [
+        // Splits: the tool crosses the 23 deep plate at x 17..19.
+        "zebraplate = box(41, 23, 7)\nzebrapart = zebraplate - box(2, 37, 13).move(17, -3, -3)\n",
+        // A warning that names both operands and their bboxes.
+        "zebraplate = box(41, 23, 7)\nzebratool = box(3, 3, 3).move(170, 0, 0)\nzebrapart = zebraplate - zebratool\n",
+        "zebraplate = box(41, 23, 7)\nzebratool = box(3, 3, 3).move(17, 9, 1)\nzebrapart = zebraplate + zebratool\n",
+    ];
+    for src in cases {
+        let output = cad_output(src);
+        assert!(output.contains("zebra"), "{output}");
+        // The warnings name the operands' bboxes.
+        if output.starts_with("warning:") {
+            assert!(output.contains("41"), "{output}");
+        }
+        let claude = claude_trace(&claude_call("cad eval z.cad", &output, Some(true))).unwrap();
+        let codex = codex_trace(&codex_call("cad eval z.cad", &output, 1)).unwrap();
+        for call in [&claude[0], &codex[0]] {
+            let published = call.to_json();
+            let cause = &published["diagnostics"][0]["cause"];
+            assert!(
+                boolean_causes().contains(&cause.as_str().unwrap_or("")),
+                "{published}"
+            );
+            assert!(published["diagnostics"][0].get("template").is_none());
+            // Char counts of the call may hold any digits: only the diagnostics are checked
+            // for numbers.
+            assert!(!published.to_string().contains("zebra"), "{published}");
+            let text = published["diagnostics"].to_string();
+            for secret in ["zebra", "z.cad", "17", "41", "23", "170", "bbox", "1", "3"] {
+                assert!(!text.contains(secret), "{secret}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn trace_report_prints_the_boolean_cause() {
+    let e = |op: &str, cause: &str| json!({"level": "error", "op": op, "cause": cause});
+    let trace = json!({"sessions": [
+        {"suite": "tasks", "unit": "cube", "backend": "cadai", "error": null, "calls": [
+            d("cad eval", true, json!([e("-", "splits-part")])),
+            d("cad eval", true, json!([e("-", "splits-part")])),
+            d("cad eval", true, json!([e("+", "separate-solids")])),
+            // An older trace line: no `cause`.
+            d("cad eval", true, json!([{"level": "error", "op": "-"}])),
+        ]},
+    ]});
+    let dir = std::env::temp_dir().join(format!("cadai-trace-boolean-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trace.json");
+    std::fs::write(&path, trace.to_string()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_trace_report"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("error -/splits-part 2"), "{text}");
+    assert!(text.contains("error +/separate-solids 1"), "{text}");
+    assert!(text.contains("error - 1"), "{text}");
+}
+
+#[test]
+fn boolean_cause_keys_are_documented() {
+    let readme = include_str!("../../bench/README.md");
+    for key in boolean_causes() {
+        assert!(
+            readme.contains(&format!("`{key}`")),
+            "{key} not in bench/README.md"
+        );
+    }
+    assert!(readme.contains("`separate-solids`"), "bench/README.md");
 }
