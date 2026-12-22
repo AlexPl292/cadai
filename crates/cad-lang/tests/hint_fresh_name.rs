@@ -128,7 +128,7 @@ fn sliver_hint_with_o_taken_uses_o2() {
     let e = err(&format!(
         "{BODY}o = 1\n\
          a = body.fillet(body.edges(created_by=boss) & body.edges(created_by=web), 4)\n\
-         result = a.fillet(a.edges() - a.edges(created_by=a), 4)\n"
+         result = a.chamfer(a.edges() - a.edges(created_by=a), 4)\n"
     ));
     assert!(e.message.contains("sliver face"), "the sliver error: {e}");
     assert!(!e.hint.contains("`o = ("), "no example named `o`: {e}");
@@ -144,10 +144,10 @@ fn sliver_hint_with_o_taken_uses_o2() {
 fn sliver_hint_with_o_free_is_unchanged() {
     let e = err(&format!(
         "{BODY}a = body.fillet(body.edges(created_by=boss) & body.edges(created_by=web), 4)\n\
-         result = a.fillet(a.edges() - a.edges(created_by=a), 4)\n"
+         result = a.chamfer(a.edges() - a.edges(created_by=a), 4)\n"
     ));
     assert!(
-        e.hint.contains("`o = (<those edges>).fillet(4)`")
+        e.hint.contains("`o = (<those edges>).chamfer(4)`")
             && e.hint.contains("then `a` on `o`")
             && e.hint.contains("o.edges(created_by=o)"),
         "the base text: {e}"

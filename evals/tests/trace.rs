@@ -1023,7 +1023,7 @@ body = plate + boss
 f = body.fillet(body.edges(created_by=plate, min_z=5.9, max_z=6.1) - body.edges(type="circle"), 2)
 "#,
     ),
-    // shallow_junction_fillet.rs, two statements.
+    // sliver_from_fillet.rs
     (
         "sliver-from-round",
         r#"web_prof = polyline([[0, 0], [0, 40], arc([4.565294762957869, 60.873130096444484], [17.427502400923856, 77.93458053225552]), arc([63.64966391672016, 107.66967283994254], [116.22034189128703, 123.70051021774091]), arc([144.0, 100], [118.45322245322245, 76.04989604989605]), arc([91.41762671916194, 66.35453149956057], [80, 40]), [80, 0], [0, 0]], plane=XZ)
@@ -1031,7 +1031,7 @@ web = extrude(web_prof, 20, symmetric=true)
 boss = cylinder(25, 50, center=true).rotate(90, X).move(120, 0, 100)
 body = web + boss
 a = body.fillet(body.edges(created_by=boss) & body.edges(created_by=web), 4)
-result = a.fillet(a.edges() - a.edges(created_by=a), 4)
+result = a.chamfer(a.edges() - a.edges(created_by=a), 4)
 "#,
     ),
     // sliver_fillet.rs
@@ -1197,7 +1197,14 @@ fn every_fillet_error_branch_gives_its_cause() {
             .collect();
         let op = if key == "no-radius" || key == "bad-tol" {
             "max_fillet"
-        } else if key == "fail-together" || key == "kernel" || key == "mixed-convexity" {
+        } else if [
+            "fail-together",
+            "kernel",
+            "mixed-convexity",
+            "sliver-from-round",
+        ]
+        .contains(&key)
+        {
             "chamfer"
         } else {
             "fillet"
