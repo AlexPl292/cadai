@@ -3001,72 +3001,27 @@ bool same_surface(const TopoDS_Face &a, const TopoDS_Face &b) {
   return false;
 }
 
-// The fillet of one straight edge as a solid piece to fuse or cut.
-struct CornerPiece {
-  TopoDS_Shape prism;
-  bool fuse;
-  gp_Ax1 axis; // axis of the fillet cylinder
-  double volume;
+// Section of a fillet with radius `r` across an edge at `p0`, in the plane
+// square to the edge direction `d`: the corner region between the two faces
+// and the fillet arc tangent to both.
+struct FilletSection {
+  TopoDS_Face face;
+  gp_Pnt centre;  // centre of the fillet arc
+  gp_Pnt feet[2]; // where the fillet arc touches faces[0] and faces[1]
 };
 
-// The corner piece of a fillet with radius `r` on `edge`, or nothing when the
-// edge is not straight between two faces (planes or cylinders) parallel to it,
-// with planes square to it at both ends. Then every section across the edge
-// is the same: two lines or circles and the fillet arc tangent to both.
-std::optional<CornerPiece>
-corner_piece(const TopoDS_Edge &edge, double r,
-             const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge,
-             const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_vertex) {
-  if (BRep_Tool::Degenerated(edge) ||
-      BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line) {
-    return std::nullopt;
-  }
-  const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
-  if (fs == nullptr || fs->Extent() != 2) {
-    return std::nullopt;
-  }
-  const TopoDS_Face faces[2] = {TopoDS::Face(fs->First()),
-                                TopoDS::Face(fs->Last())};
-  TopoDS_Vertex v0, v1;
-  TopExp::Vertices(edge, v0, v1);
-  const gp_Pnt p0 = BRep_Tool::Pnt(v0);
-  const gp_Pnt p1 = BRep_Tool::Pnt(v1);
-  const double length = p0.Distance(p1);
-  if (length <= Precision::Confusion()) {
-    return std::nullopt;
-  }
-  const gp_Dir d(gp_Vec(p0, p1));
-  const ChFiDS_TypeOfConcavity type =
-      ChFi3d::DefineConnectType(edge, faces[0], faces[1], 1e-6, Standard_True);
-  if (type != ChFiDS_Concave && type != ChFiDS_Convex) {
-    return std::nullopt;
-  }
-  // The fillet centre is offset by r from both faces: into the air for a
-  // concave edge (the fillet adds material), into the material for a convex one.
-  const bool concave = type == ChFiDS_Concave;
+// The section at `p0`, or nothing when a face's trace in the section plane is
+// not a line or circle that stays the same along the edge. A straight edge
+// (`arc_axis` null) takes planes and cylinders parallel to it; an arc around
+// `arc_axis` takes the plane of the arc and the cylinder coaxial with it
+// through the arc (both traces are lines in the section plane, which holds
+// the axis). `param_on(face)` is the edge parameter at `p0` on `face`.
+std::optional<FilletSection>
+fillet_section(const TopoDS_Edge &edge, const TopoDS_Face faces[2], double r,
+               bool concave, const gp_Pnt &p0, const gp_Dir &d,
+               const gp_Ax1 *arc_axis,
+               const std::function<double(const TopoDS_Face &)> &param_on) {
   const double side = concave ? 1.0 : -1.0;
-  for (const TopoDS_Vertex &v : {v0, v1}) {
-    bool square_end = false;
-    for (const TopoDS_Shape &f : faces_of_vertex.FindFromKey(v)) {
-      if (f.IsSame(faces[0]) || f.IsSame(faces[1])) {
-        continue;
-      }
-      const TopoDS_Face face = TopoDS::Face(f);
-      if (same_surface(face, faces[0]) || same_surface(face, faces[1])) {
-        continue;
-      }
-      BRepAdaptor_Surface end(face, Standard_False);
-      if (end.GetType() != GeomAbs_Plane ||
-          std::abs(end.Plane().Axis().Direction().Dot(d)) < 1.0 - 1e-9) {
-        return std::nullopt;
-      }
-      square_end = true;
-    }
-    if (!square_end) {
-      return std::nullopt;
-    }
-  }
-  // 2D frame of the section plane through p0.
   const gp_Ax3 frame(p0, d);
   const gp_Dir x = frame.XDirection();
   const gp_Dir y = frame.YDirection();
@@ -3094,7 +3049,7 @@ corner_piece(const TopoDS_Edge &edge, double r,
     if (pcurve.IsNull()) {
       return std::nullopt;
     }
-    const gp_Pnt2d uv = pcurve->Value(BRep_Tool::Parameter(v0, edge, face));
+    const gp_Pnt2d uv = pcurve->Value(param_on(face));
     BRepAdaptor_Surface surface(face);
     gp_Pnt on;
     gp_Vec du, dv;
@@ -3111,7 +3066,21 @@ corner_piece(const TopoDS_Edge &edge, double r,
       return std::nullopt;
     }
     const gp_Vec2d n2d(n.Dot(x), n.Dot(y));
-    if (surface.GetType() == GeomAbs_Plane) {
+    bool straight = surface.GetType() == GeomAbs_Plane;
+    if (arc_axis != nullptr) {
+      if (surface.GetType() == GeomAbs_Plane) {
+        straight = std::abs(n.Dot(arc_axis->Direction())) >= 1.0 - 1e-9;
+      } else if (surface.GetType() == GeomAbs_Cylinder) {
+        const gp_Cylinder cylinder = surface.Cylinder();
+        straight = cylinder.Axis().IsParallel(*arc_axis, 1e-9) &&
+                   gp_Lin(*arc_axis).Distance(cylinder.Location()) <= 1e-7 &&
+                   std::abs(gp_Lin(*arc_axis).Distance(p0) - cylinder.Radius()) <= 1e-7;
+      }
+      if (!straight) {
+        return std::nullopt;
+      }
+    }
+    if (straight) {
       const gp_Dir2d along(-n2d.Y(), n2d.X());
       curves[i] = Curve{false, gp_Pnt2d(0.0, 0.0), along, 0.0};
       offsets[i] = new Geom2d_Line(
@@ -3157,15 +3126,6 @@ corner_piece(const TopoDS_Edge &edge, double r,
     return c.point.Translated(out.Normalized() * c.radius);
   };
   const gp_Pnt2d feet[2] = {foot(curves[0]), foot(curves[1])};
-  // The fillet must stay on its faces over the whole edge.
-  for (int i = 0; i < 2; ++i) {
-    for (const double t : {0.02, 0.5, 0.98}) {
-      const gp_Pnt p = to3d(feet[i]).Translated(gp_Vec(d) * (t * length));
-      if (!inside_face(faces[i], p)) {
-        return std::nullopt;
-      }
-    }
-  }
   // Arc of a circle with centre `c` from `a` to `b` (shorter than a half turn).
   auto arc = [&](const gp_Pnt2d &c, double radius, const gp_Pnt2d &a,
                  const gp_Pnt2d &b) -> std::optional<TopoDS_Edge> {
@@ -3209,12 +3169,94 @@ corner_piece(const TopoDS_Edge &edge, double r,
   if (!section.IsDone()) {
     return std::nullopt;
   }
-  BRepPrimAPI_MakePrism prism(section.Face(), gp_Vec(d) * length);
+  return FilletSection{section.Face(), to3d(centre), {to3d(feet[0]), to3d(feet[1])}};
+}
+
+// The fillet of one straight edge as a solid piece to fuse or cut.
+struct CornerPiece {
+  TopoDS_Shape prism;
+  bool fuse;
+  gp_Ax1 axis; // axis of the fillet cylinder
+  double volume;
+};
+
+// The corner piece of a fillet with radius `r` on `edge`, or nothing when the
+// edge is not straight between two faces (planes or cylinders) parallel to it,
+// with planes square to it at both ends. Then every section across the edge
+// is the same: two lines or circles and the fillet arc tangent to both.
+std::optional<CornerPiece>
+corner_piece(const TopoDS_Edge &edge, double r,
+             const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge,
+             const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_vertex) {
+  if (BRep_Tool::Degenerated(edge) ||
+      BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line) {
+    return std::nullopt;
+  }
+  const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
+  if (fs == nullptr || fs->Extent() != 2) {
+    return std::nullopt;
+  }
+  const TopoDS_Face faces[2] = {TopoDS::Face(fs->First()),
+                                TopoDS::Face(fs->Last())};
+  TopoDS_Vertex v0, v1;
+  TopExp::Vertices(edge, v0, v1);
+  const gp_Pnt p0 = BRep_Tool::Pnt(v0);
+  const gp_Pnt p1 = BRep_Tool::Pnt(v1);
+  const double length = p0.Distance(p1);
+  if (length <= Precision::Confusion()) {
+    return std::nullopt;
+  }
+  const gp_Dir d(gp_Vec(p0, p1));
+  const ChFiDS_TypeOfConcavity type =
+      ChFi3d::DefineConnectType(edge, faces[0], faces[1], 1e-6, Standard_True);
+  if (type != ChFiDS_Concave && type != ChFiDS_Convex) {
+    return std::nullopt;
+  }
+  // The fillet centre is offset by r from both faces: into the air for a
+  // concave edge (the fillet adds material), into the material for a convex one.
+  const bool concave = type == ChFiDS_Concave;
+  for (const TopoDS_Vertex &v : {v0, v1}) {
+    bool square_end = false;
+    for (const TopoDS_Shape &f : faces_of_vertex.FindFromKey(v)) {
+      if (f.IsSame(faces[0]) || f.IsSame(faces[1])) {
+        continue;
+      }
+      const TopoDS_Face face = TopoDS::Face(f);
+      if (same_surface(face, faces[0]) || same_surface(face, faces[1])) {
+        continue;
+      }
+      BRepAdaptor_Surface end(face, Standard_False);
+      if (end.GetType() != GeomAbs_Plane ||
+          std::abs(end.Plane().Axis().Direction().Dot(d)) < 1.0 - 1e-9) {
+        return std::nullopt;
+      }
+      square_end = true;
+    }
+    if (!square_end) {
+      return std::nullopt;
+    }
+  }
+  const std::optional<FilletSection> section = fillet_section(
+      edge, faces, r, concave, p0, d, nullptr,
+      [&](const TopoDS_Face &face) { return BRep_Tool::Parameter(v0, edge, face); });
+  if (!section) {
+    return std::nullopt;
+  }
+  // The fillet must stay on its faces over the whole edge.
+  for (int i = 0; i < 2; ++i) {
+    for (const double t : {0.02, 0.5, 0.98}) {
+      const gp_Pnt p = section->feet[i].Translated(gp_Vec(d) * (t * length));
+      if (!inside_face(faces[i], p)) {
+        return std::nullopt;
+      }
+    }
+  }
+  BRepPrimAPI_MakePrism prism(section->face, gp_Vec(d) * length);
   if (!prism.IsDone()) {
     return std::nullopt;
   }
   const double volume = std::abs(shape_volume(prism.Shape()));
-  return CornerPiece{prism.Shape(), concave, gp_Ax1(to3d(centre), d), volume};
+  return CornerPiece{prism.Shape(), concave, gp_Ax1(section->centre, d), volume};
 }
 
 // Fillet of straight edges between planes or cylinders parallel to them, such
@@ -3559,6 +3601,274 @@ std::unique_ptr<Shape> wall_fillet(const Shape &s,
   });
 }
 
+// Convex fillet of lines and arcs whose chain ends at a tangent junction: a
+// non-picked edge continues the chain smoothly into a wall (an arm side
+// tangent to a boss wall, the top edge running on into the concave arc where
+// the top meets the boss). BRepFilletAPI_MakeFillet fails there at every
+// radius. The material outside the round of every edge (its fillet section
+// swept along the edge) is cut away, except behind the walls: the round ends
+// against the wall, and the part behind it stays as it was. Every other end
+// must be square (only planes square to the edge, as in `corner_piece`; two
+// rounds meet there in a mitre) or a tangent join with another picked edge.
+// Returns null when an edge or end is not of this kind, or the result is not
+// one valid solid per solid of the part with the volume of the cut.
+std::unique_ptr<Shape> junction_fillet(const Shape &s,
+                                       const std::vector<TopoDS_Edge> &picked,
+                                       double r, rust::Str tag) {
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE, faces_of_edge);
+  TopTools_IndexedDataMapOfShapeListOfShape edges_of_vertex;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_EDGE, edges_of_vertex);
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_vertex;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_VERTEX, TopAbs_FACE, faces_of_vertex);
+  TopTools_MapOfShape chosen;
+  for (const TopoDS_Edge &edge : picked) {
+    chosen.Add(edge);
+  }
+  auto has_edge = [](const TopoDS_Shape &face, const TopoDS_Shape &edge) {
+    for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+      if (ex.Current().IsSame(edge)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  auto holds_picked = [&](const TopoDS_Shape &face) {
+    for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+      if (chosen.Contains(ex.Current())) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const double smooth = std::cos(M_PI / 36);
+  TopTools_IndexedMapOfShape walls;
+  for (const TopoDS_Edge &edge : picked) {
+    const TopTools_ListOfShape *own = faces_of_edge.Seek(edge);
+    if (own == nullptr || own->Extent() != 2 || BRep_Tool::Degenerated(edge)) {
+      return nullptr;
+    }
+    TopoDS_Vertex ends[2];
+    TopExp::Vertices(edge, ends[0], ends[1]);
+    for (const TopoDS_Vertex &vertex : ends) {
+      const TopTools_ListOfShape *at = edges_of_vertex.Seek(vertex);
+      const std::optional<gp_Dir> along = tangent_at(edge, vertex);
+      if (vertex.IsNull() || at == nullptr || !along) {
+        return nullptr;
+      }
+      std::vector<TopoDS_Edge> others;
+      std::vector<TopoDS_Edge> continuing;
+      for (const TopoDS_Shape &e : *at) {
+        if (e.IsSame(edge)) {
+          continue;
+        }
+        const TopoDS_Edge other = TopoDS::Edge(e);
+        if (chosen.Contains(other)) {
+          others.push_back(other);
+          continue;
+        }
+        const std::optional<gp_Dir> next = tangent_at(other, vertex);
+        if (next && std::abs(along->Dot(*next)) >= smooth) {
+          continuing.push_back(other);
+        }
+      }
+      // A tangent junction: the walls are the faces of the continuing edge
+      // that hold no picked edge.
+      if (others.empty() && !continuing.empty()) {
+        bool found = false;
+        for (const TopoDS_Shape &f : faces_of_vertex.FindFromKey(vertex)) {
+          if (holds_picked(f)) {
+            continue;
+          }
+          for (const TopoDS_Edge &c : continuing) {
+            if (has_edge(f, c)) {
+              walls.Add(f);
+              found = true;
+              break;
+            }
+          }
+        }
+        if (!found) {
+          return nullptr;
+        }
+        continue;
+      }
+      // A tangent join with the next picked edge.
+      if (others.size() == 1 && continuing.empty()) {
+        const std::optional<gp_Dir> next = tangent_at(others.front(), vertex);
+        if (next && std::abs(along->Dot(*next)) >= 1.0 - 1e-9) {
+          continue;
+        }
+      }
+      // A square end: every other face is a plane square to the edge.
+      bool square = false;
+      for (const TopoDS_Shape &f : faces_of_vertex.FindFromKey(vertex)) {
+        if (own->Contains(f)) {
+          continue;
+        }
+        const TopoDS_Face face = TopoDS::Face(f);
+        if (same_surface(face, TopoDS::Face(own->First())) ||
+            same_surface(face, TopoDS::Face(own->Last()))) {
+          continue;
+        }
+        BRepAdaptor_Surface end(face, Standard_False);
+        if (end.GetType() != GeomAbs_Plane ||
+            std::abs(end.Plane().Axis().Direction().Dot(*along)) < 1.0 - 1e-9) {
+          return nullptr;
+        }
+        square = true;
+      }
+      if (!square) {
+        return nullptr;
+      }
+    }
+  }
+  if (walls.IsEmpty()) {
+    return nullptr;
+  }
+  Bnd_Box bounds;
+  BRepBndLib::Add(s.shape, bounds);
+  std::vector<MaterialSide> sides;
+  for (int i = 1; i <= walls.Extent(); ++i) {
+    std::optional<MaterialSide> side = material_side(TopoDS::Face(walls(i)), bounds);
+    if (!side) {
+      return nullptr;
+    }
+    sides.push_back(*side);
+  }
+  auto behind_wall = [&](const gp_Pnt &p) {
+    return std::any_of(sides.begin(), sides.end(),
+                       [&](const MaterialSide &side) { return side.depth(p) >= -1e-7; });
+  };
+  // The pieces, and a test for a point on the round of one of them.
+  std::vector<TopoDS_Shape> pieces;
+  std::vector<std::function<bool(const gp_Pnt &)>> on_round;
+  for (const TopoDS_Edge &edge : picked) {
+    const TopTools_ListOfShape &own = faces_of_edge.FindFromKey(edge);
+    const TopoDS_Face faces[2] = {TopoDS::Face(own.First()), TopoDS::Face(own.Last())};
+    if (ChFi3d::DefineConnectType(edge, faces[0], faces[1], 1e-6, Standard_True) !=
+        ChFiDS_Convex) {
+      return nullptr;
+    }
+    const BRepAdaptor_Curve curve(edge);
+    const double first = curve.FirstParameter();
+    const double last = curve.LastParameter();
+    gp_Pnt p0;
+    gp_Vec d0;
+    curve.D1(first, p0, d0);
+    if (d0.Magnitude() <= 1e-12 || last - first <= Precision::Confusion()) {
+      return nullptr;
+    }
+    // A picked edge on or behind a wall: its round would be lost.
+    if (behind_wall(curve.Value((first + last) / 2.0))) {
+      return nullptr;
+    }
+    const gp_Dir d(d0);
+    const bool arc = curve.GetType() == GeomAbs_Circle;
+    if (!arc && curve.GetType() != GeomAbs_Line) {
+      return nullptr;
+    }
+    const gp_Ax1 axis = arc ? curve.Circle().Axis() : gp_Ax1();
+    const std::optional<FilletSection> section = fillet_section(
+        edge, faces, r, false, p0, d, arc ? &axis : nullptr,
+        [&](const TopoDS_Face &) { return first; });
+    if (!section) {
+      return nullptr;
+    }
+    // Where the section is at a fraction `t` of the edge.
+    auto moved = [&](const gp_Pnt &p, double t) {
+      return arc ? p.Rotated(axis, t * (last - first))
+                 : p.Translated(gp_Vec(d) * (t * (last - first)));
+    };
+    // The fillet must stay on its faces up to the walls.
+    for (int i = 0; i < 2; ++i) {
+      for (const double t : {0.02, 0.5, 0.98}) {
+        const gp_Pnt p = moved(section->feet[i], t);
+        if (!behind_wall(p) && !inside_face(faces[i], p)) {
+          return nullptr;
+        }
+      }
+    }
+    if (arc) {
+      BRepPrimAPI_MakeRevol revol(section->face, axis, last - first);
+      if (!revol.IsDone()) {
+        return nullptr;
+      }
+      pieces.push_back(revol.Shape());
+      const gp_Lin line(axis);
+      const gp_Vec dir(axis.Direction());
+      const double rho = line.Distance(section->centre);
+      const double h = gp_Vec(axis.Location(), section->centre).Dot(dir);
+      on_round.push_back([=](const gp_Pnt &p) {
+        const double dr = line.Distance(p) - rho;
+        const double dh = gp_Vec(axis.Location(), p).Dot(dir) - h;
+        return std::abs(std::hypot(dr, dh) - r) <= 1e-6 * std::max(1.0, r);
+      });
+    } else {
+      BRepPrimAPI_MakePrism prism(section->face, gp_Vec(d) * (last - first));
+      if (!prism.IsDone()) {
+        return nullptr;
+      }
+      pieces.push_back(prism.Shape());
+      const gp_Lin line(section->centre, d);
+      on_round.push_back([=](const gp_Pnt &p) {
+        return std::abs(line.Distance(p) - r) <= 1e-6 * std::max(1.0, r);
+      });
+    }
+  }
+  Shape tool{pieces.front(), TagMap()};
+  for (std::size_t i = 1; i < pieces.size(); ++i) {
+    tool = *boolean_shapes(tool, Shape{pieces[i], TagMap()}, 0);
+  }
+  Shape keep{sides.front().solid, TagMap()};
+  for (std::size_t i = 1; i < sides.size(); ++i) {
+    keep = *boolean_shapes(keep, Shape{sides[i].solid, TagMap()}, 0);
+  }
+  tool = *boolean_shapes(tool, keep, 1);
+  // The tool must lie in the material: the cut removes all of its volume.
+  // The fixed-order volume is off by ~1e-5 on the thin ends of a round near a
+  // tangent junction, so both are measured with the Gauss-Kronrod volume.
+  const double before = precise_volume_default(s.shape);
+  const double expected = before - std::abs(precise_volume_default(tool.shape));
+  auto fits = [&](const Shape &out) {
+    return shape_valid(out) && count(out.shape, TopAbs_SOLID) == count(s.shape, TopAbs_SOLID) &&
+           max_tolerance(out.shape) <= r / 4.0 &&
+           std::abs(precise_volume_default(out.shape) - expected) <=
+               1e-7 * std::max(1.0, std::abs(before));
+  };
+  // General Fuse can drop a whole region when the tool's faces lie on the
+  // part's seamed faces (a hull arm whose outline follows the boss wall), and
+  // still call the result valid; with the seams split first it is right.
+  std::unique_ptr<Shape> out = boolean_shapes(s, tool, 1);
+  if (!fits(*out)) {
+    BooleanOptions split;
+    split.split_seams = true;
+    out = boolean_shapes(s, tool, 1, split);
+    if (!fits(*out)) {
+      return nullptr;
+    }
+  }
+  if (tag.empty()) {
+    return out;
+  }
+  const std::vector<std::string> tags{std::string(tag)};
+  for (TopExp_Explorer f(out->shape, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face face = TopoDS::Face(f.Current());
+    BRepGProp_Face gf(face);
+    double u1, u2, v1, v2;
+    gf.Bounds(u1, u2, v1, v2);
+    const gp_Pnt mid = BRepAdaptor_Surface(face).Value((u1 + u2) / 2, (v1 + v2) / 2);
+    if (std::any_of(on_round.begin(), on_round.end(),
+                    [&](const auto &on) { return on(mid); })) {
+      add_tags(out->tags, face, tags);
+      for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+        add_tags(out->tags, e.Current(), tags);
+      }
+    }
+  }
+  return out;
+}
+
 // Largest distance, at 41 samples, between the 3D curve of `edge` and the
 // surface point of its pcurve on `face` at the same parameter.
 double pcurve_deviation(const TopoDS_Edge &edge, const TopoDS_Face &face) {
@@ -3821,6 +4131,14 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     }
     if (walled) {
       return walled;
+    }
+    std::unique_ptr<Shape> junction;
+    try {
+      junction = junction_fillet(s, picked, size, tag);
+    } catch (...) {
+    }
+    if (junction) {
+      return junction;
     }
     if (failure) {
       std::rethrow_exception(failure);

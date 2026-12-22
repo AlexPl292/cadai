@@ -3148,6 +3148,14 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                     if !junctions.is_empty() && small_fails() {
                         let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
+                        // The kernel rounds such a selection when its ends allow it.
+                        let works = if op == Op::Fillet {
+                            " A round of lines and arcs that run into the boss works when every \
+                             other end of the selection is square (a plane at a right angle to \
+                             the edge) or joins another selected edge tangentially; else:"
+                        } else {
+                            ""
+                        };
                         return Err(err(
                             a.call,
                             format!(
@@ -3159,7 +3167,7 @@ impl<K: Kernel> Ev<'_, K> {
                                 describe_points("tangent junction", &points)
                             ),
                             format!(
-                                "No {size_name} helps here, and a nudge of 0.001 does not either. \
+                                "No {size_name} helps here, and a nudge of 0.001 does not either.{works} \
                              Make the face that meets the boss narrower on each side by 1% \
                              of the boss radius, at least 0.1, so that it meets the boss wall \
                              at a clear angle (e.g. the hull circle `circle(r - max(0.1, \
