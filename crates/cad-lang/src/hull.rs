@@ -1,5 +1,10 @@
-//! Convex hull of disks and points in plane coordinates: the outline made of circle arcs and
-//! the lines tangent to them.
+//! Convex hull of disks, points and circle arcs in plane coordinates: the outline made of
+//! circle arcs and the lines tangent to them.
+//!
+//! The hull is walked by the direction of its outward normal, counter-clockwise. In each
+//! direction the boundary is on the item that reaches farthest. An arc reaches farther than its
+//! end points only in the directions of its own extent, so it is an item there and its end
+//! points are items of their own.
 
 use std::f64::consts::{PI, TAU};
 
@@ -10,6 +15,76 @@ use cad_kernel::Segment;
 pub(crate) struct Disk {
     pub center: [f64; 2],
     pub r: f64,
+}
+
+/// An interval of directions (radians): its start and its length counter-clockwise.
+type Range = (f64, f64);
+
+/// One item of a hull.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Item {
+    pub disk: Disk,
+    /// The part of the circle that belongs to the item; `None`: the full disk.
+    range: Option<Range>,
+}
+
+impl Item {
+    pub(crate) fn disk(center: [f64; 2], r: f64) -> Item {
+        Item {
+            disk: Disk { center, r },
+            range: None,
+        }
+    }
+
+    pub(crate) fn point(p: [f64; 2]) -> Item {
+        Item::disk(p, 0.0)
+    }
+
+    /// The arc of radius `r` about `center` from `from` to `to` that leaves `from` in the
+    /// direction `tangent`. The caller adds both end points as items.
+    pub(crate) fn arc(
+        center: [f64; 2],
+        r: f64,
+        from: [f64; 2],
+        tangent: [f64; 2],
+        to: [f64; 2],
+    ) -> Item {
+        let (s, e) = (sub(from, center), sub(to, center));
+        let (s, e) = if cross(s, tangent) > 0.0 {
+            (s, e)
+        } else {
+            (e, s)
+        };
+        let a0 = angle_of(s);
+        Item {
+            disk: Disk { center, r },
+            range: Some((a0, (angle_of(e) - a0).rem_euclid(TAU))),
+        }
+    }
+
+    /// Whether the item counts in the directions right after `angle`.
+    fn counts_after(&self, angle: f64) -> bool {
+        self.range.is_none_or(|(a0, sweep)| {
+            let d = (angle - a0).rem_euclid(TAU);
+            d < sweep - ANGLE_EPS || d > TAU - ANGLE_EPS
+        })
+    }
+
+    /// The angle from `angle` to the end of the item's range.
+    fn remaining(&self, angle: f64) -> Option<f64> {
+        self.range.map(|(a0, sweep)| {
+            let d = (angle - a0).rem_euclid(TAU);
+            if d <= sweep {
+                sweep - d
+            } else if d - sweep < TAU - d {
+                // Rounding noise after the end.
+                0.0
+            } else {
+                // Rounding noise before the start.
+                sweep + TAU - d
+            }
+        })
+    }
 }
 
 /// Outline of a hull.
@@ -39,6 +114,9 @@ pub(crate) enum HullError {
 /// Turns closer than this (radians) are equal.
 const ANGLE_EPS: f64 = 1e-9;
 
+/// A piece of the outline up to this length is no edge (the kernel's point tolerance).
+const MIN_EDGE: f64 = 1e-7;
+
 fn sub(p: [f64; 2], q: [f64; 2]) -> [f64; 2] {
     [p[0] - q[0], p[1] - q[1]]
 }
@@ -51,21 +129,24 @@ fn len(p: [f64; 2]) -> f64 {
     dot(p, p).sqrt()
 }
 
+fn angle_of(p: [f64; 2]) -> f64 {
+    p[1].atan2(p[0])
+}
+
 fn on_circle(d: &Disk, angle: f64) -> [f64; 2] {
-    [
-        d.center[0] + d.r * angle.cos(),
-        d.center[1] + d.r * angle.sin(),
-    ]
+    at(d.center, d.r, [angle.cos(), angle.sin()])
 }
 
 /// One hull edge: the line from disk `from` to disk `to`, tangent to both, with the hull on
-/// its left.
+/// its left. It has no length where the two disks touch from inside.
 #[derive(Debug, Clone, Copy)]
 struct Edge {
     from: usize,
     to: usize,
     /// Outward unit normal (to the right of the travel direction).
     normal: [f64; 2],
+    /// Direction of `normal`, continuous along the walk (it grows by 2π per turn).
+    angle: f64,
     start: [f64; 2],
     end: [f64; 2],
 }
@@ -90,19 +171,165 @@ fn tangent(a: &Disk, b: &Disk) -> Option<([f64; 2], [f64; 2], [f64; 2])> {
     Some((n, start, end))
 }
 
-/// Convex hull of `items` (at least one). Disks inside another disk add nothing. With
-/// `radius`, every side between two neighbour items is a concave arc of that radius tangent
-/// to both.
-pub(crate) fn hull(items: &[Disk], radius: Option<f64>) -> Result<Hull, HullError> {
+/// How far `item` reaches in the direction `angle`, and the position of its contact point
+/// there along the travel direction (90° counter-clockwise from `angle`).
+fn reach(item: &Item, angle: f64) -> (f64, f64) {
+    let (d, n) = (&item.disk, [angle.cos(), angle.sin()]);
+    (dot(d.center, n) + d.r, cross(n, d.center))
+}
+
+/// The directions in which `b` reaches farther than `a` by more than `eps`, without regard to
+/// the range of either.
+fn overtakes(a: &Disk, b: &Disk, eps: f64) -> Option<Range> {
+    let c = sub(b.center, a.center);
+    let d = len(c);
+    let more = b.r - a.r - eps;
+    if more >= d {
+        return Some((0.0, TAU));
+    }
+    if d <= eps || more <= -d {
+        return None;
+    }
+    let half = (-more / d).acos();
+    Some((angle_of(c) - half, 2.0 * half))
+}
+
+/// The first angle at or after `from` that starts a common part of both ranges longer than
+/// `ANGLE_EPS`.
+fn first_common(from: f64, p: Range, q: Range) -> Option<f64> {
+    // The last start of a range at or before `from`, and the next one.
+    let starts = |r: Range| {
+        let s = from - (from - r.0).rem_euclid(TAU);
+        [(s, s + r.1), (s + TAU, s + TAU + r.1)]
+    };
+    let mut first: Option<f64> = None;
+    for (p0, p1) in starts(p) {
+        for (q0, q1) in starts(q) {
+            let s = from.max(p0).max(q0);
+            if p1.min(q1) - s > ANGLE_EPS && first.is_none_or(|f| s < f) {
+                first = Some(s);
+            }
+        }
+    }
+    first
+}
+
+/// The index of the item that is on the hull right after `angle`, of the items that `allowed`
+/// takes: the one that reaches farthest; of equal ones the farthest along the travel
+/// direction, then the one with the largest radius.
+fn farthest(
+    items: &[Item],
+    angle: f64,
+    eps: f64,
+    allowed: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let all: Vec<(usize, f64, f64)> = (0..items.len())
+        .filter(|&k| allowed(k) && items[k].counts_after(angle))
+        .map(|k| {
+            let (h, t) = reach(&items[k], angle);
+            (k, h, t)
+        })
+        .collect();
+    let h_max = all.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);
+    let level = || all.iter().filter(|c| c.1 >= h_max - eps);
+    let t_max = level().map(|c| c.2).fold(f64::NEG_INFINITY, f64::max);
+    level()
+        .filter(|c| c.2 >= t_max - eps)
+        .map(|c| c.0)
+        // The first of equal radii.
+        .reduce(|a, b| {
+            if items[b].disk.r > items[a].disk.r {
+                b
+            } else {
+                a
+            }
+        })
+}
+
+/// The hull edge from `from` to `to`, whose normal is near `angle`.
+fn edge_between(items: &[Item], from: usize, to: usize, angle: f64, eps: f64) -> Edge {
+    let (a, b) = (&items[from].disk, &items[to].disk);
+    let c = sub(b.center, a.center);
+    let d = len(c);
+    let line = if d - (a.r - b.r).abs() > eps {
+        tangent(a, b)
+    } else {
+        None
+    };
+    let (normal, start, end) = line.unwrap_or_else(|| {
+        // One circle touches the other from inside, or both are the same circle.
+        let n = if d <= eps {
+            [angle.cos(), angle.sin()]
+        } else if a.r > b.r {
+            unit(c)
+        } else {
+            unit([-c[0], -c[1]])
+        };
+        (n, at(a.center, a.r, n), at(b.center, b.r, n))
+    });
+    let off = (angle_of(normal) - angle + PI).rem_euclid(TAU) - PI;
+    Edge {
+        from,
+        to,
+        normal,
+        angle: angle + off,
+        start,
+        end,
+    }
+}
+
+/// The edges of the hull of `items`, counter-clockwise for one turn.
+fn walk(items: &[Item], eps: f64) -> Result<Vec<Edge>, HullError> {
+    let mut angle = PI;
+    let mut cur = farthest(items, angle, eps, |_| true).ok_or(HullError::Open)?;
+    let mut edges: Vec<Edge> = Vec::new();
+    // An item follows another at most once per turn, and one turn has fewer than 2n edges.
+    for _ in 0..4 * items.len() + 8 {
+        let end = items[cur].remaining(angle).map(|r| angle + r);
+        let next = items
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != cur)
+            .filter_map(|(_, item)| {
+                let window = overtakes(&items[cur].disk, &item.disk, eps)?;
+                first_common(angle, window, item.range.unwrap_or((0.0, TAU)))
+            })
+            .chain(end)
+            .reduce(f64::min)
+            .ok_or(HullError::Open)?;
+        let to = farthest(items, next, eps, |k| k != cur).ok_or(HullError::Open)?;
+        let edge = edge_between(items, cur, to, next, eps);
+        if let Some(k) = edges
+            .iter()
+            .position(|e| e.from == cur && e.to == to && edge.angle - e.angle > PI)
+        {
+            return Ok(edges.split_off(k));
+        }
+        angle = angle.max(edge.angle);
+        cur = to;
+        edges.push(edge);
+    }
+    Err(HullError::Open)
+}
+
+/// Convex hull of `items` (at least one). Items inside a full disk add nothing. With `radius`,
+/// every side between two neighbour items is a concave arc of that radius tangent to both;
+/// it needs full disks and points only.
+pub(crate) fn hull(items: &[Item], radius: Option<f64>) -> Result<Hull, HullError> {
+    // A flat arc has its centre far away; its end points give its place.
     let scale = items
         .iter()
-        .map(|d| d.center[0].abs().max(d.center[1].abs()) + d.r)
+        .filter(|i| i.range.is_none_or(|(_, sweep)| sweep > 1.0))
+        .map(|i| i.disk.center[0].abs().max(i.disk.center[1].abs()) + i.disk.r)
         .fold(1.0, f64::max);
-    let eps = 1e-9 * scale;
+    let r_max = items.iter().map(|i| i.disk.r).fold(0.0, f64::max);
+    let eps = (1e-9 * scale).max(1e-14 * r_max);
 
-    // `m` holds `k`.
-    let holds = |m: &Disk, k: &Disk| len(sub(k.center, m.center)) + k.r <= m.r + eps;
-    // Indices into `items` of the disks that no other disk holds.
+    // The full disk `m` holds `k`.
+    let holds = |m: &Item, k: &Item| {
+        m.range.is_none() && len(sub(k.disk.center, m.disk.center)) + k.disk.r <= m.disk.r + eps
+    };
+    // Indices into `items` of the items that no full disk holds.
     let kept: Vec<usize> = (0..items.len())
         .filter(|&k| {
             let dk = &items[k];
@@ -112,7 +339,8 @@ pub(crate) fn hull(items: &[Disk], radius: Option<f64>) -> Result<Hull, HullErro
                 .any(|(m, dm)| m != k && holds(dm, dk) && (m < k || !holds(dk, dm)))
         })
         .collect();
-    let disks: Vec<Disk> = kept.iter().map(|&k| items[k]).collect();
+    let kept_items: Vec<Item> = kept.iter().map(|&k| items[k]).collect();
+    let disks: Vec<Disk> = kept_items.iter().map(|i| i.disk).collect();
 
     if disks.iter().all(|d| d.r <= eps) {
         // Only points: they need an area.
@@ -136,91 +364,86 @@ pub(crate) fn hull(items: &[Disk], radius: Option<f64>) -> Result<Hull, HullErro
         return Ok(Hull::Circle(disks[0]));
     }
 
-    // Gift wrapping. The disk with the smallest x − r is on the hull; at its leftmost point
-    // the boundary (counter-clockwise) runs in direction −Y.
-    let n = disks.len();
-    let first = (0..n)
-        .min_by(|&i, &j| {
-            (disks[i].center[0] - disks[i].r).total_cmp(&(disks[j].center[0] - disks[j].r))
-        })
-        .unwrap_or(0);
-    let mut heading = -PI / 2.0;
-    let mut cur = first;
-    let mut edges: Vec<Edge> = Vec::new();
-    for _ in 0..=2 * n + 2 {
-        let mut best: Option<(f64, f64, Edge)> = None;
-        for j in (0..n).filter(|&j| j != cur) {
-            let Some((normal, start, end)) = tangent(&disks[cur], &disks[j]) else {
-                continue;
-            };
-            let supports = disks
-                .iter()
-                .all(|d| dot(sub(d.center, start), normal) + d.r <= eps);
-            if !supports {
-                continue;
-            }
-            let dir = sub(end, start);
-            let mut turn = (dir[1].atan2(dir[0]) - heading).rem_euclid(TAU);
-            if turn > TAU - ANGLE_EPS {
-                turn = 0.0;
-            }
-            let length = len(dir);
-            let edge = Edge {
-                from: cur,
-                to: j,
-                normal,
-                start,
-                end,
-            };
-            let better = match &best {
-                None => true,
-                Some((bt, bl, _)) => {
-                    turn < bt - ANGLE_EPS || ((turn - bt).abs() <= ANGLE_EPS && length > *bl)
-                }
-            };
-            if better {
-                best = Some((turn, length, edge));
-            }
+    let edges = walk(&kept_items, eps)?;
+    match radius {
+        None => path(&disks, &edges, eps),
+        Some(r) => {
+            let all: Vec<Disk> = items.iter().map(|i| i.disk).collect();
+            concave_path(&all, &kept, &edges, r, eps)
         }
-        let Some((_, _, edge)) = best else {
-            break;
-        };
-        if edges
-            .first()
-            .is_some_and(|e| e.from == edge.from && e.to == edge.to)
-        {
-            return match radius {
-                None => Ok(path(&disks, &edges, eps)),
-                Some(r) => concave_path(items, &kept, &edges, r, eps),
-            };
-        }
-        let dir = sub(edge.end, edge.start);
-        heading = dir[1].atan2(dir[0]);
-        cur = edge.to;
-        edges.push(edge);
     }
-    Err(HullError::Open)
 }
 
-/// The closed path along `edges`, with an arc on each disk between two edges.
-fn path(disks: &[Disk], edges: &[Edge], eps: f64) -> Hull {
-    let start = edges[0].start;
-    let mut segs = Vec::new();
+/// One piece of the outline of a hull.
+#[derive(Debug, Clone, Copy)]
+enum Piece {
+    /// Line to the point.
+    Line([f64; 2]),
+    /// Counter-clockwise arc on the circle from the angle `a0` over `sweep`.
+    Arc { on: Disk, a0: f64, sweep: f64 },
+}
+
+/// The closed path along `edges`, with an arc on each disk between two edges. Pieces too short
+/// for an edge are left out; arcs of one circle that meet are one arc.
+fn path(disks: &[Disk], edges: &[Edge], eps: f64) -> Result<Hull, HullError> {
+    let short = eps.max(MIN_EDGE);
+    let same = |a: &Disk, b: &Disk| {
+        len(sub(a.center, b.center)) <= short && (a.r - b.r).abs() <= short && a.r > short
+    };
+    let mut start = edges[0].start;
+    let mut last = start;
+    let mut pieces: Vec<Piece> = Vec::new();
     for (k, e) in edges.iter().enumerate() {
-        let next = &edges[(k + 1) % edges.len()];
-        segs.push(Segment::Line(e.end));
-        let d = &disks[e.to];
-        let a0 = e.normal[1].atan2(e.normal[0]);
-        let sweep = (next.normal[1].atan2(next.normal[0]) - a0).rem_euclid(TAU);
-        if d.r > eps && sweep > ANGLE_EPS && sweep < TAU - ANGLE_EPS {
-            segs.push(Segment::Arc {
-                through: on_circle(d, a0 + sweep / 2.0),
-                to: next.start,
-            });
-        } else if len(sub(next.start, e.end)) > eps {
-            segs.push(Segment::Line(next.start));
+        if len(sub(e.end, last)) > short {
+            pieces.push(Piece::Line(e.end));
+            last = e.end;
+        }
+        let next = edges
+            .get(k + 1)
+            .map_or(edges[0].angle + TAU, |next| next.angle);
+        let (d, turn) = (disks[e.to], next - e.angle);
+        if d.r * turn <= short {
+            continue;
+        }
+        match pieces.last_mut() {
+            Some(Piece::Arc { on, sweep, .. }) if same(on, &d) => *sweep += turn,
+            _ => pieces.push(Piece::Arc {
+                on: d,
+                a0: e.angle,
+                sweep: turn,
+            }),
+        }
+        last = on_circle(&d, next);
+    }
+    // The first and the last piece can be parts of one arc too.
+    if let [Piece::Arc { on, a0, sweep }, .., Piece::Arc {
+        on: on_last,
+        a0: a0_last,
+        sweep: sweep_last,
+    }] = pieces.as_mut_slice()
+    {
+        if same(on, on_last) {
+            *a0 = *a0_last;
+            *sweep += *sweep_last;
+            start = on_circle(on, *a0);
+            pieces.pop();
         }
     }
+    match pieces.as_slice() {
+        [Piece::Arc { on, .. }] => return Ok(Hull::Circle(*on)),
+        [] | [_] => return Err(HullError::Open),
+        _ => {}
+    }
+    let mut segs: Vec<Segment> = pieces
+        .iter()
+        .map(|p| match p {
+            Piece::Line(to) => Segment::Line(*to),
+            Piece::Arc { on, a0, sweep } => Segment::Arc {
+                through: on_circle(on, a0 + sweep / 2.0),
+                to: on_circle(on, a0 + sweep),
+            },
+        })
+        .collect();
     // The path ends exactly where it starts.
     match segs.last_mut() {
         Some(Segment::Line(p))
@@ -228,7 +451,7 @@ fn path(disks: &[Disk], edges: &[Edge], eps: f64) -> Hull {
         | Some(Segment::Spline { to: p, .. }) => *p = start,
         None => {}
     }
-    Hull::Path(start, segs)
+    Ok(Hull::Path(start, segs))
 }
 
 fn unit(p: [f64; 2]) -> [f64; 2] {

@@ -13,7 +13,7 @@ use cad_kernel::{
     TangentContact,
 };
 
-use crate::hull::{self, Disk, Hull, HullError};
+use crate::hull::{self, Hull, HullError};
 use crate::path3::{self, PathError};
 use crate::{
     Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, PartEvalError, Pos, Program, Stmt,
@@ -235,7 +235,7 @@ enum Kind {
     Points,
     /// A 2D point `[x, y]` or a list of them.
     Points2,
-    /// A list of circle profiles and 2D points (`hull`).
+    /// A list of profiles and 2D points (`hull`).
     Items,
     /// A string like `"arc"`.
     Str,
@@ -6179,18 +6179,75 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Spline(Rc::new(SplineItem { points, tangents })))
     }
 
-    /// `hull(items, plane=)`: the convex hull profile of circles and 2D points.
+    /// The parts of the profile `face` for a hull on `plane`: a full disk for a full circle,
+    /// else the end points of the edges and the arcs. An edge that is neither a line nor an arc
+    /// is an error at `pos`.
+    fn hull_items(
+        &self,
+        face: &K::Shape,
+        plane: &Plane,
+        fname: &str,
+        pos: Pos,
+    ) -> Result<Vec<hull::Item>, LangError> {
+        use cad_kernel::GeomKind;
+        let what = format!("`{fname}`");
+        let edges = self.k.edges(face).map_err(|e| kernel_err(pos, &what, e))?;
+        let mut parts = Vec::new();
+        for (k, e) in edges.iter().enumerate() {
+            let circle = match (e.kind, e.radius, e.origin) {
+                (GeomKind::Line, ..) => None,
+                (GeomKind::Circle, Some(r), Some(c)) => Some((plane_local(plane, c), r)),
+                (kind, ..) => {
+                    return Err(err(
+                        pos,
+                        format!(
+                            "an item of `{fname}` is a profile with an edge of type {}; \
+                             `{fname}` takes points and profiles whose edges are lines and \
+                             circular arcs.",
+                            kind.name()
+                        ),
+                        "Use `rect`, `polygon`, `circle`, `slot`, `regular_polygon` or a \
+                         `polyline` of lines and arcs, or put a few circles or points on the \
+                         curve instead. Combine other shapes with the hull afterwards: \
+                         `hull([...]) + ellipse(...)`.",
+                    ))
+                }
+            };
+            if let Some((c, r)) = circle {
+                if (e.size - TAU * r).abs() <= 1e-6 * r.max(1.0) {
+                    parts.push(hull::Item::disk(c, r));
+                    continue;
+                }
+            }
+            let ends = self
+                .k
+                .edge_ends(face, k)
+                .map_err(|e| kernel_err(pos, &what, e))?;
+            let [p, q] = [0, 1].map(|i| plane_local(plane, ends[i].point));
+            if let Some((c, r)) = circle {
+                let t = ends[0].tangent;
+                let ahead = plane_local(plane, [0, 1, 2].map(|i| ends[0].point[i] + t[i]));
+                let tangent = [ahead[0] - p[0], ahead[1] - p[1]];
+                parts.push(hull::Item::arc(c, r, p, tangent, q));
+            }
+            parts.push(hull::Item::point(p));
+            parts.push(hull::Item::point(q));
+        }
+        Ok(parts)
+    }
+
+    /// `hull(items, radius=, plane=)`: the convex hull profile of profiles and 2D points.
     fn hull(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let k = self.k;
         let fname = a.b.names[0];
-        const ITEM_HINT: &str = "Give circles `circle(r, at=[x, y])` and points `[x, y]`, e.g. \
-                                 `hull([circle(20), circle(8, at=[80, 0])])`. Combine \
-                                 other shapes with the hull afterwards: `hull([...]) + rect(...)`.";
+        const ITEM_HINT: &str = "Give profiles of lines and arcs and points `[x, y]`, e.g. \
+                                 `hull([circle(20), circle(8, at=[80, 0])])` or \
+                                 `hull([rect(10, 30), circle(8, at=[80, 0])])`.";
         let items: Vec<(Value<K::Shape>, Pos)> = match a.slot(0) {
             Some((Value::List(items), _)) => items.clone(),
             Some((Value::Vector(v), _)) if v.is_empty() => Vec::new(),
             Some((v, pos)) => {
-                return Err(a.type_err(0, "a list of circles and 2D points", v, *pos));
+                return Err(a.type_err(0, "a list of profiles and 2D points", v, *pos));
             }
             None => unreachable!("hull items are required"),
         };
@@ -6198,13 +6255,13 @@ impl<K: Kernel> Ev<'_, K> {
             return Err(err(
                 a.call,
                 format!(
-                    "`{fname}` needs at least two items (circles or points), got {}.",
+                    "`{fname}` needs at least two items (profiles or points), got {}.",
                     items.len()
                 ),
                 ITEM_HINT,
             ));
         }
-        // The hull plane: `plane=`, else the plane of the first circle, else XY.
+        // The hull plane: `plane=`, else the plane of the first profile, else XY.
         let radius_at = a.slot(1).map_or(a.call, |s| s.1);
         let radius = a.opt_num(1)?;
         if let Some(r) = radius.filter(|r| !(r.is_finite() && *r > 0.0)) {
@@ -6221,70 +6278,59 @@ impl<K: Kernel> Ev<'_, K> {
         };
         let mut base = given.or_else(|| {
             items.iter().find_map(|(v, _)| match v {
-                Value::Profile(_, pl) => Some((*pl, "the plane of the first circle")),
+                Value::Profile(_, pl) => Some((*pl, "the plane of the first profile")),
                 _ => None,
             })
         });
-        let mut disks = Vec::new();
+        let mut parts_of_hull = Vec::new();
         for (v, pos) in &items {
             match v {
                 Value::Profile(face, pl) => {
                     self.check_one_region(face, fname, *pos)?;
-                    let what = format!("`{fname}`");
-                    let edges = k.edges(face).map_err(|e| kernel_err(*pos, &what, e))?;
-                    let circle = match edges.as_slice() {
-                        [e] if e.kind == cad_kernel::GeomKind::Circle => e
-                            .radius
-                            .filter(|r| (e.size - TAU * r).abs() <= 1e-6 * r.max(1.0))
-                            .map(|r| (e.center, r)),
-                        _ => None,
-                    };
-                    let Some((center, r)) = circle else {
-                        return Err(err(
-                            *pos,
-                            format!(
-                                "an item of `{fname}` is a profile that is not a circle (its \
-                                 boundary has {} edges); `{fname}` takes circles and points.",
-                                edges.len()
-                            ),
-                            ITEM_HINT,
-                        ));
-                    };
-                    let (bp, from) = *base.get_or_insert((*pl, "the plane of the first circle"));
+                    let (bp, from) = *base.get_or_insert((*pl, "the plane of the first profile"));
                     if !same_plane(&bp, pl) {
                         return Err(err(
                             *pos,
                             format!(
-                                "this circle of `{fname}` is on the plane {}, but the hull is \
+                                "this profile of `{fname}` is on the plane {}, but the hull is \
                                  on {from}, {}.",
                                 describe_plane(pl),
                                 describe_plane(&bp)
                             ),
                             if given.is_some() {
-                                "Remove the `plane=` argument of the hull (the circles bring \
-                                 their plane), or draw every circle on that plane with the \
+                                "Remove the `plane=` argument of the hull (the profiles bring \
+                                 their plane), or draw every profile on that plane with the \
                                  same `plane=`."
                             } else {
-                                "Draw every circle on the same plane: give each the same \
+                                "Draw every profile on the same plane: give each the same \
                                  `plane=`, e.g. `p = XY.offset(5)` then `hull([circle(10, \
                                  plane=p), circle(5, at=[40, 0], plane=p)])`."
                             },
                         ));
                     }
-                    disks.push(Disk {
-                        center: plane_local(&bp, center),
-                        r,
-                    });
+                    let parts = self.hull_items(face, &bp, fname, *pos)?;
+                    // The concave sides need one circle or point per item.
+                    if radius.is_some() && parts.len() != 1 {
+                        return Err(err(
+                            *pos,
+                            format!(
+                                "`{fname}` with `radius=` takes circles and points only; this \
+                                 item is a profile that is not a circle."
+                            ),
+                            "Drop `radius=` for straight tangent sides, or give a circle at \
+                             each corner of the profile, e.g. `hull([circle(10), circle(20, \
+                             at=[70, 0])], radius=80)`, and join the profile afterwards: \
+                             `hull([...], radius=80) + rect(...)`.",
+                        ));
+                    }
+                    parts_of_hull.extend(parts);
                 }
-                Value::Vector(_) => disks.push(Disk {
-                    center: a.point(0, v, *pos)?,
-                    r: 0.0,
-                }),
+                Value::Vector(_) => parts_of_hull.push(hull::Item::point(a.point(0, v, *pos)?)),
                 v => {
                     return Err(err(
                         *pos,
                         format!(
-                            "an item of `{fname}` must be a circle or a 2D point [x, y], got {}.",
+                            "an item of `{fname}` must be a profile or a 2D point [x, y], got {}.",
                             v.type_name()
                         ),
                         ITEM_HINT,
@@ -6293,8 +6339,9 @@ impl<K: Kernel> Ev<'_, K> {
             }
         }
         let pl = base.map_or(PLANE_XY, |(p, _)| p);
+        // Only errors of `radius=` name items; there each item is one part.
         let item = |k: usize| {
-            let d = &disks[k];
+            let d = &parts_of_hull[k].disk;
             if d.r > 0.0 {
                 format!(
                     "item {} (circle r {} at {})",
@@ -6307,7 +6354,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
         };
         let r_text = radius.map_or(String::new(), short);
-        let built = match hull::hull(&disks, radius) {
+        let built = match hull::hull(&parts_of_hull, radius) {
             Ok(Hull::Circle(d)) => k.make_circle_profile(&pl, d.center, d.r),
             Ok(Hull::Path(start, segs)) => k.make_profile(&pl, start, &segs),
             Err(HullError::NoArea) => {
