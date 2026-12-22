@@ -3073,6 +3073,123 @@ impl<K: Kernel> Ev<'_, K> {
         e
     }
 
+    /// The cause and the hint of a failed `draft` of `faces` of `part` by `angle` when a
+    /// smaller angle of the same sign works: the drafted faces then meet, or close a face
+    /// between them, inside the part. A planar or ruled face drafted about a plane normal to
+    /// the pull moves by d·tan θ at the distance d from that plane, so the largest angle θ*
+    /// that works for the far end D of the faces gives the meeting distance D·tan θ* / tan θ.
+    /// `None` when fewer than two faces are drafted (the kernel's message stays), no smaller
+    /// angle works, a trial hung or the run's time window stopped it, or the faces do not
+    /// leave the neutral plane. D is measured on the bounding boxes of the faces.
+    fn draft_limit(
+        &self,
+        part: &K::Shape,
+        faces: &Selection,
+        angle: f64,
+        neutral: &Plane,
+        pull: [f64; 3],
+    ) -> Option<(String, String)> {
+        if faces.indices.len() < 2 {
+            return None;
+        }
+        // Signed distance from the neutral plane, positive on the side the pull points to.
+        let n = neutral.normal;
+        let o = neutral.origin;
+        let along = (pull[0] * n[0] + pull[1] * n[1] + pull[2] * n[2]).signum();
+        let (ahead, behind) = faces
+            .items
+            .iter()
+            .flat_map(|f| {
+                let (lo, hi) = (f.bbox.min, f.bbox.max);
+                (0..8).map(move |c| {
+                    let p = [
+                        if c & 1 == 0 { lo[0] } else { hi[0] },
+                        if c & 2 == 0 { lo[1] } else { hi[1] },
+                        if c & 4 == 0 { lo[2] } else { hi[2] },
+                    ];
+                    along * ((p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2])
+                })
+            })
+            .fold((0.0f64, 0.0f64), |(a, b), d| (a.max(d), b.max(-d)));
+        // Bounding boxes are a little larger than their faces: a side the faces only touch
+        // does not count.
+        let side = |d: f64| d.is_finite() && d > 1e-6 * ahead.max(behind).max(1.0);
+        if !side(ahead) && !side(behind) {
+            return None;
+        }
+        let sign = angle.signum();
+        let size = angle.abs();
+        // A trial that hangs in the kernel ends the search (`Largest::Stopped`) without
+        // using up the run's time window.
+        let _probe = deadline::Probe::start(probe_limit(Duration::ZERO));
+        let mut works =
+            |t: f64| match self
+                .k
+                .draft(part, &faces.indices, sign * t, neutral, pull, &self.stmt)
+            {
+                Ok(_) => Ok(true),
+                Err(e) if e.is_deadline() || is_draft_hang(&e) => Err(e),
+                Err(_) => Ok(false),
+            };
+        let (best, complete) = match largest_working(
+            &mut works,
+            size,
+            size / 1024.0,
+            &|lo| 0.002 * lo,
+            Some(NOTE_SEARCH_BUDGET),
+        ) {
+            Largest::Found { radius, complete } => (radius, complete),
+            _ => return None,
+        };
+        let scale = best.to_radians().tan() / size.to_radians().tan();
+        let more = if complete { "" } else { " or more" };
+        let best_text = sig3_down(best);
+        let signed = if sign < 0.0 {
+            format!("-{best_text}")
+        } else {
+            best_text.clone()
+        };
+        let largest =
+            format!("the largest angle that works for these faces: about {signed}°{more}.");
+        let same_sign = if sign < 0.0 {
+            " (keep the minus sign)"
+        } else {
+            ""
+        };
+        let way_out = "draft it, then cut or intersect it to the final shape. Nothing was changed.";
+        if side(ahead) && side(behind) {
+            // The faces cross the neutral plane: the limit is on one of the two sides.
+            let (a, b) = (sig3_down(ahead * scale), sig3_down(behind * scale));
+            let why = format!(
+                "at {}° the drafted faces meet, or close a face between them, inside the part: \
+                 at {a}{more} from the neutral plane on the side the pull points to (they \
+                 reach {} there), or at {b}{more} on the other side (they reach {}); {largest}",
+                short(angle),
+                short(ahead),
+                short(behind)
+            );
+            let hint = format!(
+                "Use an angle of at most {best_text}°{same_sign}, or make the drafted body only \
+                 {a} tall from the neutral plane on the side the pull points to and {b} on the \
+                 other side, {way_out}"
+            );
+            return Some((why, hint));
+        }
+        let far = ahead.max(behind);
+        let meet = sig3_down(far * scale);
+        let why = format!(
+            "at {}° the drafted faces meet, or close a face between them, {meet}{more} from \
+             the neutral plane; they reach {} from it; {largest}",
+            short(angle),
+            short(far)
+        );
+        let hint = format!(
+            "Use an angle of at most {best_text}°{same_sign}, or make the drafted body only \
+             {meet} tall from the neutral plane, {way_out}"
+        );
+        Some((why, hint))
+    }
+
     /// Whether `fillet` of the edges `edges` of `part` with radius `r` works; `Err` when the
     /// run's time window stopped it. A face that cannot be triangulated comes from one exact
     /// radius, not from a limit, so the statement's retry decides there. A retry that the
@@ -4772,6 +4889,21 @@ impl<K: Kernel> Ev<'_, K> {
                 let drafted = k
                     .draft(&part, &faces.indices, angle, &neutral, pull, &self.stmt)
                     .map_err(|e| {
+                        if !e.is_deadline() && !is_draft_hang(&e) {
+                            if let Some((why, hint)) =
+                                self.draft_limit(&part, &faces, angle, &neutral, pull)
+                            {
+                                return err(
+                                    a.call,
+                                    format!(
+                                        "`draft` in `{}` failed with the {}: {why}",
+                                        self.stmt,
+                                        describe_selection(&faces)
+                                    ),
+                                    hint,
+                                );
+                            }
+                        }
                         err(
                             a.call,
                             format!(
@@ -10056,6 +10188,20 @@ fn largest_working(
 fn sig2_down(v: f64) -> String {
     let decimals = (1 - v.log10().floor() as i32).max(0) as usize;
     format!("{:.*}", decimals, round_down_2(v))
+}
+
+/// True when OCCT's draft ran into the draft's own time limit (the kernel's message): the
+/// cause is a slow intersection, not a limit of the angle.
+fn is_draft_hang(e: &KernelError) -> bool {
+    e.message.contains("OCCT did not finish `draft`")
+}
+
+/// `v` (> 0) rounded down to 3 significant digits and written with all of them: 14.893 →
+/// "14.8", 59.56 → "59.5", 3.7487 → "3.74".
+fn sig3_down(v: f64) -> String {
+    let digits = 2 - v.log10().floor() as i32;
+    let scale = 10f64.powi(digits);
+    format!("{:.*}", digits.max(0) as usize, (v * scale).floor() / scale)
 }
 
 /// `v` (> 0) rounded down to 2 significant digits: 0.3984 → 0.39, 12.7 → 12.
