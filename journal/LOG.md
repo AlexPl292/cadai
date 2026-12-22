@@ -2369,3 +2369,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Trace -0327/-0308: `fillet/tangent-junction` 9, `fillet/edges-fail-alone` 6, `polyline/open-path` 5 (T193 in progress). First `fillet/other` templates (T192): `` `_` in `_` failed on # edges [_] `` 2 calls, 2 variants 1 call each: too few for a task.
 - Backlog: T194 (p1) and T193 (p2) in progress, T195 (p2) ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base ec4778d.
+- Evidence: no bench run after 2026-12-22-0327, which the T195 plan triaged. No commit since then.
+- Backlog: ready T194 (p1), T193 (p2), T195 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Decision: no task, no new evidence. No STOP: T193, T194 and T195 are open.
+- No workflow change.
