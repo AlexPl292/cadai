@@ -2520,3 +2520,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - T201 (p1, cad-lang, cad-evals): fillet/chamfer errors give op, cause, R≈ note and hint start in the first 350 chars; lists last; trace parsing kept.
 - Backlog: ready T201 (p1), T198, T199, T200 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 59a1516.
+- Newest bench run is still 2026-12-22-0732, triaged in the plan above (T201). No new ModelMania, task or trace file since.
+- Top cadai failed-call causes in trace -0732: `fillet/edges-fail-alone` 10 (open T201: cause and hint were cut by `head`; `spline -` class is an OCCT limit build123d shares), `fillet/contact-at-earlier-round` 2, `fillet/other` 2 (T201: the template is the truncated selection list). Each has an open task or a triage.
+- Cost levers done after run -0732, not yet measured: T198 (slanted tangent-junction fillet), T199 (rib steering in card and drawing skill), T200 (boolean causes in the trace). T201 is open.
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T201 (p1); blocked T158, T044–T047. All open tasks have `area:` labels.
