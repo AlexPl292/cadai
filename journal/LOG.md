@@ -2376,3 +2376,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: ready T194 (p1), T193 (p2), T195 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Decision: no task, no new evidence. No STOP: T193, T194 and T195 are open.
 - No workflow change.
+## 2026-12-22 T195 Skill card names radius_arc and tangent_arc — done
+- Trigger: parallel autopilot `T195 base-green` (worktree w3); gate not run first. Base ec4778d.
+- Approach: card line names `radius_arc(to, r)` (sign rule, `large=`) and `tangent_arc(to)` next to the generic `polyline` item list, plus a runnable example in its own backticked span; drawing skill step 3 gets one arc rule (`radius_arc` / `tangent_arc` / `fillet2d`).
+- Checks ce30055: card strings, card example volume 3000 + 250π (30 × 20 rectangle + half disc R10, h 5, tol 1e-6), drawing skill strings. Red on the base, except `cad spec polyline` (already named both items since T178; criterion 4 held before the task).
+- Docs 7337c5f. The card was at 5241 of its 5242-char cap (T182): the ~170 new chars are paid by shorter wording elsewhere; no cap raised. Gate green (31/31 evals).
+- Review: 3 minor findings, all cuts of card guidance. Restored `ellipse` `at=` and `hull` "(no trig)"; kept the rib "(no hand-built side tools)" cut (the features reference keeps it).
+- Follow-ups: none. The effect needs the next ModelMania bench run: count `radius_arc`/`tangent_arc` and 6+-decimal numbers in the cadai sources.
+- Retro: the size cap was found only by the first test run after the edit; the Research step could have measured `wc -m` against the cap first. Small cost, no workflow change.
