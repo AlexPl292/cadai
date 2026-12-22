@@ -2360,3 +2360,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Numbers: reproducer under a 10 s window gives an error at `fillet` (line 14, col 13) in about 8 s, no deadline message (before: 62 s, "the kernel did not finish"). This session: `fillet_probe_hang` 4/4 green on master 14ff6e3 (gated by the outer loop).
 - Known limit: a stop of real OCCT code can leave OCCT's error-handler mutex held; the process can then hang. Follow-up T194 (open).
 - Retro: the implementation was left uncommitted and the task needed three sessions. add8de8 (keep an unfinished task's branch) already fixes the cause; no further workflow change.
+
+## 2026-12-22 Plan: T195
+- Trigger: parallel autopilot `PLAN base-green` (worktree w3); gate not run first. Base 3ec4aaa; new bench runs 2026-12-22-0308 (ModelMania 2001) and -0327 (2002–2016, 12 years).
+- Result -0327: cadai P1 11/12 + P2 1/2, build123d P1 9/12 + P2 2/2. -0308: both pass 2001. `bench_failures` -0308: none.
+- `mania_failures`: 2008 P1+P2 only. cadai 397.46 / 397.71 g, build123d 393.93 / 393.82 g (answer 394.28). Valid solid, no cadai error. 2008 is now cadai's worst ModelMania unit (3/6 vs 4/6). The cadai source has 47 hand-computed coordinates (6+ decimals), most of them `arc(through, to)` middle points; build123d uses `RadiusArc`/`CenterArc` and computes intersections in code.
+- Scan of every cadai ModelMania source since T178 (2026-12-21): `radius_arc` 0 uses, `tangent_arc` 0 uses; hand-computed numbers in most years (2001: 35–37, 2003: 14–40, 2007: 6–26, 2008: 14–58). Cause: the card in `skills/cadai-modeling/SKILL.md` names only `arc(through, to)` and `spline` as `polyline` items; `radius_arc`/`tangent_arc` are only in `references/features.md`. → T195 (p2, docs + cad-cli): card and drawing skill name both items, card example checked against a formula.
+- Trace -0327/-0308: `fillet/tangent-junction` 9, `fillet/edges-fail-alone` 6, `polyline/open-path` 5 (T193 in progress). First `fillet/other` templates (T192): `` `_` in `_` failed on # edges [_] `` 2 calls, 2 variants 1 call each: too few for a task.
+- Backlog: T194 (p1) and T193 (p2) in progress, T195 (p2) ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
