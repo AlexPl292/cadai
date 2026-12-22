@@ -3090,3 +3090,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor finding: the test-fix proof was not in the journal yet. It is above now.
 - Limits: parts with a tangent contact keep the old path. The sphere-capped 2004 shape still fails (build123d fails too). Its error is honest now.
 - Follow-ups: none. Retro: no workflow change.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 8f0c443.
+- Since the last plan (0c3b19b): T230 and T231 landed. No bench run after -2218, so their effect is not measured.
+- Backlog: T232 in progress (`host:laptop`), T233 in progress (`host:server`, x86 gate); blocked T158, T044–T047.
+- Result: no new evidence. The top causes of -2218 (`draft`, `shell`) have done or open tasks; the fillet causes are agent choices or design tangency (plan entry of 2026-12-22). No new task until the next bench run measures T227–T232.
