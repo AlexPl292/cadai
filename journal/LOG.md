@@ -2824,3 +2824,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: the positional form `rect(20, 8, [30, 5])` is an error whose hint does not name `at=`.
 - Follow-ups: none. A bench run measures the effect.
 - Retro: no workflow change.
+
+## 2026-12-22 Plan: task T221
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base ae06738. No bench run after -1406. T208, T211, T212, T213 and T217 landed, no run with ModelMania years has measured them.
+- The top failed-call causes (fillet) all have an open task (T214) or a done one that no run has measured. This plan read the cadai sessions of 2019, 2022 (-1134) and 2026 (-1320) in full, and every `draft`, `shell` and `full_round` error in the transcripts of the three runs.
+- Correction: earlier plans listed the 2019 `draft` errors as "seen, no task". The one of 2019 P2 is a kernel gap, not an agent mistake. A draft of a round end face next to an R8 round fails or works by the position of the hidden seam of the tool cylinder. A quarter turn of that cylinder about its own axis gives the exact volume (20812.12, quadrature). build123d returns an invalid solid of a wrong volume (21075.17) on the same body. → T221 (p1, cad-kernel).
+- 2026 (14 calls, build123d 5): no failed eval. The extra calls are sheet previews with image reads and two tool lengths or radius signs that the agent corrected itself. No task.
+- 2022: both errors have a task (T216, T218); a third is an `edges` filter with no match, and the message names it.
+- Backlog: ready T216, T218, T219, T221 (p1), T209, T215, T220 (p2); T214 in progress elsewhere; blocked T158, T044–T047. T221 does not touch cad-lang, so it can run beside the ready cad-lang tasks except T214 and T219. All open tasks have `area:` labels.
+- No workflow change.
