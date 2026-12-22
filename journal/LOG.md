@@ -2765,3 +2765,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: lines and arcs, convex edges; the rim on a cone of ModelMania 2020 P2 is not covered (its section changes along the edge). The review did not repeat after the guard was replaced; the reviewer's chamfer cases match the formula. The patched OCCT build was not run.
 - Follow-ups: none new (T210 has the load flake).
 - Retro: a spec and skill edit during a test run made 7 byte-comparison tests red. The skill now says to wait.
+## 2026-12-22 T217 `--part NAME` evaluates only up to the part — done
+- Trigger: parallel autopilot `T217 base-green` (worktree w1). The gate was not run first. Base 1dfe5c2.
+- Built 0530435: `Session::eval_part` (stops after the last assignment of NAME, NAME is the output), `--part` in `cad eval|inspect|export`, the `inspect:` line after a failed `cad eval`, `cad <command> --help`, the skill line.
+- Checks 701df47 (16) and ece2bda (3, review), analytic provenance (16000 − 250·π). `Fault::SpherePanics` shows that a left-out statement does not reach the kernel. All red first.
+- Decisions: the "evaluated only up to" note goes to stderr, so stdout equals that of the shorter program. `--part result` cuts too: `eval --part result` leaves out later `expect`/`material` lines. MCP has no `--part` evaluation: the agent sends the source with each call and can leave out the last lines.
+- Review: 3 minor, all fixed: the `inspect:` line named a part that an earlier `mass=` check blocks; a dropped `mass=` check was not reported; `--timeout N <command> --help` did not work.
+- Gate: green on the third run. Runs 1 and 2 failed only in the wall-time limits of `pattern_single_boolean.rs`, at load 55–90 from other processes. A user-CPU comparison of its row plate with worktree w2 (without this change) shows no difference (1.31–1.35 s and 1.29–1.47 s). T210 covers this check.
+- Follow-ups: none. A bench run measures the effect (8 workarounds in 4 of 8 sessions before).
+- Retro: no workflow change. Two gate runs were lost to load; T210 is the fix.
