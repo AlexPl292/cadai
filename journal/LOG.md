@@ -2455,3 +2455,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no findings.
 - Follow-ups: none. The next plan reads the class table and picks the T196-like fallback for the top class.
 - Retro: a heredoc append to a test file was blocked; the skill already says to use the edit tool. No workflow change.
+## 2026-12-22 Plan: tasks T199, T200
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 9878744; new bench run 2026-12-22-0624 (ModelMania 2001–2010, 8 years; 12 simple tasks).
+- Result: cadai P1 6/8 + P2 1/2, build123d P1 7/8 + P2 0/2. `bench_failures`: none. Input tokens: 2003 cadai 1.44M / 35 calls vs 714k / 19 (fillet retries: `tangent-junction` ×3, `end-wall`, `edges-fail-alone` ×2).
+- `mania_failures`:
+  - 2002 P1: cadai 159616 mm³ vs build123d 168357 (passes). Same reading as triaged 2026-12-19 (drafted pocket tool). Probe: flipping the draft sign gives 139886 / 184643, so no single sign fix; agent reading, no task.
+  - 2004 P2: both backends fail (cadai 59767, build123d 60788). Ambiguous change, no task.
+  - 2009 P1: cadai 83372 mm³ (official 84650.17, −1.5 %), build123d passes. The web is hand-built again (sweep + loft + hand `tan(4)`); `rib(` appears in 0 of 6 cadai 2009 sources since 2026-12-20. Probe (/tmp, not committed): one `rib(..., plane=XZ, draft=4, direction=[0, -1])` on the same base gives 84415.9 (−0.28 %), the hand-built web 83756.7 (−1.05 %). The card shows only a straight rib; T195 dropped "(no hand-built side tools)" from it; the drawing skill does not name `rib`. → T199 (p2, docs, cad-cli).
+- Trace -0624 (`trace_report`), cadai failed-call diagnostics: `fillet/edges-fail-alone` 9 (T197 open), `fillet/tangent-junction` 9 (T196 in progress, T198 open), `error -` 6 + `error +` 2 (no cause key, no task; -0107 … -0435 had 10 `error -`). → T200 (p2, cad-evals, bench): boolean cause keys, so the next plan can split agent mistakes from kernel fallbacks.
+- Backlog: T196 (p1, in progress), T197, T198, T199, T200 (p2); blocked T158, T044–T047. All open tasks have `area:` labels.
+- No workflow change.
