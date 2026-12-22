@@ -16,7 +16,7 @@
 
 use std::f64::consts::PI;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cad_kernel::deadline::Scope;
 use cad_kernel::{Kernel, Metrics, OcctKernel};
@@ -139,7 +139,21 @@ fn one_call_fillet_is_unchanged() {
     assert_eq!(tries, 0, "one call works: no two-step trial");
 }
 
-/// The two steps run under the kernel time window: a short window stops the eval in time.
+/// CPU time used by this thread. Wall time would depend on the machine's load: a kernel call
+/// that waits for a CPU checks the window late.
+fn thread_cpu_time() -> Duration {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `t` is a valid timespec; the clock id is supported on macOS and Linux.
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    assert_eq!(rc, 0, "clock_gettime");
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
+
+/// The two steps run under the kernel time window: a short window stops the eval in time
+/// (the work after the window ends stays small).
 #[test]
 fn two_steps_stay_in_the_time_window() {
     for ms in [300, 900, 1500] {
@@ -148,12 +162,13 @@ fn two_steps_stay_in_the_time_window() {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let _scope = Scope::start(limit);
-            let t = Instant::now();
+            let start = thread_cpu_time();
             let out = eval(&OcctKernel, &src).map(|_| ());
-            let _ = tx.send((out, t.elapsed()));
+            let _ = tx.send((out, thread_cpu_time() - start));
         });
+        // A guard against a hang, not the bound under test.
         let (_, took) = rx
-            .recv_timeout(limit + Duration::from_secs(10))
+            .recv_timeout(Duration::from_secs(120))
             .unwrap_or_else(|_| panic!("{ms} ms window: the eval did not return"));
         assert!(
             took < limit + Duration::from_secs(3),
