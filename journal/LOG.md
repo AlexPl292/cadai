@@ -2428,3 +2428,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: no ready task; blocked T158, T044–T047. All have `area:` labels.
 - Decision: no task. `.autopilot/STOP` = `STOP: backlog empty`. T193/T194 landed after the last `chore(bench)`, so the loop runs the bench and plans again on its data.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task, backlog empty
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base 697479c.
+- Evidence: new bench run 2026-12-22-0525 (12 simple tasks, no ModelMania; ModelMania last in -0435, triaged). `bench_failures`: none. All 12 pass on both sides. cadai 2 calls / 48.7–49.1k input on 11 tasks, shelled_box 3 calls / 66.1k; build123d 3–4 calls / 60.6–76.8k.
+- Cost ratios above 1 (ModelMania input tokens 1.22, tool calls 1.22): traces -0327 and -0435. Extra cadai calls are `cad export … .png` + image reads (`pwd` kind) and fillet retries. Previews in drawing sessions are the `--view sheet` comparison the drawing skill keeps on purpose (T182 removed them from simple tasks; none there now). Fillet causes stay spread (plan of -0435). No new lever.
+- Backlog: no ready task; blocked T158, T044–T047. All have `area:` labels.
+- Decision: no task. `.autopilot/STOP` = `STOP: backlog empty`. No task landed after -0525.
+- No workflow change.
