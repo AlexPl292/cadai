@@ -393,6 +393,11 @@ std::uint64_t test_integration_rules();
 // Test hook: draft builds that started on this thread; one `draft` may take
 // several.
 std::uint64_t test_draft_builds();
+// Test hook: two different faces or edges of `s` cross or touch away from their
+// shared boundaries. No time budget. A report of one face against itself does
+// not count: OCCT gives it also for a three-sided corner patch that is flat to
+// 12 degrees (crates/cad-lang/tests/oracle/crossing_faces.py).
+bool test_self_intersects(const Shape &s);
 // Test hook: triangulation runs of the face check of fillet and chamfer results
 // on this thread, and the faces in them.
 std::uint64_t test_mesh_check_runs();

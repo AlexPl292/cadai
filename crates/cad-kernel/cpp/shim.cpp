@@ -5286,6 +5286,28 @@ private:
   std::vector<std::pair<TopoDS_Shape, double>> kept_;
 };
 
+// Runs the fillet or chamfer `f` of `s`. When it throws (a stop by the watchdog
+// too) or gives no valid solid, `s` gets back the tolerances it had before the
+// call. A valid result shares edges and vertices with `s`, so they stay as
+// OCCT left them.
+template <typename F>
+std::unique_ptr<Shape> keeping_input(const Shape &s, F f) {
+  const Tolerances tolerances =
+      guarded([&] { return Tolerances(s.shape); });
+  std::unique_ptr<Shape> out;
+  try {
+    out = f();
+    if (out && guarded([&] { return shape_valid(*out); })) {
+      return out;
+    }
+  } catch (...) {
+    tolerances.restore();
+    throw;
+  }
+  tolerances.restore();
+  return out;
+}
+
 // The cylinder or cone below a face, in world coordinates.
 struct RoundSurface {
   gp_Ax3 frame;
@@ -6095,9 +6117,11 @@ std::unique_ptr<Shape> fillet_relieved(const Shape &s,
                                        rust::Vec<double> &corner,
                                        rust::Vec<std::size_t> &meeting) {
   const std::lock_guard<std::mutex> lock(edge_feature_mutex);
-  return guarded_op("fillet", [&]() -> std::unique_ptr<Shape> {
+  const auto build = [&]() -> std::unique_ptr<Shape> {
     const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
     std::vector<TopoDS_Edge> picked;
+    // Read before the build, which can raise the tolerances of `s`.
+    const double limit = std::max(1e-3, max_tolerance(s.shape));
     BRepFilletAPI_MakeFillet mk(s.shape);
     for (std::size_t index : edges) {
       if (index >= all.size()) {
@@ -6159,7 +6183,6 @@ std::unique_ptr<Shape> fillet_relieved(const Shape &s,
       return blocked_at(mk.FaultyVertex(1));
     }
     std::unique_ptr<Shape> out = tagged_edge_feature(mk, s, picked, tag);
-    const double limit = std::max(1e-3, max_tolerance(s.shape));
     const double worst = max_tolerance(out->shape);
     // OCCT can also close a corner badly instead of reporting it: the vertices
     // of the rounds there are then loose by a part of the radius.
@@ -6201,7 +6224,8 @@ std::unique_ptr<Shape> fillet_relieved(const Shape &s,
     }
     refuse_unmeshable(*out, s.shape, std::string(tag));
     return out;
-  });
+  };
+  return keeping_input(s, [&] { return guarded_op("fillet", build); });
 }
 
 namespace {
@@ -6355,8 +6379,7 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag) {
   const std::lock_guard<std::mutex> lock(edge_feature_mutex);
-  return guarded_op(chamfer ? "chamfer" : "fillet",
-                    [&]() -> std::unique_ptr<Shape> {
+  const auto build = [&]() -> std::unique_ptr<Shape> {
     const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
     std::vector<TopoDS_Edge> picked;
     for (std::size_t index : edges) {
@@ -6405,7 +6428,9 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
       std::rethrow_exception(failure);
     }
     return out;
-  });
+  };
+  return keeping_input(
+      s, [&] { return guarded_op(chamfer ? "chamfer" : "fillet", build); });
 }
 
 namespace {
@@ -9012,6 +9037,24 @@ std::uint64_t test_boolean_runs() { return boolean_run_count; }
 std::uint64_t test_integration_rules() { return integration_rule_count; }
 
 std::uint64_t test_draft_builds() { return draft_build_count; }
+
+bool test_self_intersects(const Shape &s) {
+  return guarded([&] {
+    BOPAlgo_ArgumentAnalyzer check;
+    check.SetShape1(s.shape);
+    check.SelfInterMode() = Standard_True;
+    check.SetRunParallel(Standard_False);
+    check.Perform();
+    for (const BOPAlgo_CheckResult &r : check.GetCheckResult()) {
+      const TopTools_ListOfShape &pair = r.GetFaultyShapes1();
+      if (r.GetCheckStatus() == BOPAlgo_SelfIntersect && pair.Extent() == 2 &&
+          !touch_only_at_shared_vertices(pair.First(), pair.Last())) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
 
 std::uint64_t test_mesh_check_runs() { return mesh_check_run_count; }
 

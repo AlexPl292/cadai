@@ -205,12 +205,13 @@ pub mod testing {
         crate::ffi::bridge::test_inject_stall(op, calls.start, calls.end, seconds.max(0.0));
     }
 
-    /// Whether faces or edges of `shape` cross or touch away from their common boundaries
-    /// (OCCT's self-interference check, with no time budget). `BRepCheck_Analyzer`, and so
-    /// [`crate::Metrics::valid`], does not see this.
+    /// Whether two different faces or edges of `shape` cross or touch away from their common
+    /// boundaries (OCCT's self-interference check, with no time budget). `BRepCheck_Analyzer`,
+    /// and so [`crate::Metrics::valid`], does not see this. A face that OCCT reports against
+    /// itself does not count: the report can be wrong for a small corner patch.
     pub fn self_intersects(shape: &crate::OcctShape) -> Result<bool, KernelError> {
-        let _ = shape;
-        todo!()
+        crate::ffi::bridge::test_self_intersects(shape.inner())
+            .map_err(|e| crate::occt_err("self_intersects()".to_string(), e, ""))
     }
 
     /// Overrides the switch `CADAI_LIFT_TIME_LIMITS` on this thread: `Some(true)` lifts the
