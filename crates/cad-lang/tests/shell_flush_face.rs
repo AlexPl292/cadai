@@ -109,6 +109,22 @@ fn open_back_face_keeps_its_shell() {
     assert_rel(volume_of(&src), 140186.1000548893);
 }
 
+/// Reproducer A with R2 rounds on the vertical edges (r <= t: the shell remakes them on
+/// the sharp hollow part). build123d `offset` gives no valid hollow solid here, so the check
+/// asks only for one valid solid with a cavity: the hollow of the sharp part is 111473.57
+/// of 459375, and R2 rounds remove less than 1000 more.
+#[test]
+fn rounded_stepped_block_with_flush_back_shells() {
+    let src = format!(
+        "{LOWER}upper = box(75, 75, 45, center=false).move(-37.5, -75, 0)\n\
+         u = lower + upper\n\
+         r = u.fillet(u.edges(\"|Z\"), 2)\n\
+         result = r.faces(\"<Z\").shell(4)\n"
+    );
+    let v = volume_of(&src);
+    assert!(v > 110473.0 && v < 111474.0, "hollow volume {v}");
+}
+
 #[test]
 fn capped_tiers_fail_without_a_crash_text_or_a_false_cause() {
     let thin = format!("{CAPPED}result = (lower + upper).faces(\"<Z\").shell(1)\n");
