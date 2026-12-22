@@ -1,0 +1,3 @@
+# Invalid: `**` has no right operand on its line.
+a = 2 **
+result = box(a, 2, 3)

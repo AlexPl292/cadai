@@ -336,6 +336,18 @@ fn spec_lists_the_number_functions_in_degrees() {
     assert!(section.contains("in degrees"), "{section}");
 }
 
+/// T216: the `Numbers` lines name the power operator in both spellings.
+#[test]
+fn spec_names_the_power_operator() {
+    let o = cad(&["spec", "numbers"]);
+    assert_ok(&o);
+    let section = stdout(&o);
+    assert!(section.trim_start().starts_with("Numbers:"), "{section}");
+    for f in ["x ** y", "x ^ y"] {
+        assert!(section.contains(f), "Numbers section lacks {f}: {section}");
+    }
+}
+
 /// T076: the reference states that `symmetric=true` takes the total distance, half on each
 /// side, with the example from the task (analytic: 30 total → z = -15..15).
 #[test]

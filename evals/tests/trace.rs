@@ -671,6 +671,20 @@ const NOT_DONE: &str = "Exit code 1\nTraceback (most recent call last):\n  File 
 /// build123d `fillet(Box(10,10,10).edges(), 20)` (frames and message cut).
 const VALUE_ERROR: &str = "Traceback (most recent call last):\n  File \"/tmp/job/model.py\", line 3, in <module>\n    result = fillet(b.edges(), 20)\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/x/build123d/topology/three_d.py\", line 450, in fillet\n    raise ValueError(\nValueError: Failed creating a fillet with radius of 20 on 12 of 12 edges (no starting solution: [0] at (-5, -5, 0)), try a smaller value or use max_fillet() to find the largest valid fillet radius";
 
+/// T216: an error of the power operator is counted under `**`, in both spellings. The text is
+/// the engine's own error.
+#[test]
+fn a_power_error_has_the_operation_power() {
+    for src in ["x = 2 ** \"a\"\n", "x = 0 ^ -1\n"] {
+        let e = match cad_lang::eval(&cad_kernel::OcctKernel, src) {
+            Ok(_) => panic!("expected an error for {src:?}"),
+            Err(e) => e,
+        };
+        let line = format!("cad: m.cad: {e}");
+        assert_eq!(cad_diagnostics(&line), diag(&[("error", "**")]), "{line}");
+    }
+}
+
 #[test]
 fn cad_messages_give_level_and_operation() {
     // T185: a fillet message carries its cause.

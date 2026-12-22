@@ -445,10 +445,11 @@ fn grammar_invalid_programs_are_parse_errors() {
         [
             "missing_equals.cad",
             "newline_outside_brackets.cad",
+            "power_without_exponent.cad",
             "stray_at.cad",
             "unclosed_paren.cad"
         ],
-        "the T015 and T053 criteria name these invalid programs"
+        "the T015, T053 and T216 criteria name these invalid programs"
     );
 }
 

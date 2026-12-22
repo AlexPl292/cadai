@@ -22,6 +22,7 @@ def test_fixture_sets_are_present():
     assert [p.name for p in INVALID] == [
         "missing_equals.cad",
         "newline_outside_brackets.cad",
+        "power_without_exponent.cad",
         "stray_at.cad",
         "unclosed_paren.cad",
     ]
@@ -55,6 +56,17 @@ def test_gbnf_rejects_index_after_a_space():
     assert not ok
     ok, _ = validate(GBNF, "pts = [[0, 0], [3, 5][1], [0, p[1][0]]]\n")
     assert ok
+
+
+@pytest.mark.parametrize("op", ["**", "^"])
+def test_gbnf_power_operator(op: str):
+    # T216: both spellings, on a line and in brackets; each side needs an operand.
+    for expr in [f"2 {op} 3", f"-2{op}-3{op}2", f"(2\n{op}\n3)", f"v[0] {op} 2"]:
+        ok, out = validate(GBNF, f"a = {expr}\n")
+        assert ok, f"{expr!r} rejected:\n{out}"
+    for expr in [f"2 {op}", f"{op} 2", f"(2 {op})", f"2 {op} * 3", f"2 {op}\n3"]:
+        ok, _ = validate(GBNF, f"a = {expr}\n")
+        assert not ok, f"{expr!r} accepted"
 
 
 def test_header_does_not_exclude_newlines_in_brackets():
