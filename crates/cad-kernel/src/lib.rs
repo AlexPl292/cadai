@@ -129,6 +129,12 @@ pub mod testing {
         crate::ffi::bridge::test_inject_unmeshable(results);
     }
 
+    /// Leaves the next `results` invalid profile boolean results on this thread as they are:
+    /// a boundary that touches itself is not split into simple wires.
+    pub fn inject_unsplit_profile(results: usize) {
+        todo!("skip the split of {results} results")
+    }
+
     /// Makes the next call of the long kernel operation `op` on this thread enter and leave
     /// OCCT error-handler scopes (`OCC_CATCH_SIGNALS`) in an endless loop inside its deadline
     /// guard, as an OCCT loop over guarded evaluations would. `op` is a name of
