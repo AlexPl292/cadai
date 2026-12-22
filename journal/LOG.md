@@ -3040,3 +3040,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - build123d `offset` builds the box reproducers with both kinds (ARC 111473.57, INTERSECTION 112176.0 = analytic). So this is a cadai defect, not an OCCT limit. On the sphere-capped reduction, build123d fails too, and cadai's error leaks "OSD_SIGSEGV".
 - → T231 (p2, cad-kernel): shell of a stepped block with a flush back face works (analytic volumes); the sphere-capped case gets an honest error.
 - Backlog: ready T230, T231 (both cad-kernel, so they run one after the other); blocked T158, T044–T047.
+## 2026-12-22 Plan: T232
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1); gate not run first. Base 04dd693. No bench run after -2218. T230 and T231 are in progress; no startable task left.
+- Evidence: speaker-wall-mount in -2218 passes on both sides, but cadai used 13 turns and 589k input tokens against 7 and 234k. Transcript (job 18336-2): `full_body.faces("<Z").shell(2.4)` failed twice; the agent built the cavity by hand. The other errors in the session were agent errors (an x_dir not perpendicular, a corner-anchored `rect` that left posts as separate solids).
+- Reduced with the release `cad` at 04dd693 in /tmp: the shell fails only when a recess runs off an edge (the side face becomes non-convex). A box with a 10 × 10 × 2 notch through its side fails at thickness 2.4 and 1; OCCT returns the input unchanged, and the error blames the thickness. The same recess fully inside the top works.
+- Oracle (build123d `offset`, `oracle/measure.py`): box notch INTERSECTION 50217.216 and ARC 50181.4193, both equal to my analytic values; speaker shape ARC 58410.750. Probe in OCP: `MakeThickSolidByJoin` with `Intersection = true` (build123d's flag) works at tol 1e-6 and 1e-4; with `false` (cadai's) it fails at both.
+- Same failure mode as T231 (non-convex kept face). T231 is in progress, so its criteria stay; the new task depends on it and keeps its checks as guards if T231's fix covers it.
+- → T232 (p2, cad-kernel): shell of a part with a recess off an edge (analytic and oracle volumes).
+- Backlog: in progress T230, T231; ready after T231: T232; blocked T158, T044–T047.
