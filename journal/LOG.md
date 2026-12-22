@@ -2683,3 +2683,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost levers open, not yet measured: T207, T208. tangent-junction: no case in -1320, still no reproducer.
 - No gap with new evidence: no task.
 - Backlog: ready T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-22 T207 Fillet retry at R·(1 − 1e-4) — done
+- Trigger: parallel autopilot `T207 base-green` (worktree w4). The gate was not run first. Base 8df9e7e.
+- Reductions (analytic oracles): 2008 window arc centre at 21.5 + 2 + r from the hub axis, so the R2 round ends exactly on the R4 hub round → `HUB_WINDOW`. 2003 step under the plate is exactly R3 high → `STEP`. 2024 rib 4 wide → `RIB`.
+- Checks 8b6e386: 9 checks, test hook `fillet_nudges()` (stub `todo!()`). All 9 red for the expected reasons.
+- Built 3f64819: `nudged_fillet` makes one kernel call after a failed fillet. It skips the retry when two selected edges are 2r'..2R apart on one face (`narrow_gaps`). The result note goes to `Model::notes`.
+- First gate red: `fillet_probe_hang` (2 checks). The injected hang hit the retry, which ran outside the diagnosis probe and used the whole window. Fix: the probe starts before the retry. The checks were not changed.
+- Review: 2 minor findings. (1) The note rounded the requested radius to 4 decimals ("R2" for 2.00004): review check 41b0ede, fixed. (2) The spec said "at most 2R apart", but the guard covers only about 2R: the spec text is fixed.
+- Limit: a single round that reaches a face's far edge exactly (2003) leaves a strip 1e-4·R wide. This is accepted, because the criteria require this case to succeed.
+- Follow-ups: none. A bench run measures the effect on `fillet/edges-fail-alone`.
+- Retro: the original sources gave the reduction quickly (a parameter equal to a sum of sizes). No workflow change.
