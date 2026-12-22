@@ -417,6 +417,81 @@ fn spec_and_skill_describe_spline() {
     }
 }
 
+/// T195: the card names `radius_arc` and `tangent_arc` as `polyline` items with the sign
+/// rule of `r` and `large=`; `cad spec polyline` names both items.
+#[test]
+fn spec_and_skill_describe_radius_and_tangent_arc() {
+    let o = cad(&["spec", "polyline"]);
+    assert_ok(&o);
+    let spec = stdout(&o);
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    for word in ["radius_arc", "tangent_arc"] {
+        assert!(spec.contains(word), "cad spec polyline lacks {word}");
+    }
+    assert!(
+        skill.lines().any(|l| l.contains("polyline(")
+            && l.contains("radius_arc(")
+            && l.contains("tangent_arc(")),
+        "no cadai-modeling line names polyline( with radius_arc( and tangent_arc("
+    );
+    for word in ["r > 0 counterclockwise", "large="] {
+        assert!(skill.contains(word), "cadai-modeling skill lacks {word}");
+    }
+}
+
+/// T195: the card's `polyline` example with `radius_arc` gives the analytic volume.
+/// The example is `polyline([[0, 0], [30, 0], radius_arc([30, 20], 10), [0, 20], [0, 0]])`:
+/// a 30 × 20 rectangle plus a half disc of R10 on its right side (chord 20 = 2R,
+/// counterclockwise, so it bulges to +X). Area = 30·20 + π·10²/2; volume = area × h, h = 5.
+#[test]
+fn card_radius_arc_example_has_the_analytic_volume() {
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    let example = skill
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|s| s.starts_with("polyline(") && s.contains("radius_arc("))
+        .expect("the card has a backticked `polyline(... radius_arc(...) ...)` example");
+    let h = 5.0;
+    let volume = (30.0 * 20.0 + std::f64::consts::PI * 10.0 * 10.0 / 2.0) * h;
+    let dir = std::env::temp_dir().join(format!("cadai-t195-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("arc.cad");
+    std::fs::write(
+        &file,
+        format!("result = extrude({example}, {h})\nexpect(result, volume={volume}, tol=1e-6)\n"),
+    )
+    .unwrap();
+    let o = cad(&["eval", file.to_str().unwrap()]);
+    let out = stdout(&o);
+    assert!(
+        o.status.success() && out.contains("expect ok"),
+        "example `{example}` does not give volume {volume}:\n{out}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+/// T195: the drawing skill sends R arcs to `radius_arc` and tangent arcs to `tangent_arc`.
+#[test]
+fn drawing_skill_names_radius_and_tangent_arc() {
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-from-drawing/SKILL.md"),
+    )
+    .unwrap();
+    for word in ["radius_arc(", "tangent_arc(", "fillet2d("] {
+        assert!(
+            skill.contains(word),
+            "cadai-from-drawing skill lacks {word}"
+        );
+    }
+}
+
 /// T063: the reference and the modeling skill name `loft` and its add/cut forms.
 #[test]
 fn spec_and_skill_describe_loft() {
