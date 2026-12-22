@@ -107,7 +107,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      A cut wall just past the tangent line of a profile fillet leaves a sliver face where a
      fillet fails at every size; the error names it: move the wall off the line or clearly past it.
      An arm whose side is tangent to a boss wall (hull of the boss circle) makes a
-     tangent junction; a round of its top lines and arcs ends against the boss wall. If
+     tangent junction; a round of its top lines and arcs ends against the boss wall (so does
+     a window rim that runs into a round wall at any angle; leave concave edges out). If
      it fails (other edge kinds, an end at a curved face), the error names the junction: make the
      arm narrower there by 1% of the boss radius, at least 0.1.
      A cut that ends on the same plane as an outer face (a window cut up to a plate top that

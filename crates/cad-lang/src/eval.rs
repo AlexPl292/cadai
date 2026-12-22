@@ -3209,12 +3209,52 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                     if !junctions.is_empty() && small_fails() {
                         let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
+                        // Concave edges beside the junction run out to zero thickness there:
+                        // without them the selection may work.
+                        if let Some(m) = mixed_convexity(k, &part, &sharp) {
+                            let rest: Vec<usize> =
+                                m.convex.iter().map(|&i| sharp.indices[i]).collect();
+                            if op == Op::Fillet && edge_feature(&rest).is_ok() {
+                                let concave = Selection {
+                                    entity: sharp.entity,
+                                    indices: m.concave.iter().map(|&i| sharp.indices[i]).collect(),
+                                    items: m
+                                        .concave
+                                        .iter()
+                                        .map(|&i| sharp.items[i].clone())
+                                        .collect(),
+                                };
+                                let mut lists = Lists::default();
+                                lists.edges("Leave out", &concave);
+                                lists.points("tangent junction", &points);
+                                lists.edges("Selected", &sharp);
+                                return Err(lists.err(
+                                    a.call,
+                                    format!(
+                                        "{head}: the selection holds concave edges next to a \
+                                         tangent junction, where the two faces of such an edge \
+                                         run into each other and leave no room for a round. The \
+                                         other {} edges work with radius {}.",
+                                        rest.len(),
+                                        short(size)
+                                    ),
+                                    "",
+                                    format!(
+                                        "Fillet only the convex edges: `((<edges>) & \
+                                         {}.edges(convex=true)).fillet({})`.",
+                                        self.var_of(&part).unwrap_or("part"),
+                                        short(size)
+                                    ),
+                                ));
+                            }
+                        }
                         // The kernel rounds such a selection when its ends allow it.
                         let works = if op == Op::Fillet {
                             " A round of lines and arcs that run into the boss works when every \
                              other end of the selection ends against plane faces at a convex \
-                             corner (an arc only against a plane at a right angle to it) or \
-                             joins another selected edge tangentially; else:"
+                             corner (an arc only against a plane at a right angle to it), \
+                             against a plane, cylinder or cone wall that rises from both faces \
+                             of the edge, or joins another selected edge tangentially; else:"
                         } else {
                             ""
                         };
