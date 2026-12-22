@@ -8145,6 +8145,46 @@ bool is_hollow_of(const TopoDS_Shape &hollow, const TopoDS_Shape &part) {
   return a.Mass() > 0.0 && a.Mass() < b.Mass() * (1.0 - 1e-6);
 }
 
+// True if a face of `hollow` that does not touch a kept face of `part` (an
+// inner face of the shell) comes closer to a kept face than `thickness`. The
+// offset without the full intersection can drop the step of the cavity under
+// a recess floor and leave a wall thinner than asked.
+bool has_thin_wall(const TopoDS_Shape &hollow, const TopoDS_Shape &part,
+                   const TopTools_ListOfShape &open, double thickness) {
+  TopTools_IndexedMapOfShape open_map;
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    open_map.Add(it.Value());
+  }
+  TopTools_IndexedMapOfShape part_faces;
+  TopExp::MapShapes(part, TopAbs_FACE, part_faces);
+  BRep_Builder builder;
+  TopoDS_Compound kept;
+  builder.MakeCompound(kept);
+  for (int i = 1; i <= part_faces.Extent(); ++i) {
+    if (!open_map.Contains(part_faces(i))) {
+      builder.Add(kept, part_faces(i));
+    }
+  }
+  const double t = std::abs(thickness);
+  TopTools_IndexedMapOfShape hollow_faces;
+  TopExp::MapShapes(hollow, TopAbs_FACE, hollow_faces);
+  for (int i = 1; i <= hollow_faces.Extent(); ++i) {
+    const TopoDS_Shape &face = hollow_faces(i);
+    if (part_faces.Contains(face)) {
+      continue;
+    }
+    BRepExtrema_DistShapeShape dist(face, kept);
+    if (!dist.IsDone()) {
+      continue;
+    }
+    const double d = dist.Value();
+    if (d > 1e-4 * t && d < t * (1.0 - 1e-4)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // True if no two faces of `s` touch with the same normal. The full offset
 // intersection builds a shell through such a contact only approximately (a
 // round tangent to a rim from inside comes out off by 3e-5 of its volume).
@@ -8537,22 +8577,26 @@ std::unique_ptr<Shape> shell(const Shape &s,
     } catch (...) {
       failure = std::current_exception();
     }
-    if (first && is_hollow_of(first->shape, s.shape)) {
+    const bool first_hollow = first && is_hollow_of(first->shape, s.shape);
+    if (first_hollow && !has_thin_wall(first->shape, s.shape, open, thickness)) {
       return checked(std::move(first));
     }
     // A looser offset tolerance joins faces that meet at a drafted corner (a drafted
     // plane and a drafted cone) where 1e-6 gives invalid walls.
     std::unique_ptr<Shape> loose;
-    try {
-      loose = thick_solid(s, open, thickness, tag, 1e-4);
-    } catch (...) {
+    if (!first_hollow) {
+      try {
+        loose = thick_solid(s, open, thickness, tag, 1e-4);
+      } catch (...) {
+      }
     }
     if (loose && is_hollow_of(loose->shape, s.shape)) {
       return checked(std::move(loose));
     }
     // A face that is flush across two steps of a part (an L-shaped back face)
     // has offset neighbours that are not its neighbours on the part; without
-    // the full intersection OCCT returns the part unchanged.
+    // the full intersection OCCT returns the part unchanged, or leaves a thin
+    // wall under a recess floor.
     std::unique_ptr<Shape> crossed;
     if (without_tangent_contact(s)) {
       try {
@@ -8560,8 +8604,13 @@ std::unique_ptr<Shape> shell(const Shape &s,
       } catch (...) {
       }
     }
-    if (crossed && is_hollow_of(crossed->shape, s.shape)) {
+    if (crossed && is_hollow_of(crossed->shape, s.shape) &&
+        (!first_hollow ||
+         !has_thin_wall(crossed->shape, s.shape, open, thickness))) {
       return checked(std::move(crossed));
+    }
+    if (first_hollow) {
+      return checked(std::move(first));
     }
     // A failure of the fallback keeps the shell's own result or error.
     std::unique_ptr<Shape> other;
