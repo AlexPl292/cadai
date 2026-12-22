@@ -2645,3 +2645,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - fail-together, 2023 P1: `body0.edges().fillet(2)` (ring + arm tangent to it + ear) fails all together at HEAD. Convex edges first, then the rest, works. Concave first fails on a 0.5 mm face. build123d fails the one-statement fillet too. T202's fallback tries only concave→convex on the mixed-convexity path. → T208 (p1, cad-lang; after T207, same code): try both two-step orders on `fail-together`; build123d two-stage oracle.
 - Backlog: ready T206, T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
 - No workflow change.
+
+## 2026-12-22 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 52d1f31.
+- Newest bench run is still 2026-12-22-1134 (triaged in the T208 plan). Since that plan nothing landed; no new ModelMania, task or trace file.
+- Cost levers open after run -1134, not yet measured: T206, T207, T208. tangent-junction still has no reproducer.
+- No gap with new evidence: no task. The next plan reads the next bench run.
+- Backlog: ready T206, T207 (p1), T208 (p1, waits for T207); blocked T158, T044–T047. All open tasks have `area:` labels.
