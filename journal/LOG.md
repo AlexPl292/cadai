@@ -3062,3 +3062,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (3ad3ed5) only a workflow commit landed (61b23f2, autopilot on several machines). No bench run after -2218.
 - Backlog: T230, T231 in progress; T232 waits for T231; blocked T158, T044–T047.
 - Result: no new evidence. The top causes of -2218 have open tasks (entry above). No new task until the next bench run measures T227–T232.
+## 2026-12-22 T230 A failed draft names the largest angle and where the drafted faces meet — done
+- Trigger: parallel autopilot `T230 base-green` (worktree w2). The gate was not run first. Base c1a16ac.
+- Approach: on a failed `draft` of 2 or more faces, a bisection on the angle (`largest_working`, the fillet diagnosis search and its time budget) finds the largest angle θ* that works. A face drafted about a plane normal to the pull moves by d·tan θ, so the faces meet at D·tan θ*/tan θ, D = their far end (face bounding boxes), per side of the neutral plane. The error replaces the kernel's "sizes that are too small" text; the hint gives the smaller angle or the shorter body, then cut or intersect.
+- Checks c9e5958: 6, 3 red first (A, B, probe limit); 3 guards (way out at height 55, sphere, a draft that works builds once). Oracle: analytic limits; build123d `draft` at height 55, `oracle/measure.py` 155787.46856. The issue's 14.92° is 14.89° by the same formula; both are in the accepted range.
+- Decision: one selected face gets no search. Reason: T221's `draft_round_end_seam.rs` asserts the BRepCheck text and 2–4 (or 2) draft builds for a one-face draft, and the criterion keeps existing draft error checks unchanged. Also skipped: the draft's own hang limit (`draft_hang.rs` asserts its text; a probe that hangs ends the search).
+- Review: 1 major, 2 minor. Major fixed with check 95f7d40 (red first): faces on both sides of the neutral plane named the far side's height, and that way out failed. The error now gives one height per side; the named heights (59.5 up, 77.3 down) give a valid solid. Minor fixed: a check with several faces that fail at every angle (guard). Minor kept: one face keeps the old message (decision above). The review did not repeat after the fix.
+- Built 35f831f. Gate green on the final tree (`scripts/gate.sh`, 31 evals).
+- Limits: D from bounding boxes overstates it for a tilted neutral plane. Effect on the bench is not measured.
+- Follow-ups: none.
+- Retro: no workflow change.
