@@ -9012,6 +9012,11 @@ pub fn with_note_search_probes<R>(probes: usize, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Test hook: the number of fillet trials at the nudged radius this thread has made so far.
+pub fn fillet_nudges() -> usize {
+    todo!()
+}
+
 thread_local! {
     /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
     static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
