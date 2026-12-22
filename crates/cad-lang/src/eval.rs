@@ -1499,7 +1499,7 @@ struct Round<S> {
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
     let mut ev = Ev::new(k);
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
-    let _window = deadline::Scope::start(deadline::DEFAULT_LIMIT);
+    let _window = deadline::Scope::start(deadline::default_limit());
     let mut checks: Vec<Check> = Vec::new();
     let mut mass_checks: Vec<checks::MassCheck> = Vec::new();
     // Density in g/cm³ and the position of its `material` statement.
@@ -2704,7 +2704,7 @@ impl<K: Kernel> Ev<'_, K> {
         }
         // A trial that hangs in the kernel ends the search (`Largest::Stopped`) without
         // using up the run's time window.
-        let _probe = deadline::Probe::start(PROBE_CALL_MIN);
+        let _probe = deadline::Probe::start(probe_limit(Duration::ZERO));
         let mut works = |r: f64| self.fillet_works(&part, &sharp.indices, r);
         let found = largest_working(
             &mut works,
@@ -8994,7 +8994,8 @@ fn echo_line(
     }
 }
 
-/// Wall-clock limit of the search for the largest radius in a fillet error.
+/// Wall-clock limit of the search for the largest radius in a fillet error; none while
+/// [`deadline::limits_lifted`].
 const NOTE_SEARCH_BUDGET: Duration = Duration::from_secs(2);
 
 /// Test hook: runs `f` with the fillet-error radius search of this thread limited to
@@ -9053,7 +9054,7 @@ fn largest_working(
     let out_of_time = || match (budget, probe_limit) {
         (None, _) => false,
         (Some(_), Some(n)) => probes.get() >= n,
-        (Some(b), None) => start.elapsed() >= b,
+        (Some(b), None) => !deadline::limits_lifted() && start.elapsed() >= b,
     };
     let mut hi = hi;
     let mut r = hi / 2.0;
@@ -9180,8 +9181,12 @@ fn stopped_in<T>(out: Result<T, LangError>, pos: Pos) -> Result<T, LangError> {
 }
 
 /// The time one trial call of a fillet or chamfer diagnosis may take, from the time the
-/// failed call took: ten times as long, at least [`PROBE_CALL_MIN`].
+/// failed call took: ten times as long, at least [`PROBE_CALL_MIN`]; none while
+/// [`deadline::limits_lifted`].
 fn probe_limit(failed_call: Duration) -> Duration {
+    if deadline::limits_lifted() {
+        return deadline::LIFTED;
+    }
     (failed_call * 10).max(PROBE_CALL_MIN)
 }
 

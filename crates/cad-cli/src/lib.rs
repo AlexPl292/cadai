@@ -503,7 +503,7 @@ fn item(prefix: char, i: usize, s: &SubShape, size: &str, scale: f64) -> String 
 pub fn run(args: &[String]) -> i32 {
     let mut a: Vec<&str> = args.iter().map(String::as_str).collect();
     let limit = match a.iter().position(|&x| x == "--timeout") {
-        None => deadline::DEFAULT_LIMIT,
+        None => deadline::default_limit(),
         Some(i) => {
             let Some(value) = a.get(i + 1) else {
                 return usage("`--timeout` needs a number of seconds");

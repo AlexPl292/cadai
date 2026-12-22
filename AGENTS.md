@@ -40,6 +40,7 @@ Quality comes only from the checks. Treat the rules below as hard constraints.
 
 - Rust stable, Cargo workspace. `cargo fmt`, `cargo clippy -D warnings`.
 - Every geometric operation validates its result (`BRepCheck_Analyzer`). An invalid result is an error, never a silent output.
+- No check depends on the machine's load. `scripts/gate.sh` sets `CADAI_LIFT_TIME_LIMITS=1`: every time limit that no caller sets never runs out (`cad_kernel::deadline::limits_lifted`). A new wall-clock limit in product code reads that switch. A check that tests a limit forces it (an explicit `Scope`/`--timeout`, `testing::set_limits_lifted(Some(false))` on its thread, or a test hook).
 - No panics across the FFI boundary. OCCT exceptions become `Result::Err` with a clear message.
 - Error messages are written for an LLM reader: what failed, where (line/col for DSL), what to try.
 - Checks do not depend on wall-clock time or machine load: the gate gives the same result on a busy machine. A product time limit is either counted in work steps or set by the check (a test hook); a check that tests the limit itself forces it.

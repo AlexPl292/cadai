@@ -39,7 +39,8 @@ const JOB_3MF: &str = "out.gcode.3mf";
 const PLATE_GCODE: &str = "plate_1.gcode";
 const PLATE_STATS: &str = "plate_1.statistics.json";
 
-/// The time `--help` may take when it identifies a slicer binary.
+/// The time `--help` may take when it identifies a slicer binary; none while
+/// [`cad_kernel::deadline::limits_lifted`].
 const HELP_LIMIT: Duration = Duration::from_secs(20);
 
 /// The slicers `cad slice` can run, in search order.
@@ -145,7 +146,7 @@ fn help_line(exe: &Path) -> Option<String> {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() < HELP_LIMIT => {
+            Ok(None) if cad_kernel::deadline::limits_lifted() || start.elapsed() < HELP_LIMIT => {
                 std::thread::sleep(Duration::from_millis(20))
             }
             _ => {

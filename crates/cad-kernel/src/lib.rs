@@ -132,7 +132,11 @@ pub mod deadline {
     /// The window of one evaluation when the caller sets none: [`DEFAULT_LIMIT`], or
     /// [`LIFTED`] while [`limits_lifted`].
     pub fn default_limit() -> Duration {
-        todo!()
+        if limits_lifted() {
+            LIFTED
+        } else {
+            DEFAULT_LIMIT
+        }
     }
 
     /// The long operations under the limit, by the names that errors use.

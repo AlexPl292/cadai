@@ -774,8 +774,11 @@ const char *boolean_name(std::uint8_t op) {
   }
 }
 
-// Seconds a draft build may take before it counts as a kernel loop.
+// Seconds a draft build may take before it counts as a kernel loop; none
+// while limits_lifted().
 constexpr double DRAFT_DEADLINE_S = 8.0;
+// A limit that never runs out in practice (deadline::LIFTED on the Rust side).
+constexpr double LIFTED_S = 1e7;
 
 template <typename Maker>
 std::unique_ptr<Shape> build(Maker &mk, const char *name) {
@@ -4912,6 +4915,8 @@ static bool reject_self_intersection(const TopoDS_Shape &s,
                                      double seconds) {
   if (self_check_budget_override >= 0) {
     seconds = self_check_budget_override;
+  } else if (limits_lifted()) {
+    seconds = LIFTED_S;
   }
   BOPAlgo_ArgumentAnalyzer check;
   check.SetShape1(s);
@@ -6577,7 +6582,7 @@ std::unique_ptr<Shape> draft(const Shape &s,
         "wall cones.";
     // The draft's own limit, or the end of the window if that comes first.
     const Clock::time_point start = Clock::now();
-    double limit = DRAFT_DEADLINE_S;
+    double limit = limits_lifted() ? LIFTED_S : DRAFT_DEADLINE_S;
     bool by_window = false;
     if (window.open && timed_depth == 0) {
       const double remaining = seconds_between(start, window.end);
