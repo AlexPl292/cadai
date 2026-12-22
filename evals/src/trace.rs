@@ -278,8 +278,7 @@ const PROFILE_OPS: [&str; 2] = ["polyline", "polygon"];
 /// Cause keys of `polyline` and `polygon` messages, in match order, each with fixed phrases of
 /// cadai's message texts (`crates/cad-lang/src/eval.rs`, the kernel's `make_profile`). The
 /// first key with a phrase in the message wins; no match gives `other`.
-const PROFILE_CAUSES: [(&str, &[&str]); 12] = [
-    ("open-path", &["the path is open:"]),
+const PROFILE_CAUSES: [(&str, &[&str]); 11] = [
     ("crosses-itself", &["the profile path crosses itself"]),
     ("touches-itself", &["the path touches itself"]),
     (

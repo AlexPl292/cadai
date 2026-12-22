@@ -147,7 +147,7 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        `sides` is not a whole number from 3 to 1000.
      polygon(points, plane=XY)           [poly]    straight sides, closed automatically
      polyline(points, plane=XY)          [path]    points and arc, radius_arc, tangent_arc,
-                                                   spline items; must end at its first point
+                                                   spline items; closes itself with a straight side
      arc(through, to)                              three-point arc from the previous point
      radius_arc(to, r, large=false)   arc from the previous point to `to` of radius |r|; r > 0
        counterclockwise, r < 0 clockwise; large=true takes the arc over 180°. Rounded top:

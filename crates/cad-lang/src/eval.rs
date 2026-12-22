@@ -3773,7 +3773,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             Op::Polygon | Op::Polyline => {
                 let pl = a.plane(1)?;
-                let (start, segs) = a.path(0, op == Op::Polyline, k)?;
+                let (start, segs) = a.closed_path(0, op == Op::Polyline, k)?;
                 self.profile(a, pl, k.make_profile(&pl, start, &segs))
             }
             Op::Arc => {
@@ -5948,8 +5948,9 @@ impl<K: Kernel> Ev<'_, K> {
         let fname = a.b.names[0];
         let hint = match a.b.op {
             Op::Polygon | Op::Polyline => {
-                "A profile is one closed region: `polygon` closes itself, `polyline` must end \
-                 at its first point; sides must not cross and the points must enclose an area."
+                "A profile is one closed region: `polygon` and `polyline` close themselves \
+                 with a straight side from the last point to the first; sides must not cross \
+                 and the points must enclose an area."
             }
             _ => "Change the arguments as the message says; sizes must be positive and finite.",
         };
@@ -9399,8 +9400,9 @@ impl<S> Args<S> {
     }
 
     /// Parameter `i` as a path: start point and segments. `arcs` allows arc and spline
-    /// items (polyline); otherwise the path is closed automatically (polygon). `radius_arc`
-    /// and `tangent_arc` items become three-point arcs; `k` gives a spline's end direction.
+    /// items (polyline, rib); otherwise only points (polygon). The path stays as written,
+    /// open or closed. `radius_arc` and `tangent_arc` items become three-point arcs; `k`
+    /// gives a spline's end direction.
     fn path<K: Kernel<Shape = S>>(
         &self,
         i: usize,
@@ -9564,8 +9566,8 @@ impl<S> Args<S> {
                     return Err(err(
                         *pos,
                         format!("`{fname}` has straight sides only; it got {what}."),
-                        "Use `polyline([...])` for a path with arcs or splines; it must end \
-                         at its first point.",
+                        "Use `polyline([...])` for a path with arcs or splines; it closes \
+                         itself with a straight side.",
                     ));
                 }
                 v => Segment::Line(self.point(i, v, *pos)?),
@@ -9588,19 +9590,34 @@ impl<S> Args<S> {
                 (Some(_), s) => segs.push(s),
             }
         }
-        let start = start.unwrap_or([0.0, 0.0]);
-        if !arcs {
-            if segs.len() < 2 {
-                return Err(err(
-                    *pos,
-                    format!("`{fname}` needs at least 3 points, got {}.", segs.len() + 1),
-                    "Give the corners: `polygon([[0, 0], [10, 0], [0, 5]])`.",
-                ));
-            }
-            // Close the polygon unless the last point repeats the first.
-            if segs[segs.len() - 1].end() != start {
-                segs.push(Segment::Line(start));
-            }
+        Ok((start.unwrap_or([0.0, 0.0]), segs))
+    }
+
+    /// Parameter `i` as a closed profile path (`polygon`, `polyline`): [`Self::path`] plus a
+    /// straight closing side from the last point to the first, unless the path already ends
+    /// at its first point.
+    fn closed_path<K: Kernel<Shape = S>>(
+        &self,
+        i: usize,
+        arcs: bool,
+        k: &K,
+    ) -> Result<([f64; 2], Vec<Segment>), LangError> {
+        let (start, mut segs) = self.path(i, arcs, k)?;
+        let straight = segs.iter().all(|s| matches!(s, Segment::Line(_)));
+        if straight && segs.len() < 2 {
+            let fname = self.b.names[0];
+            return Err(err(
+                self.call,
+                format!("`{fname}` needs at least 3 points, got {}.", segs.len() + 1),
+                format!("Give the corners: `{fname}([[0, 0], [10, 0], [0, 5]])`."),
+            ));
+        }
+        // The kernel's closing tolerance: a last point this near the first closes the path.
+        if segs
+            .last()
+            .is_some_and(|s| (s.end()[0] - start[0]).hypot(s.end()[1] - start[1]) > 1e-7)
+        {
+            segs.push(Segment::Line(start));
         }
         Ok((start, segs))
     }
