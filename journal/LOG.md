@@ -3290,3 +3290,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The 2015 reduction now succeeds: 24210.828, where T236 gave an error.
 - Gate green (31/31 evals). Review: no findings. Nit: the 2015 test evaluates twice. The checks stay unchanged.
 - Follow-ups: none. Retro: a BREP dump of the in-memory operands found the cause fast, where STEP hid it. No workflow change.
+## 2026-12-23 T239 Cut after a full_round against a boss — done
+- Trigger: parallel autopilot `T239 base-green` (worktree w1). The gate was not run first. Base 95ccc2b.
+- Cause: I instrumented `boolean_shapes`. The General Fuse result of the bore cut was right and valid (15140.238). The defect was in the face-merge step after it. `UnifySameDomain` merged no face and returned its input copy (`IsEqual`, empty history), but it had changed that copy's edges in place: the copy was invalid and 2 % smaller. The "merged nothing" shortcut skipped the analyzer for such a try, so the broken copy came out as "valid". The `full_round` slivers on the boss only trigger it; they are valid.
+- Built 9bd2402: a try that returns its input keeps the General Fuse result, which the analyzer already passed. No extra analyzer run (T163).
+- Checks 7bfc945: 3, red first. All expected values are analytic: R removes π·7.5²·25; R2 removes π·7.5²·25 + π·5²·30 in both cut orders; `cad export` of R passes the STEP round-trip check.
+- Gate: `scripts/gate.sh` green on the final tree (31/31 evals). Review: no findings.
+- Seen: `deadline_lock` `stops_never_leave_the_error_handler_lock_held` fails now and then with SIGFPE in place of a deadline error. It failed 2 of 6 runs on the base and 1 of 3 with the fix. → T242 (p2, cad-kernel).
+- Limits: the slivers stay. A valid in-place edge merge in a try that merges no face is no longer kept; no golden count changed.
+- Retro: one 10-minute `cargo test --no-fail-fast` timed out in the foreground and was moved to the background. Its background limit then killed it. A background gate with a 2-hour timeout worked. The skill already says to give the gate at least 90 minutes, and I gave the test run less: my mistake, so no workflow change.
