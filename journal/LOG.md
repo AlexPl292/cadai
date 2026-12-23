@@ -3332,3 +3332,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Proof the checks were wrong (their input no longer exercises the path they test): sweep of 36 variants of R (pocket offset 2–5, boss b1 R15–R28, radius 1–3); with offset 3 none reaches the path. Boss b1 R25, offset 2, radius 2 does: "2 of them fail with radius 2. cadai could not find a radius that works here ... Selected alone, the failing edges give this error: the selected edges are open chains ...", hint "... before that wall exists".
 - Fix: the two checks use that variant as input. Every asserted text, cause (`end-wall`) and the line/col stay. The rim radius of the failing-edge list becomes 82 (analytic: hull arc R80 offset 2 inward). The way-out check follows the same variant (rims R82 rounded R2 before the bosses, bosses added after): valid, 1 solid.
 - After: `scripts/gate.sh` green on the rebased tree.
+## 2026-12-23 T243 Tangent junction reached only by propagation: hint a 0.001 narrowing — done
+- Trigger: parallel autopilot `T243 base-green` (worktree w2). The gate was not run first. Base a910ae1.
+- Choice: a hint, not a fallback. The narrowing changes the plan profile, which the fillet cannot see. The generic tangent-junction hint now checks whether a selected edge ends at a junction point.
+  - If yes, the T077 rule stays: 1%, at least 0.1.
+  - If no (the junction is reached only by tangent propagation), the hint says to try `circle(r - 0.001, ...)` first, with 1% as the fallback. Fillets only.
+- Oracle: build123d on cadai's STEP of `body`. It fails the same R1.5 fillet at nominal geometry. With the 0.001 narrowing it rounds it, and the corner rounds add 93.005 mm³ (`hull_corner_nudged.py`).
+- Checks 5e1d206 (`crates/cad-cli/tests/hull_junction_nudge.rs`): 3 red first. The 1% guard was green from the start: it is a no-change check.
+  - T077 reproducer A is rounded now (T196 fallback), so the guard uses the spline-end variant.
+- Built fb15822. The grammar note and the skill's `references/fillets.md` name the split.
+- Gate: green twice (31/31 evals). `grammar/check` pytest green.
+- Review: 2 findings, both fixed. (1) The skill reference still gave only the 1% rule. (2) The hint claimed that 0.001 works; it now says "often works".
+- Limits: the 0.001 rule was measured only on hull/boss junctions. The hint keeps the 1% fallback.
+- Follow-ups: none. Retro: a foreground gate run hit the 10-minute tool limit and was then killed at the background limit. A background run with the 2-hour timeout, polled in the foreground, worked. The skill already says to use the longest timeout, so no workflow change.
