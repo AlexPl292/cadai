@@ -3441,3 +3441,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cause: the lever's contact (R9 boss face, convex, touching the concave R30 profile arc) passes the small-size probe, so the new convex-first `two_steps` ran. The convex-only fillet of that selection does not finish in OCCT (`cad eval --timeout 100` with the convex edges alone: stopped after 100 s). With the gate's lifted limits the probe never ends. With the normal limits the probe would end the diagnosis, and the lever's radius-change hint (29.999) would be lost.
 - Fix (product, no check changed): the convex-first retry runs only when every contact has a plane face. The arm's 12 contacts all have a plane face (seams where a path's round meets a line). The lever's 2 contacts are cylinder against cylinder. Both were dumped with `tangent_contacts` on the parts before the fillet. The T074 tube guard (cylinder on the top plane) still tries it and keeps its error. The grammar note says this.
 - Gate: green after the fix.
+## 2026-12-23 T249 Concave round over a short wall, cut flush with the wall top — done
+- Trigger: parallel autopilot `T249 base-green` (worktree w2, MacBook). The gate was not run first. Base a9f9912.
+- Built `cap_cut_fillet` (bf8c9bd). It is a fallback in `narrow_side_wall`, for concave edges only.
+  - The cap is a plane neighbour of the narrow face whose normal points away from the edge.
+  - The part's slab under the cap must equal the cap's prism. Copies of it are stacked past the cap, the edges are rounded, and the offset cap region beyond the plane is cut away.
+  - It refuses when the part has material in that region. A note names the statement and the cap ("plane face at z = 30").
+- Waste: first I tried a plain prism of the cap. With an arm cutting the hub wall, the union kept the prism wall apart (9 faces) and the fillet failed. A kernel `UnifySameDomain` op and `SweptToElementary` did not merge it either; both were dropped. Copies of the part's own slab keep the cylinder surface, and the union merges them.
+- Checks c179e5a: 4 red first. The post guard passed on the base (no-change check). The T094 error checks moved to a hub capped by an overhanging disk (the disk underside faces the round, so it is no cap).
+  - Reproducer: 86157.67 (Pappus, rel ≤ 1e-6).
+  - Straight arm: 41116.7, inside the analytic bounds (41044.93, 41437.12).
+- Gate green, evals 31/31, `grammar/check` green. Review: no findings. The reviewer's extra inputs matched values worked out by hand (annular cap, box wall, a post outside the region).
+- Limits: plane caps only; a narrow face must stand square to its cap. Follow-ups: none.
+- Retro: a foreground `cargo test --workspace` hit the 10-minute tool limit and was killed in the background. Rerun in the background with a 2-hour timeout and polled in 19 × 30 s loops: that worked. The skill already says so; no workflow change.
