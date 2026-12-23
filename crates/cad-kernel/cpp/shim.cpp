@@ -8546,6 +8546,234 @@ std::unique_ptr<Shape> shell_by_cavity(const Shape &s,
   return out;
 }
 
+// Outward normal of a planar face, or false if the face is not planar.
+bool plane_normal(const TopoDS_Face &face, gp_Pln &plane, gp_Dir &normal) {
+  BRepAdaptor_Surface surf(face);
+  if (surf.GetType() != GeomAbs_Plane) {
+    return false;
+  }
+  plane = surf.Plane();
+  normal = plane.Axis().Direction();
+  if (face.Orientation() == TopAbs_REVERSED) {
+    normal.Reverse();
+  }
+  return true;
+}
+
+// The faces of every recess of `s` whose planar floor lies exactly
+// `thickness` under a kept planar face facing the same way: the floor and
+// the walls that join it to that face.
+TopTools_IndexedMapOfShape wall_deep_recesses(
+    const Shape &s, const TopTools_IndexedMapOfShape &open_map,
+    double thickness) {
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                      faces_of_edge);
+  auto neighbours = [&](const TopoDS_Shape &face) {
+    TopTools_IndexedMapOfShape out;
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(face, TopAbs_EDGE, edges);
+    for (int i = 1; i <= edges.Extent(); ++i) {
+      const TopTools_ListOfShape *faces = faces_of_edge.Seek(edges(i));
+      if (faces == nullptr) {
+        continue;
+      }
+      for (TopTools_ListOfShape::Iterator it(*faces); it.More(); it.Next()) {
+        if (!it.Value().IsSame(face)) {
+          out.Add(it.Value());
+        }
+      }
+    }
+    return out;
+  };
+  TopTools_IndexedMapOfShape all;
+  TopExp::MapShapes(s.shape, TopAbs_FACE, all);
+  TopTools_IndexedMapOfShape recess;
+  const double tol = 1e-7 * std::max(1.0, thickness);
+  for (int i = 1; i <= all.Extent(); ++i) {
+    gp_Pln floor_plane;
+    gp_Dir floor_n;
+    if (open_map.Contains(all(i)) ||
+        !plane_normal(TopoDS::Face(all(i)), floor_plane, floor_n)) {
+      continue;
+    }
+    const TopTools_IndexedMapOfShape walls = neighbours(all(i));
+    for (int j = 1; j <= all.Extent(); ++j) {
+      gp_Pln top_plane;
+      gp_Dir top_n;
+      if (j == i || open_map.Contains(all(j)) ||
+          !plane_normal(TopoDS::Face(all(j)), top_plane, top_n) ||
+          top_n.Angle(floor_n) > 1e-9) {
+        continue;
+      }
+      // The top lies `thickness` above the floor along their normal.
+      const gp_Vec rise(floor_plane.Location(), top_plane.Location());
+      if (std::abs(rise.Dot(gp_Vec(floor_n)) - thickness) > tol) {
+        continue;
+      }
+      TopTools_IndexedMapOfShape joining;
+      for (int k = 1; k <= walls.Extent(); ++k) {
+        if (neighbours(walls(k)).Contains(all(j))) {
+          joining.Add(walls(k));
+        }
+      }
+      if (joining.IsEmpty()) {
+        continue;
+      }
+      recess.Add(all(i));
+      for (int k = 1; k <= joining.Extent(); ++k) {
+        recess.Add(joining(k));
+      }
+    }
+  }
+  return recess;
+}
+
+// The shell of a part with a recess as deep as the wall: the recess floor
+// lies on the cavity top, and the offset drops the floor's image (a wall of
+// zero). With F the part without the recesses, R = F - part and D = R grown
+// by the thickness, the cavity of the part is the cavity of F minus D, so
+// the shell is (shell of F - R) + (part ∩ D). Returns null when the part has
+// no such recess; throws when a step fails.
+std::unique_ptr<Shape> shell_past_deep_recesses(const Shape &s,
+                                                const TopTools_ListOfShape &open,
+                                                double thickness,
+                                                rust::Str tag) {
+  TopTools_IndexedMapOfShape open_map;
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    open_map.Add(it.Value());
+  }
+  const TopTools_IndexedMapOfShape recess =
+      wall_deep_recesses(s, open_map, thickness);
+  if (recess.IsEmpty()) {
+    return nullptr;
+  }
+  BRepAlgoAPI_Defeaturing defeat;
+  defeat.SetShape(s.shape);
+  for (int i = 1; i <= recess.Extent(); ++i) {
+    defeat.AddFaceToRemove(recess(i));
+  }
+  defeat.SetRunParallel(Standard_False);
+  defeat.SetToFillHistory(Standard_True);
+  defeat.Build();
+  if (!defeat.IsDone() || defeat.HasWarnings()) {
+    throw std::runtime_error("BRepAlgoAPI_Defeaturing did not fill the recesses");
+  }
+  Shape filled{defeat.Shape(), TagMap()};
+  filled.tags = propagate(defeat, {&s}, filled.shape);
+  TopTools_ListOfShape filled_open;
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    const TopTools_ListOfShape &modified = defeat.Modified(it.Value());
+    if (!modified.IsEmpty()) {
+      for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+        filled_open.Append(m.Value());
+      }
+    } else if (!defeat.IsDeleted(it.Value())) {
+      filled_open.Append(it.Value());
+    }
+  }
+  if (filled_open.IsEmpty()) {
+    throw std::runtime_error("the open faces were removed with the recesses");
+  }
+  std::unique_ptr<Shape> hollow = thick_solid(filled, filled_open, thickness, tag);
+  if (!is_hollow_of(hollow->shape, filled.shape)) {
+    throw std::runtime_error("the part without the recesses did not shell");
+  }
+  BRepAlgoAPI_Cut removed(filled.shape, s.shape);
+  if (!removed.IsDone() || removed.HasErrors()) {
+    throw std::runtime_error("the recess volume could not be found");
+  }
+  // Each recess grown on its own: the offset takes one solid.
+  TopTools_ListOfShape grown;
+  TopTools_IndexedMapOfShape recess_solids;
+  TopExp::MapShapes(removed.Shape(), TopAbs_SOLID, recess_solids);
+  for (int i = 1; i <= recess_solids.Extent(); ++i) {
+    BRepOffsetAPI_MakeOffsetShape grow;
+    grow.PerformByJoin(recess_solids(i), thickness, 1e-6, BRepOffset_Skin,
+                       Standard_False, Standard_False, GeomAbs_Arc);
+    if (!grow.IsDone()) {
+      throw std::runtime_error("the grown recess volume failed");
+    }
+    TopoDS_Shape one = grow.Shape();
+    if (one.ShapeType() == TopAbs_SHELL) {
+      BRepBuilderAPI_MakeSolid solid(TopoDS::Shell(one));
+      if (!solid.IsDone()) {
+        throw std::runtime_error("the grown recess volume is not closed");
+      }
+      TopoDS_Solid made = solid.Solid();
+      BRepLib::OrientClosedSolid(made);
+      one = made;
+    }
+    grown.Append(one);
+  }
+  if (grown.IsEmpty()) {
+    throw std::runtime_error("the recesses hold no volume");
+  }
+  BRepAlgoAPI_Cut opened(hollow->shape, removed.Shape());
+  if (!opened.IsDone() || opened.HasErrors()) {
+    throw std::runtime_error("the recesses could not be cut from the shell");
+  }
+  Shape cut{opened.Shape(), TagMap()};
+  cut.tags = propagate(opened, {hollow.get()}, cut.shape);
+  // The tools act as one group: the part inside any grown recess.
+  TopTools_ListOfShape part_arg;
+  part_arg.Append(s.shape);
+  BRepAlgoAPI_Common close_by;
+  close_by.SetArguments(part_arg);
+  close_by.SetTools(grown);
+  close_by.SetRunParallel(Standard_False);
+  close_by.Build();
+  if (!close_by.IsDone() || close_by.HasErrors()) {
+    throw std::runtime_error("the walls around the recesses failed");
+  }
+  Shape around{close_by.Shape(), TagMap()};
+  around.tags = propagate(close_by, {&s}, around.shape);
+  TopTools_ListOfShape args;
+  args.Append(cut.shape);
+  TopTools_ListOfShape tools;
+  tools.Append(around.shape);
+  BRepAlgoAPI_Fuse fuse;
+  fuse.SetArguments(args);
+  fuse.SetTools(tools);
+  fuse.SetRunParallel(Standard_False);
+  fuse.Build();
+  if (!fuse.IsDone() || fuse.HasErrors()) {
+    throw std::runtime_error("the walls around the recesses did not fuse");
+  }
+  fuse.SimplifyResult();
+  auto out = std::make_unique<Shape>(Shape{fuse.Shape(), TagMap()});
+  out->tags = propagate(fuse, {&cut, &around}, out->shape);
+  // A face off the kept faces of the part is a face of the cavity.
+  if (!tag.empty()) {
+    BRep_Builder builder;
+    TopoDS_Compound kept;
+    builder.MakeCompound(kept);
+    TopTools_IndexedMapOfShape part_faces;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, part_faces);
+    for (int i = 1; i <= part_faces.Extent(); ++i) {
+      if (!open_map.Contains(part_faces(i))) {
+        builder.Add(kept, part_faces(i));
+      }
+    }
+    const std::vector<std::string> tags{std::string(tag)};
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(out->shape, TopAbs_FACE, faces);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      BRepExtrema_DistShapeShape dist(faces(i), kept);
+      if (!dist.IsDone() || dist.Value() < 0.5 * thickness) {
+        continue;
+      }
+      add_tags(out->tags, faces(i), tags);
+      TopTools_IndexedMapOfShape face_edges;
+      TopExp::MapShapes(faces(i), TopAbs_EDGE, face_edges);
+      for (int j = 1; j <= face_edges.Extent(); ++j) {
+        add_tags(out->tags, face_edges(j), tags);
+      }
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 std::unique_ptr<Shape> shell(const Shape &s,
@@ -8561,7 +8789,7 @@ std::unique_ptr<Shape> shell(const Shape &s,
       }
       open.Append(all(static_cast<int>(index) + 1));
     }
-    auto checked = [](std::unique_ptr<Shape> hollow) {
+    auto plain_checked = [](std::unique_ptr<Shape> hollow) {
       hollow->self_check_skipped = reject_self_intersection(
           hollow->shape, "shelled solid",
           "inner walls of the offset cross each other. The thickness is "
@@ -8569,6 +8797,24 @@ std::unique_ptr<Shape> shell(const Shape &s,
           "use a smaller thickness.",
           SHELL_OFFSET_CHECK_S);
       return hollow;
+    };
+    // A recess as deep as the wall makes the offset drop the image of its
+    // floor: a wall of zero that touches itself.
+    auto checked = [&](std::unique_ptr<Shape> hollow) {
+      try {
+        return plain_checked(std::move(hollow));
+      } catch (const UserError &) {
+        const std::exception_ptr crossing = std::current_exception();
+        std::unique_ptr<Shape> past;
+        try {
+          past = shell_past_deep_recesses(s, open, thickness, tag);
+        } catch (...) {
+        }
+        if (past && is_hollow_of(past->shape, s.shape)) {
+          return plain_checked(std::move(past));
+        }
+        std::rethrow_exception(crossing);
+      }
     };
     std::unique_ptr<Shape> first;
     std::exception_ptr failure;
