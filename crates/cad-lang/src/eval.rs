@@ -3782,6 +3782,32 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             ""
                         };
+                        // A selected edge that ends at the junction needs a clear angle there
+                        // (T077); a round that only reaches it along the edges that continue
+                        // the selection tangentially works with a nudge of 0.001 (T243).
+                        let nudge = if op == Op::Fillet
+                            && !junction_at_selected_end(k, &part, &sharp.indices, &points)
+                        {
+                            format!(
+                                "No {size_name} helps here. No selected edge ends at the \
+                                 junction: the {fname} reaches it along the edges that continue \
+                                 the selection tangentially, and there a nudge of 0.001 \
+                                 often works.{corners}{works} Try the face that meets the boss \
+                                 narrower on each side by 0.001 first, so that it no longer touches \
+                                 the boss wall (e.g. the hull circle `circle(r - 0.001, ...)` at \
+                                 the boss; if that still fails, by 1% of the boss radius, at \
+                                 least 0.1); then `{fname}` again."
+                            )
+                        } else {
+                            format!(
+                                "No {size_name} helps here, and a nudge of 0.001 does not \
+                                 either.{corners}{works} Make the face that meets the boss \
+                                 narrower on each side by 1% of the boss radius, at least 0.1, \
+                                 so that it meets the boss wall at a clear angle (e.g. the hull \
+                                 circle `circle(r - max(0.1, 0.01 * r), ...)` at the boss); \
+                                 then `{fname}` again."
+                            )
+                        };
                         lists.points("tangent junction", &points);
                         lists.edges("Selected", &sharp);
                         return Err(lists.err(
@@ -3794,13 +3820,7 @@ impl<K: Kernel> Ev<'_, K> {
                             "There a face meets another one tangentially or nearly so (e.g. \
                              the side of an arm drawn as the hull of a boss circle runs into \
                              the boss wall).",
-                            format!(
-                                "No {size_name} helps here, and a nudge of 0.001 does not \
-                             either.{corners}{works} Make the face that meets the boss narrower on each side by 1% \
-                             of the boss radius, at least 0.1, so that it meets the boss wall \
-                             at a clear angle (e.g. the hull circle `circle(r - max(0.1, \
-                             0.01 * r), ...)` at the boss); then `{fname}` again."
-                            ),
+                            nudge,
                         ));
                     }
                     // Concave and convex selected edges that meet, when the concave ones work
@@ -9809,6 +9829,27 @@ fn junctions_on_chains<K: Kernel>(
                 .any(|e| e.iter().any(|end| near(&end.point, &c.point)))
         })
         .collect()
+}
+
+/// Whether one of the edges `selected` of `part` ends at one of the junction `points` (else
+/// the round reaches them only along edges that continue the selection tangentially). True
+/// when the kernel cannot tell.
+fn junction_at_selected_end<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+    points: &[[f64; 3]],
+) -> bool {
+    let (_, ends, tol) = tangent_chain(k, part, &[]);
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    selected
+        .iter()
+        .any(|&i| match ends.get(i).copied().flatten() {
+            Some(e) => e
+                .iter()
+                .any(|end| points.iter().any(|p| near(&end.point, p))),
+            None => true,
+        })
 }
 
 /// A narrow face next to the edges of a failed fillet or chamfer.

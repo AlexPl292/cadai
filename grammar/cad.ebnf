@@ -117,7 +117,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      tangent junction; a round of its top lines and arcs ends against the boss wall (so does
      a window rim that runs into a round wall at any angle; leave concave edges out). If
      it fails (other edge kinds, an end at a curved face), the error names the junction: make the
-     arm narrower there by 1% of the boss radius, at least 0.1.
+     arm narrower there by 1% of the boss radius, at least 0.1; by 0.001 when the round only
+     reaches the junction along edges that continue the selection tangentially.
      A cut that ends on the same plane as an outer face (a window cut up to a plate top that
      also cuts a wall rising from it) makes a tangent junction too; end the cut past the
      plane by at least twice the size, or fillet only the edges on the outer face.
