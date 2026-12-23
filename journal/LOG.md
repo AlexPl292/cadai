@@ -3194,3 +3194,17 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - "6X FULL ROUND": `full_round` takes exactly one face. Six statements, each with a coordinate box read from `cad inspect`. The 2026-12-22 bench session hand-placed cylinders instead and missed the volume by 9 %. → T238 (p3, cad-lang, cad-cli).
   - Also seen: rect lugs with `fillet2d` R4 (3 lugs), hole then bore: "the result is empty". This is a false error, not a silent result. It is left to T236/T237's research.
 - Backlog: ready T236, T238; T237 waits for T236; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). The ready queue is short: T236 and T238 are in progress, and T237 waits for T236. Gate not run first. Base 1baf525.
+- No bench run after -2218. No bench transcripts on this machine.
+- `trace_report` over -2218, -2057 and -1406, cadai failed calls: draft 5, shell 4, fillet edges-fail-alone 3, fillet tangent-junction 3, then single causes. Each of the top causes has a done task that no bench run has measured yet (T227–T235; plan entries of 2026-12-22).
+- Fallback of the Plan step: I modelled ModelMania 2020 P1 myself with the release `cad` at 1baf525 in /tmp (not committed). 2020 P1 is a community-tier year and has the worst cadai input ratio of the paired years (1.82).
+  - Result: 23452.7 mm³, community answer 23447.25–23452.95. The model is a hull star with `fillet2d` R22, intersected with a revolved 22° cone, with a bore, cbores and R1 on the top edges. Five constructions all build valid:
+    - star `fillet2d` vs a 3D R22 on the vertical edges;
+    - revolve intersect vs revolve cut vs a separate boss union;
+    - fillets before or after the holes, in one step or two.
+  - The -1134 2020 session failed 6 fillets (tangent-junction, end-wall, edges-fail-alone). No construction I tried reproduces them. Without the transcript there is no reproducer.
+  - Seen: when the R1 selection also takes the cbore rims on the cone, the result note says "R1 rounded as R0.9999 (OCCT fails at exactly R1)". The solid is valid and the volume change is negligible. This is the existing fallback, so no task.
+  - My own mistake: a cone that rises above the boss top left a cap that the bore cut off. The error named the split correctly.
+- 2023 P1/P2 (turn ratio 2.77): the -1134 fillet causes are triaged in T208, T212 and T223 (done). No bench run has measured them yet.
+- Result: no new evidence and no untried cost lever. No new task until the next bench run or until T236–T238 land.
