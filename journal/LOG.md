@@ -3518,3 +3518,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Skill size cap (T182, 5242 chars): the `rect(9, 9)` hull example was replaced; the radius_arc polyline example drops its closing point (polylines close; T195 check still green).
 - Gate green twice (31/31 evals), `grammar/check` 29/29. Review: 1 minor finding (grammar text implied XY profiles are placed without `plane=` too): confirmed, fixed.
 - Follow-ups: none. Retro: no workflow waste; no change.
+## 2026-12-23 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base b1bf20f.
+- Since the last plan (f74e1c7): only T254 landed. No new bench run after -2030, no new transcripts.
+- Replay on HEAD: the -2030 `hull` failure shape (`hull([circle(10), circle(5, at=[30, 0])], plane=XZ)`, items without their own `plane=`) now builds a valid solid; on the binary before T254 it gave the plane error. The top cause of -2030 is removed.
+- The other -2030 causes (`fillet/contact-at-earlier-round` 3, `fillet/kernel` 3, all 2018 hub/arm R2 rounds) were triaged as an OCCT limit with no construction or oracle for a fallback. The `advantage.md` worst units were triaged in earlier plans.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. No new task until the next bench run measures T249, T253 and T254.
