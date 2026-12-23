@@ -609,6 +609,20 @@ fn spec_and_skill_describe_full_round() {
     }
 }
 
+/// T238: the `Finish:` line of the modeling skill names `full_round` of several faces.
+#[test]
+fn skill_finish_line_names_the_multi_face_full_round() {
+    let skill = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/cadai-modeling/SKILL.md"),
+    )
+    .unwrap();
+    let finish = skill
+        .lines()
+        .find(|l| l.starts_with("- Finish:"))
+        .expect("a `Finish:` line");
+    assert!(finish.contains("faces.full_round()"), "{finish}");
+}
+
 /// T070: the reference and the modeling skill show `move`, `rotate` and `mirror` of a profile.
 #[test]
 fn spec_and_skill_describe_profile_transforms() {

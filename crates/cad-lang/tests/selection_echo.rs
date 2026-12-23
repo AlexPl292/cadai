@@ -142,6 +142,34 @@ fn one_selection_line_fits_its_budget() {
     }
 }
 
+/// T238: a `full_round` of the 4 window ends (x = 26, 46, 54, 74; y 12..18; z 0..10) is one
+/// statement: one echo line and one feature.
+#[test]
+fn multi_face_full_round_is_echoed_and_listed_once() {
+    let obs = observe(
+        "b = box(100, 30, 10)\n\
+         w = group([box(20, 6, 10).move(26, 12, 0), box(20, 6, 10).move(54, 12, 0)])\n\
+         p = b - w\n\
+         r = p.faces(\"|X\", created_by=w).full_round()\n",
+    );
+    let lines: Vec<&str> = obs
+        .lines()
+        .filter(|l| l.starts_with("select ") && l.contains("`r`"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{obs}");
+    mentions(lines[0], &["full_round", "4 faces", "x 26..74", "y 12..18"]);
+    let features = obs
+        .lines()
+        .find(|l| l.starts_with("features:"))
+        .unwrap_or_else(|| panic!("no features line in:\n{obs}"));
+    let named_r = features
+        .trim_start_matches("features:")
+        .split(',')
+        .filter(|f| f.split_whitespace().next() == Some("r"))
+        .count();
+    assert_eq!(named_r, 1, "{features}");
+}
+
 #[test]
 fn many_selections_keep_the_observation_in_budget() {
     // Six independent selection features of one box; the last one is the result.

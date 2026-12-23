@@ -135,15 +135,6 @@ fn tapered_face_is_an_error_that_names_the_face() {
 }
 
 #[test]
-fn more_than_one_face_is_an_error_at_the_argument() {
-    let e = err(&format!("{BOX}result = full_round(b, b.faces(\"#Z\"))\n"));
-    assert_mentions_all(&e, &["one face", "4 faces"]);
-    // A positional argument sits at its first token (parser `Arg.pos`, as for `hole` and the
-    // `draft` angle): `b` of `b.faces` in column 24.
-    assert_eq!((e.line, e.col), (2, 24), "{e}");
-}
-
-#[test]
 fn edges_are_an_error() {
     let e = err(&format!("{BOX}result = full_round(b, b.edges(\">Z\"))\n"));
     assert_mentions_all(&e, &["face"]);
@@ -485,4 +476,130 @@ fn spline_end_neighbour_is_an_error_that_names_the_face_and_type() {
          result = part.face(\">Z\", created_by=rib).full_round()\n");
     assert_eq!(e.line, 5, "{e}");
     assert_mentions_all(&e, &["full_round", "(6.6308, 0, 10.482)", "surface type"]);
+}
+
+// ---- T238: several faces in one statement -----------------------------------------------------
+
+/// Box 100 × 30 × 10 with two through windows 20 × 6 (x 26..46 and 54..74, 8 apart; y 12..18).
+const WINDOWS: &str = "b = box(100, 30, 10)\n\
+                       w = group([box(20, 6, 10).move(26, 12, 0), box(20, 6, 10).move(54, 12, 0)])\n\
+                       p = b - w\n";
+
+/// Analytic: each of the 4 window ends (6 wide, 10 high) gains the corners of a 6 × 3
+/// rectangle outside an R3 half disk: (6·3 − π·3²/2)·10.
+fn windows_rounded() -> f64 {
+    30000.0 - 2.0 * 20.0 * 6.0 * 10.0 + 4.0 * (18.0 - 4.5 * PI) * 10.0
+}
+
+/// Plate 60 × 40 × 5 (z −5..0) with three separate ribs 4 wide, 8 high, 50, 30 and 40 long.
+const RIBS: &str = "plate = box(60, 40, 5).move(0, 0, -5)\n\
+                    p = plate + box(50, 4, 8).move(5, 5, 0) + box(30, 4, 8).move(5, 18, 0) \
+                    + box(40, 4, 8).move(5, 31, 0)\n";
+
+/// Analytic: plate 12000 + ribs 4·8·120; each rib loses (4·2 − π·2²/2)·L, ΣL = 120.
+fn ribs_rounded() -> f64 {
+    12000.0 + 4.0 * 8.0 * 120.0 - (8.0 - 2.0 * PI) * 120.0
+}
+
+fn assert_rel(got: f64, want: f64, rel: f64) {
+    assert!(
+        (got - want).abs() <= rel * want.abs(),
+        "got {got}, expected {want} (relative {rel})"
+    );
+}
+
+fn round_faces(m: &Model<OcctShape>, tag: &str) -> Vec<SubShape> {
+    OcctKernel
+        .faces(m.result())
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.tags.iter().any(|t| t == tag))
+        .collect()
+}
+
+#[test]
+fn four_window_ends_in_one_statement_become_r3_rounds() {
+    let m = ok(&format!(
+        "{WINDOWS}result = p.faces(\"|X\", created_by=w).full_round()\n"
+    ));
+    assert_close(volume(&m), windows_rounded());
+    let rounds = round_faces(&m, "result");
+    assert_eq!(rounds.len(), 4, "{rounds:?}");
+    for f in &rounds {
+        assert_eq!(f.kind, GeomKind::Cylinder);
+        assert_close(f.radius.unwrap(), 3.0);
+    }
+}
+
+#[test]
+fn function_form_takes_several_faces() {
+    let m = ok(&format!(
+        "{WINDOWS}result = full_round(p, p.faces(\"|X\", created_by=w))\n"
+    ));
+    assert_close(volume(&m), windows_rounded());
+}
+
+#[test]
+fn one_statement_equals_the_single_face_form_in_turn() {
+    let multi = ok(&format!(
+        "{WINDOWS}result = p.faces(\"|X\", created_by=w).full_round()\n"
+    ));
+    let single = ok(&format!(
+        "{WINDOWS}r1 = p.face(\"|X\", type=\"plane\", min_x=25, max_x=27).full_round()\n\
+         r2 = r1.face(\"|X\", type=\"plane\", min_x=45, max_x=47).full_round()\n\
+         r3 = r2.face(\"|X\", type=\"plane\", min_x=53, max_x=55).full_round()\n\
+         result = r3.face(\"|X\", type=\"plane\", min_x=73, max_x=75).full_round()\n"
+    ));
+    assert_rel(volume(&multi), volume(&single), 1e-9);
+    let k = OcctKernel;
+    assert_eq!(
+        k.faces(multi.result()).unwrap().len(),
+        k.faces(single.result()).unwrap().len()
+    );
+}
+
+#[test]
+fn three_rib_tops_in_one_statement_become_r2_rounds() {
+    let m = ok(&format!("{RIBS}result = p.faces(\">Z\").full_round()\n"));
+    assert_close(volume(&m), ribs_rounded());
+    let rounds = round_faces(&m, "result");
+    assert_eq!(rounds.len(), 3, "{rounds:?}");
+    for f in &rounds {
+        assert_eq!(f.kind, GeomKind::Cylinder);
+        assert_close(f.radius.unwrap(), 2.0);
+    }
+    assert_close(OcctKernel.metrics(m.result()).unwrap().bbox.max[2], 8.0);
+}
+
+#[test]
+fn a_face_that_cannot_be_rounded_is_named_with_the_single_face_reason() {
+    // `+Z` holds the three rib tops and the plate top between them; the plate top is the
+    // face the single-face form refuses.
+    let multi = err(&format!("{RIBS}result = p.faces(\"+Z\").full_round()\n"));
+    let single = err(&format!(
+        "{RIBS}result = p.face(\"+Z\", max_z=1).full_round()\n"
+    ));
+    let reason = single
+        .message
+        .split(": ")
+        .find(|s| s.contains("wide across its side faces"))
+        .unwrap_or_else(|| panic!("no reason in the single-face error: {single}"))
+        .split(". ")
+        .next()
+        .unwrap()
+        .to_string();
+    assert_mentions_all(
+        &multi,
+        &[
+            "full_round",
+            "plane (area 1920) at (31.0417, 20.2708, 0)",
+            &reason,
+        ],
+    );
+    assert!(
+        !multi.message.contains("exactly one face"),
+        "{}",
+        multi.message
+    );
+    assert_eq!(multi.line, 3, "{multi}");
 }
