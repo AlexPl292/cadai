@@ -603,3 +603,41 @@ fn a_face_that_cannot_be_rounded_is_named_with_the_single_face_reason() {
     );
     assert_eq!(multi.line, 3, "{multi}");
 }
+
+// ---- T238 review checks: one round shortens the sides of another ----------------------------
+
+/// A window 5 long and 6 wide: after one end becomes an R3 round, the sides reach only 2 in
+/// front of the other end. The single-face form in turn refuses the second end; the
+/// one-statement form gives no solid either (base 1baf525: an error too).
+#[test]
+fn short_window_ends_in_one_statement_are_an_error_as_in_turn() {
+    const SHORT: &str = "b = box(40, 30, 10)\n\
+                         w = box(5, 6, 10).move(10, 12, 0)\n\
+                         p = b - w\n";
+    err(&format!(
+        "{SHORT}r1 = p.face(\"|X\", type=\"plane\", min_x=9, max_x=11).full_round()\n\
+         result = r1.face(\"|X\", type=\"plane\", min_x=14, max_x=16).full_round()\n"
+    ));
+    let e = err(&format!(
+        "{SHORT}result = p.faces(\"|X\", created_by=w).full_round()\n"
+    ));
+    assert_eq!(e.line, 4, "{e}");
+    assert_mentions_all(&e, &["full_round"]);
+}
+
+/// A rib 3 long, 4 wide, 8 high: after one end becomes an R2 round, the other end's sides
+/// reach only 1 below it. As above, both forms are errors (base 1baf525: an error too).
+#[test]
+fn short_rib_ends_in_one_statement_are_an_error_as_in_turn() {
+    const SHORT: &str = "plate = box(60, 40, 5).move(0, 0, -5)\n\
+                         p = plate + box(3, 4, 8).move(5, 5, 0)\n";
+    err(&format!(
+        "{SHORT}r1 = p.face(\"|X\", min_z=1, max_y=10, max_x=6).full_round()\n\
+         result = r1.face(\"|X\", type=\"plane\", min_z=1, max_y=10, min_x=7).full_round()\n"
+    ));
+    let e = err(&format!(
+        "{SHORT}result = p.faces(\"|X\", min_z=1, max_y=10).full_round()\n"
+    ));
+    assert_eq!(e.line, 3, "{e}");
+    assert_mentions_all(&e, &["full_round"]);
+}
