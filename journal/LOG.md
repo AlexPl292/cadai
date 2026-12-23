@@ -3422,3 +3422,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Trace -1425 (`trace_report`), cadai failed calls: `fillet/tangent-junction` 7, `edges-fail-alone` 4, then 1–2 each. 2 calls are `fillet/other`, but their message is T227's "tangent junction at the end of a face that `X` made": the classifier has no phrase for it. → T250 (p3, cad-evals).
 - Costs: input tokens of the ModelMania totals still 1.29× (official 1.36×). The 2008 session alone is 3.1M of cadai's 8.4M input tokens in this run.
 - Backlog after: T248 ready (cad-lang), T249 ready (after T248, shares cad-lang), T250 ready (cad-evals, parallel).
+## 2026-12-23 T250 Trace cause key for the junction at an earlier round's face — done
+- Trigger: parallel autopilot `T250 base-green` (worktree w1, MacBook). Gate not run first. Base 18e44e4.
+- Checks ff20c5f, `evals/tests/trace.rs`: the T227 `REPRO` becomes a `CAUSE_CASES` entry (`junction-at-earlier-round`). New `fillet_cause_keys_are_documented` (no README check covered fillet keys before). Red: the key was missing. The two existing 350-char checks also failed on the new case: the radius note ended past char 350.
+- Built 5be32b2: `CAUSES` phrase "run into a tangent junction at the end of a face that", README entry. The message's cause sentence is shorter ("(an earlier `fillet`); a fillet cannot change from convex to concave there."), so the note fits in the 350 chars a trace keeps.
+- Gate green (31/31 evals). Review: 1 finding, not confirmed. It said the message edit was out of scope and that the key matches the old text too. True for the key, but with the old text the new case fails the existing 350-char checks (seen in the red run).
+- Follow-ups: none. Retro: the background gate with poll loops of 19 × 30 s worked; no workflow change.
