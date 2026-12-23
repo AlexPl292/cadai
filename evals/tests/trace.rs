@@ -956,7 +956,7 @@ fn trace_report_prints_the_diagnostic_table() {
 // `other` (T181) and it gets no cause.
 
 /// The cad-lang test of this program and the cause key it gives.
-const CAUSE_CASES: [(&str, &str); 19] = [
+const CAUSE_CASES: [(&str, &str); 20] = [
     // fillet_diagnosis.rs: a seam alone.
     (
         "no-sharp-edge",
@@ -987,6 +987,16 @@ cut = hub - extrude(slot, 40, symmetric=true)
 cc = (cut.edges(created_by=hub) - cut.edges(">Z") - cut.edges("|Z") - cut.edges(created_by=cut)).fillet(2)
 rest = cc.edges() - cc.edges(created_by=cc) - cc.edges(">Z") - (cc.edges(created_by=cut) & cc.edges(created_by=hub))
 result = rest.fillet(2)
+"#,
+    ),
+    // later_solid_contact.rs (cad-cli): a boss added after the round touches at its end.
+    (
+        "later-solid-contact",
+        r#"body = box(60, 24, 30, center=true).move(0, 0, 15)
+rounded = body.edges(">Z").fillet(6)
+boss = cylinder(13, 40).rotate(90, X).move(0, 20, 17)
+withboss = rounded + boss
+result = withboss.edges(created_by=boss).fillet(3)
 "#,
     ),
     // max_fillet.rs CONTACT, as a fillet.
