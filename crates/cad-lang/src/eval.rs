@@ -5545,7 +5545,9 @@ impl<K: Kernel> Ev<'_, K> {
     /// fails or `accept` rejects its result, the retries run in order: fuzzy values of
     /// [`FUZZY_STEPS`] times the model size, glue mode, split seams. The first retry that
     /// `accept` takes wins, with a warning that names it; if none does, the error of the
-    /// plain run is returned. Warnings of rejected runs are dropped.
+    /// plain run is returned, except when the plain run gave no shape and `accept` rejected
+    /// a retry shape: then the first such rejection, with the plain failure appended.
+    /// Warnings of rejected runs are dropped.
     fn boolean_ladder<T>(
         &self,
         pos: Pos,
@@ -5562,15 +5564,18 @@ impl<K: Kernel> Ev<'_, K> {
             BooleanOp::Difference => k.difference(a, b),
             BooleanOp::Intersection => k.intersection(a, b),
         };
-        let first = match plain {
+        let (first, plain_failed) = match plain {
             Ok(r) => match accept(r) {
                 Ok(v) => return Ok(v),
-                Err(e) => e,
+                Err(e) => (e, false),
             },
             // A spent time window stops every retry at once.
             Err(e) if e.is_deadline() => return Err(kernel_err(pos, what, e)),
-            Err(e) => kernel_err(pos, what, e),
+            Err(e) => (kernel_err(pos, what, e), true),
         };
+        // When the plain run gave no shape, the first retry shape that a check rejected
+        // says more about the operands than the kernel failure.
+        let mut rejected: Option<LangError> = None;
         self.warnings.borrow_mut().truncate(mark);
         let size = self.model_size(a, b);
         let fuzzy = FUZZY_STEPS
@@ -5627,10 +5632,20 @@ impl<K: Kernel> Ev<'_, K> {
                     ));
                     return Ok(v);
                 }
-                Err(_) => self.warnings.borrow_mut().truncate(mark),
+                Err(mut e) => {
+                    self.warnings.borrow_mut().truncate(mark);
+                    if plain_failed && rejected.is_none() {
+                        e.message = format!(
+                            "{} (This shape came from the retry with {label}; the plain \
+                             boolean failed: {})",
+                            e.message, first.message
+                        );
+                        rejected = Some(e);
+                    }
+                }
             }
         }
-        Err(first)
+        Err(rejected.unwrap_or(first))
     }
 
     /// Diagonal of the common bounding box of `a` and `b`; 0 if it cannot be measured.
@@ -5866,7 +5881,8 @@ impl<K: Kernel> Ev<'_, K> {
     }
 
     /// Checks the cut `r = a − b`: an error if it added material, removed more than the
-    /// tool's volume, or removed nothing although the tool overlaps `a`. `Ok(true)` if it
+    /// tool's volume, removed an amount other than V(a ∩ b) (when the intersection
+    /// computes), or removed nothing although the tool overlaps `a`. `Ok(true)` if it
     /// removed nothing because the tool does not overlap `a`.
     fn check_cut(
         &self,
@@ -5905,8 +5921,33 @@ impl<K: Kernel> Ev<'_, K> {
                 num(vb)
             )));
         }
-        if va - vr > NO_EFFECT * va.max(1.0) {
-            return Ok(false);
+        let removed = va - vr;
+        if removed > NO_EFFECT * va.max(1.0) {
+            // Relative to the tool and the overlap: a small hole in a large part must still
+            // show. A cut that removed the whole tool removed its overlap (V(a ∩ b) ≤ V(b)).
+            if (removed - vb).abs() <= VOLUME_TOL * vb + 1e-6 * va {
+                return Ok(false);
+            }
+            let off = |common: f64| (removed - common).abs() > VOLUME_TOL * common + 1e-6 * va;
+            // The unchecked volume costs no validity check; a mismatch is confirmed with
+            // the checked intersection.
+            if !self.k.common_volume(a, b).is_ok_and(off) {
+                return Ok(false);
+            }
+            return match self.overlap_volume(a, b) {
+                Some(common) if off(common) => Err(wrong(format!(
+                    "it removed volume {} from {} (volume {} → {}), but the kernel's \
+                     intersection of it and the tool {} has volume {}. A cut removes \
+                     exactly that overlap, so the cut, the intersection or both are wrong.",
+                    num(removed),
+                    self.name_of_shape(a),
+                    num(va),
+                    num(vr),
+                    self.name_of_shape(b),
+                    num(common)
+                ))),
+                _ => Ok(false),
+            };
         }
         match self.overlap_volume(a, b) {
             Some(common) if common > NO_EFFECT * va.max(1.0) => Err(wrong(format!(

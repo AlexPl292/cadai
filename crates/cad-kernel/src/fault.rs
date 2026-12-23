@@ -207,6 +207,17 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.intersection(a, b)
     }
 
+    /// The inner kernel's measure, unless a fault changes the plain intersection.
+    fn common_volume(&self, a: &Self::Shape, b: &Self::Shape) -> Result<f64, KernelError> {
+        if self.is(Fault::IntersectionKeepsFirst)
+            || self.is(Fault::PlainIntersectionKeepsFirst)
+            || self.booleans_fail("intersection", None).is_err()
+        {
+            return self.volume(&self.intersection(a, b)?);
+        }
+        self.inner.common_volume(a, b)
+    }
+
     /// The faults of the plain call that are not `Plain…` apply to every retry too.
     fn boolean_retry(
         &self,

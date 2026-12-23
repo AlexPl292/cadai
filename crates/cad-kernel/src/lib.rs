@@ -97,7 +97,8 @@ pub mod testing {
 
     /// The number of OCCT General Fuse runs of the solid union, difference and intersection on
     /// this thread; a union of many shapes in one run counts once. The booleans inside other
-    /// operations (a shell's cavity cut, the end cuts of a round) do not count.
+    /// operations (a shell's cavity cut, the end cuts of a round) and the intersection of
+    /// `Kernel::common_volume` (the overlap check of a cut) do not count.
     pub fn boolean_runs() -> u64 {
         crate::ffi::bridge::test_boolean_runs()
     }
@@ -904,6 +905,16 @@ pub trait Kernel {
 
     /// `a ∩ b`. An empty result is an error.
     fn intersection(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
+
+    /// Volume of `a ∩ b` (0 if it is empty), with no validity check of the intersection: for
+    /// checks that compare volumes and confirm a mismatch with `intersection`.
+    fn common_volume(&self, a: &Self::Shape, b: &Self::Shape) -> Result<f64, KernelError> {
+        match self.intersection(a, b) {
+            Ok(s) => self.volume(&s),
+            Err(e) if e.message.contains("the result is empty") => Ok(0.0),
+            Err(e) => Err(e),
+        }
+    }
 
     /// `op` of `a` and `b` run with `retry`; the result has the same checks as `union`,
     /// `difference` and `intersection`.
@@ -1728,6 +1739,11 @@ impl Kernel for OcctKernel {
 
     fn intersection(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
         self.boolean(BooleanOp::Intersection, a, b, None)
+    }
+
+    fn common_volume(&self, a: &OcctShape, b: &OcctShape) -> Result<f64, KernelError> {
+        ffi::bridge::common_volume(a.inner(), b.inner())
+            .map_err(|e| occt_err("intersection".into(), e, ""))
     }
 
     fn boolean_retry(

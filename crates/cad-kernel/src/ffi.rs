@@ -142,6 +142,9 @@ pub(crate) mod bridge {
             split_seams: bool,
         ) -> Result<UniquePtr<Shape>>;
 
+        /// Volume of the intersection of `a` and `b` (0 if empty), with no check of it.
+        fn common_volume(a: &Shape, b: &Shape) -> Result<f64>;
+
         /// Shapes collected for `union_all`.
         type ShapeList;
         fn shape_list_new() -> UniquePtr<ShapeList>;

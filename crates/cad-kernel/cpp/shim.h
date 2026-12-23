@@ -59,6 +59,11 @@ std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
 std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
                                      std::uint8_t op, double fuzzy, bool glue,
                                      bool split_seams);
+// Volume of the General Fuse common of `a` and `b` (0 if empty), with no check
+// and no face merging: the overlap check of a cut compares it with the volume
+// the cut removed. It is a check, not a boolean of the model, so it does not
+// count in test_boolean_runs.
+double common_volume(const Shape &a, const Shape &b);
 
 // Shapes collected for one multi-operand boolean.
 struct ShapeList {

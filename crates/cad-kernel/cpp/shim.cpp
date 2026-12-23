@@ -1674,6 +1674,23 @@ std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
                     [&] { return boolean_shapes(a, b, op, options); });
 }
 
+double common_volume(const Shape &a, const Shape &b) {
+  return guarded_op("intersection", [&] {
+    TopTools_ListOfShape arguments;
+    TopTools_ListOfShape tools;
+    arguments.Append(a.shape);
+    tools.Append(b.shape);
+    BRepAlgoAPI_Common algo;
+    algo.SetArguments(arguments);
+    algo.SetTools(tools);
+    algo.Build();
+    if (algo.HasErrors() || !algo.IsDone()) {
+      throw std::runtime_error("boolean algorithm failed");
+    }
+    return precise_volume_default(algo.Shape());
+  });
+}
+
 std::size_t solid_count(const Shape &s) {
   return guarded([&] { return count(s.shape, TopAbs_SOLID); });
 }
