@@ -3181,3 +3181,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (2904b71): only a workflow commit landed (21f2494, no re-plan on an empty plan). Newest bench run is still -2218, so T227–T235 are not measured.
 - Backlog: no open startable task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. The top causes of -2218 have done tasks or are triaged (plan entries of 2026-12-22). No new task until the next bench run.
+## 2026-12-23 Plan: tasks T236, T237, T238
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2), the re-plan after REPLAN_AFTER (a86e3e4). Gate not run first. Base a86e3e4.
+- No bench run after -2218, and fewer than BENCH_MIN_TASKS tasks closed since, so the loop needs a task before it benches again. No bench transcripts on this machine.
+- Traces of 2026-12-20 … -2218 (ModelMania, cadai vs build123d): mean input per API round 31.6k vs 26.2k, rounds 12.5 vs 11.5. Image reads: 0.48 vs 0.28 per session. These are the previews of the drawing skill, kept on purpose (plans of -0435 and -1320). No new cost lever from the traces alone.
+- Fallback of the Plan step: I modelled ModelMania 2015 P1 myself with the release `cad` at a86e3e4 in /tmp (not committed). 2015 P1 is a community-tier year with cadai input ratio 1.52. The final model gives 16482.9 mm³ / 130.215 g (community answer 16482.91). On the way, two engine defects and one language gap:
+  - Silent wrong cut. Ring `cylinder(30, 20)` + two flange plates (3 hull lugs, `fillet2d` R8), then the Ø10 hole and then the Ø50 bore. cadai reports "valid", volume 55140.7. Correct: V(b) − 40055.306 = 24210.828. build123d on cadai's STEP of `b` gives the same volume (its result fails `is_valid`). With slot lugs: 24181.2 against 23593.455. `check_cut` has no V(a) − V(a ∩ b) rule, though `check_union` has one. → T236 (p1, cad-lang, cad-kernel).
+  - Failed cut. Two plates with rect lugs at 0°/180° fused to `cylinder(30, 20)`, then bore and hole in either order: BRepCheck fails after every ladder retry.
+    - It works with the lugs rotated off the seam (30°, 45°, 90°), with one lug or plate, and with `extrude(circle(30), 20)` as the ring.
+    - build123d builds it valid: 21624.396966335. My analytic value is 21624.396966336.
+    - → T237 (p2, cad-kernel; depends on T236 for its 2015 criterion).
+  - "6X FULL ROUND": `full_round` takes exactly one face. Six statements, each with a coordinate box read from `cad inspect`. The 2026-12-22 bench session hand-placed cylinders instead and missed the volume by 9 %. → T238 (p3, cad-lang, cad-cli).
+  - Also seen: rect lugs with `fillet2d` R4 (3 lugs), hole then bore: "the result is empty". This is a false error, not a silent result. It is left to T236/T237's research.
+- Backlog: ready T236, T238; T237 waits for T236; blocked T158, T044–T047. All open tasks have `area:` labels.
