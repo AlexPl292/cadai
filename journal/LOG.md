@@ -3151,3 +3151,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Boolean edge approximations: a trimmed result can lie 1e-6 past an exact surface (within its tolerance); checks on bounding boxes need the result tolerance.
 - Follow-ups: none.
 - Retro: the run needed an x86_64-only view of the gate; nothing in the workflow caused waste beyond the gate's length (~20 min here). No workflow change.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w4); gate not run first. Base 7e24fad.
+- Since the last plan (8f98268): T233 (x86_64 gate) landed. No bench run after -2218, so T227–T234 are not measured.
+- Backlog: T235 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. The top causes of -2218 have done tasks or are triaged (plan entries of 2026-12-22). No new task until the next bench run.
