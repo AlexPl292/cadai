@@ -203,6 +203,25 @@ fn export_step_reports_the_round_trip_check() {
     assert!(out.is_file());
 }
 
+/// T239: a bore cut after a `full_round` of a sloped rib against a boss exports a STEP
+/// file that re-reads with the part's volume.
+#[test]
+fn export_step_of_a_bore_after_a_full_round_passes_the_round_trip_check() {
+    let d = dir("export_step_round_then_bore");
+    let src = "plate = box(80, 30, 5)\n\
+               boss = plate + cylinder(10, 25).move(60, 15, 0)\n\
+               web = rib(boss, [[5, 5], [52, 5 + 47 / 3]], 4, plane=XZ.offset(-15), \
+               direction=[0, -1])\n\
+               rounded = web.faces(created_by=web, type=\"plane\", min_z=12).full_round()\n\
+               result = rounded - cylinder(7.5, 40).move(60, 15, -5)\n";
+    let f = write(&d, "r.cad", src);
+    let out = d.join("r.step");
+    let o = cad(&["export", f.to_str().unwrap(), out.to_str().unwrap()]);
+    assert_ok(&o);
+    let text = stdout(&o);
+    assert!(text.contains("STEP re-read: valid"), "{text}");
+}
+
 #[test]
 fn usage_names_the_step_check_option() {
     let o = cad(&["help"]);
