@@ -3665,7 +3665,7 @@ impl<K: Kernel> Ev<'_, K> {
                     if !contacts.is_empty() && small_fails() {
                         let fails = |idx: &[usize]| edge_feature(idx).is_err();
                         if let Some(e) = self.contact_at_earlier_round(
-                            a.call, &head, &part, &sharp, &contacts, &fails, fname, size_name, size,
+                            a.call, &head, &part, &sharp, &found, &fails, fname, size_name, size,
                         ) {
                             return Err(e);
                         }
@@ -7430,8 +7430,10 @@ impl<K: Kernel> Ev<'_, K> {
     /// The error for tangent `contacts` (on the chains of `sharp`) where a face made by an
     /// earlier fillet or chamfer statement ends. It names that statement and the selected
     /// edges to round before it: those whose chains run into its contacts and that `fails`
-    /// alone, with the selected edges they meet at a corner. `None` when no contact is at
-    /// an edge of an earlier round.
+    /// alone, with the selected edges they meet at a corner. When the faces that touch at
+    /// those contacts are not the round's own and a later statement made one of them, the
+    /// error is the one of [`Self::later_solid_contact`]. `None` when no contact is at an
+    /// edge of an earlier round.
     #[allow(clippy::too_many_arguments)]
     fn contact_at_earlier_round(
         &self,
@@ -7439,7 +7441,7 @@ impl<K: Kernel> Ev<'_, K> {
         head: &str,
         part: &K::Shape,
         sharp: &Selection,
-        contacts: &[[f64; 3]],
+        found: &[TangentContact],
         fails: &dyn Fn(&[usize]) -> bool,
         fname: &str,
         size_name: &str,
@@ -7449,6 +7451,7 @@ impl<K: Kernel> Ev<'_, K> {
         if rounds.is_empty() {
             return None;
         }
+        let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
         let k = self.k;
         let edges = k.edges(part).ok()?;
         let (_, ends, tol) = tangent_chain(k, part, &[]);
@@ -7478,6 +7481,16 @@ impl<K: Kernel> Ev<'_, K> {
             .collect();
         if into.is_empty() {
             return None;
+        }
+        let at_round: Vec<TangentContact> = found
+            .iter()
+            .filter(|c| points.contains(&c.point))
+            .copied()
+            .collect();
+        if let Some(e) =
+            self.later_solid_contact(pos, head, part, sharp, round, &at_round, fname, size_name)
+        {
+            return Some(e);
         }
         // The edges that run into a contact and fail alone; all of them when none fails
         // alone (they fail only together).
@@ -7569,6 +7582,151 @@ impl<K: Kernel> Ev<'_, K> {
             format!(
                 "No {size_name} helps here, and there is nothing to move by 0.001: the \
                  contact is the end of a face that {maker} made. {order}{others}"
+            ),
+        ))
+    }
+
+    /// The error for tangent `contacts` at the end of a face that `round` made, where two
+    /// other faces touch and a statement after `round` made one of them (a boss added after
+    /// the round whose top line lies in the rounded face's plane). It names that face and a
+    /// 0.001 nudge of it. `None` when a contact face is the round's own, when no face of a
+    /// contact was made after the round (its statements made no face of the round's output),
+    /// or when the faces are unknown.
+    #[allow(clippy::too_many_arguments)]
+    fn later_solid_contact(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        round: &Round<K::Shape>,
+        contacts: &[TangentContact],
+        fname: &str,
+        size_name: &str,
+    ) -> Option<LangError> {
+        if contacts.is_empty() {
+            return None;
+        }
+        let k = self.k;
+        let faces = k.faces(part).ok()?;
+        let before: Vec<String> = k
+            .faces(&round.out)
+            .ok()?
+            .into_iter()
+            .flat_map(|f| f.tags)
+            .collect();
+        let later_tags = |f: &SubShape| -> Vec<String> {
+            f.tags
+                .iter()
+                .filter(|t| !before.contains(t))
+                .cloned()
+                .collect()
+        };
+        // Per contact: the index (0 or 1) of the face a later statement made.
+        let later: Vec<usize> = contacts
+            .iter()
+            .map(|c| {
+                let f = [faces.get(c.faces[0])?, faces.get(c.faces[1])?];
+                if f.iter().any(|f| f.tags.contains(&round.stmt)) {
+                    return None;
+                }
+                (0..2).find(|&i| !later_tags(f[i]).is_empty())
+            })
+            .collect::<Option<_>>()?;
+        let name = |f: &SubShape, tags: &[String]| {
+            let kind = match f.radius {
+                Some(r) => format!("{} face (radius {})", f.kind.name(), short(r)),
+                None => format!("{} face", f.kind.name()),
+            };
+            let by: Vec<String> = tags.iter().map(|t| format!("`{t}`")).collect();
+            if by.is_empty() {
+                kind
+            } else {
+                format!("{kind} that {} made", by.join(", "))
+            }
+        };
+        let mut touching: Vec<String> = Vec::new();
+        let mut touched: Vec<String> = Vec::new();
+        let mut makers: Vec<String> = Vec::new();
+        for (c, &i) in contacts.iter().zip(&later) {
+            let (f, g) = (&faces[c.faces[i]], &faces[c.faces[1 - i]]);
+            let own = later_tags(f);
+            for t in &own {
+                let t = format!("`{t}`");
+                if !makers.contains(&t) {
+                    makers.push(t);
+                }
+            }
+            let a = name(f, &own);
+            if !touching.contains(&a) {
+                touching.push(a);
+            }
+            let b = name(g, &g.tags);
+            if !touched.contains(&b) {
+                touched.push(b);
+            }
+        }
+        let makers = makers.join(", ");
+        let (maker, _) = self.round_names(round);
+        // A convex cylinder on a plane: its radius 0.001 smaller takes it off too.
+        let radii: Vec<f64> = contacts
+            .iter()
+            .zip(&later)
+            .filter_map(|(c, &i)| match (c.surfaces[i], c.surfaces[1 - i]) {
+                (
+                    ContactSurface::Cylinder {
+                        radius,
+                        concave: false,
+                    },
+                    ContactSurface::Plane,
+                ) => Some(radius),
+                _ => None,
+            })
+            .collect();
+        let one_radius = (radii.len() == contacts.len())
+            .then(|| radii[0])
+            .filter(|r| radii.iter().all(|q| (q - r).abs() <= 1e-9 * (1.0 + r)));
+        let way = match shared_plane_normal(contacts) {
+            Some(n) => {
+                let radius = one_radius.map_or(String::new(), |r| {
+                    format!(
+                        ", or make its radius {} → {} (the radius of its circle or cylinder \
+                         0.001 smaller)",
+                        short(r),
+                        short(r - 0.001)
+                    )
+                });
+                format!(
+                    "Move the solid that {makers} adds there (the one with the {}) off the \
+                     tangency by 0.001, e.g. `{}` on that solid alone (in `a + b`, on `b`), \
+                     not on the part it joins (against \
+                     the shared normal; the volume changes by a negligible amount){radius}",
+                    touching.join(" and the "),
+                    move_off(n)
+                )
+            }
+            None => contact_way_out(contacts, &faces),
+        };
+        let points: Vec<[f64; 3]> = contacts.iter().map(|c| c.point).collect();
+        let mut lists = Lists::default();
+        lists.points("tangent contact", &points);
+        lists.edges("Selected", sharp);
+        Some(lists.err(
+            pos,
+            format!(
+                "{head}: the selected edges run into a tangent contact of a solid added after \
+                 an earlier round ({maker}), and a {fname} cannot end or pass there."
+            ),
+            &format!(
+                "There the {} touches the {} with the same normal, at the end of a face that \
+                 {maker} made (a `{}` before this one).",
+                touching.join(" and the "),
+                touched.join(" and the "),
+                round.fname,
+            ),
+            format!(
+                "No {size_name} helps here, and the order of {maker} does not matter: {makers} \
+                 touches there. {way}; then `{fname}` again."
             ),
         ))
     }
