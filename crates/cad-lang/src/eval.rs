@@ -3750,6 +3750,21 @@ impl<K: Kernel> Ev<'_, K> {
                         ));
                     }
                     if !junctions.is_empty() && small_fails() {
+                        if let Some(s) = (op == Op::Fillet)
+                            .then(|| self.boss_ring_fillet(&part, &sharp, size))
+                            .flatten()
+                        {
+                            self.call_notes.borrow_mut().push((
+                                a.call.line,
+                                format!(
+                                    "fillet in `{}`: the plate sides run tangent into the boss \
+                                     wall there; each round was made as a ring about the boss \
+                                     axis, clipped to the outline of the plane face",
+                                    self.stmt
+                                ),
+                            ));
+                            return done(s);
+                        }
                         let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
                         // Concave edges beside the junction run out to zero thickness there:
                         // without them the selection may work.
@@ -8891,6 +8906,148 @@ impl<K: Kernel> Ev<'_, K> {
             })
             .collect();
         Some((out, names.join(", ")))
+    }
+
+    /// The fillet of `sharp` when each selected edge is a concave circle where a plane face
+    /// square to a boss axis (a plate top) meets the boss's cylinder wall, and OCCT's fillet
+    /// fails at a tangent junction (the plate sides run tangent into the boss). For each pair
+    /// of plane face and wall, the round is the solid of revolution of the corner section
+    /// (the `radius` square at the corner minus the disk of `radius` tangent to both faces)
+    /// about the boss axis, intersected with the plane face's prism along the axis, and added
+    /// to the part. A plane face that ends the wall closer than `radius` beyond the plate (a
+    /// hub top) cuts the round flush. `None` when an edge is of another kind, the selection
+    /// holds only some of the edges between such a pair of faces, a step fails, or the result
+    /// is not valid, has another solid count, or its volume is not the part's plus the
+    /// rounds' (the rounds overlap the part).
+    fn boss_ring_fillet(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        radius: f64,
+    ) -> Option<K::Shape> {
+        let k = self.k;
+        let faces = k.faces(part).ok()?;
+        let edges = k.edges(part).ok()?;
+        let concavity = k.edge_concavity(part).ok()?;
+        let bounds: Vec<Vec<usize>> = (0..faces.len())
+            .map(|f| k.face_edges(part, f))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        let parallel = |p: [f64; 3], q: [f64; 3]| 1.0 - dot3(unit3(p), unit3(q)).abs() <= 1e-9;
+        // (wall, plane face) of each selected edge.
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for &e in &sharp.indices {
+            let edge = edges.get(e)?;
+            if edge.kind != cad_kernel::GeomKind::Circle
+                || concavity.get(e).copied().flatten() != Some(Concavity::Concave)
+            {
+                return None;
+            }
+            let (r, axis, origin) = (edge.radius?, edge.axis?, edge.origin?);
+            let on: Vec<usize> = (0..faces.len())
+                .filter(|&f| bounds[f].contains(&e))
+                .collect();
+            let [f, g] = on[..] else {
+                return None;
+            };
+            let kind = |f: usize| faces[f].kind;
+            let (wall, plane) = match (kind(f), kind(g)) {
+                (cad_kernel::GeomKind::Cylinder, cad_kernel::GeomKind::Plane) => (f, g),
+                (cad_kernel::GeomKind::Plane, cad_kernel::GeomKind::Cylinder) => (g, f),
+                _ => return None,
+            };
+            let w = &faces[wall];
+            let off = sub3(w.origin?, origin);
+            let across = sub3(off, scale3(unit3(axis), dot3(off, unit3(axis))));
+            if (w.radius? - r).abs() > 1e-7 * r
+                || !parallel(w.axis?, axis)
+                || dot3(across, across).sqrt() > 1e-7 * r
+                || !parallel(faces[plane].normal?, axis)
+            {
+                return None;
+            }
+            if !pairs.contains(&(wall, plane)) {
+                pairs.push((wall, plane));
+            }
+        }
+        // A ring rounds every edge between its two faces.
+        if pairs.iter().any(|&(w, p)| {
+            bounds[w]
+                .iter()
+                .any(|e| bounds[p].contains(e) && !sharp.indices.contains(e))
+        }) {
+            return None;
+        }
+        let volume = k.volume(part).ok()?;
+        let solids = k.solids(part).ok()?.len();
+        let mut out: Option<K::Shape> = None;
+        let mut added = 0.0;
+        for &(w, p) in &pairs {
+            let wall = &faces[w];
+            let boss = wall.radius?;
+            // The direction in which the wall rises from the plane face.
+            let up = unit3(faces[p].normal?);
+            let o = wall.origin?;
+            let foot = add3(o, scale3(up, dot3(sub3(faces[p].center, o), up)));
+            let least = (0..3)
+                .min_by(|&i, &j| up[i].abs().total_cmp(&up[j].abs()))
+                .unwrap_or(0);
+            let mut other = [0.0; 3];
+            other[least] = 1.0;
+            let x_dir = unit3(cross3(up, other));
+            // Local (radial, along `up`) coordinates.
+            let plane = Plane {
+                origin: foot,
+                x_dir,
+                normal: cross3(x_dir, up),
+            };
+            let d = radius * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+            let section = k
+                .make_profile(
+                    &plane,
+                    [boss, 0.0],
+                    &[
+                        Segment::Line([boss + radius, 0.0]),
+                        Segment::Arc {
+                            through: [boss + d, d],
+                            to: [boss, radius],
+                        },
+                        Segment::Line([boss, 0.0]),
+                    ],
+                )
+                .ok()?;
+            let ring = k.revolve(&section, foot, up, 360.0).ok()?;
+            // A plane face that ends the wall within `radius` (a hub top) cuts the ring.
+            let tol = 1e-7 * radius;
+            let height = k
+                .face_neighbours(part, w)
+                .ok()?
+                .into_iter()
+                .filter_map(|c| {
+                    let f = &faces[c];
+                    let n = f.normal.filter(|_| f.kind == cad_kernel::GeomKind::Plane)?;
+                    let s = dot3(sub3(f.center, foot), up);
+                    (dot3(n, up) > 1.0 - 1e-9 && s > tol && s < radius - tol).then_some(s)
+                })
+                .fold(radius, f64::min);
+            let profile = k.face_profile(part, p).ok()?;
+            let below = k.translate(&profile, scale3(up, -radius)).ok()?;
+            let prism = k.extrude(&below, scale3(up, radius + height)).ok()?;
+            let piece = k.intersection(&ring, &prism).ok()?;
+            let v = k.volume(&piece).ok()?;
+            if v <= 1e-9 * volume {
+                return None;
+            }
+            added += v;
+            let piece = k.tagged(&piece, &self.stmt).ok()?;
+            out = Some(k.union(out.as_ref().unwrap_or(part), &piece).ok()?);
+        }
+        let out = out?;
+        let expected = volume + added;
+        (k.is_valid(&out).ok()?
+            && k.solids(&out).ok()?.len() == solids
+            && (k.volume(&out).ok()? - expected).abs() <= 1e-7 * expected)
+            .then_some(out)
     }
 
     /// True when the shape bound to `name` holds an edge like each edge of `edges` (same
