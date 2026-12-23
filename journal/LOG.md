@@ -3208,3 +3208,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - My own mistake: a cone that rises above the boss top left a cap that the bore cut off. The error named the split correctly.
 - 2023 P1/P2 (turn ratio 2.77): the -1134 fillet causes are triaged in T208, T212 and T223 (done). No bench run has measured them yet.
 - Result: no new evidence and no untried cost lever. No new task until the next bench run or until T236–T238 land.
+## 2026-12-23 T238 full_round takes several faces in one statement — done
+- Trigger: parallel autopilot `T238 base-green` (worktree w1). The gate was not run first. Base 1baf525.
+- Built a6c8004: `part.faces(sel).full_round()` and `full_round(part, faces)` take N ≥ 1 faces. The code applies the one-face round to each face in turn, on the part rounded so far, and finds each face again by kind, centre and area. Faces that share an edge are an error. The spec and the skill `Finish:` line name the form.
+- Checks 5a303d5: 6, red first. Analytic: windows (4 ends, R3) 30000 − 2400 + 4·(18 − 4.5π)·10; ribs (3 tops, R2) 15840 − 120·(8 − 2π). The one-statement form equals the one-face form in turn (volume 1e-9, face count).
+- Changed check: T068's `more_than_one_face_is_an_error_at_the_argument` is replaced. T238 makes several faces valid input. The new error check names the failing face and gives the one-face reason.
+- Review: 1 major, confirmed. The first version computed every round on the input part, so a short window or rib (two rounds that share side faces) gave a wrong solid, where the one-face form in turn gives an error. Review checks 404ac08 (red first), fixed by applying the rounds in turn.
+- Gate: `scripts/gate.sh` green on the final tree (31/31 evals). `grammar/check` pytest green (the ebnf text changed).
+- Limits: faces are rounded in selection order. Faces that share an edge need separate statements.
+- Follow-ups: none. Retro: the skill card had only 4 characters of room. The new text took less space, so no workflow change.
