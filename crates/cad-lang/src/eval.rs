@@ -3663,6 +3663,22 @@ impl<K: Kernel> Ev<'_, K> {
                     let found = contacts_on_chains(k, &part, &sharp.indices);
                     let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
                     if !contacts.is_empty() && small_fails() {
+                        // A contact on a seam of the convex edges' chains (a rib path's tangent
+                        // arc) is gone once these are rounded: the concave edges then work on
+                        // that result.
+                        let convex = [Concavity::Convex];
+                        if let Some(s) = self.two_steps(&part, &sharp, op, size, &convex) {
+                            self.call_notes.borrow_mut().push((
+                                a.call.line,
+                                format!(
+                                    "{fname} in `{}`: the selection fails in one call at a \
+                                     tangent contact; rounded in two steps: the convex edges \
+                                     first, then the concave edges",
+                                    self.stmt
+                                ),
+                            ));
+                            return done(s);
+                        }
                         let fails = |idx: &[usize]| edge_feature(idx).is_err();
                         if let Some(e) = self.contact_at_earlier_round(
                             a.call, &head, &part, &sharp, &found, &fails, fname, size_name, size,
@@ -4171,7 +4187,8 @@ impl<K: Kernel> Ev<'_, K> {
                         }
                     }
                     if alone.is_empty() {
-                        if let Some(s) = self.two_steps(&part, &sharp, op, size) {
+                        let both = [Concavity::Convex, Concavity::Concave];
+                        if let Some(s) = self.two_steps(&part, &sharp, op, size, &both) {
                             return done(s);
                         }
                         if let Some(s) = self.chain_steps(&part, &sharp, op, size) {
@@ -7808,13 +7825,20 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
-    /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its convex edges,
-    /// then the edges of that result on the other selected edges; when that fails, first its
-    /// concave edges, then the rest. For a selection whose edges fail only all together: one
-    /// order often works where one call does not (a round that ends on a narrow face the
-    /// other order makes). `None` when neither order works or the selection has one kind only.
-    fn two_steps(&self, part: &K::Shape, sharp: &Selection, op: Op, size: f64) -> Option<K::Shape> {
-        use cad_kernel::Concavity;
+    /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its edges of the
+    /// first kind in `firsts`, then the edges of that result on the other selected edges; when
+    /// that fails, the same with the next kind. For a selection whose edges fail only all
+    /// together, or at a tangent contact: one order often works where one call does not (a
+    /// round that ends on a narrow face the other order makes, a contact that a round of the
+    /// first kind removes). `None` when no order works or the selection has one kind only.
+    fn two_steps(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        op: Op,
+        size: f64,
+        firsts: &[cad_kernel::Concavity],
+    ) -> Option<K::Shape> {
         let k = self.k;
         let kinds = k.edge_concavity(part).ok()?;
         let feature = |shape: &K::Shape, idx: &[usize]| {
@@ -7824,7 +7848,7 @@ impl<K: Kernel> Ev<'_, K> {
                 k.chamfer(shape, idx, size, &self.stmt)
             }
         };
-        for kind in [Concavity::Convex, Concavity::Concave] {
+        for &kind in firsts {
             let (first, rest): (Vec<usize>, Vec<usize>) = sharp
                 .indices
                 .iter()
