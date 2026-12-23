@@ -3111,3 +3111,21 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (8f0c443): T232 landed. No bench run after -2218, so T227–T232 are not measured.
 - Backlog: T233 in progress (`host:server`), T234 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. The top causes of -2218 (`draft`, `shell`, `fillet/*`) have done tasks or are triaged as agent reading or design tangency (plan entries of 2026-12-22). No new task until the next bench run.
+## 2026-12-23 T234 Shell of a part with a recess as deep as the wall — done
+- Trigger: parallel autopilot `T234 base-green` (worktree w1). The gate was not run first. Base f3894b3.
+- The planned value was wrong. build123d's 139965.805 is the box shell minus the recess, so the wall under the floor is 0.
+  - Analytic: 140192 + 12π² + 16π/3 = 140327.19041363.
+  - build123d agrees with the same formula at depths 1.99 and 1.999 (to 1e-9). At depth 2 it jumps by 361.4.
+  - The check asserts the analytic value. The issue criterion was updated, with the proof in Research.
+- Cause: the offset of the recess wall has zero height. Every OCCT mode drops it (thick solid with Intersection false or true, tolerances 1e-6 to 1e-3, closed-solid offset). Two half-thickness erosions were rejected: the zero-height wall comes back in the second step.
+- Checks a811d76: 1 check, red first.
+- Built 4137fe3. When the shell self-intersects, `shell_past_deep_recesses` runs:
+  - It finds planar floors exactly t under a kept face that faces the same way.
+  - It fills them with `BRepAlgoAPI_Defeaturing` (part F), with R = F − part and D = R grown by t.
+  - The shell is (shell of F − R) ∪ (part ∩ D).
+  - If any step fails, the original error stays.
+- Gate: `scripts/gate.sh` green on the final tree (31/31 evals). The reviewer ran it too.
+- Review: no major finding. Minor: the criterion value differs from the issue text. The issue now has the updated criterion, the proof and the Result. The reviewer's probes (two recesses, a 20×10 recess, depths 2 and 3) match analytic values.
+- Limits: the recess needs a planar floor and walls that touch the top face.
+- Follow-ups: T235 (p3, cad-kernel): a step through the side walls, and a recess 1 from a wall, both as deep as the wall. The offset fails before the fallback.
+- Retro: no workflow change.
