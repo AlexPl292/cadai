@@ -528,7 +528,9 @@ impl<K: Kernel> Ev<'_, K> {
         let trim = cylinder(prof.major, -3.0 * p, len + 3.0 * p)?;
         self.boolean_ladder(a.call, what, BooleanOp::Intersection, &screw, &trim, |r| {
             self.check_intersection(a.call, what, &screw, &trim, &r)?;
-            // The tooth reaches past the major radius until the trim cuts it.
+            // The tooth reaches p/16 past the major radius until the trim cuts it. The edges
+            // of the cut may lie off their exact curve by up to their tolerance (seen: 6.2e-6
+            // past the radius at a tolerance of 7.6e-5), up to a tenth of that reach.
             let reach = k
                 .metrics(&r)
                 .map_err(ke)?
@@ -537,7 +539,8 @@ impl<K: Kernel> Ev<'_, K> {
                 .iter()
                 .take(2)
                 .fold(0.0f64, |m, v| m.max(v.abs()));
-            if reach > prof.major * (1.0 + 1e-6) + 1e-7 {
+            let slack = k.max_tolerance(&r).map_err(ke)?.clamp(1e-7, p / 160.0);
+            if reach > prof.major * (1.0 + 1e-6) + slack {
                 return Err(err(
                     a.call,
                     format!(

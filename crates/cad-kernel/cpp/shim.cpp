@@ -105,6 +105,7 @@
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeExtend_Status.hxx>
 #include <ShapeFix_Edge.hxx>
+#include <ShapeFix_FixSmallFace.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -5344,6 +5345,98 @@ void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
   }
 }
 
+// 2 · area / perimeter of `face`: the width of a long thin strip.
+double face_width(const TopoDS_Face &face) {
+  GProp_GProps area;
+  GProp_GProps length;
+  BRepGProp::SurfaceProperties(face, area);
+  BRepGProp::LinearProperties(face, length);
+  return length.Mass() > 0.0 ? 2.0 * area.Mass() / length.Mass() : 0.0;
+}
+
+// `out` without the strip faces of the feature: faces that `input` does not
+// have and that are narrower than 1e-6 of the size of `out`. OCCT leaves such a
+// face where a round ends against another one, folded onto itself, on some
+// inputs on one CPU architecture only (seen on x86_64: two faces 1.7e-5 wide on
+// a part 180 long). BRepCheck_Analyzer accepts them; the self-interference
+// check does not. ShapeFix_FixSmallFace removes them and merges their edges;
+// the tags follow its history. Throws when a strip stays, or the repair breaks
+// the solid or changes its volume.
+std::unique_ptr<Shape> without_strip_faces(std::unique_ptr<Shape> out,
+                                           const TopoDS_Shape &input) {
+  TopTools_IndexedMapOfShape old;
+  TopExp::MapShapes(input, TopAbs_FACE, old);
+  Bnd_Box bounds;
+  BRepBndLib::Add(out->shape, bounds, Standard_False);
+  const double narrow = 1e-6 * std::sqrt(bounds.SquareExtent());
+  const auto strip = [&](const TopoDS_Shape &s) -> std::optional<TopoDS_Face> {
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(s, TopAbs_FACE, faces);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      const TopoDS_Face &face = TopoDS::Face(faces(i));
+      if (!old.Contains(face) && face_width(face) < narrow) {
+        return face;
+      }
+    }
+    return std::nullopt;
+  };
+  const std::optional<TopoDS_Face> first = strip(out->shape);
+  if (!first) {
+    return out;
+  }
+  const auto volume = [](const TopoDS_Shape &s) {
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(s, props);
+    return props.Mass();
+  };
+  const auto refuse = [&](const char *why) {
+    std::ostringstream message;
+    message << "the result has a strip face only " << face_width(*first)
+            << " wide (" << face_on_edge_text(*first)
+            << ") that cannot be removed: " << why;
+    return std::runtime_error(message.str());
+  };
+  ShapeFix_FixSmallFace fix;
+  fix.Init(out->shape);
+  fix.SetPrecision(narrow);
+  fix.SetMaxTolerance(10.0 * narrow);
+  fix.Perform();
+  auto fixed = std::make_unique<Shape>();
+  fixed->shape = fix.FixShape();
+  ReShapeHistory history{fix.Context()->History()};
+  fixed->tags = propagate(history, {out.get()}, fixed->shape);
+  if (strip(fixed->shape)) {
+    throw refuse("ShapeFix_FixSmallFace leaves it");
+  }
+  if (!shape_valid(*fixed)) {
+    throw refuse("without it the solid fails BRepCheck_Analyzer");
+  }
+  const double before = volume(out->shape);
+  if (std::abs(volume(fixed->shape) - before) >
+      1e-6 * std::max(1.0, std::abs(before))) {
+    throw refuse("without it the volume changes");
+  }
+  return fixed;
+}
+
+// The face checks of a fillet or chamfer result `out` of `input`: every face of
+// the feature triangulated (refuse_unmeshable), then strip faces removed
+// (without_strip_faces). The order matters: a result that the triangulation
+// check refuses stays refused, so the caller's fallbacks run. With the repair
+// first, the first try of the T222 hub pocket (split_hub_wall_fillet.rs) passed
+// and lost a pin that stands in the round's corner.
+std::unique_ptr<Shape> checked_faces(std::unique_ptr<Shape> out,
+                                     const TopoDS_Shape &input,
+                                     const std::string &tag) {
+  refuse_unmeshable(*out, input, tag);
+  const TopoDS_Shape before = out->shape;
+  out = without_strip_faces(std::move(out), input);
+  if (!out->shape.IsSame(before)) {
+    refuse_unmeshable(*out, input, tag);
+  }
+  return out;
+}
+
 // The tolerances of the edges and vertices of a shape. A fillet that fails can
 // leave a large tolerance in a vertex of its input (seen: 33 mm), and every
 // later operation on that input then takes the vertex for a wide one.
@@ -6310,8 +6403,7 @@ std::unique_ptr<Shape> fillet_relieved(const Shape &s,
     if (!shape_valid(*out)) {
       throw std::runtime_error("the result fails BRepCheck_Analyzer");
     }
-    refuse_unmeshable(*out, s.shape, std::string(tag));
-    return out;
+    return checked_faces(std::move(out), s.shape, std::string(tag));
   };
   return keeping_input(s, [&] { return guarded_op("fillet", build); });
 }
@@ -6324,8 +6416,7 @@ std::unique_ptr<Shape> edge_feature_on(const Shape &s,
                                        const std::vector<TopoDS_Edge> &picked,
                                        double size, bool chamfer, rust::Str tag) {
     const auto meshable = [&](std::unique_ptr<Shape> result) {
-      refuse_unmeshable(*result, s.shape, std::string(tag));
-      return result;
+      return checked_faces(std::move(result), s.shape, std::string(tag));
     };
     if (chamfer) {
       BRepFilletAPI_MakeChamfer mk(s.shape);
