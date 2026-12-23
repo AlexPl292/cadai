@@ -956,7 +956,7 @@ fn trace_report_prints_the_diagnostic_table() {
 // `other` (T181) and it gets no cause.
 
 /// The cad-lang test of this program and the cause key it gives.
-const CAUSE_CASES: [(&str, &str); 20] = [
+const CAUSE_CASES: [(&str, &str); 21] = [
     // fillet_diagnosis.rs: a seam alone.
     (
         "no-sharp-edge",
@@ -987,6 +987,17 @@ cut = hub - extrude(slot, 40, symmetric=true)
 cc = (cut.edges(created_by=hub) - cut.edges(">Z") - cut.edges("|Z") - cut.edges(created_by=cut)).fillet(2)
 rest = cc.edges() - cc.edges(created_by=cc) - cc.edges(">Z") - (cc.edges(created_by=cut) & cc.edges(created_by=hub))
 result = rest.fillet(2)
+"#,
+    ),
+    // junction_at_earlier_round.rs REPRO (T227): the pocket edges run into the tangent end of
+    // the `foot` round.
+    (
+        "junction-at-earlier-round",
+        r#"body = cylinder(40, 10) + cylinder(11, 22)
+foot = body.edges(max_x=11.5, min_x=-11.5, min_z=9.5, max_z=10.5).fillet(1)
+pk = extrude(rect(30, 8).move(0, -4) - circle(11), 20).move(0, 0, 3).rotate(60, Z)
+p = foot - pk
+result = p.edges("|Z", created_by=pk).fillet(1)
 "#,
     ),
     // later_solid_contact.rs (cad-cli): a boss added after the round touches at its end.
@@ -1469,6 +1480,23 @@ fn every_profile_error_branch_gives_its_cause() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn fillet_cause_keys_are_documented() {
+    let readme = include_str!("../../bench/README.md");
+    for key in fillet_causes() {
+        assert!(
+            readme.contains(&format!("`{key}`")),
+            "{key} not in bench/README.md"
+        );
+    }
+    // T250: the junction at an earlier round's face has its own key.
+    assert!(
+        fillet_causes().contains(&"junction-at-earlier-round"),
+        "{:?}",
+        fillet_causes()
+    );
 }
 
 #[test]
