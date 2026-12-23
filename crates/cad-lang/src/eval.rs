@@ -7790,8 +7790,8 @@ impl<K: Kernel> Ev<'_, K> {
             pos,
             format!(
                 "{head}: the selected edges run into a tangent junction at the end of a face \
-                 that {maker} made (a `fillet` before this one). That face ends tangent to the \
-                 face next to it, and a fillet cannot change from convex to concave there."
+                 that {maker} made (an earlier `fillet`); a fillet cannot change from convex \
+                 to concave there."
             ),
             "",
             format!(

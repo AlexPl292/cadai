@@ -394,11 +394,15 @@ const CAUSE_OPS: [&str; 3] = ["fillet", "chamfer", "max_fillet"];
 /// Cause keys of fillet, chamfer and `max_fillet` messages, in match order, each with fixed
 /// phrases of cadai's message texts (`crates/cad-lang/src/eval.rs`, the kernel's
 /// `edge_feature`). The first key with a phrase in the message wins; no match gives `other`.
-const CAUSES: [(&str, &[&str]); 21] = [
+const CAUSES: [(&str, &[&str]); 22] = [
     // A deadline can end any branch.
     ("timeout", &["the kernel did not finish `"]),
     ("no-sharp-edge", &["and no edge with a corner to"]),
     ("contact-at-earlier-round", &["There a face that"]),
+    (
+        "junction-at-earlier-round",
+        &["run into a tangent junction at the end of a face that"],
+    ),
     (
         "later-solid-contact",
         &["tangent contact of a solid added after an earlier round"],
