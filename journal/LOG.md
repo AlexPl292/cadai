@@ -3272,3 +3272,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No code change, so there are no checks, no review and no gate run.
 - Known limit: the zero-label path recovers through a second fault, not a clean jump. arm64 was not run (no machine here).
 - Follow-ups: none. Retro: no workflow change. The task was planned from a failure that a concurrent integration fix had already removed. Running the acceptance loop first settled it in minutes.
+## 2026-12-23 Plan: tasks T243, T244
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2, the x86_64 laptop). Gate not run first. Base 41b4823.
+- Backlog: T239 and T237 in progress (`host:server`, `host:laptop`); blocked T158, T044–T047. No bench run after -2218. No bench transcripts on this machine.
+- `trace_report` over the 2026-12-22 traces, cadai failed calls: `fillet/edges-fail-alone` 65, `fillet/tangent-junction` 55, `fillet/other` 31. Tangent-junction is still in -1134 (15) and -2218 (3), after T196/T198/T212/T223 landed; 2013 cadai sessions hit it in 4 of the last 4 runs.
+- Fallback of the Plan step: I modelled ModelMania 2013 P1 myself with `cad` built at 41b4823, in /tmp (not committed). 2013 P1 is official, input ratio 1.47.
+  - Hull R80 arm + bosses + pocket `offset2d(plan, -3) - bosses`, depth 9: 24547.3 before fillets. Floor and corner R1.5: 24825.3 (+0.15 %, passes). The pocket rims fail at every radius (end-wall); the build123d oracle crashes (SIGBUS) on the same rim fillet.
+  - All red fillets: rims before the bosses (the end-wall hint, works), then floor and corners: tangent junction at the outer hull/boss tangent points, reached by propagation through the rim round. The hint's 1% narrowing gives 24492.1 (−1.19 %, fails the score). A 0.001 narrowing works: 24782.2 (−0.02 %). The hint says a 0.001 nudge fails; T077 measured that only with the convex junction edge selected. → T243 (p1, cad-lang).
+  - All pocket edges in one statement: "could not find a radius that works", yet the hint says "then the failing ones with a smaller radius"; its route fails again. The edges alone get the right `end-wall` diagnosis. 7 such calls (`radius_ratio` none) in the 2026-12-22 traces. → T244 (p3, cad-lang, cad-evals).
+- Backlog after: T243 and T244 ready (both cad-lang, so after T239); T237 in progress.
