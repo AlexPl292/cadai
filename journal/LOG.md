@@ -3379,3 +3379,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: arm64 green (31/31 evals). x86_64: the server's integration gate verifies it.
 - Review: one finding, the missing journal entry (this entry). Follow-ups: none.
 - Retro: a gate in the foreground hit the tool's 10-minute limit and moved to the background; a foreground `sleep` covered the wait. No workflow change.
+## 2026-12-23 Plan: task T248
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1, MacBook). Gate not run first. Base ef40e41.
+- Backlog: T247 in progress (`host:server`, cad-lang); blocked T158, T044–T047. No bench run after -2218, so T237–T247 are not measured. The -2218 failures (2001–2004 P1) are triaged. No bench transcripts on this machine.
+- Fallback of the Plan step, first try: ModelMania 2022 P1 in /tmp. Waste: an earlier plan (journal line ~552) had already dry-run 2022 and found the same ambiguous elbow (17176 mm³ before fillets vs 16498). My R2 fillets on that reading worked. No task.
+- Second try: ModelMania 2009 P1 (drafted arm, official, worst official unit 5/8 vs 7/8), release `cad` at ef40e41 in /tmp (not committed). Drafted bosses, an S plate (side profile ∩ drafted hull), a drafted `rib` with `tangent_arc` bends, bores: 82860 mm³ before R2 (official 84650 with fillets).
+  - "All edges R2" (minus the bottom faces) fails with `tangent-contact`. The named contacts are the rib's own path seams, (47.37, ±3, 65.19), and the hint says to `.move` "the feature that touches the plane face" by 0.0007, which has no target here. The tangent points come from exact formulas, so this is not a rounding kink.
+  - Convex edges only and concave edges only each work. Convex first, then concave works. Concave first runs into the kernel time limit. Leave-one-out over the 34 convex edges: removing either of two plate side edges makes it work, so the failure comes from the edges together.
+  - Code: the tangent-contact branch returns before `two_steps`/`chain_steps`, which run only for `fail-together`.
+  - Reduced to 8 lines (no holes, plain cylinders; it needs the drafted rib and the drafted hull plate). `fillet/tangent-contact` has 12 failed calls in the 2026-12-22 traces (2003, 2014, 2024, 2001, 2018).
+  - → T248 (p2, cad-lang): try convex then concave before the tangent-contact error.
+- Also seen, no task: selecting only a rib's smooth seam edges gives the same move hint. That is rare and a no-op selection.
+- Backlog after: T247 in progress, T248 ready (both cad-lang, so after T247).
+- Retro: check the journal for an earlier dry run of a year before modelling it. The skill already says "model one scorable year"; the waste was mine (one grep), so no workflow change.
