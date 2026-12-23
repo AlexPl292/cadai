@@ -325,6 +325,21 @@ fn edge_features_say_failed_call_is_tried_in_two_steps() {
     );
 }
 
+/// T248: the edge-feature reference says that a mixed selection that fails at a tangent
+/// contact is retried convex first, then concave.
+#[test]
+fn edge_features_say_tangent_contact_is_retried_convex_first() {
+    let out = spec(&["edge-features"]);
+    let one_line = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        one_line.contains(
+            "fails at a tangent contact is first retried in two steps: the convex edges \
+             first, then the concave edges"
+        ),
+        "{out}"
+    );
+}
+
 /// T218: the reference and the modeling skill show the edges of a selected face.
 #[test]
 fn edges_of_a_face_are_documented() {
