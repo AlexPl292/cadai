@@ -6955,6 +6955,12 @@ impl<K: Kernel> Ev<'_, K> {
     }
 }
 
+/// The hint of a `full_round` whose kernel steps fail.
+const FULL_ROUND_FAILED: &str = "Round the face before fillets and other features next to it, \
+                                 or build the rib with its round directly (e.g. extrude a \
+                                 profile with an arc); for a slot end, cut the slot with round \
+                                 ends (e.g. a `slot` profile).";
+
 /// What `full_round` needs, for its error messages.
 const FULL_ROUND_NEEDS: &str = "`full_round` needs a planar face between two side faces that \
      are parallel planes facing away from each other (the top of a rib or wall), each \
@@ -8359,39 +8365,141 @@ impl<K: Kernel> Ev<'_, K> {
         })
     }
 
-    /// `full_round(part, face)`: the face is replaced by a round tangent to the face at its
+    /// `full_round(part, faces)`: each face is replaced by a round tangent to the face at its
     /// middle and to its two side faces: radius w/2 for parallel sides (w = the face width),
     /// (w/2)·cos α / (1 − sin α) for sides drafted by α. Built as part − (S − C): S is the
     /// slab between the side planes from the face down to the tangent points, clipped by the
     /// face's other neighbours (its ends: half-spaces of planes, solid cylinders); C is the
     /// round's cylinder, tagged with the statement name. A slot end (sides facing each other) is built as
     /// part + (S − C), with S in front of the face, in the slot.
+    ///
+    /// Several faces: the one-face form applied in turn, in selection order, each on the part
+    /// rounded so far (so its checks see side faces that an earlier round shortened). Selected
+    /// faces must not share an edge.
     fn full_round(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
         let k = self.k;
         let part = a.shape(0)?;
         let (faces, src, faces_pos) = a.faces(1)?;
         self.same_part("full_round", &part, &src, faces_pos)?;
         self.echo("full_round", &faces, &[], 0);
-        let example = "Select the one face to replace, e.g. the top of a rib: \
-                       `part.face(\">Z\").full_round()` or \
+        let example = "Select the faces to replace, e.g. the tops of ribs: \
+                       `part.faces(\">Z\").full_round()` or \
                        `part.faces(\"#Y\", created_by=rib, min_x=10).full_round()`; or the \
-                       end face of a slot with parallel sides: \
-                       `slotted.face(\"+X\", max_x=11).full_round()`.";
-        if faces.items.len() != 1 {
+                       end faces of slots or windows with parallel sides: \
+                       `slotted.faces(\"|X\", created_by=slot).full_round()`.";
+        let kernel = |e: KernelError| kernel_err(a.call, "`full_round`", e);
+        let all = k.faces(&part).map_err(kernel)?;
+        let one = |i: usize| Selection {
+            entity: Entity::Face,
+            indices: vec![faces.indices[i]],
+            items: vec![faces.items[i].clone()],
+        };
+        for i in 0..faces.indices.len() {
+            let touching = k.face_neighbours(&part, faces.indices[i]).map_err(kernel)?;
+            if let Some(j) =
+                (i + 1..faces.indices.len()).find(|&j| touching.contains(&faces.indices[j]))
+            {
+                return Err(err(
+                    faces_pos,
+                    format!(
+                        "`full_round` in `{}` cannot round the {} and the {} in one \
+                         statement: they share an edge, so one round changes the other face.",
+                        self.stmt,
+                        describe_selection(&one(i)),
+                        describe_selection(&one(j))
+                    ),
+                    "Select faces that do not touch (e.g. the tops of separate ribs); round \
+                     touching faces in separate statements.",
+                ));
+            }
+        }
+        let mut rounded: Option<K::Shape> = None;
+        for i in 0..faces.indices.len() {
+            let base = rounded.as_ref().unwrap_or(&part);
+            // The face in the part rounded so far: an earlier round leaves it unchanged.
+            let (now, index) = match &rounded {
+                None => (all.clone(), faces.indices[i]),
+                Some(r) => {
+                    let now = k.faces(r).map_err(kernel)?;
+                    let f = &faces.items[i];
+                    let scale = 1.0 + dot3(f.center, f.center).sqrt() + f.size.sqrt();
+                    let found = now.iter().position(|g| {
+                        let d = sub3(g.center, f.center);
+                        g.kind == f.kind
+                            && dot3(d, d).sqrt() <= 1e-7 * scale
+                            && (g.size - f.size).abs() <= 1e-7 * f.size.max(1.0)
+                    });
+                    let Some(index) = found else {
+                        return Err(err(
+                            a.call,
+                            format!(
+                                "`full_round` in `{}` cannot round the {}: the round of an \
+                                 earlier selected face changed it.",
+                                self.stmt,
+                                describe_selection(&one(i))
+                            ),
+                            "Round the faces in separate statements.",
+                        ));
+                    };
+                    (now, index)
+                }
+            };
+            let face = Selection {
+                entity: Entity::Face,
+                indices: vec![index],
+                items: vec![now[index].clone()],
+            };
+            let (corners, concave, r) = self.full_round_corners(a, base, &now, &face, example)?;
+            let step = if concave {
+                k.union(base, &corners)
+            } else {
+                k.difference(base, &corners)
+            };
+            rounded = Some(step.map_err(|e| {
+                err(
+                    a.call,
+                    format!(
+                        "`full_round` in `{}` failed on the {} (radius {}): {e}",
+                        self.stmt,
+                        describe_selection(&one(i)),
+                        short(r)
+                    ),
+                    FULL_ROUND_FAILED,
+                )
+            })?);
+        }
+        let Some(rounded) = rounded else {
             return Err(err(
                 faces_pos,
-                format!(
-                    "`full_round` needs exactly one face, but the selection has {}.",
-                    describe_selection(&faces)
-                ),
+                "`full_round` got an empty face selection.".to_string(),
                 example,
             ));
-        }
+        };
+        self.not_split(
+            a.call,
+            "`full_round`",
+            &part,
+            rounded,
+            "The round cuts the part apart: check that each selected face is the top of a rib \
+             or wall that is at least half its width tall.",
+        )
+    }
+
+    /// The corners S − C of the `full_round` of the one face in `faces` (see `full_round`), if
+    /// the round adds them (a slot end), and the radius.
+    fn full_round_corners(
+        &self,
+        a: &Args<K::Shape>,
+        part: &K::Shape,
+        all: &[SubShape],
+        faces: &Selection,
+        example: &str,
+    ) -> Result<(K::Shape, bool, f64), LangError> {
+        let k = self.k;
         let kernel = |e: KernelError| kernel_err(a.call, "`full_round`", e);
         let index = faces.indices[0];
         let face = &faces.items[0];
-        let all = k.faces(&part).map_err(kernel)?;
-        let neighbour_indices = k.face_neighbours(&part, index).map_err(kernel)?;
+        let neighbour_indices = k.face_neighbours(part, index).map_err(kernel)?;
         let neighbours = Selection {
             entity: Entity::Face,
             indices: neighbour_indices.clone(),
@@ -8404,13 +8512,13 @@ impl<K: Kernel> Ev<'_, K> {
                     "`full_round` in `{}` cannot round the {}: {why}. {FULL_ROUND_NEEDS}. \
                      Its neighbour faces: {}.",
                     self.stmt,
-                    describe_selection(&faces),
+                    describe_selection(faces),
                     describe_selection(&neighbours)
                 ),
                 example,
             )
         };
-        let pair = match self.round_sides(&part, index, &all).map_err(kernel)? {
+        let pair = match self.round_sides(part, index, all).map_err(kernel)? {
             Ok(pair) => pair,
             Err(why) => return Err(cannot(why)),
         };
@@ -8434,7 +8542,7 @@ impl<K: Kernel> Ev<'_, K> {
         let margin = width;
         let (lo, hi) = (span[0] - margin, span[1] + margin);
         let big = {
-            let b = k.metrics(&part).map_err(kernel)?.bbox;
+            let b = k.metrics(part).map_err(kernel)?.bbox;
             let d = sub3(b.max, b.min);
             4.0 * dot3(d, d).sqrt() + 4.0 * (hi - lo)
         };
@@ -8532,35 +8640,21 @@ impl<K: Kernel> Ev<'_, K> {
             };
             let disk = k.make_circle_profile(&cyl_plane, [0.0, 0.0], r)?;
             let cylinder = k.tagged(&k.extrude(&disk, scale3(t, hi - lo + 2.0))?, &self.stmt)?;
-            let corners = k.difference(&slab, &cylinder)?;
-            if concave {
-                k.union(&part, &corners)
-            } else {
-                k.difference(&part, &corners)
-            }
+            k.difference(&slab, &cylinder)
         })();
-        let rounded = built.map_err(|e| {
+        let corners = built.map_err(|e| {
             err(
                 a.call,
                 format!(
                     "`full_round` in `{}` failed on the {} (radius {}): {e}",
                     self.stmt,
-                    describe_selection(&faces),
+                    describe_selection(faces),
                     short(r)
                 ),
-                "Round the face before fillets and other features next to it, or build the \
-                 rib with its round directly (e.g. extrude a profile with an arc); for a slot \
-                 end, cut the slot with round ends (e.g. a `slot` profile).",
+                FULL_ROUND_FAILED,
             )
         })?;
-        self.not_split(
-            a.call,
-            "`full_round`",
-            &part,
-            rounded,
-            "The round cuts the part apart: check that the selected face is the top of a rib \
-             or wall that is at least half its width tall.",
-        )
+        Ok((corners, concave, r))
     }
 
     /// `mirror` of a profile: the image on the reflected plane, or with keep=true the 2D
