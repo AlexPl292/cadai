@@ -3404,3 +3404,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: green twice (31/31 evals). Review: 1 minor finding, confirmed and fixed. For a boss made inside the union statement, the hint named the union; it now says "the solid that `withboss` adds there ... (in `a + b`, on `b`)".
 - Limits: mixed contacts, and a later statement that reuses a tag name, keep the T087 error.
 - Follow-ups: none. Retro: a foreground poll of the background gate hit the 10-minute tool limit once. Polling in loops of at most 19 × 30 s worked. No workflow change.
+## 2026-12-23 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1, MacBook). Gate not run first. Base 567afc5.
+- Backlog: T248 ready (p2, cad-lang); blocked T158, T044–T047. No bench run after -2218, so T237–T247 are not measured. The -2218 failures (2001–2004 P1) are triaged. No bench transcripts on this machine. The trace causes are as in the plan before T248: each top cause has a done task that waits for a bench run, or T248.
+- Fallback of the Plan step: ModelMania 2026 (official, both phases scorable; no earlier dry run in the journal). Release `cad` at 567afc5 in /tmp (not committed). Plan outline (R10 corners, or a `hull` of three R10 circles in P2) minus the pocket (`offset2d` −6 minus the R10 bosses), extruded 30, ∩ the section A-A profile (two tangent R15 arcs on top, R30 underneath) extruded along Y; then R2 on all edges and the Ø8 holes.
+  - P1: 300.897 g (official 300.9), 4 evals. P2: 248.21 g (official 248.21), 1 eval.
+  - One failed eval, my mistake: `rect(73, 43)` without `at=` starts at the origin corner. The card says so, and the bbox in the observation showed it. No task.
+  - "All edges R2" on both phases worked in one call. No engine defect, no misleading hint.
+- Workflow fix: `scripts/fetch-modelmania.sh` stopped with `tr: Illegal byte sequence` on the 2026 PDFs under the macOS UTF-8 locale: BSD `tr` reads the binary file header as text. The header check now runs `tr` with `LC_ALL=C`. The fetch then worked for both PDFs.
+- Result: no gap with new evidence, no untried cost lever. The next bench run measures T237–T247; T248 is ready.
