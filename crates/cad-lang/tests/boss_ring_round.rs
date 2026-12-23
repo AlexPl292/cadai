@@ -131,6 +131,22 @@ fn half_of_the_junction_arc_keeps_the_junction_error() {
     );
 }
 
+/// A collar R19 × 3 on the hub 2 above the plate top: the ring would overlap it (its
+/// underside faces the plate, so it does not cut the ring). The ring is discarded and the
+/// error stays (as on the base commit).
+#[test]
+fn a_ring_that_overlaps_a_collar_is_discarded() {
+    let src = "plate = extrude(hull([circle(17.5), circle(12, at=[100, 0])]), 10).move(0, 0, 10)\n\
+               hub = cylinder(17.5, 40) + cylinder(19, 3).move(0, 0, 22)\n\
+               body = hub + plate\n\
+               result = body.edges(radius=17.5, min_z=19.9, max_z=20.1).fillet(4)\n";
+    let e = err(src);
+    assert!(
+        e.message.contains("tangent junction"),
+        "names the tangent junction: {e}"
+    );
+}
+
 /// The plate 1% of the boss radius narrower at the boss: a clear angle, no junction. The
 /// plain fillet works, as on the base commit.
 #[test]
