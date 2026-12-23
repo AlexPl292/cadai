@@ -8653,14 +8653,16 @@ bool plane_normal(const TopoDS_Face &face, gp_Pln &plane, gp_Dir &normal) {
 
 // The faces of every recess of `s` whose planar floor lies exactly
 // `thickness` under a kept planar face facing the same way: the floor and
-// the walls that join it to that face.
+// the walls that rise from it at a concave edge and join it to that face.
 TopTools_IndexedMapOfShape wall_deep_recesses(
     const Shape &s, const TopTools_IndexedMapOfShape &open_map,
     double thickness) {
   TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
   TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
                                       faces_of_edge);
-  auto neighbours = [&](const TopoDS_Shape &face) {
+  // The faces next to `face`; with `concave_only`, only those that meet it at
+  // a concave edge (a recess wall meets its floor so, an outer wall does not).
+  auto neighbours = [&](const TopoDS_Shape &face, bool concave_only) {
     TopTools_IndexedMapOfShape out;
     TopTools_IndexedMapOfShape edges;
     TopExp::MapShapes(face, TopAbs_EDGE, edges);
@@ -8670,9 +8672,26 @@ TopTools_IndexedMapOfShape wall_deep_recesses(
         continue;
       }
       for (TopTools_ListOfShape::Iterator it(*faces); it.More(); it.Next()) {
-        if (!it.Value().IsSame(face)) {
-          out.Add(it.Value());
+        if (it.Value().IsSame(face)) {
+          continue;
         }
+        if (concave_only) {
+          if (faces->Extent() != 2 ||
+              BRep_Tool::Degenerated(TopoDS::Edge(edges(i)))) {
+            continue;
+          }
+          try {
+            if (ChFi3d::DefineConnectType(
+                    TopoDS::Edge(edges(i)), TopoDS::Face(faces->First()),
+                    TopoDS::Face(faces->Last()), 1e-6,
+                    Standard_True) != ChFiDS_Concave) {
+              continue;
+            }
+          } catch (const Standard_Failure &) {
+            continue;
+          }
+        }
+        out.Add(it.Value());
       }
     }
     return out;
@@ -8688,7 +8707,7 @@ TopTools_IndexedMapOfShape wall_deep_recesses(
         !plane_normal(TopoDS::Face(all(i)), floor_plane, floor_n)) {
       continue;
     }
-    const TopTools_IndexedMapOfShape walls = neighbours(all(i));
+    const TopTools_IndexedMapOfShape walls = neighbours(all(i), true);
     for (int j = 1; j <= all.Extent(); ++j) {
       gp_Pln top_plane;
       gp_Dir top_n;
@@ -8704,7 +8723,7 @@ TopTools_IndexedMapOfShape wall_deep_recesses(
       }
       TopTools_IndexedMapOfShape joining;
       for (int k = 1; k <= walls.Extent(); ++k) {
-        if (neighbours(walls(k)).Contains(all(j))) {
+        if (neighbours(walls(k), false).Contains(all(j))) {
           joining.Add(walls(k));
         }
       }
@@ -8967,6 +8986,16 @@ std::unique_ptr<Shape> shell(const Shape &s,
       if (cavity && is_hollow_of(cavity->shape, s.shape)) {
         return checked(std::move(cavity));
       }
+    }
+    // A step or a recess as deep as the wall can also make the offset stop or
+    // return the part unchanged.
+    std::unique_ptr<Shape> past;
+    try {
+      past = shell_past_deep_recesses(s, open, thickness, tag);
+    } catch (...) {
+    }
+    if (past && is_hollow_of(past->shape, s.shape)) {
+      return plain_checked(std::move(past));
     }
     if (failure) {
       std::rethrow_exception(failure);
