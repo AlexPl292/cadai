@@ -3665,9 +3665,18 @@ impl<K: Kernel> Ev<'_, K> {
                     if !contacts.is_empty() && small_fails() {
                         // A contact on a seam of the convex edges' chains (a rib path's tangent
                         // arc) is gone once these are rounded: the concave edges then work on
-                        // that result.
+                        // that result. Only where every contact has a plane face (a round that
+                        // runs into a line of a path): at a round face touching a round face
+                        // (a boss in a concave profile arc), the convex round alone can run on
+                        // in the kernel, and the hint's radius change is the way out.
                         let convex = [Concavity::Convex];
-                        if let Some(s) = self.two_steps(&part, &sharp, op, size, &convex) {
+                        let on_planes = found
+                            .iter()
+                            .all(|c| c.surfaces.contains(&ContactSurface::Plane));
+                        if let Some(s) = on_planes
+                            .then(|| self.two_steps(&part, &sharp, op, size, &convex))
+                            .flatten()
+                        {
                             self.call_notes.borrow_mut().push((
                                 a.call.line,
                                 format!(
