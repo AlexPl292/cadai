@@ -23,6 +23,9 @@ pub enum Fault {
     DifferenceKeepsFirst,
     /// `difference(a, b)` returns `a ∪ b`.
     DifferenceAdds,
+    /// `difference(a, b)` cuts only the lower half (in z) of `b`'s bounding box: a valid
+    /// result that removed too little.
+    DifferenceCutsHalf,
     /// `intersection(a, b)` returns a copy of `a`.
     IntersectionKeepsFirst,
     /// `fillet` returns a copy of its input.
@@ -85,6 +88,15 @@ impl<K: Kernel> Faulty<K> {
             op: "fillet".to_string(),
             message: "BRepFilletAPI_MakeFillet failed (injected fault)".to_string(),
         }
+    }
+
+    /// The lower half (in z) of `b`'s bounding box, cut from `b`.
+    fn lower_half(&self, b: &K::Shape) -> Result<K::Shape, KernelError> {
+        let m = self.inner.metrics(b)?.bbox;
+        let size = |i: usize| m.max[i] - m.min[i];
+        let half = self.inner.make_box(size(0), size(1), size(2) / 2.0)?;
+        let half = self.inner.translate(&half, m.min)?;
+        self.inner.intersection(b, &half)
     }
 
     /// An injected failure of every boolean, unless the run is the retry the fault allows.
@@ -181,6 +193,9 @@ impl<K: Kernel> Kernel for Faulty<K> {
         if self.is(Fault::DifferenceAdds) {
             return self.inner.union(a, b);
         }
+        if self.is(Fault::DifferenceCutsHalf) {
+            return self.inner.difference(a, &self.lower_half(b)?);
+        }
         self.inner.difference(a, b)
     }
 
@@ -216,6 +231,9 @@ impl<K: Kernel> Kernel for Faulty<K> {
         }
         if op == BooleanOp::Difference && self.is(Fault::DifferenceAdds) {
             return self.inner.boolean_retry(BooleanOp::Union, a, b, retry);
+        }
+        if op == BooleanOp::Difference && self.is(Fault::DifferenceCutsHalf) {
+            return self.inner.boolean_retry(op, a, &self.lower_half(b)?, retry);
         }
         self.inner.boolean_retry(op, a, b, retry)
     }
