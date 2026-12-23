@@ -1371,6 +1371,9 @@ struct Ev<'k, K: Kernel> {
     /// Set by [`select_part`]: a selector that matches nothing gives an empty selection and
     /// stores why here, instead of an error.
     no_match: Option<std::cell::RefCell<Option<String>>>,
+    /// The failing edges of the last `fillet` error that found edges failing alone
+    /// ([`FAIL_ALONE_CAUSE`]); [`Ev::with_largest_radius`] takes it.
+    fail_alone: std::cell::RefCell<Option<Selection>>,
 }
 
 impl<'k, K: Kernel> Ev<'k, K> {
@@ -1387,6 +1390,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             prints: std::cell::RefCell::new(Vec::new()),
             orientations: std::cell::RefCell::new(Vec::new()),
             no_match: None,
+            fail_alone: std::cell::RefCell::new(None),
         }
     }
 }
@@ -3011,6 +3015,10 @@ impl<K: Kernel> Ev<'_, K> {
     /// fillet failed before the kernel ran (arguments, selection) or the run's time window
     /// is used up.
     fn with_largest_radius(&self, a: &Args<K::Shape>, mut e: LangError) -> LangError {
+        let failing = self
+            .fail_alone
+            .take()
+            .filter(|_| e.message.contains(FAIL_ALONE_CAUSE));
         let (Ok(part), Ok((edges, src, _)), Ok(size)) = (a.shape(0), a.edges(1), a.num(2)) else {
             return e;
         };
@@ -3026,7 +3034,7 @@ impl<K: Kernel> Ev<'_, K> {
         }
         // A trial that hangs in the kernel ends the search (`Largest::Stopped`) without
         // using up the run's time window.
-        let _probe = deadline::Probe::start(probe_limit(Duration::ZERO));
+        let probe = deadline::Probe::start(probe_limit(Duration::ZERO));
         let mut works = |r: f64| self.fillet_works(&part, &sharp.indices, r);
         let found = largest_working(
             &mut works,
@@ -3035,6 +3043,19 @@ impl<K: Kernel> Ev<'_, K> {
             &|lo| 0.01 * lo,
             Some(NOTE_SEARCH_BUDGET),
         );
+        // No radius works: the smaller radius of the fail-alone hint does not help either.
+        let alone = match (&found, failing) {
+            // A search that ran out of time did not try the smaller radii: no claim then.
+            (Largest::None { .. }, Some(failing)) => {
+                // A stopped trial fails like a real one: no cause from it.
+                Some(
+                    self.alone_diagnosis(&part, &failing, size)
+                        .filter(|_| !probe.stopped()),
+                )
+            }
+            _ => None,
+        };
+        drop(probe);
         // The note keeps its length close to the finished form when the search stops at its
         // limit: agents read the head of the error (`head -c 350`).
         let note = match found {
@@ -3066,11 +3087,70 @@ impl<K: Kernel> Ev<'_, K> {
             ),
             Largest::Stopped(_) => return e,
         };
+        let note = match alone {
+            Some(alone) => {
+                let size_name = a.b.params[2].names[0];
+                let (note, hint) = match alone {
+                    Some((cause, hint)) => (
+                        format!(
+                            "{note} Selected alone, the failing edges give this error: {cause}"
+                        ),
+                        format!(
+                            "Leave the failing edges out of this fillet (narrow the selector \
+                             with `min_x=`... or `created_by=`). For the failing edges: {hint}"
+                        ),
+                    ),
+                    None => (
+                        note,
+                        format!(
+                            "Leave the failing edges out (narrow the selector with `min_x=`... \
+                             or `created_by=`) and fillet the rest. No smaller {size_name} \
+                             made the selected edges work together, so round the failing edges \
+                             before the faces they end on exist, or leave them sharp."
+                        ),
+                    ),
+                };
+                e.hint = e
+                    .hint
+                    .replacen(&fail_alone_hint("fillet", size_name), &hint, 1);
+                note
+            }
+            None => note,
+        };
         e.message = match e.message.split_once(NOTE_AT) {
             Some((cause, rest)) => format!("{} {note}{NOTE_AT}{rest}", cause.trim_end()),
             None => format!("{} {note}", e.message.trim_end()),
         };
         e
+    }
+
+    /// The cause (without its head) and the hint of the end-wall error ([`Self::round_end_walls`])
+    /// of a `fillet` of `failing` alone: edges of `part` that fail alone, for which no radius
+    /// works. `None` when they do not end against such a wall. Only this diagnosis is asked:
+    /// it depends on where the edges end, not on the other selected edges.
+    fn alone_diagnosis(
+        &self,
+        part: &K::Shape,
+        failing: &Selection,
+        size: f64,
+    ) -> Option<(String, String)> {
+        let head = fail_head("fillet", &self.stmt, failing);
+        let fails_with = |idx: &[usize], s: f64| self.k.fillet(part, idx, s, &self.stmt).is_err();
+        let alone = self.round_end_walls(
+            Pos { line: 0, col: 0 },
+            &head,
+            part,
+            failing,
+            &fails_with,
+            "fillet",
+            "radius",
+            size,
+        )?;
+        let (cause, _) = alone.message.split_once(NOTE_AT)?;
+        let cause = cause
+            .strip_prefix(head.as_str())?
+            .trim_start_matches([':', ' ']);
+        Some((cause.trim_end().to_string(), alone.hint))
     }
 
     /// The cause and the hint of a failed `draft` of `faces` of `part` by `angle` when a
@@ -4121,20 +4201,18 @@ impl<K: Kernel> Ev<'_, K> {
                     let mut lists = Lists::default();
                     lists.tagged("Failing edges", &pick(&alone));
                     needs(&mut lists);
+                    if op == Op::Fillet {
+                        *self.fail_alone.borrow_mut() = Some(pick(&alone));
+                    }
                     Err(lists.err(
                         a.call,
                         format!(
-                            "{head}. Tried alone and with the selected edges they meet, {} of \
-                             them fail with {size_name} {}.",
+                            "{head}. {FAIL_ALONE_CAUSE}, {} of them fail with {size_name} {}.",
                             alone.len(),
                             short(size),
                         ),
                         others,
-                        format!(
-                            "Leave the failing edges out (narrow the selector with `min_x=`... or \
-                         `created_by=`), {fname} the rest first, then the failing ones with a \
-                         smaller {size_name}."
-                        ),
+                        fail_alone_hint(fname, size_name),
                     ))
                 })();
                 if diagnosis.is_ok() || !probe.stopped() {
@@ -10056,6 +10134,18 @@ impl Lists {
             format!("{}{}", hint.into().trim_end(), self.hint),
         )
     }
+}
+
+/// The cause sentence of a fillet or chamfer error whose edges fail alone, up to the count.
+const FAIL_ALONE_CAUSE: &str = "Tried alone and with the selected edges they meet";
+
+/// The hint of a fillet or chamfer error whose edges fail alone, when a smaller size may
+/// work for them.
+fn fail_alone_hint(fname: &str, size_name: &str) -> String {
+    format!(
+        "Leave the failing edges out (narrow the selector with `min_x=`... or `created_by=`), \
+         {fname} the rest first, then the failing ones with a smaller {size_name}."
+    )
 }
 
 /// "`fillet` in `r` failed on 3 edges": the head of a fillet or chamfer error.
