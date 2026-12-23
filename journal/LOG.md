@@ -3504,3 +3504,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2019 P1: cadai 128.77 g vs 131.14 (−1.8 %); P2 passed. The engine reported no error that misled the agent (one `narrow-side-face` error from a 0.01 rect in a hull, fixed in one step). Reading. build123d wrote no file. No task.
 - `trace_report` -2030, cadai failed calls: `hull` 4, `fillet/contact-at-earlier-round` 3, `fillet/kernel` 3 (both 2018, above). The 4 `hull` calls are 4 sessions (2014, 2015, 2016, 2018) with the same call shape, `hull([circle(..), circle(.., at=..)], plane=XZ|YZ|XY.offset(15))`, items without their own `plane=`. The error names the fix and each session fixed it in one step. Still, one call is lost in 4 of 6 sessions, and the traces before show the same (-2218: 1, -1134: 2). The journal of 2026-12-23 called the planner's own slip an agent mistake. The repeat count makes it a language mismatch: `plane=` of every other profile function places the profile. → T254 (p2, cad-lang + grammar): `plane=` of `hull` places the items drawn on the default plane, as it places points now.
 - Backlog after: T254 ready; blocked T158, T044–T047.
+## 2026-12-23 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 4067f11.
+- Since the last plan (640bca3, run -2030): only that plan's commit landed. No new bench run, no new transcripts.
+- Backlog: T254 ready (p2, cad-lang + grammar); blocked T158, T044–T047. All open tasks have `area:` labels.
+- `trace_report` -2030, cadai failed calls: `hull` 4 (T254 open), `fillet/contact-at-earlier-round` 3 and `fillet/kernel` 3 (all 2018 hub/arm R2 rounds; triaged in the last plan as an OCCT limit that the build123d session also hit, with no construction or oracle for a fallback). cadai made fewer calls than build123d in this run (106 vs 132).
+- `advantage.md` totals: ModelMania input tokens 1.25×. The worst units (2021, 2008, 2002, 2009 P1) were triaged in earlier plans; 2008 is the T249/T253 hub round, landed after the runs that measured it.
+- Result: no new evidence. No new task until the next bench run measures T249, T253 and T254.
