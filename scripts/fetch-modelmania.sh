@@ -60,7 +60,8 @@ while IFS=$'\t' read -r url year file; do
     continue
   fi
   # Hosts may answer 200 with an HTML page (login, quota, virus-scan notice) instead of the file.
-  head="$(head -c 512 "$dest.part" | tr -d '\0' | tr '[:upper:]' '[:lower:]')"
+  # LC_ALL=C: under a UTF-8 locale, BSD tr stops on the binary bytes of a PDF or image.
+  head="$(head -c 512 "$dest.part" | LC_ALL=C tr -d '\0' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
   if [[ "$head" == *"<!doctype html"* || "$head" == *"<html"* ]]; then
     rm -f "$dest.part"
     echo "FAIL  $dest: $url returned an HTML page, not a drawing; the link may need a login or have moved" >&2
