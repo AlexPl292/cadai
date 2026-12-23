@@ -1622,13 +1622,19 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
         return Merged{};
       }
     };
-    // A try that merged nothing returns its input: an exact copy of the
-    // General Fuse result, valid with the same volume when that is valid.
+    // A try that merged no face returns its input, the copy of the General
+    // Fuse result. UnifySameDomain can still have changed the edges of that
+    // copy in place and made it invalid (a plate arc on a cylinder seam), so
+    // such a try gives the General Fuse result itself, which the analyzer
+    // found valid.
+    auto merged_nothing = [&](const Merged &m) {
+      return gf_valid && m.unify && m.unify->Shape().IsEqual(m.input);
+    };
     auto valid = [&](const Merged &m) {
       if (!m.unify) {
         return false;
       }
-      if (gf_valid && m.unify->Shape().IsEqual(m.input)) {
+      if (merged_nothing(m)) {
         return true;
       }
       return analyzed_valid(m.unify->Shape()) &&
@@ -1640,6 +1646,9 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
       if (!valid(chosen)) {
         chosen.unify.reset();
       }
+    }
+    if (merged_nothing(chosen)) {
+      chosen.unify.reset();
     }
     const Shape fused{algo->Shape(),
                       boolean_tags(*algo, used, op, algo->Shape())};
