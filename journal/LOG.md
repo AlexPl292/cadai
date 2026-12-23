@@ -3481,3 +3481,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Fix 50ceca6: `convex_seam_contact` gates the trial. One spec sentence changed; T248's asserted phrase is kept.
 - Gate green on x86_64 (31/31 evals). GBNF check 29/29. Review: no findings.
 - Follow-ups: none (T251 covers a hanging gate in general). Retro: running the red hang check together with other fillet tests deadlocked on the fillet mutex; I ran it alone. That is a property of this check, so no workflow change.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 19771ac.
+- Since the last plan (19771ac): no new commit on master, no bench run after -1425. T248, T249 and T251 are not measured by a bench run yet.
+- Backlog: T252 (p1, cad-lang) in progress (`host:server`); T253 (p2, cad-lang + cad-kernel, `host:laptop`) ready but shares cad-lang with T252; blocked T158, T044–T047. All open tasks have `area:` labels.
+- `trace_report` over -1425, -2218, -2057, cadai failed calls: `fillet/tangent-junction` 10 (T253 open), `fillet/edges-fail-alone` 7 (T244/T245 done; the -1425 cases were replayed in the last plan and are the T253 hub round), `draft` 6 (T230 done; -2218/-2057 triaged in the plans of 2026-12-22).
+- Result: no new evidence. Each of the top three causes has an open task or a done task that no bench run has measured. No new task until the next bench run.
