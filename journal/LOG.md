@@ -3251,3 +3251,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 3 minor findings. Fixed: the stale ladder doc, and `Faulty` forwarding `common_volume`. Left as a known limit: a deadline during the check accepts the cut unchecked, as `overlap_volume` already does.
 - Follow-ups: none new. The reproducers still need a successful cut, which is kernel robustness (T237).
 - Retro: no workflow change. The 10-minute tool limit killed two background test runs. Polling a log file in the foreground worked.
+## 2026-12-23 T236 integration fix: deadline_lock SIGFPE on x86_64
+- Trigger: the gate of the T236 integration was red: `deadline_lock` "not a deadline error: ... Standard_NumericError: SIGFPE". The same failure happens on master (the T239 run saw it with its change reverted). Rate on this x86_64 Mac: 2 of 5 runs on master aa48cc4.
+- Cause: a temporary SIGFPE probe gave a real trap: `si_code` 4 (inexact result) in `duration_cast<nanoseconds → double>` (`seconds_between` after the stop), MXCSR 0x20 (all traps unmasked). OCCT's handler constructor makes the new scope the jump target and zeroes its label; macOS x86_64 `__setjmp` stores rip/rsp before `stmxcsr`. A stop that lands in between jumps with MXCSR 0.
+- Fix (shim `try_stop`): a stop whose program counter is in setjmp/longjmp is refused. The system calls that setjmp makes first are not refused: refusing them took 501–594 attempts per 500 stops, over the check's limit of 500.
+- Result: `deadline_lock` 15 of 15 green. Gate green.

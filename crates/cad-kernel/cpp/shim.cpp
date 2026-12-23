@@ -516,6 +516,42 @@ bool allocator_on_stack(const Park &park) {
   return false;
 }
 
+// True when `addr` lies in the C library's setjmp or longjmp. An OCCT
+// error-handler scope is the target of the next jump as soon as its
+// constructor ran, and its label is filled only by the setjmp after it: macOS
+// x86_64 setjmp stores the stack pointer and return address before MXCSR and
+// the x87 control word. A jump while setjmp stores them restores a partly
+// stored label: MXCSR 0 unmasks every floating-point trap, and the next
+// inexact conversion raises SIGFPE. A jump from inside longjmp leaves the
+// registers half restored. An address that dladdr does not know is not in it.
+bool jump_buffer_code(std::uintptr_t addr) {
+  Dl_info info{};
+  if (addr == 0 || dladdr(reinterpret_cast<void *>(addr), &info) == 0 ||
+      info.dli_sname == nullptr) {
+    return false;
+  }
+  const char *sym = info.dli_sname;
+  while (*sym == '_') {
+    ++sym;
+  }
+  for (const char *jump : {"setjmp", "sigsetjmp", "longjmp", "siglongjmp"}) {
+    if (std::strcmp(sym, jump) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// True when the program counter of the parked build is in setjmp or longjmp.
+// The system calls that setjmp makes before it stores anything (sigprocmask,
+// sigaltstack) are not refused: a loop of scopes spends most of its time
+// there, refusing them takes more than one attempt per stop
+// (crates/cad-kernel/tests/deadline_lock.rs), and a jump from there finds a
+// label that its constructor zeroed, not a partly stored one.
+bool in_jump_buffer_code(const Park &park) {
+  return jump_buffer_code(park.pc.load(std::memory_order_relaxed));
+}
+
 // Every OCCT error-handler scope takes one process-wide lock (a static of
 // TKernel, not exported). With the stopped thread parked, a probe thread asks
 // OCCT whether it is in a try block, which takes and releases that lock. If
@@ -541,13 +577,15 @@ bool error_lock_free(std::chrono::milliseconds wait, std::thread &probe) {
 // One stop attempt of the watchdog on `worker`: SIGUSR2 parks it in
 // on_deadline; it jumps only from a safe point (neither its program counter
 // nor its return address in lock-holding system code, no allocator frame on
-// its stack, OCCT's error-handler lock free), else it resumes. Returns true
-// when the thread jumped or the build returned (`done`), false when it resumed
-// or was outside the catch scope of its guard. Known gaps: x86_64 gives no
-// return address, so only the allocator is found deeper than the program
-// counter there; on Linux every glibc frame counts as the allocator, so a
-// stop under a libc callback (dl_iterate_phdr of the unwinder) is refused
-// too; dladdr here waits for the loader lock if the parked thread holds it.
+// its stack, its program counter not in setjmp or longjmp, OCCT's
+// error-handler lock free),
+// else it resumes. Returns true when the thread jumped or the build returned
+// (`done`), false when it resumed or was outside the catch scope of its guard.
+// Known gaps: x86_64 gives no return address, so only the allocator is found
+// deeper than the program counter there; on Linux every glibc frame counts as
+// the allocator, so a stop under a libc callback (dl_iterate_phdr of the
+// unwinder) is refused too; dladdr here waits for the loader lock if the
+// parked thread holds it.
 bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
   park.verdict.store(Park::WAIT, std::memory_order_release);
   park.asked.store(true, std::memory_order_release);
@@ -565,7 +603,7 @@ bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
   const bool in_lock_code =
       lock_holding_code(park.pc.load(std::memory_order_relaxed)) ||
       lock_holding_code(park.caller.load(std::memory_order_relaxed)) ||
-      allocator_on_stack(park);
+      allocator_on_stack(park) || in_jump_buffer_code(park);
   if (in_lock_code) {
     refused_stop_count.fetch_add(1, std::memory_order_relaxed);
   }
