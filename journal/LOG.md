@@ -3281,3 +3281,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - All red fillets: rims before the bosses (the end-wall hint, works), then floor and corners: tangent junction at the outer hull/boss tangent points, reached by propagation through the rim round. The hint's 1% narrowing gives 24492.1 (−1.19 %, fails the score). A 0.001 narrowing works: 24782.2 (−0.02 %). The hint says a 0.001 nudge fails; T077 measured that only with the convex junction edge selected. → T243 (p1, cad-lang).
   - All pocket edges in one statement: "could not find a radius that works", yet the hint says "then the failing ones with a smaller radius"; its route fails again. The edges alone get the right `end-wall` diagnosis. 7 such calls (`radius_ratio` none) in the 2026-12-22 traces. → T244 (p3, cad-lang, cad-evals).
 - Backlog after: T243 and T244 ready (both cad-lang, so after T239); T237 in progress.
+## 2026-12-23 T237 Cut on a ring fused with seam-crossing plates — done
+- Trigger: parallel autopilot `T237 base-green` (worktree w2). Gate not run first. Base 53202b4.
+- Probe: plain OCCT 7.9.3 on cadai's STEP of `b` cuts fine in both orders. Then I added a temporary BREP dump hook in the shim (not committed). The input of the second cut, the bore result, was already invalid in memory (a NotClosed wire), although the ladder had marked it valid.
+- Cause: `boolean_shapes`, merge try 1. UnifySameDomain merged no face, so its result `IsEqual` its input copy. But it had changed the copy's edges in place and made the copy invalid. `valid()` took the General Fuse analyzer verdict for that copy.
+- Checks 96100d4 `seam_arc_cut.rs`: the two profile-plate orders were red first. The solid-plate orders and the 2015 reduction already passed on the base; they are regression checks.
+- Fix 963ecb2: when a try merged no face, use the General Fuse result itself (analysed valid, a separate deep copy). It adds no analyzer run.
+- The 2015 reduction now succeeds: 24210.828, where T236 gave an error.
+- Gate green (31/31 evals). Review: no findings. Nit: the 2015 test evaluates twice. The checks stay unchanged.
+- Follow-ups: none. Retro: a BREP dump of the in-memory operands found the cause fast, where STEP hid it. No workflow change.
