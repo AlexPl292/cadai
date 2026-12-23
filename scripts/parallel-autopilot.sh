@@ -49,6 +49,8 @@ BENCH_AGENT="${BENCH_AGENT:-claude}"
 BENCH_LIMIT="${BENCH_LIMIT:-12}"
 # An idle worker benches only after this many tasks closed since the newest results.
 BENCH_MIN_TASKS="${BENCH_MIN_TASKS:-3}"
+# With too few tasks for a bench, an idle worker plans again this long after an empty plan.
+REPLAN_AFTER="${REPLAN_AFTER:-7200}"
 ROLE="${ROLE:-main}"
 HOST="${HOST_NAME:-$(hostname -s | tr '[:upper:]' '[:lower:]')}"
 [[ "$ROLE" == main || "$ROLE" == worker ]] || { echo "ROLE must be main or worker" >&2; exit 2; }
@@ -509,10 +511,14 @@ worker() { # $1 = worker number
       task=PLAN
     fi
     # No free task. While the newest master commit is an empty plan, a new plan has no
-    # new evidence: wait for a task, a bench or another machine's commit.
+    # new evidence: wait for a task, a bench or another machine's commit. When too few
+    # tasks closed for a bench, plan again after REPLAN_AFTER seconds, so the loop never
+    # waits forever.
     if [[ -z "$task" ]]; then
       if [[ -e "$STATE/claims/PLAN" ]] ||
-        [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]]; then
+        { [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] &&
+          { (($(closed_since_bench) >= BENCH_MIN_TASKS)) ||
+            (($(date +%s) - $(git log -1 --format=%ct master) < REPLAN_AFTER)); }; }; then
         unlock "$STATE/claim.lock"; idle_bench || sleep 300; continue
       fi
       task=PLAN
