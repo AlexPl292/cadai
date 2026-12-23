@@ -49,8 +49,13 @@ fn fixture(name: &str, body: &str) -> PathBuf {
         &format!(
             "#!/bin/sh\n\
              echo '    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.1s'\n\
+             if [ \"$CARGO_TERM_COLOR\" = always ]; then\n\
+             printf '\\033[1m\\033[92m     Running\\033[0m tests/fake.rs ({})\\n'\n\
+             else\n\
              echo '     Running tests/fake.rs ({})'\n\
+             fi\n\
              exec '{}'\n",
+            bin.display(),
             bin.display(),
             bin.display()
         ),
@@ -59,14 +64,23 @@ fn fixture(name: &str, body: &str) -> PathBuf {
 }
 
 fn guard(root: &Path, limit: &str) -> Output {
+    guard_env(root, limit, &[])
+}
+
+fn guard_env(root: &Path, limit: &str, envs: &[(&str, &str)]) -> Output {
     let (tx, rx) = std::sync::mpsc::channel();
     let cargo = root.join("cargo");
     let limit = limit.to_string();
+    let envs: Vec<(String, String)> = envs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     std::thread::spawn(move || {
         let out = Command::new(repo().join("scripts/test-hang-guard.sh"))
             .arg(cargo)
             .arg("test")
             .env("CADAI_TEST_HANG_LIMIT", limit)
+            .envs(envs)
             .output()
             .expect("run scripts/test-hang-guard.sh");
         let _ = tx.send(out);
@@ -154,4 +168,47 @@ fn the_gate_runs_cargo_test_through_the_guard_with_a_20_minute_default() {
         guard.contains("${CADAI_TEST_HANG_LIMIT:-1200}"),
         "default hang limit 1200 s:\n{guard}"
     );
+}
+
+/// Review check: a binary that hangs after all its tests printed a result names no test, and
+/// says so.
+#[test]
+fn a_binary_that_hangs_after_its_tests_says_so() {
+    let sleep = (2 * HANG_GUARD).as_secs();
+    let root = fixture(
+        "after",
+        &format!(
+            "echo 'test fast_one ... ok'\necho 'test slow_one ... ok'\n\
+             echo 'test slow_two ... ok'\nsleep {sleep}"
+        ),
+    );
+    let out = guard(&root, "1");
+    let all = text(&out);
+    assert!(!out.status.success(), "{all}");
+    assert!(
+        all.lines()
+            .any(|l| l == "== unfinished tests: (none; the binary hung after its tests)"),
+        "{all}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Review check: cargo's coloured output (`CARGO_TERM_COLOR=always`) does not turn the guard
+/// off.
+#[test]
+fn coloured_cargo_output_keeps_the_guard() {
+    let sleep = (2 * HANG_GUARD).as_secs();
+    let root = fixture(
+        "color",
+        &format!("echo 'test fast_one ... ok'\nsleep {sleep}"),
+    );
+    let out = guard_env(&root, "1", &[("CARGO_TERM_COLOR", "always")]);
+    let all = text(&out);
+    assert!(!out.status.success(), "{all}");
+    assert!(
+        all.lines()
+            .any(|l| l.starts_with("== hang: test binary tests/fake.rs")),
+        "{all}"
+    );
+    fs::remove_dir_all(root).unwrap();
 }
