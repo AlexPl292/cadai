@@ -3314,3 +3314,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The tangent points of the R200 and R35.19 outline arcs needed hand trigonometry. The bench sessions do the same (−1009 source) and pass with 0.88× build123d's input tokens, so no task.
   - The "2X R50" flares (concave web/hub junction lines at y = ±10) in one `fillet` statement fail with `fail-together` ("R≈18 or more"). One statement per side works. Reduced to a hub and a web with one R50 top corner. build123d (native construction) fails the same single call, and the sequential rounds give 504427.556 in both tools. T208's two-step fallback does not run, because both edges are concave. `fail-together` has 15 failed calls over the 12 newest trace files (2003, 2004, 2023, 2025). → T245 (p2, cad-lang, grammar): round the chains one after another when they do not touch.
 - Backlog after: T243 in progress; T245 and T244 ready (cad-lang, so they run one after the other).
+## 2026-12-23 T244 The no-radius fail-alone error gives the end-wall diagnosis — done
+- Trigger: parallel autopilot `T244 base-green` (worktree w2). The gate was not run first. Base a910ae1.
+- Checks 7b2c287 (3 lang tests, 1 trace test). 2 were red first. 2 passed on the base: the way out of the hint gives a valid solid, and a found radius keeps today's hint. The criteria ask for both.
+- Built 252dee0:
+  - The diagnosis stores the failing edges. When the radius search gives `Largest::None`, `with_largest_radius` runs `round_end_walls` on those edges alone.
+  - For R, the error names the end-wall cause and its way out ("before that wall exists"), and the trace cause is `end-wall`.
+  - With no end wall, the hint gives no smaller-radius advice.
+- First version: a full `apply` on the failing edges. It failed `sliver_split.rs` (T129): the subset got a sliver blame. Narrowed to the end-wall check, which depends only on where the edges end.
+- Review: 2 minor findings, both confirmed.
+  - (1) A search that ran out of time was handled like "no radius". Fixed: that case keeps today's message.
+  - (2) The no-end-wall hint claimed no radius works for the failing edges, but the search ran on all selected edges. Fixed: the text now claims only what the search tested. No check covers this branch, because a short search found no reproducer. Written as a known limit.
+- Gate: green on the final tree (31/31 evals).
+- Follow-ups: none. Retro: no workflow change.
