@@ -3256,3 +3256,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cause: a temporary SIGFPE probe gave a real trap: `si_code` 4 (inexact result) in `duration_cast<nanoseconds → double>` (`seconds_between` after the stop), MXCSR 0x20 (all traps unmasked). OCCT's handler constructor makes the new scope the jump target and zeroes its label; macOS x86_64 `__setjmp` stores rip/rsp before `stmxcsr`. A stop that lands in between jumps with MXCSR 0.
 - Fix (shim `try_stop`): a stop whose program counter is in setjmp/longjmp is refused. The system calls that setjmp makes first are not refused: refusing them took 501–594 attempts per 500 stops, over the check's limit of 500.
 - Result: `deadline_lock` 15 of 15 green. Gate green.
+## 2026-12-23 T241 T240 allocator-stop fix verified on x86_64 — done
+- Trigger: parallel autopilot `T241 base-green` (worktree w2, the x86_64 host, Intel i9-9880H). The gate was not run first. Base 53202b4: it has the T240 fix and the T236 setjmp-stop fix.
+- Loop: the `fillet_probe_hang` test binary ran 300 times, 6 in parallel, with `CADAI_LIFT_TIME_LIMITS=1`. All 300 exited 0, and each run reported "4 passed". 0 aborts. No `fillet_probe_hang-*.ips` crash report was written.
+- `deadline_allocator.rs` and `deadline_lock.rs`: green in 10 of 10 runs.
+- No code change, so there are no checks, no review and no gate run. The abort branch of the acceptance did not apply.
+- Follow-ups: none. Retro: no workflow change.
