@@ -10299,6 +10299,12 @@ pub fn fillet_two_steps() -> usize {
     TWO_STEPS.with(Cell::get)
 }
 
+/// Test hook: the number of kernel fillets or chamfers this thread has made so far to round
+/// the groups of a selection that do not touch one after the other.
+pub fn fillet_chain_steps() -> usize {
+    CHAIN_STEPS.with(Cell::get)
+}
+
 /// Test hook: the number of kernel fillets this thread has made so far to close corners that
 /// OCCT cannot close at the requested radius (at most [`MAX_RELIEF_CALLS`] per statement).
 pub fn fillet_reliefs() -> usize {
@@ -10371,6 +10377,8 @@ thread_local! {
     static NUDGES: Cell<usize> = const { Cell::new(0) };
     /// The count of [`fillet_two_steps`].
     static TWO_STEPS: Cell<usize> = const { Cell::new(0) };
+    /// The count of [`fillet_chain_steps`].
+    static CHAIN_STEPS: Cell<usize> = const { Cell::new(0) };
     /// The count of [`fillet_reliefs`].
     static RELIEFS: Cell<usize> = const { Cell::new(0) };
     /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
