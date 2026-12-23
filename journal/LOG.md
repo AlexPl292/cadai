@@ -3262,3 +3262,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `deadline_allocator.rs` and `deadline_lock.rs`: green in 10 of 10 runs.
 - No code change, so there are no checks, no review and no gate run. The abort branch of the acceptance did not apply.
 - Follow-ups: none. Retro: no workflow change.
+## 2026-12-23 T242 deadline_lock SIGFPE flake — done (fixed by 53202b4)
+- Trigger: parallel autopilot `T242 base-green` (worktree w2, the Intel laptop, x86_64). The gate was not run first. Base 4a84594.
+- The issue was written before the T236 integration fix 53202b4 landed. That fix refuses a stop whose program counter is in setjmp/longjmp. It was a product defect: a partly stored label restored MXCSR 0. The issue's "arm64" is a wrong label: the laptop is x86_64.
+- Probe of the remaining window: a temporary log (reverted) of each stop's symbol over one 500-stop stress run.
+  - 491 of 500 accepted stops land in setjmp's `sigprocmask`/`__sigaltstack`, where the label is still zero.
+  - `_longjmp` faults on the zero stack pointer (`movsbq (%rsi)`) before `ldmxcsr`. The SIGSEGV goes to the guard scope, and `fired` makes it a deadline error. So that window is safe.
+- Acceptance: `deadline_lock` 30 of 30 green in sequence, and 30 of 30 with three loops in parallel. The existing check counts stops and refused attempts; it does not time them.
+- No code change, so there are no checks, no review and no gate run.
+- Known limit: the zero-label path recovers through a second fault, not a clean jump. arm64 was not run (no machine here).
+- Follow-ups: none. Retro: no workflow change. The task was planned from a failure that a concurrent integration fix had already removed. Running the acceptance loop first settled it in minutes.
