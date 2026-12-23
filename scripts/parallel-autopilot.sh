@@ -508,12 +508,11 @@ worker() { # $1 = worker number
       fi
       task=PLAN
     fi
-    # No free task: other workers hold every ready task. While they run and the newest
-    # master commit is an empty plan, a new plan has no new evidence: wait for them.
+    # No free task. While the newest master commit is an empty plan, a new plan has no
+    # new evidence: wait for a task, a bench or another machine's commit.
     if [[ -z "$task" ]]; then
       if [[ -e "$STATE/claims/PLAN" ]] ||
-        { [[ -n "$(ls "$STATE/claims")" ]] &&
-          [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]]; }; then
+        [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]]; then
         unlock "$STATE/claim.lock"; idle_bench || sleep 300; continue
       fi
       task=PLAN
