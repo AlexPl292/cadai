@@ -56,11 +56,14 @@ HOST="${HOST_NAME:-$(hostname -s | tr '[:upper:]' '[:lower:]')}"
 [[ "$ROLE" == main || "$ROLE" == worker ]] || { echo "ROLE must be main or worker" >&2; exit 2; }
 # Running tasks that may hold one area (GitHub label area:*) at once.
 AREA_SHARE="${AREA_SHARE:-3}"
-# Claude subscription budget, percent used of the five-hour and the seven-day window
-# ("five seven"): no new session at or above SESSION_BUDGET, no bench at or above
-# BENCH_BUDGET in either window.
-SESSION_BUDGET="${SESSION_BUDGET:-80 60}"
-BENCH_BUDGET="${BENCH_BUDGET:-60 50}"
+# Claude subscription budget, percent used of the five-hour and the seven-day window. The
+# allowed use grows with the time gone in the window, so the use spreads evenly over it:
+# "start end at" = start% when the window opens, rising linearly to end% when at% of the
+# window is gone, end% after that. No new session at or above the limit of either window;
+# no bench at or above the limit minus BENCH_MARGIN.
+BUDGET_FIVE="${BUDGET_FIVE:-20 90 90}"
+BUDGET_SEVEN="${BUDGET_SEVEN:-10 90 86}"
+BENCH_MARGIN="${BENCH_MARGIN:-10}"
 MODEL="${MODEL:-opus}"
 CODEX_PROFILE="${CODEX_PROFILE:-central}"
 # Workers share the CPU: each cargo build and test run gets an equal share.
@@ -343,18 +346,57 @@ integrate() { # $1 = worker, $2 = task, $3 = log prefix
 # Publishes master to origin. A failed push is logged and retried after the next merge.
 push_master() {
   [[ "${PUSH:-1}" == 1 ]] && git remote get-url origin >/dev/null 2>&1 || return 0
+  git push -q origin master >>"$LOG_DIR/push.log" 2>&1 && return 0
+  # Another machine or a person pushed to master. The local commits are not published
+  # yet: rebase them onto origin and push again. Callers hold integrate.lock.
+  git fetch -q origin master >>"$LOG_DIR/push.log" 2>&1 ||
+    { say "push failed, see $LOG_DIR/push.log"; return 1; }
+  if git rebase -q origin/master >>"$LOG_DIR/push.log" 2>&1; then
+    say "push: rebased master onto origin/master"
+  else
+    git rebase --abort >/dev/null 2>&1
+    sync_conflicts || { say "push failed: master conflicts with origin/master"; return 1; }
+  fi
   git push -q origin master >>"$LOG_DIR/push.log" 2>&1 || say "push failed, see $LOG_DIR/push.log"
 }
 
-# Prints "five seven": percent used (0-100) of the five-hour and the seven-day Claude
-# subscription window, from the newest rate_limit_event in the claude session logs
-# (stream-json). A window whose reset time has passed counts 0; no event yet counts 0.
+# The local master conflicts with origin/master. A fixer session rebases a copy of master
+# onto origin/master in worktree ws, resolves the conflicts and gates it; master then moves
+# to the result. Only unpublished local commits change. Caller holds integrate.lock.
+sync_conflicts() {
+  local wt="$WT_ROOT/ws" log="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-sync"
+  [[ -d "$wt" ]] || git worktree add -q -B auto/ws "$wt" master || return 1
+  git -C "$wt" stash push -q -u -m "autopilot leftover $(date +%F-%H%M%S)" 2>/dev/null
+  git -C "$wt" checkout -q -B auto/ws master || return 1
+  say "push: master conflicts with origin/master -> fixer ($log)"
+  local prompt="You are the sync fixer of the parallel autopilot, in worktree branch auto/ws.
+Branch auto/ws holds this machine's master, whose newest commits are not yet on origin; origin/master got other commits meanwhile, and 'git rebase origin/master' conflicts.
+Rebase auto/ws onto origin/master and resolve every conflict, keeping the intent of both sides. AGENTS.md constitution holds (never change an expected value, never loosen or skip a check; a check change goes in its own test-fix commit with proof in journal/LOG.md). journal/LOG.md is append-only: keep every entry of both sides.
+Never push, never reset --hard. End with a clean tree, auto/ws rebased onto origin/master, and scripts/gate.sh green."
+  (cd "$wt" && session "$log" "$prompt" "$prompt")
+  git -C "$wt" rebase --abort >/dev/null 2>&1
+  # The result is clean, contains origin/master and keeps every local commit (by subject).
+  local lost
+  lost="$(comm -23 <(git log --format=%s origin/master..master | sort) \
+    <(git log --format=%s origin/master..auto/ws | sort))"
+  if [[ -n "$(git -C "$wt" status --porcelain)" ]] ||
+    ! git merge-base --is-ancestor origin/master auto/ws || [[ -n "$lost" ]]; then
+    say "push: sync fixer left no clean rebase of master (see $log)"
+    return 1
+  fi
+  git checkout -q -B master auto/ws
+}
+
+# Prints "five seven five_gone seven_gone": percent used (0-100) of the five-hour and the
+# seven-day Claude subscription window, and percent of each window's time gone, from the
+# newest rate_limit_event in the claude session logs (stream-json). A window whose reset
+# time has passed counts 0 used; no event yet counts 0 used.
 budget_used() {
   local f
   f="$(ls -t "$LOG_DIR"/*.claude.log 2>/dev/null | head -40 |
     xargs grep -l '"rate_limit_event"' 2>/dev/null | head -1)"
-  [[ -n "$f" ]] || { echo 0 0; return; }
-  python3 - "$f" <<'EOF' 2>/dev/null || echo 0 0
+  [[ -n "$f" ]] || { echo 0 0 0 0; return; }
+  python3 - "$f" <<'EOF' 2>/dev/null || echo 0 0 0 0
 import json, sys, time
 last = None
 for line in open(sys.argv[1], errors="replace"):
@@ -364,24 +406,49 @@ for line in open(sys.argv[1], errors="replace"):
         except Exception:
             pass
 windows = (last or {}).get("unifiedWindows", {})
-used = []
-for name in ("five_hour", "seven_day"):
+used, gone = [], []
+for name, length in (("five_hour", 5 * 3600), ("seven_day", 7 * 86400)):
     w = windows.get(name, {})
-    u = 0.0
-    if w.get("resetsAt", 0) > time.time():
+    u, g = 0.0, 0.0
+    left = w.get("resetsAt", 0) - time.time()
+    if left > 0:
         u = 1.0 if w.get("status") == "rejected" else w.get("utilization", 0)
+        g = max(0.0, min(1.0, 1 - left / length))
     used.append(str(int(u * 100)))
-print(" ".join(used))
+    gone.append(str(int(g * 100)))
+print(" ".join(used + gone))
 EOF
 }
 
-# True when each Claude window is below its limit in $1 ("five seven", percent). Keeps
-# part of the owner's subscription free: work that would pass a limit waits.
+# The allowed percent of one window: $1 = "start end at" curve, $2 = percent of time gone.
+budget_curve() {
+  local start end at
+  read -r start end at <<<"$1"
+  (($2 >= at)) && { echo "$end"; return; }
+  echo $((start + (end - start) * $2 / at))
+}
+
+# Prints "used_five used_seven max_five max_seven" for a margin $1 below the curves.
+budget_state() {
+  local five seven gone_five gone_seven
+  read -r five seven gone_five gone_seven <<<"$(budget_used)"
+  echo "$five $seven $(($(budget_curve "$BUDGET_FIVE" "$gone_five") - $1))" \
+    "$(($(budget_curve "$BUDGET_SEVEN" "$gone_seven") - $1))"
+}
+
+# True when each Claude window is below its limit minus the margin $1. Keeps part of the
+# owner's subscription free: work that would pass a limit waits.
 budget_ok() {
   local five seven max_five max_seven
-  read -r five seven <<<"$(budget_used)"
-  read -r max_five max_seven <<<"$1"
+  read -r five seven max_five max_seven <<<"$(budget_state "$1")"
   ((five < max_five && seven < max_seven))
+}
+
+# "Claude 5h/7d at 30/54% (limits 62/71%)" for the log.
+budget_text() {
+  local five seven max_five max_seven
+  read -r five seven max_five max_seven <<<"$(budget_state "$1")"
+  echo "Claude 5h/7d at $five/$seven% (limits $max_five/$max_seven%)"
 }
 
 # Takes master from origin when it moved there (other machines' merges, owner commits).
@@ -456,8 +523,8 @@ closed_since_bench() {
 
 run_bench() {
   [[ -x scripts/bench.sh && -z "$(git status --porcelain)" ]] || return 1
-  if [[ "$BENCH_AGENT" == claude ]] && ! budget_ok "$BENCH_BUDGET"; then
-    say "benchmark skipped: Claude 5h/7d at $(budget_used | tr ' ' /)% (bench needs < ${BENCH_BUDGET// //}%)"
+  if [[ "$BENCH_AGENT" == claude ]] && ! budget_ok "$BENCH_MARGIN"; then
+    say "benchmark skipped: $(budget_text "$BENCH_MARGIN")"
     return 1
   fi
   local blog="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-bench.log"
@@ -486,8 +553,8 @@ worker() { # $1 = worker number
   local k="$1" wt="$WT_ROOT/w$1" stall=0 task n log claude_prompt codex_prompt want_bench
   setup_worktree "$k" || { say "w$k: worktree setup failed"; return 1; }
   while ! stopped; do
-    if [[ "$AGENT" == claude ]] && ! budget_ok "$SESSION_BUDGET"; then
-      say "w$k: Claude 5h/7d at $(budget_used | tr ' ' /)%, no new session until < ${SESSION_BUDGET// //}%"
+    if [[ "$AGENT" == claude ]] && ! budget_ok 0; then
+      say "w$k: no new session: $(budget_text 0)"
       sleep 600
       continue
     fi
