@@ -34,6 +34,7 @@ A measured time grows with the machine's load: wall time, and also CPU time (sha
 - **Time window**: `testing::inject_window_end_at(op, n)` ends the window in kernel call `n`. Then assert with `long_calls` that no later call ran.
 - **Hang**: wait with `testing::HANG_GUARD` (300 s). It only separates work that ends in seconds from work that never ends.
 - **A real window around real work**: scale the window by a run timed right before it.
+- **Gate hang guard**: `scripts/gate.sh` runs `cargo test` through `scripts/test-hang-guard.sh`. A test binary that runs longer than `CADAI_TEST_HANG_LIMIT` (default 1200 s) is killed, and the gate ends red with the binary and its unfinished tests. It is the gate's `HANG_GUARD`, not a check of speed: the limit is far above the slowest binary on a loaded machine, so it only ends a run that never ends (with `CADAI_LIFT_TIME_LIMITS=1` a kernel loop runs forever). Checked by `gate_hang_guard` with a fake binary and a 1 s limit.
 
 | Check (file in `crates/*/tests`, `evals/tests`, `oracle/tests`) | Guards against | Measure |
 |---|---|---|

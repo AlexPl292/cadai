@@ -11,7 +11,7 @@ cargo fmt --all --check
 echo "== clippy"
 cargo clippy --workspace --all-targets -- -D warnings
 echo "== test"
-cargo test --workspace
+scripts/test-hang-guard.sh cargo test --workspace
 echo "== evals"
 cargo run -q -p cad-evals
 echo "== gate green"
