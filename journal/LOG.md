@@ -3511,3 +3511,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -2030, cadai failed calls: `hull` 4 (T254 open), `fillet/contact-at-earlier-round` 3 and `fillet/kernel` 3 (all 2018 hub/arm R2 rounds; triaged in the last plan as an OCCT limit that the build123d session also hit, with no construction or oracle for a fallback). cadai made fewer calls than build123d in this run (106 vs 132).
 - `advantage.md` totals: ModelMania input tokens 1.25×. The worst units (2021, 2008, 2002, 2009 P1) were triaged in earlier plans; 2008 is the T249/T253 hub round, landed after the runs that measured it.
 - Result: no new evidence. No new task until the next bench run measures T249, T253 and T254.
+## 2026-12-23 T254 hull plane= places items drawn on the default plane — done
+- Trigger: parallel autopilot `T254 base-green` (worktree w2, MacBook). Gate not run first. Base 640bca3.
+- Built aac1164: with `plane=`, `hull` reads an XY profile in XY coordinates (`hull_items` with `PLANE_XY`) and builds the hull on the given plane, as it does with points. A profile on a third plane stays the plane error; its hint now shows `hull([circle(20), circle(8, at=[80, 0])], plane=XZ)`.
+- Checks ec9765d (`hull_plane.rs`): 6 red first. The third-plane error check passed on the base by design. Values analytic (belt formula; rect + circle area from tangent triangles and a sector, in the file header).
+- Skill size cap (T182, 5242 chars): the `rect(9, 9)` hull example was replaced; the radius_arc polyline example drops its closing point (polylines close; T195 check still green).
+- Gate green twice (31/31 evals), `grammar/check` 29/29. Review: 1 minor finding (grammar text implied XY profiles are placed without `plane=` too): confirmed, fixed.
+- Follow-ups: none. Retro: no workflow waste; no change.
