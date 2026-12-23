@@ -3363,3 +3363,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Connected and failing-in-turn cases: T214's HOOK at R2.01. All 18 edges form 2 groups and fail in turn too; the 8 edges with `min_y=0` form 1 group. Both give the base's exact error text.
 - Gate green. Review: no findings. Note from the review: chains that do not touch but whose rounds overlap are also rounded in turn. Each step is validated, so the result is valid or the base error. No case was built.
 - Follow-ups: none. Retro: a foreground gate exceeded the tool's 10-minute limit again and moved to the background. I stopped it and reran it in the background with a 2-hour limit, waiting in 10-minute poll loops. That worked. The skill already says so (my mistake), so no workflow change.
+## 2026-12-23 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1, MacBook). Gate not run first. Base af48d2c.
+- Backlog: T246 (p1) and T247 (p2) ready, both cad-lang; blocked T158, T044–T047. No bench run after -2218, so T237–T246 are not measured. No bench transcripts on this machine.
+- `trace_report` over the traces since 2026-12-20, cadai: the 89 bare `error fillet` calls are all in runs up to -0342 (before the cause keys). Keyed causes: `edges-fail-alone` 74 (T244 done), `tangent-junction` 58 (T243 done), `fail-together` 22 (T245 done), `contact-at-earlier-round` 21 (T247 open). Each of the top causes has a task; the done ones wait for a bench run.
+- `sips`: cadai 254 calls in 137 sessions, build123d 48 in 25. Most cadai ones share a call with `cad export` (no extra call). Without transcripts their purpose is unknown; no task.
+- Fallback of the Plan step: I modelled ModelMania 2010 P1 (swing arm, official, input ratio 1.18) with the release `cad` at af48d2c in /tmp (not committed). Front outline extruded along Y, intersected with the fork outline extruded along Z, then R2 on every edge except the bores and the keyway: 40332.2 mm³ (official 40332.28). 4 evals.
+  - One failed eval: `hull([circle(25), circle(12, at=[100, 0])], plane=XZ)` refuses the circles on the default plane. The hint names both ways out. It was my mistake, and the hint fixed it in one step: no task.
+  - No engine defect, no misleading hint.
+- Result: no gap with new evidence, no untried cost lever. The next bench run measures T237–T247.
