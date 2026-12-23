@@ -3372,3 +3372,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - One failed eval: `hull([circle(25), circle(12, at=[100, 0])], plane=XZ)` refuses the circles on the default plane. The hint names both ways out. It was my mistake, and the hint fixed it in one step: no task.
   - No engine defect, no misleading hint.
 - Result: no gap with new evidence, no untried cost lever. The next bench run measures T237–T247.
+## 2026-12-23 T246 T244 checks red on arm64 — done
+- Trigger: parallel autopilot `T246 base-green` (worktree w1, arm64 laptop). The gate was not run first. Base f21e496.
+- Proof the checks were wrong (rule 3): their input does not reach the no-radius fail-alone path on arm64. The 4ec571c variant (boss R25, offset 2, R2) gives `narrow-side-face` there ("It works with radius 1.8"): R2 on a wall top exactly 2 wide, a tie. An arm64 sweep of 54 inputs (boss R15–R28, offset 2–4, radius 1/1.5/2, release `cad` at f21e496) reaches the path only at R18/offset 2/R2; its neighbours flip between "works here", `fail-together`/concave-to-convex and other causes. On x86_64 the T244 original's rims work alone since T237. So no input is safe on both CPUs: the acceptance's fault route.
+- test-fix 65cf210: new fault `FilletFailsAtCurvedEndWalls` (a fillet fails when a selected convex edge ends on a curved wall, `end_walls` of that edge alone). A first version on the `end_walls` of the whole selection failed every edge ("with the edges they meet" groups hold the rims). Both checks go back to T244's original input (rims R83 = R80 + 3, analytic) with that fault. Asserted texts, line/col and the `end-wall` cause are unchanged. The end-wall diagnosis uses real geometry. The way-out check stays on plain OCCT (passes on arm64).
+- Gate: arm64 green (31/31 evals). x86_64: the server's integration gate verifies it.
+- Review: one finding, the missing journal entry (this entry). Follow-ups: none.
+- Retro: a gate in the foreground hit the tool's 10-minute limit and moved to the background; a foreground `sleep` covered the wait. No workflow change.
