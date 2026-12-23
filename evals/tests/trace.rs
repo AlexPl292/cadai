@@ -1754,6 +1754,25 @@ fn fail_alone_line_and_circle_cases_give_their_class() {
     }
 }
 
+/// T244: the edges fail alone and no radius works for them; selected alone, they give the
+/// `end-wall` error (`crates/cad-lang/tests/fail_alone_no_radius.rs`).
+const FAIL_ALONE_END_WALL: &str = "b0 = circle(10)\n\
+     b1 = circle(20, at=[70, 0])\n\
+     plan = hull([b0, b1], radius=80)\n\
+     body = extrude(plan, 12) + extrude(b0 + b1, 20)\n\
+     pocketed = body.pocket((offset2d(plan, -3) - b0 - b1).move(0, 0, 12), 9)\n\
+     result = pocketed.edges(created_by=pocketed).fillet(1.5)\n";
+
+#[test]
+fn fail_alone_without_a_radius_takes_the_cause_of_the_edges_alone() {
+    let output = cad_error(&cad_kernel::OcctKernel, FAIL_ALONE_END_WALL);
+    assert_eq!(
+        only_diagnostic(&output),
+        Diagnostic::with_cause("error", "fillet", "end-wall"),
+        "{output}"
+    );
+}
+
 #[test]
 fn fail_alone_class_reaches_the_trace_without_numbers_or_names() {
     for (src, kind) in [(FAIL_ALONE_STEP, "line"), (FAIL_ALONE_BOSS, "circle")] {
