@@ -3307,3 +3307,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cause: master's T237 fix 943987e and T239's fix both change the `boolean_shapes` merge ladder in the same way: a try whose result `IsEqual` its input keeps the General Fuse result. Both versions behave the same on every path: both tries are checked, and a try that merged nothing falls back to the analysed General Fuse result.
 - Resolution: kept master's version (`merged_nothing`). T239's fix commit became empty and was dropped. T239's checks (`test(T239)`) are unchanged and pass on master's code.
 - After: `scripts/gate.sh` green on the rebased tree (31/31 evals). No check changed.
+## 2026-12-23 Plan: task T245
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 29cb0ac.
+- Backlog: T243 in progress (`host:server`), T244 ready (both cad-lang); blocked T158, T044–T047. No bench run after -2218, so T227–T239 are not measured. The -2218 failures (2001–2004 P1) are triaged (plan entries of 2026-12-22). No bench transcripts on this machine.
+- Fallback of the Plan step: I modelled ModelMania 2007 P1 (offset link, community, historical input ratio 1.52) with the release `cad` at 29cb0ac in /tmp (not committed). The model gives 420938 mm³ (community 420836.73, +0.02 %).
+  - The tangent points of the R200 and R35.19 outline arcs needed hand trigonometry. The bench sessions do the same (−1009 source) and pass with 0.88× build123d's input tokens, so no task.
+  - The "2X R50" flares (concave web/hub junction lines at y = ±10) in one `fillet` statement fail with `fail-together` ("R≈18 or more"). One statement per side works. Reduced to a hub and a web with one R50 top corner. build123d (native construction) fails the same single call, and the sequential rounds give 504427.556 in both tools. T208's two-step fallback does not run, because both edges are concave. `fail-together` has 15 failed calls over the 12 newest trace files (2003, 2004, 2023, 2025). → T245 (p2, cad-lang, grammar): round the chains one after another when they do not touch.
+- Backlog after: T243 in progress; T245 and T244 ready (cad-lang, so they run one after the other).
