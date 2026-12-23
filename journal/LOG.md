@@ -3134,3 +3134,20 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (f3894b3): T234 landed. No bench run after -2218, so T227–T234 are not measured.
 - Backlog: T233 in progress (`host:server`), T235 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. The top causes of -2218 have done tasks or are triaged (plan entries of 2026-12-22). No new task until the next bench run.
+## 2026-12-23 T233 Gate green on x86_64 macOS — done
+- Trigger: parallel autopilot `T233 base-green` (worktree w1) on the Intel server (i9-9880H, Homebrew OCCT 7.9.3). Base 925738f. `cargo test --workspace --no-fail-fast`: the 13 failures in 6 targets of the issue.
+- Proof for test-fix 66438cb (the replaced checks depend on an OCCT outcome that differs by CPU architecture, measured on x86_64 with `cad eval`/kernel probes):
+  - `timeout.rs`, `deadline_eval.rs` (2): the crescent draft at 3° and 3.1° finishes in 0.24 s on x86_64 (arm64: minutes). 3.2° runs past 60 s on x86_64. The programs now draft 3.1° and then 3.2°, so one draft loops on each; the eval-limit check accepts the stop on line 2 or 3 (column 12, awk).
+  - `sliver_fillet.rs` `a_fillet_over_a_sliver_names_it`, trace `sliver-from-cut` (5 trace tests): x86_64 rounds over the 0.3631 sliver at R2, 1.9, 1.5, 1, 0.5, 0.2 (valid solids), and arcs near 26 fail or work by chance. They run with the new kernel fault `FilletFails` (fillet and relieved fillet fail); the sliver is still real geometry.
+  - `failed_fillet_input.rs` sliver lists: R4 builds on x86_64. The failing fillet is R10.5 (fails on x86_64; two rounds above R10 cannot fit the 20 thick web). A run with the tolerance restore switched off (scratch, not committed): the relieved fillet still raises the input tolerance (4e-4 → 1.5e-3), so the check keeps testing the restore; R10.5 alone does not raise it on x86_64.
+- Criterion 3: the x86_64 R4 second round was not a crossing solid (BRepCheck valid; 201648 triangles, no crossing), but it had two folded spline faces 1.7e-5 wide (area 8e-10) that OCCT's self-interference check reports. Fixed in 4a091c4: a fillet/chamfer result with a new face narrower than 1e-6 of the part goes through `ShapeFix_FixSmallFace` (tags via its history), else an error. Now valid, no self-intersection, volume 263118.2227 (build123d 263118.1889).
+- Criterion 4: the m6_bolt tokens came from a fuzzy-retry warning, not digits. The plain thread trim reached 3.0000062, limit 3.0000031, with a result tolerance of 7.6e-5. The trim check now allows the tolerance (at most p/160). No retry, budget unchanged.
+- Checks 9813f69: 2 new, both red on x86_64 first (strip faces in R4/R5; thread warning). Volume of the thread check analytic.
+- Gate: `scripts/gate.sh` green on x86_64, evals 31/31. The first run was red in `split_hub_wall_fillet.rs` (3): the repair ran before the triangulation check and let a bad first try pass (it lost a pin). The triangulation check now runs first.
+- Review: 1 major (this journal entry was missing, as the proof the test-fix commit names). Fixed here. arm64 side not verifiable on this machine; the main machine's integration gate checks it.
+- OCCT behaviours that differ by architecture (for future reproducers; same OCCT 7.9.3):
+  - `BRepOffsetAPI_DraftAngle` cone–cone loop: which angles loop is scattered per architecture (x86_64 crescent: 1.4, 1.5, 1.7, 2.1, 3.2, 3.8, 4.2, ... of 1–8° in 0.1 steps).
+  - `BRepFilletAPI_MakeFillet` near-degenerate cases (slivers, rounds that end against other rounds): success or failure, and strip faces in the result, flip with the architecture. Use a fault hook or a robust geometric failure (a radius that cannot fit) for a check that needs a failure; check a scan of nearby inputs before you trust one.
+  - Boolean edge approximations: a trimmed result can lie 1e-6 past an exact surface (within its tolerance); checks on bounding boxes need the result tolerance.
+- Follow-ups: none.
+- Retro: the run needed an x86_64-only view of the gate; nothing in the workflow caused waste beyond the gate's length (~20 min here). No workflow change.
