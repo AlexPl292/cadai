@@ -414,6 +414,12 @@ void test_inject_scope_loop(rust::Str op);
 // Test hook: the next call of the long operation `op` throws and catches an
 // OCCT exception in an endless loop.
 void test_inject_throw_loop(rust::Str op);
+// Test hook: the next call of the long operation `op` waits inside a function
+// that the allocator calls, until 3 stop attempts were refused, and then spins.
+void test_inject_allocator_wait(rust::Str op);
+// Test hook: true when the last stop of this thread jumped out of that wait.
+// Clears the flag.
+bool test_stopped_in_allocator();
 // Test hook: calls `from` to `to` (1 = the next, `to` excluded) of the long
 // operation `op` sleep `seconds` inside their guard.
 void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,

@@ -164,6 +164,25 @@ pub mod testing {
         crate::ffi::bridge::test_inject_throw_loop(op);
     }
 
+    /// Makes the next call of the long kernel operation `op` on this thread wait inside a
+    /// function that the allocator calls (macOS: a malloc zone of the test), as kernel code
+    /// does when the allocator calls the system and holds its lock. The wait ends after 3
+    /// refused stop attempts; then the call spins until it is stopped. `op` is a name of
+    /// [`crate::deadline::OPS`].
+    pub fn inject_allocator_wait(op: &str) {
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        crate::ffi::bridge::test_inject_allocator_wait(op);
+    }
+
+    /// True when the last stop on this thread jumped out of the wait of
+    /// [`inject_allocator_wait`], with the allocator's frame still on the stack. Clears it.
+    pub fn stopped_in_allocator() -> bool {
+        crate::ffi::bridge::test_stopped_in_allocator()
+    }
+
     /// A place in the deadline guard of a long operation, outside the scope a stop jumps to,
     /// while the watchdog still runs.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

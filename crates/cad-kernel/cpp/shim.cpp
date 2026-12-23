@@ -10,6 +10,9 @@
 #include <signal.h>
 #include <sys/ucontext.h>
 #include <time.h>
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#endif
 
 #include <cstdint>
 #include <cstring>
@@ -675,6 +678,12 @@ thread_local std::size_t injected_skip = 0;
 // (testing::inject_throw_loop) instead of a bare spin.
 thread_local bool injected_scope_loop = false;
 thread_local bool injected_throw_loop = false;
+// The injected hang first waits inside a function the allocator calls
+// (testing::inject_allocator_wait).
+thread_local bool injected_allocator_wait = false;
+// True from the start of that wait until the allocator returned
+// (testing::stopped_in_allocator).
+thread_local volatile bool in_allocator_wait = false;
 // The injected hang throws one OCCT exception and ends (testing::inject_stop_at).
 thread_local bool injected_failure = false;
 // The window ends as the injected hang starts (testing::inject_window_end_at).
@@ -789,7 +798,41 @@ bool take_injected_hang(const std::string &op) {
   return true;
 }
 
+// Spins until 3 more stop attempts were refused. Not inlined: its caller's
+// frame stays between it and the allocator.
+__attribute__((noinline)) void wait_for_refused_stops() {
+  const std::uint64_t until =
+      refused_stop_count.load(std::memory_order_relaxed) + 3;
+  while (refused_stop_count.load(std::memory_order_relaxed) < until) {
+  }
+}
+
+#if defined(__APPLE__)
+// The `malloc` of the test zone: waits, then allocates from the default zone.
+void *allocator_wait_malloc(malloc_zone_t *, std::size_t size) {
+  in_allocator_wait = true;
+  wait_for_refused_stops();
+  return std::malloc(size);
+}
+
+// Allocates through a copy of the default zone whose `malloc` waits, so
+// libsystem_malloc's malloc_zone_malloc is on the stack during the wait.
+void allocate_with_wait() {
+  malloc_zone_t zone = *malloc_default_zone();
+  zone.malloc = allocator_wait_malloc;
+  void *p = malloc_zone_malloc(&zone, 16);
+  in_allocator_wait = false;
+  std::free(p);
+}
+#else
+void allocate_with_wait() {}
+#endif
+
 [[noreturn]] void spin_forever() {
+  if (injected_allocator_wait) {
+    injected_allocator_wait = false;
+    allocate_with_wait();
+  }
   if (injected_failure) {
     injected_failure = false;
     throw Standard_Failure("injected");
@@ -9656,6 +9699,7 @@ void test_inject_hang(rust::Str op, std::size_t nth) {
   injected_skip = nth - 1;
   injected_scope_loop = false;
   injected_throw_loop = false;
+  injected_allocator_wait = false;
   injected_failure = false;
   injected_window_end = false;
   injected_stop_window = StopWindow::None;
@@ -9727,6 +9771,17 @@ void test_inject_scope_loop(rust::Str op) {
 void test_inject_throw_loop(rust::Str op) {
   test_inject_hang(op, 1);
   injected_throw_loop = true;
+}
+
+void test_inject_allocator_wait(rust::Str op) {
+  test_inject_hang(op, 1);
+  injected_allocator_wait = true;
+}
+
+bool test_stopped_in_allocator() {
+  const bool stopped = in_allocator_wait;
+  in_allocator_wait = false;
+  return stopped;
 }
 
 void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,

@@ -397,6 +397,8 @@ pub(crate) mod bridge {
         fn test_inject_unsplit_profile(faces: usize);
         fn test_inject_scope_loop(op: &str);
         fn test_inject_throw_loop(op: &str);
+        fn test_inject_allocator_wait(op: &str);
+        fn test_stopped_in_allocator() -> bool;
         fn test_inject_stall(op: &str, from: usize, to: usize, seconds: f64);
         fn test_inject_profile_area_change(results: usize);
         fn limits_lifted() -> bool;
