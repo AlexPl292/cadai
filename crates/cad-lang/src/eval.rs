@@ -6679,7 +6679,14 @@ impl<K: Kernel> Ev<'_, K> {
                 Value::Profile(face, pl) => {
                     self.check_one_region(face, fname, *pos)?;
                     let (bp, from) = *base.get_or_insert((*pl, "the plane of the first profile"));
-                    if !same_plane(&bp, pl) {
+                    // With `plane=`, a profile drawn on the default plane XY is in the
+                    // coordinates of the given plane, as points are.
+                    let drawn_on = if given.is_some() && same_plane(pl, &PLANE_XY) {
+                        PLANE_XY
+                    } else {
+                        bp
+                    };
+                    if !same_plane(&drawn_on, pl) {
                         return Err(err(
                             *pos,
                             format!(
@@ -6689,9 +6696,11 @@ impl<K: Kernel> Ev<'_, K> {
                                 describe_plane(&bp)
                             ),
                             if given.is_some() {
-                                "Remove the `plane=` argument of the hull (the profiles bring \
-                                 their plane), or draw every profile on that plane with the \
-                                 same `plane=`."
+                                "Draw the profiles without their own `plane=`: `plane=` of the \
+                                 hull places items drawn on the default plane, e.g. \
+                                 `hull([circle(20), circle(8, at=[80, 0])], plane=XZ)`. Or \
+                                 remove the `plane=` argument of the hull (the profiles bring \
+                                 their plane)."
                             } else {
                                 "Draw every profile on the same plane: give each the same \
                                  `plane=`, e.g. `p = XY.offset(5)` then `hull([circle(10, \
@@ -6699,7 +6708,7 @@ impl<K: Kernel> Ev<'_, K> {
                             },
                         ));
                     }
-                    let parts = self.hull_items(face, &bp, fname, *pos)?;
+                    let parts = self.hull_items(face, &drawn_on, fname, *pos)?;
                     // The concave sides need one circle or point per item.
                     if radius.is_some() && parts.len() != 1 {
                         return Err(err(

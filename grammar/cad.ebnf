@@ -225,11 +225,15 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        hull([rect(4, 20, at=[2, 0]), circle(5, at=[30, 0])]). Holes and concave parts add
        nothing. radius=r makes every side a concave arc of radius r tangent to both items
        (circles and points only); bosses joined by R80 arcs: hull([circle(10),
-       circle(20, at=[70, 0]), circle(10, at=[92, -36])], radius=80). The hull is on the
-       plane of the profiles; points are in its coordinates; plane= (default XY) when only
-       points are given. Error if there are fewer than two items, the profiles are on
-       different planes, the points have no area (one line), or the radius is too small
-       (an arc cannot reach both items, cuts into another item, or arcs cross).
+       circle(20, at=[70, 0]), circle(10, at=[92, -36])], radius=80). The hull is on
+       plane= if given, else on the plane of the profiles (XY for points only). Points are in
+       the coordinates of the hull plane. With plane=, profiles drawn on the default plane
+       are in its coordinates too: a belt on XZ is
+       hull([circle(20), circle(8, at=[80, 0])], plane=XZ); without plane=, the profiles
+       must share one plane. Error if there are fewer than two items, the profiles are on
+       different planes (with plane=: a profile on a plane other than XY and plane=), the
+       points have no area (one line), or the radius is too small (an arc cannot reach
+       both items, cuts into another item, or arcs cross).
      A list with non-number items (e.g. [[0, 0], [10, 0], [0, 5]]) is a list value.
      Indexing: v[i] is item i of a list or vector, from 0: v = [3, 4] then v[0] is 3; v[-1]
        is the last item; p[1][0] indexes a list of points. The index is a whole number;
