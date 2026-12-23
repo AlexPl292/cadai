@@ -3129,3 +3129,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Limits: the recess needs a planar floor and walls that touch the top face.
 - Follow-ups: T235 (p3, cad-kernel): a step through the side walls, and a recess 1 from a wall, both as deep as the wall. The offset fails before the fallback.
 - Retro: no workflow change.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 8f98268.
+- Since the last plan (f3894b3): T234 landed. No bench run after -2218, so T227–T234 are not measured.
+- Backlog: T233 in progress (`host:server`), T235 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. The top causes of -2218 have done tasks or are triaged (plan entries of 2026-12-22). No new task until the next bench run.
