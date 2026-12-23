@@ -535,11 +535,21 @@ run_bench() {
   push_master
 }
 
+# A bench is due when BENCH_MIN_TASKS tasks closed after the newest bench results, or when
+# at least one closed and the newest empty plan is older than REPLAN_AFTER seconds: a plan
+# that found no new evidence needs a bench that measures the closed tasks.
+bench_due() {
+  local closed
+  closed=$(closed_since_bench)
+  ((closed >= BENCH_MIN_TASKS)) ||
+    ((closed >= 1 && $(date +%s) - $(git log -1 --format=%ct master) >= REPLAN_AFTER))
+}
+
 # An idle worker runs the bench when the newest master commit is a plan that found no new
-# evidence and tasks landed after the newest bench results. Returns 0 only when it ran.
+# evidence and a bench is due. Returns 0 only when it ran.
 idle_bench() {
   [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] || return 1
-  (($(closed_since_bench) >= BENCH_MIN_TASKS)) || return 1
+  bench_due || return 1
   mkdir "$STATE/bench.lock" 2>/dev/null || return 1
   local ran=1
   lock "$STATE/integrate.lock"
@@ -579,13 +589,12 @@ worker() { # $1 = worker number
       task=PLAN
     fi
     # No free task. While the newest master commit is an empty plan, a new plan has no
-    # new evidence: wait for a task, a bench or another machine's commit. When too few
-    # tasks closed for a bench, plan again after REPLAN_AFTER seconds, so the loop never
-    # waits forever.
+    # new evidence: wait for a task, a bench or another machine's commit. When no bench is
+    # due, plan again after REPLAN_AFTER seconds, so the loop never waits forever.
     if [[ -z "$task" ]]; then
       if [[ -e "$STATE/claims/PLAN" ]] ||
         { [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] &&
-          { (($(closed_since_bench) >= BENCH_MIN_TASKS)) ||
+          { bench_due ||
             (($(date +%s) - $(git log -1 --format=%ct master) < REPLAN_AFTER)); }; }; then
         unlock "$STATE/claim.lock"; idle_bench || sleep 300; continue
       fi
