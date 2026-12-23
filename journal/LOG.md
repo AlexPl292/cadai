@@ -3156,3 +3156,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (8f98268): T233 (x86_64 gate) landed. No bench run after -2218, so T227–T234 are not measured.
 - Backlog: T235 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. The top causes of -2218 have done tasks or are triaged (plan entries of 2026-12-22). No new task until the next bench run.
+## 2026-12-23 T235 Shell of a step or near-wall recess as deep as the wall — done
+- Trigger: parallel autopilot `T235 base-green` (worktree w1). The gate was not run first. Base 8f98268.
+- Causes:
+  - The T234 recess fallback ran only after a self-intersection error. A stops in the offset; B comes back unchanged.
+  - For A, the recess finder also took the outer side walls as recess walls (they touch the step floor and the top), so `BRepAlgoAPI_Defeaturing` warned.
+- Built 9e9102b: the fallback is also the last try of `shell`. A recess wall must meet its floor at a concave edge.
+- Checks 146be11: 2, red first. Analytic volumes: A 138608 + 196π; B 140285.97068936 (mpmath integral). build123d at depths 1.99 and 1.999 agrees with the same formulas to ≤ 5e-12; it fails at depth 2.
+- Gate: `scripts/gate.sh` green on the final tree (31/31 evals). Review: no findings.
+- Limits: as T234 (planar floor, walls that touch the kept top face).
+- Follow-ups: none. Retro: no workflow change.
