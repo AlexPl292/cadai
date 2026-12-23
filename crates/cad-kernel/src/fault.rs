@@ -35,6 +35,11 @@ pub enum Fault {
     /// `fillet` and `fillet_relieved` fail with a kernel error at every radius, as OCCT does
     /// on some inputs on one CPU architecture and not on another (a round over a sliver face).
     FilletFails,
+    /// `fillet` and `fillet_relieved` fail with a kernel error at every radius when a
+    /// selected convex edge ends against a curved wall ([`Kernel::end_walls`] of that edge
+    /// alone), as OCCT does on one CPU architecture and not on another for a pocket rim
+    /// that runs into a boss inside the pocket.
+    FilletFailsAtCurvedEndWalls,
     /// `chamfer` returns a copy of its input.
     ChamferKeepsInput,
     /// `shell` returns a copy of its input.
@@ -88,6 +93,33 @@ impl<K: Kernel> Faulty<K> {
             op: "fillet".to_string(),
             message: "BRepFilletAPI_MakeFillet failed (injected fault)".to_string(),
         }
+    }
+
+    /// Whether the fillet of `edges` fails by the fault: always for `FilletFails`; for
+    /// `FilletFailsAtCurvedEndWalls` when one of `edges` is convex and ends against a curved
+    /// face that holds its end vertex but not the edge (the end walls of the edge alone).
+    fn fillet_fails(&self, shape: &K::Shape, edges: &[usize]) -> Result<bool, KernelError> {
+        if self.is(Fault::FilletFails) {
+            return Ok(true);
+        }
+        if !self.is(Fault::FilletFailsAtCurvedEndWalls) {
+            return Ok(false);
+        }
+        let concavity = self.inner.edge_concavity(shape)?;
+        let faces = self.inner.faces(shape)?;
+        for &i in edges {
+            if concavity.get(i) != Some(&Some(Concavity::Convex)) {
+                continue;
+            }
+            let walls = self.inner.end_walls(shape, &[i])?;
+            if walls
+                .iter()
+                .any(|w| faces.get(w.face).is_some_and(|f| f.radius.is_some()))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The lower half (in z) of `b`'s bounding box, cut from `b`.
@@ -379,7 +411,7 @@ impl<K: Kernel> Kernel for Faulty<K> {
         if self.is(Fault::FilletKeepsInput) {
             return self.copy(shape);
         }
-        if self.is(Fault::FilletFails) {
+        if self.fillet_fails(shape, edges)? {
             return Err(Self::fillet_failed());
         }
         self.inner.fillet(shape, edges, radius, tag)
@@ -399,7 +431,7 @@ impl<K: Kernel> Kernel for Faulty<K> {
         {
             return self.copy(shape).map(RelievedFillet::Done);
         }
-        if self.is(Fault::FilletFails) {
+        if self.fillet_fails(shape, edges)? {
             return Err(Self::fillet_failed());
         }
         self.inner

@@ -2,29 +2,41 @@
 //! working radius gets the diagnosis of those edges selected alone, not "a smaller radius".
 //!
 //! Reproducer R (ModelMania 2013 Phase 1 shape): a hull plate with two bosses that rise
-//! above the plate top, a pocket 2 inside the plate outline around the bosses, all pocket
-//! edges rounded R2. The two pocket rims at z = 12 (R80 + 2 = R82) end against the boss
-//! walls and fail alone; cadai finds no radius for the whole selection; the rims alone give
-//! the `end-wall` error. The way out of that error (round the rims before the bosses exist,
-//! add the bosses after) gives a valid single solid.
+//! above the plate top, a pocket around the bosses, all pocket edges rounded R1.5. The two
+//! R83 pocket rims at z = 12 end against the boss walls and fail at every radius; alone they
+//! give the `end-wall` error. The way out of that error (round the rims before the bosses
+//! exist, add the bosses after) gives a valid single solid.
 //!
-//! The issue's shape (boss R20, pocket offset 3, R1.5) stopped reaching this error when the
-//! pocket cut kept the General Fuse result (T237): its rims now work alone. This variant
-//! (boss R25, offset 2, R2) still does.
+//! Whether OCCT rounds those rims alone depends on the build and the CPU (T246): since T237
+//! they work alone on x86_64; on arm64 variants of R fail or work by chance. So the error
+//! check forces the rim failure with the kernel fault `FilletFailsAtCurvedEndWalls`: every
+//! fillet that holds a convex edge ending on a curved wall (the boss walls) fails. The end
+//! walls themselves are real geometry.
 //!
 //! No expected value here is a number: the checks assert the message texts and validity.
 
+use cad_kernel::fault::{Fault, Faulty};
 use cad_kernel::{Kernel, OcctKernel};
 use cad_lang::{eval, LangError};
 
 const PART: &str = "b0 = circle(10)\n\
-     b1 = circle(25, at=[70, 0])\n\
+     b1 = circle(20, at=[70, 0])\n\
      plan = hull([b0, b1], radius=80)\n\
      body = extrude(plan, 12) + extrude(b0 + b1, 20)\n\
-     pocketed = body.pocket((offset2d(plan, -2) - b0 - b1).move(0, 0, 12), 9)\n";
+     pocketed = body.pocket((offset2d(plan, -3) - b0 - b1).move(0, 0, 12), 9)\n";
+
+/// OCCT with the rims of R failing at every radius, as they did before T237.
+const RIMS_FAIL: Faulty<OcctKernel> = Faulty {
+    inner: OcctKernel,
+    fault: Fault::FilletFailsAtCurvedEndWalls,
+};
 
 fn err(src: &str) -> LangError {
-    match eval(&OcctKernel, src) {
+    err_with(&OcctKernel, src)
+}
+
+fn err_with(k: &impl Kernel, src: &str) -> LangError {
+    match eval(k, src) {
         Ok(_) => panic!("expected an error for {src:?}"),
         Err(e) => e,
     }
@@ -32,9 +44,10 @@ fn err(src: &str) -> LangError {
 
 #[test]
 fn no_working_radius_gives_the_alone_cause_and_its_way_out() {
-    let e = err(&format!(
-        "{PART}result = pocketed.edges(created_by=pocketed).fillet(2)\n"
-    ));
+    let e = err_with(
+        &RIMS_FAIL,
+        &format!("{PART}result = pocketed.edges(created_by=pocketed).fillet(1.5)\n"),
+    );
     assert_eq!((e.line, e.col), (6, 46), "at the fillet call: {e}");
     let text = e.to_string();
     assert!(
@@ -55,27 +68,27 @@ fn no_working_radius_gives_the_alone_cause_and_its_way_out() {
         !text.contains("smaller radius"),
         "no smaller radius advice: {e}"
     );
-    // The failing edges are still listed: the two R82 rims at z = 12.
+    // The failing edges are still listed: the two R83 rims at z = 12.
     let failing = text
         .split("Failing edges: ")
         .nth(1)
         .unwrap_or_else(|| panic!("lists the failing edges: {e}"));
     let failing = failing.split(']').next().unwrap();
     assert!(
-        failing.starts_with("2 edges") && failing.matches("radius 82").count() == 2,
+        failing.starts_with("2 edges") && failing.matches("radius 83").count() == 2,
         "the two rims: {e}"
     );
 }
 
 #[test]
 fn the_way_out_gives_a_valid_single_solid() {
-    // The rims are the failing edges of R: the two R82 pocket rims at z = 12 (the R8 and
-    // R23 ends of the pocket lie inside the bosses).
+    // The rims are the failing edges of R: the two R83 pocket rims at z = 12 (the R7 and
+    // R17 ends of the pocket lie inside the bosses).
     let src = "b0 = circle(10)\n\
-         b1 = circle(25, at=[70, 0])\n\
+         b1 = circle(20, at=[70, 0])\n\
          plan = hull([b0, b1], radius=80)\n\
-         rim = extrude(plan, 12).pocket(offset2d(plan, -2).move(0, 0, 12), 9)\n\
-         rounded = rim.edges(min_z=11.5, radius=82).fillet(2)\n\
+         rim = extrude(plan, 12).pocket(offset2d(plan, -3).move(0, 0, 12), 9)\n\
+         rounded = rim.edges(min_z=11.5, radius=83).fillet(1.5)\n\
          result = rounded + extrude(b0 + b1, 20)\n";
     let model = eval(&OcctKernel, src).unwrap_or_else(|e| panic!("{e}"));
     let (_, part) = model

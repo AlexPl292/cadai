@@ -1755,17 +1755,23 @@ fn fail_alone_line_and_circle_cases_give_their_class() {
 }
 
 /// T244: the edges fail alone and no radius works for them; selected alone, they give the
-/// `end-wall` error (`crates/cad-lang/tests/fail_alone_no_radius.rs`).
+/// `end-wall` error (`crates/cad-lang/tests/fail_alone_no_radius.rs`). Whether OCCT rounds
+/// the rims alone depends on the build and the CPU (T246), so the check forces their failure
+/// with the kernel fault `FilletFailsAtCurvedEndWalls`.
 const FAIL_ALONE_END_WALL: &str = "b0 = circle(10)\n\
-     b1 = circle(25, at=[70, 0])\n\
+     b1 = circle(20, at=[70, 0])\n\
      plan = hull([b0, b1], radius=80)\n\
      body = extrude(plan, 12) + extrude(b0 + b1, 20)\n\
-     pocketed = body.pocket((offset2d(plan, -2) - b0 - b1).move(0, 0, 12), 9)\n\
-     result = pocketed.edges(created_by=pocketed).fillet(2)\n";
+     pocketed = body.pocket((offset2d(plan, -3) - b0 - b1).move(0, 0, 12), 9)\n\
+     result = pocketed.edges(created_by=pocketed).fillet(1.5)\n";
 
 #[test]
 fn fail_alone_without_a_radius_takes_the_cause_of_the_edges_alone() {
-    let output = cad_error(&cad_kernel::OcctKernel, FAIL_ALONE_END_WALL);
+    let k = cad_kernel::fault::Faulty {
+        inner: cad_kernel::OcctKernel,
+        fault: cad_kernel::fault::Fault::FilletFailsAtCurvedEndWalls,
+    };
+    let output = cad_error(&k, FAIL_ALONE_END_WALL);
     assert_eq!(
         only_diagnostic(&output),
         Diagnostic::with_cause("error", "fillet", "end-wall"),
