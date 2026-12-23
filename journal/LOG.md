@@ -3235,3 +3235,19 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - After the fix, arm64: 0 crashes in 300 runs. Gate green (31/31 evals).
 - Review: (1) the x86_64 loop was not run: there is no x86_64 machine here → T241 (`host:server`, p1). (2) The 47-bit pointer mask was also applied on Linux aarch64: fixed, now Apple only. (3) On Linux every glibc frame counts as the allocator: written as a known gap.
 - Retro: the task needed an x86_64 machine, but the laptop took it. The arm64 loop still reproduced the cause, because the same lock bug traps on both architectures. No workflow change.
+## 2026-12-23 T236 A cut that removes less than its overlap is an error — done
+- Trigger: parallel autopilot `T236 base-green` (worktree w2). Gate not run first. Base 1baf525.
+- Probes:
+  - Both silent wrong shapes came from ladder retries. Hull: the plain cut fails BRepCheck, and a fuzzy retry gave 55140.7. Slot: the plain cut was rejected, and a retry gave 24181.2.
+  - OCCT's plain intersection of the same operands is wrong too: "empty" and 28798.5, where 39269.9 is right.
+- Checks ba640c9: 5 tests, 4 red first. Values are analytic, or the build123d oracle for the rings. New `Fault::DifferenceCutsHalf`.
+- Built 1dc8a1a:
+  - `check_cut` compares V(a) − V(r) with V(a ∩ b) unless the cut removed the whole tool.
+  - The first measure is the raw `common_volume` (shim General Fuse common, no analyzer, not counted). A mismatch is confirmed with the checked intersection.
+  - When the plain run gave no shape, the ladder reports a retry's check rejection.
+  - Both reproducers now give "gives a wrong solid".
+- Design choice: a checked intersection on every through-cut broke T163 (analyzer count) and T144 (boolean count). Those checks are right, so the overlap measure is an unchecked check boolean outside the user-boolean counter. Real cost: one extra General Fuse per through-cut (the 400-hole plate: about +2 s). This is written in the issue.
+- Gate: green twice (31/31 evals). `deadline_lock` failed once in a full test run (SIGFPE under an injected stop, code not touched here) and passed on reruns.
+- Review: 3 minor findings. Fixed: the stale ladder doc, and `Faulty` forwarding `common_volume`. Left as a known limit: a deadline during the check accepts the cut unchecked, as `overlap_volume` already does.
+- Follow-ups: none new. The reproducers still need a successful cut, which is kernel robustness (T237).
+- Retro: no workflow change. The 10-minute tool limit killed two background test runs. Polling a log file in the foreground worked.
