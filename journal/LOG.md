@@ -3345,3 +3345,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 findings, both fixed. (1) The skill reference still gave only the 1% rule. (2) The hint claimed that 0.001 works; it now says "often works".
 - Limits: the 0.001 rule was measured only on hull/boss junctions. The hint keeps the 1% fallback.
 - Follow-ups: none. Retro: a foreground gate run hit the 10-minute tool limit and was then killed at the background limit. A background run with the 2-hour timeout, polled in the foreground, worked. The skill already says to use the longest timeout, so no workflow change.
+## 2026-12-23 Plan: task T247
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2, x86_64 laptop). Gate not run first. Base ace779c.
+- Backlog: T245 (`host:server`) and T246 (`host:laptop`) in progress, both cad-lang; blocked T158, T044–T047. No bench run after -2218, so T237–T246 are not measured. No bench transcripts on this machine.
+- `trace_report` over the traces since 2026-12-20, cadai failed calls: `fillet` 89, `edges-fail-alone` 74 (T244 done, unmeasured), `tangent-junction` 58 (T243 done, unmeasured), `fail-together` 22 (T245), `contact-at-earlier-round` 21 (2018 8, 2011 4 in 4 runs, 2004 3, 2009 3, 2001/2022/2025 1 each; no open task).
+- Fallback of the Plan step: I modelled ModelMania 2011 P1 (pipe connector, official, input ratio 1.39) with the release `cad` at ace779c in /tmp (not committed). Extrude, R6 top round, shell open at the bottom, the Ø26 cross boss minus the cavity, R3 boss rounds, Ø16 bore, Ø22 holes.
+  - The R3 boss rounds fail with `contact-at-earlier-round` at (0, ±5.96, 30): the boss top line lies in the top face (axis 13 below the top), where the R6 round ends. The hint says there is nothing to move by 0.001 and to round the edges on `body`, which has no boss edges.
+  - Boss radius 12.999: 29444.6 mm³ (official 29445.03, −0.001 %), area 19175 (official 19175.38). So the construction is right; only the hint misleads.
+  - Reduced to a 5-line box/boss reproducer (radius 12.999 or centre z 16.999 both work). → T247 (p2, cad-lang).
+- Backlog after: T245, T246 in progress; T247 ready (cad-lang, so after them).
