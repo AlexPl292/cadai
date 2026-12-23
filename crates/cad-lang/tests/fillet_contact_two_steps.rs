@@ -8,7 +8,11 @@
 //!   (`cad export arm.cad r.step --part r`), the convex edges R2, then the concave edges of
 //!   that result R2, every edge of the -Z faces left out
 //!   (`tests/oracle/fillet_contact_two_steps.py`, oracle/measure.py Gauss-Kronrod):
-//!   160463.75122968518, valid, 1 solid.
+//!   160463.75122968518, valid, 1 solid, 120 faces, 274 edges. The oracle's OCCT (OCP 8.0.1)
+//!   is not cadai's (7.9.3): the corner blend patches where the rounds meet differ (face by
+//!   face on both STEP files: 4 spline patches near (30.3, ±5.7, 37) and (112.4, 4.3, 7),
+//!   the R30 boss torus), 0.43 mm³ = 2.7e-6 of the volume with the same topology. So the
+//!   volume holds to 1e-5 and the face and edge counts exactly (a missing round changes them).
 //! - `ARM` with `draft=0`: on the base (d61f7de) the one-statement fillet works.
 //! - The T074 tube (a cylinder whose top line lies in the top face of a figure-eight body):
 //!   the tube's edges (convex end circles, concave junction splines) R1. On the base (d61f7de)
@@ -82,10 +86,11 @@ fn drafted_arm_rounds_in_one_statement() {
     assert!(met.valid, "valid");
     assert_eq!(met.solids, 1, "one solid");
     assert!(
-        (met.volume - ARM_R2).abs() <= 1e-6 * ARM_R2,
+        (met.volume - ARM_R2).abs() <= 1e-5 * ARM_R2,
         "volume {}, expected {ARM_R2}",
         met.volume
     );
+    assert_eq!((met.faces, met.edges), (120, 274), "faces and edges");
 }
 
 #[test]
