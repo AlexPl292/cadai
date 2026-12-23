@@ -3454,3 +3454,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green, evals 31/31, `grammar/check` green. Review: no findings. The reviewer's extra inputs matched values worked out by hand (annular cap, box wall, a post outside the region).
 - Limits: plane caps only; a narrow face must stand square to its cap. Follow-ups: none.
 - Retro: a foreground `cargo test --workspace` hit the 10-minute tool limit and was killed in the background. Rerun in the background with a 2-hour timeout and polled in 19 × 30 s loops: that worked. The skill already says so; no workflow change.
+## 2026-12-23 T251 Gate hang guard — done
+- Trigger: parallel autopilot `T251 base-green` (worktree w1, arm64 MacBook). The gate was not run first. Base 18e44e4.
+- Built 631d8a0: `scripts/test-hang-guard.sh`; the gate runs `cargo test --workspace` through it. A test binary that runs longer than `CADAI_TEST_HANG_LIMIT` (default 1200 s) is killed with its process tree. The gate ends red with the binary and its unfinished tests (`--list` minus the tests with a result). `docs/development.md` (Checks and time) states it is the gate's `HANG_GUARD`, not a speed check.
+- Checks bd532d0 (`evals/tests/gate_hang_guard.rs`): a fake cargo and a fake binary that never ends, a 1 s limit, a wait with `HANG_GUARD`. All 3 were red first (no script). A manual run on real `cargo test` with a 1 s limit named the binary and the unfinished test.
+- Gate: green twice. Review: 4 findings, all fixed. (1) Criterion 4 not yet done (done below). (2) A hang after the last test gave an empty list; it now says "(none; the binary hung after its tests)". (3) The `--list` call had no bound; it now gets 30 polls. (4) `CARGO_TERM_COLOR=always` turned the guard off; the guard now sets `never`. Checks for (2) and (4) in 995a4f9, red first.
+- Loop cause: T248's tangent-contact trial (`two_steps`, convex first) runs under `probe_limit`, which returns `LIFTED` in the gate. On arm64 the T248 branch passes `round_contact_shared_cylinder` in 4 s, so only x86_64's kernel call does not end. No fix on the branch yet. → T252 (p1, cad-lang; needs an x86_64 machine to find the looping call).
+- Limits: a hang during compilation is not guarded.
+- Retro: I appended a review check with a shell `>>` heredoc; the skill forbids that. My mistake; no workflow change.
