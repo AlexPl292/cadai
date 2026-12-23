@@ -3665,18 +3665,22 @@ impl<K: Kernel> Ev<'_, K> {
                     if !contacts.is_empty() && small_fails() {
                         // A contact on a seam of the convex edges' chains (a rib path's tangent
                         // arc) is gone once these are rounded: the concave edges then work on
-                        // that result. Only where every contact has a plane face (a round that
-                        // runs into a line of a path): at a round face touching a round face
-                        // (a boss in a concave profile arc), the convex round alone can run on
-                        // in the kernel, and the hint's radius change is the way out.
+                        // that result. The trial runs only where every contact has a plane face
+                        // (a round that runs into a line of a path; at a round face touching a
+                        // round face, a boss in a concave profile arc, the convex round alone
+                        // can run on in the kernel, and the hint's radius change is the way
+                        // out), and only when a contact is a seam of convex edges alone (a
+                        // contact where a concave selected edge ends stays).
                         let convex = [Concavity::Convex];
                         let on_planes = found
                             .iter()
                             .all(|c| c.surfaces.contains(&ContactSurface::Plane));
-                        if let Some(s) = on_planes
-                            .then(|| self.two_steps(&part, &sharp, op, size, &convex))
-                            .flatten()
-                        {
+                        let trial = || {
+                            (on_planes && convex_seam_contact(k, &part, &sharp.indices, &found))
+                                .then(|| self.two_steps(&part, &sharp, op, size, &convex))
+                                .flatten()
+                        };
+                        if let Some(s) = trial() {
                             self.call_notes.borrow_mut().push((
                                 a.call.line,
                                 format!(
@@ -9806,6 +9810,39 @@ fn contacts_on_chains<K: Kernel>(
                 .any(|e| e.iter().any(|end| near(&end.point, &c.point)))
         })
         .collect()
+}
+
+/// True when one of the tangent `contacts` is a seam of convex edges alone: every edge of
+/// `selected` that ends there is convex, and at least one does. Rounding the convex edges
+/// first removes such a contact (a rib path's tangent arc between its flat and round top);
+/// a contact where a concave selected edge ends stays after it.
+fn convex_seam_contact<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+    contacts: &[TangentContact],
+) -> bool {
+    let Ok(kinds) = k.edge_concavity(part) else {
+        return false;
+    };
+    let (_, ends, tol) = tangent_chain(k, part, &[]);
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    contacts.iter().any(|c| {
+        let at: Vec<usize> = selected
+            .iter()
+            .copied()
+            .filter(|&i| {
+                ends.get(i)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|e| e.iter().any(|end| near(&end.point, &c.point)))
+            })
+            .collect();
+        !at.is_empty()
+            && at
+                .iter()
+                .all(|&i| kinds.get(i).copied().flatten() == Some(Concavity::Convex))
+    })
 }
 
 /// How to take the parts off the tangent `contacts`, for a hint:

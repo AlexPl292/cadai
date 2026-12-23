@@ -115,9 +115,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      every size, so the error names the contact point and says to move the boss off by 0.001.
      A fillet or chamfer over convex and concave edges that fails at a tangent contact is
      first retried in two steps: the convex edges first, then the concave edges on that
-     result (a contact on a seam of the convex chains, e.g. a rib path's tangent arc, is
-     rounded away) when every contact has a plane face; a note says so. A round face that
-     touches a round face keeps the error with its radius change.
+     result, when every contact has a plane face and only convex selected edges end at a
+     contact (a seam of the convex chains, e.g. a rib path's tangent arc, is rounded away);
+     a note says so. A round face that touches a round face keeps the error with its radius
+     change.
      A cut wall just past the tangent line of a profile fillet leaves a sliver face where a
      fillet fails at every size; the error names it: move the wall off the line or clearly past it.
      An arm whose side is tangent to a boss wall (hull of the boss circle) makes a
