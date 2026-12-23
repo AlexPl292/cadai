@@ -3226,3 +3226,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Reduced to plate + boss + sloped `rib` + `full_round` + bore. A straight rib and no round both work. The oracle on cadai's STEP of the rounded part gives V ∩ bore = π·7.5²·25. The in-memory boss face has a wrong area (1127.79 vs 1196.14). → T239 (p1, cad-kernel, cad-lang).
   - T236's planned rule V(a) − V(r) = V(a ∩ b) would turn this silent result into an error. T239 asks for the right solid.
 - Backlog after: ready T239 (runs after T236, same areas); T237 waits for T236.
+## 2026-12-23 T240 SIGILL abort of fillet_probe_hang — done (x86_64 check in T241)
+- Trigger: parallel autopilot `T240 base-green` (worktree w2, laptop, arm64). The gate was not run first. Base 95ccc2b.
+- Cause: a deadline stop jumped out of code that the allocator had called, so the allocator's `os_unfair_lock` stayed held. The next allocation on that thread traps on the recursive lock: `ud2` (SIGILL) on x86_64, which OCCT's handler reports as "no catch was found"; `brk` on arm64. The watchdog checked only the program counter and the link register, and x86_64 has no link register.
+- Reproduced on arm64: 1 crash in 300 runs of the binary (6 in parallel). The crash report shows `_os_unfair_lock_recursive_abort` ← `xzm_segment_group_alloc_chunk` ← OCCT, in the stopped boolean.
+- Built 9c4af35: the watchdog walks the frame-pointer chain of the parked build up to the deadline scope (on x86_64 also the word at the stack pointer). A return address in `libsystem_malloc` (glibc: `libc.so`) refuses the stop. Only the allocator is checked at depth, because refusing dyld under the unwinder made the stops slow (T194).
+- Check 479ba08 `deadline_allocator.rs`: a test malloc zone puts `malloc_zone_malloc` two frames above a wait. Red first on arm64.
+- After the fix, arm64: 0 crashes in 300 runs. Gate green (31/31 evals).
+- Review: (1) the x86_64 loop was not run: there is no x86_64 machine here → T241 (`host:server`, p1). (2) The 47-bit pointer mask was also applied on Linux aarch64: fixed, now Apple only. (3) On Linux every glibc frame counts as the allocator: written as a known gap.
+- Retro: the task needed an x86_64 machine, but the laptop took it. The arm64 loop still reproduced the cause, because the same lock bug traps on both architectures. No workflow change.
