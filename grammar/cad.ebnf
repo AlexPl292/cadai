@@ -106,7 +106,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      is rounded concave first, then convex (two calls in one statement) when that works.
      A fillet or chamfer that fails as one call while each edge works alone or with the
      selected edges it meets is also tried in two steps: the convex edges first, or the concave
-     edges first, then the other selected edges on that result.
+     edges first, then the other selected edges on that result. When the selected chains do
+     not touch (no shared vertex, also along tangent edges: the two flares of a web on a hub,
+     one per side), it is also tried chain by chain: one chain, then the next on that result.
      When the kernel then still cannot close a corner of a fillet, one edge at that corner gets a
      radius 1% smaller, all others keep theirs, and a note names both. Else it is an error.
      A fillet or shell at a tangent contact (a cylinder boss tangent to the top face) fails at

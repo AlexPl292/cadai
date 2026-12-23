@@ -4174,6 +4174,9 @@ impl<K: Kernel> Ev<'_, K> {
                         if let Some(s) = self.two_steps(&part, &sharp, op, size) {
                             return done(s);
                         }
+                        if let Some(s) = self.chain_steps(&part, &sharp, op, size) {
+                            return done(s);
+                        }
                         let relieved = (op == Op::Fillet)
                             .then(|| self.relieved_fillet(&part, &sharp, size))
                             .flatten();
@@ -7684,6 +7687,90 @@ impl<K: Kernel> Ev<'_, K> {
             }
         }
         None
+    }
+
+    /// The fillet or chamfer of `sharp` on `part` one group of edges after the other, when
+    /// the selection falls into groups that do not touch: two selected edges are in one
+    /// group when their tangent chains (a fillet runs on along them) share a vertex. The
+    /// first group is rounded on `part`, each next group on the edges of that result that
+    /// lie on its edges (see [`edges_on`]). For a selection whose edges fail only all
+    /// together (e.g. the two flares of a web on a hub, one on each side). `None` when the
+    /// selection is one group or a step fails.
+    fn chain_steps(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        op: Op,
+        size: f64,
+    ) -> Option<K::Shape> {
+        let k = self.k;
+        let (_, ends, tol) = tangent_chain(k, part, &[]);
+        let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+        let points: Vec<Vec<[f64; 3]>> = sharp
+            .indices
+            .iter()
+            .map(|&i| {
+                chain_from(&ends, tol, &[i])
+                    .iter()
+                    .filter_map(|&j| ends[j])
+                    .flat_map(|e| e.map(|x| x.point))
+                    .collect()
+            })
+            .collect();
+        let n = sharp.indices.len();
+        let mut group: Vec<usize> = (0..n).collect();
+        fn root(group: &mut [usize], mut i: usize) -> usize {
+            while group[i] != i {
+                group[i] = group[group[i]];
+                i = group[i];
+            }
+            i
+        }
+        for i in 0..n {
+            for j in 0..i {
+                let touch = points[i].is_empty()
+                    || points[j].is_empty()
+                    || points[i]
+                        .iter()
+                        .any(|p| points[j].iter().any(|q| near(p, q)));
+                if touch {
+                    let (a, b) = (root(&mut group, i), root(&mut group, j));
+                    group[a] = b;
+                }
+            }
+        }
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        let mut roots: Vec<usize> = Vec::new();
+        for (i, &edge) in sharp.indices.iter().enumerate() {
+            let r = root(&mut group, i);
+            match roots.iter().position(|&x| x == r) {
+                Some(g) => groups[g].push(edge),
+                None => {
+                    roots.push(r);
+                    groups.push(vec![edge]);
+                }
+            }
+        }
+        if groups.len() < 2 {
+            return None;
+        }
+        let feature = |shape: &K::Shape, idx: &[usize]| {
+            CHAIN_STEPS.with(|c| c.set(c.get() + 1));
+            if op == Op::Fillet {
+                k.fillet(shape, idx, size, &self.stmt)
+            } else {
+                k.chamfer(shape, idx, size, &self.stmt)
+            }
+        };
+        let mut shape = feature(part, &groups[0]).ok()?;
+        for g in &groups[1..] {
+            let again = edges_on(k, part, g, &shape, None);
+            if again.is_empty() {
+                return None;
+            }
+            shape = feature(&shape, &again).ok()?;
+        }
+        Some(shape)
     }
 
     /// The fillet of `sharp` on `part` with `radius` when OCCT cannot close some corners at that
