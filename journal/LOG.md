@@ -3392,3 +3392,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Also seen, no task: selecting only a rib's smooth seam edges gives the same move hint. That is rare and a no-op selection.
 - Backlog after: T247 in progress, T248 ready (both cad-lang, so after T247).
 - Retro: check the journal for an earlier dry run of a year before modelling it. The skill already says "model one scorable year"; the waste was mine (one grep), so no workflow change.
+## 2026-12-23 T247 Later solid tangent at an earlier round's end: a 0.001 nudge hint — done
+- Trigger: parallel autopilot `T247 base-green` (worktree w2). The gate was not run first. Base 1bd0cfd.
+- What cadai sees on R: at both contacts (0, ±6, 30) the touching faces are the boss cylinder (`boss`) and the top plane (`body`). Neither is a face of `rounded`. In the T087 yoke the contact faces are the `cc` round faces themselves. The faces at the contact decide the rule.
+- Choice: a hint, not a fallback. A fallback would change the boss, which the fillet does not own. build123d also fails R at nominal geometry.
+- Checks 835c2e8 (`crates/cad-cli/tests/later_solid_contact.rs`, 4 tests, and a trace cause case). All were red first. Oracle: native build123d `boss_nudged.py`, Gauss-Kronrod: moved 50586.535, radius 12.999 50585.225. cadai gives 50586.5 / 50585.2.
+- Built 47a2192:
+  - `later_solid_contact` handles a contact where no face is the round's own and one face's statement made no face of the round's output.
+  - The error names that face; the hint gives `.move(-0.001 n)` on the added solid and radius − 0.001 for a convex cylinder on a plane.
+  - New trace cause `later-solid-contact`. The cause sentence stays short, so the radius note stays in the first 350 chars (`trace.rs` check).
+- Gate: green twice (31/31 evals). Review: 1 minor finding, confirmed and fixed. For a boss made inside the union statement, the hint named the union; it now says "the solid that `withboss` adds there ... (in `a + b`, on `b`)".
+- Limits: mixed contacts, and a later statement that reuses a tag name, keep the T087 error.
+- Follow-ups: none. Retro: a foreground poll of the background gate hit the 10-minute tool limit once. Polling in loops of at most 19 × 30 s worked. No workflow change.
