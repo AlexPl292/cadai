@@ -3166,3 +3166,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: `scripts/gate.sh` green on the final tree (31/31 evals). Review: no findings.
 - Limits: as T234 (planar floor, walls that touch the kept top face).
 - Follow-ups: none. Retro: no workflow change.
+## 2026-12-23 Plan: no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2); gate not run first. Base 7c8f48a.
+- Since the last plan (7e24fad): T235 (shell of a step or near-wall recess) landed. No bench run after -2218, so T227–T235 are not measured.
+- Backlog: T235 closes with its commit; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. The top causes of -2218 have done tasks or are triaged (plan entries of 2026-12-22). No new task until the next bench run.
