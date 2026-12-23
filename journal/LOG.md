@@ -3217,3 +3217,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: `scripts/gate.sh` green on the final tree (31/31 evals). `grammar/check` pytest green (the ebnf text changed).
 - Limits: faces are rounded in selection order. Faces that share an edge need separate statements.
 - Follow-ups: none. Retro: the skill card had only 4 characters of room. The new text took less space, so no workflow change.
+## 2026-12-23 Plan: task T239
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 3ca278b.
+- Backlog: T236 in progress (`host:server`); T237 waits for T236; blocked T158, T044–T047. No bench run after -2218, so T227–T238 are not measured. The worst units of `advantage.md` are triaged (plan entries of 2026-12-22 and -23).
+- Fallback of the Plan step: I modelled ModelMania 2024 P1 myself with `cad` built at 3ca278b, in /tmp (not committed). 2024 P1 is an official year with a cadai turn ratio of 2.08. The drawing was rendered with `qlmanage`, because this machine has no `pdftoppm`.
+  - With the holes cut before the rib, the model gives 155.582 g (official 155.58). It uses plate R8, boss, lug, `rib` with a sloped top, `full_round`, and R2 on every other edge in one `fillet`.
+  - Engine defect: when the holes come after the `full_round` (the natural order), the bore through the boss gives a "valid" solid 282.8 mm³ too small. `cad export` then fails its STEP round-trip check (re-read 15140.24, exported 14857.40). With the lug, both cuts in sequence fail BRepCheck, and `group([bore, hole])` is again 282.8 too small.
+  - Reduced to plate + boss + sloped `rib` + `full_round` + bore. A straight rib and no round both work. The oracle on cadai's STEP of the rounded part gives V ∩ bore = π·7.5²·25. The in-memory boss face has a wrong area (1127.79 vs 1196.14). → T239 (p1, cad-kernel, cad-lang).
+  - T236's planned rule V(a) − V(r) = V(a ∩ b) would turn this silent result into an error. T239 asks for the right solid.
+- Backlog after: ready T239 (runs after T236, same areas); T237 waits for T236.
