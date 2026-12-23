@@ -278,6 +278,7 @@ fix_prompt() { # $1 = worker, $2 = task, $3 = problem
     "You are the integration fixer of the parallel autopilot, in worktree branch auto/w$1." \
     "Task $2 was done on this branch. Problem: $3" \
     "Fix only that. Rules: AGENTS.md constitution holds (never change an expected value, never loosen or skip a check). Keep the intent of both master and this branch." \
+    "A change to a check (its input, expected value or assertion) goes in its own commit 'test-fix($2): ...' with the proof in journal/LOG.md (rule 3); product fixes go in the integrate commit." \
     "journal/LOG.md is append-only: keep every entry of both sides." \
     "Never push, never reset --hard. End with a clean tree, the branch rebased onto master, and scripts/gate.sh green; commit fixes as 'fix($2): integrate with master'."
 }
