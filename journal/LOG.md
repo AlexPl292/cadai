@@ -3354,3 +3354,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Boss radius 12.999: 29444.6 mm³ (official 29445.03, −0.001 %), area 19175 (official 19175.38). So the construction is right; only the hint misleads.
   - Reduced to a 5-line box/boss reproducer (radius 12.999 or centre z 16.999 both work). → T247 (p2, cad-lang).
 - Backlog after: T245, T246 in progress; T247 ready (cad-lang, so after them).
+## 2026-12-23 T245 Fail-together fillet, chain by chain — done
+- Trigger: parallel autopilot `T245 base-green` (worktree w1). The gate was not run first. Base ea777a6.
+- Built `chain_steps` (acc24d9). It runs in the `fail-together` branch after `two_steps` and before the corner relief. The selected edges are grouped: two edges are in one group when their tangent chains share an end point. Each group is rounded on the result of the previous group (`edges_on`). Every step is a kernel call inside the probe window and is counted by `fillet_chain_steps()`. The `edge-features` spec states the fallback.
+- Checks f0705a9, `fillet_chain_by_chain.rs`: 5 were red first. The connected-selection check and the one-call guard passed on the base; they are regression checks.
+  - Reproducer: 504427.5570593 = build123d sequential oracle (`tests/oracle/fillet_chain_by_chain.py`, Gauss-Kronrod), to 1e-6.
+  - Square-top guard: analytic 515167.51139 (prism section: disc + web + two R50 round sections). The oracle with SQUARE=1 agrees.
+  - Connected and failing-in-turn cases: T214's HOOK at R2.01. All 18 edges form 2 groups and fail in turn too; the 8 edges with `min_y=0` form 1 group. Both give the base's exact error text.
+- Gate green. Review: no findings. Note from the review: chains that do not touch but whose rounds overlap are also rounded in turn. Each step is validated, so the result is valid or the base error. No case was built.
+- Follow-ups: none. Retro: a foreground gate exceeded the tool's 10-minute limit again and moved to the background. I stopped it and reran it in the background with a 2-hour limit, waiting in 10-minute poll loops. That worked. The skill already says so (my mistake), so no workflow change.
