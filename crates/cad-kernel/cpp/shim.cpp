@@ -324,32 +324,55 @@ struct Park {
   // (the link register; 0 where the platform does not give it).
   std::atomic<std::uintptr_t> pc{0};
   std::atomic<std::uintptr_t> caller{0};
+  // The interrupted stack and frame pointers (0 where the platform does not
+  // give them), and the address of the deadline scope: the frames of the build
+  // lie between the stack pointer and it.
+  std::atomic<std::uintptr_t> sp{0};
+  std::atomic<std::uintptr_t> fp{0};
+  std::atomic<std::uintptr_t> scope{0};
 };
 thread_local Park *volatile deadline_park = nullptr;
 
-// Stores the program counter and the link register of the interrupted code;
-// 0 for a value the platform does not give.
+// Stores the program counter, the link register, the stack and frame pointers
+// of the interrupted code and the address of the deadline scope; 0 for a value
+// the platform does not give.
 void store_interrupted(void *context, Park &park) {
   auto *uc = static_cast<ucontext_t *>(context);
   std::uintptr_t pc = 0;
   std::uintptr_t lr = 0;
+  std::uintptr_t sp = 0;
+  std::uintptr_t fp = 0;
 #if defined(__APPLE__) && defined(__aarch64__)
   pc = static_cast<std::uintptr_t>(
       __darwin_arm_thread_state64_get_pc(uc->uc_mcontext->__ss));
   lr = static_cast<std::uintptr_t>(
       __darwin_arm_thread_state64_get_lr(uc->uc_mcontext->__ss));
+  sp = static_cast<std::uintptr_t>(
+      __darwin_arm_thread_state64_get_sp(uc->uc_mcontext->__ss));
+  fp = static_cast<std::uintptr_t>(
+      __darwin_arm_thread_state64_get_fp(uc->uc_mcontext->__ss));
 #elif defined(__APPLE__) && defined(__x86_64__)
   pc = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rip);
+  sp = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rsp);
+  fp = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rbp);
 #elif defined(__linux__) && defined(__x86_64__)
   pc = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
+  sp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RSP]);
+  fp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RBP]);
 #elif defined(__linux__) && defined(__aarch64__)
   pc = static_cast<std::uintptr_t>(uc->uc_mcontext.pc);
   lr = static_cast<std::uintptr_t>(uc->uc_mcontext.regs[30]);
+  sp = static_cast<std::uintptr_t>(uc->uc_mcontext.sp);
+  fp = static_cast<std::uintptr_t>(uc->uc_mcontext.regs[29]);
 #else
   (void)uc;
 #endif
   park.pc.store(pc, std::memory_order_relaxed);
   park.caller.store(lr, std::memory_order_relaxed);
+  park.sp.store(sp, std::memory_order_relaxed);
+  park.fp.store(fp, std::memory_order_relaxed);
+  park.scope.store(reinterpret_cast<std::uintptr_t>(deadline_scope),
+                   std::memory_order_relaxed);
 }
 
 // True when a jump now ends in the deadline guard's scope or in a scope inside
@@ -436,6 +459,63 @@ bool lock_holding_code(std::uintptr_t addr) {
   return false;
 }
 
+// True when `addr` lies in the allocator: libsystem_malloc on macOS, the C
+// library (glibc's malloc) on Linux. An address that dladdr does not know is
+// not in it.
+bool allocator_code(std::uintptr_t addr) {
+#if defined(__APPLE__) && defined(__aarch64__)
+  // Strip a pointer-authentication signature (arm64e system code signs the
+  // return addresses it saves); macOS user addresses have 47 bits.
+  addr &= (std::uintptr_t{1} << 47) - 1;
+#endif
+  Dl_info info{};
+  if (addr == 0 || dladdr(reinterpret_cast<void *>(addr), &info) == 0 ||
+      info.dli_fname == nullptr) {
+    return false;
+  }
+  const char *slash = std::strrchr(info.dli_fname, '/');
+  const char *image = slash != nullptr ? slash + 1 : info.dli_fname;
+  return starts_with(image, "libsystem_malloc") || starts_with(image, "libc.so");
+}
+
+// True when a function of the allocator is on the stack of the parked build:
+// the allocator holds its lock while it calls the system, so a jump from any
+// depth below it leaves the lock held, and the next allocation of the thread
+// traps (macOS: a recursive os_unfair_lock, SIGILL on x86_64). Walks the frame
+// pointer chain from the interrupted frame up to the deadline scope. On x86_64
+// the word at the stack pointer is also checked: it is the return address of
+// an interrupted function that has no frame yet (a system-call stub).
+bool allocator_on_stack(const Park &park) {
+  const std::uintptr_t sp = park.sp.load(std::memory_order_relaxed);
+  const std::uintptr_t top = park.scope.load(std::memory_order_relaxed);
+  constexpr std::uintptr_t word = sizeof(std::uintptr_t);
+  if (sp == 0 || top <= sp) {
+    return false;
+  }
+#if defined(__x86_64__)
+  if (sp % word == 0 && allocator_code(*reinterpret_cast<std::uintptr_t *>(sp))) {
+    return true;
+  }
+#endif
+  std::uintptr_t fp = park.fp.load(std::memory_order_relaxed);
+  // A frame record is {previous frame pointer, return address}; the chain
+  // rises toward the scope.
+  for (int depth = 0; depth < 4096; ++depth) {
+    if (fp < sp || fp % word != 0 || fp + 2 * word > top) {
+      return false;
+    }
+    const auto *record = reinterpret_cast<const std::uintptr_t *>(fp);
+    if (allocator_code(record[1])) {
+      return true;
+    }
+    if (record[0] <= fp) {
+      return false;
+    }
+    fp = record[0];
+  }
+  return false;
+}
+
 // Every OCCT error-handler scope takes one process-wide lock (a static of
 // TKernel, not exported). With the stopped thread parked, a probe thread asks
 // OCCT whether it is in a try block, which takes and releases that lock. If
@@ -460,12 +540,14 @@ bool error_lock_free(std::chrono::milliseconds wait, std::thread &probe) {
 
 // One stop attempt of the watchdog on `worker`: SIGUSR2 parks it in
 // on_deadline; it jumps only from a safe point (neither its program counter
-// nor its return address in lock-holding system code, OCCT's error-handler
-// lock free), else it resumes. Returns true when the thread jumped or the
-// build returned (`done`), false when it resumed or was outside the catch scope
-// of its guard. Known gaps: x86_64 gives no return address, so a system call
-// made by the allocator is not refused there; dladdr here waits for the loader
-// lock if the parked thread holds it.
+// nor its return address in lock-holding system code, no allocator frame on
+// its stack, OCCT's error-handler lock free), else it resumes. Returns true
+// when the thread jumped or the build returned (`done`), false when it resumed
+// or was outside the catch scope of its guard. Known gaps: x86_64 gives no
+// return address, so only the allocator is found deeper than the program
+// counter there; on Linux every glibc frame counts as the allocator, so a
+// stop under a libc callback (dl_iterate_phdr of the unwinder) is refused
+// too; dladdr here waits for the loader lock if the parked thread holds it.
 bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
   park.verdict.store(Park::WAIT, std::memory_order_release);
   park.asked.store(true, std::memory_order_release);
@@ -482,7 +564,8 @@ bool try_stop(pthread_t worker, Park &park, const std::atomic<bool> &done) {
   std::thread probe;
   const bool in_lock_code =
       lock_holding_code(park.pc.load(std::memory_order_relaxed)) ||
-      lock_holding_code(park.caller.load(std::memory_order_relaxed));
+      lock_holding_code(park.caller.load(std::memory_order_relaxed)) ||
+      allocator_on_stack(park);
   if (in_lock_code) {
     refused_stop_count.fetch_add(1, std::memory_order_relaxed);
   }
