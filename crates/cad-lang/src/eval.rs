@@ -4059,8 +4059,10 @@ impl<K: Kernel> Ev<'_, K> {
                             ));
                         }
                     }
-                    if let Some(e) = self.narrow_side_wall(a.call, &part, &sharp, op, size) {
-                        return Err(e);
+                    match self.narrow_side_wall(a.call, &part, &sharp, op, size) {
+                        Some(Ok(s)) => return done(s),
+                        Some(Err(e)) => return Err(e),
+                        None => {}
                     }
                     let fails_with = |idx: &[usize], s: f64| {
                         if op == Op::Fillet {
@@ -8549,7 +8551,9 @@ impl<K: Kernel> Ev<'_, K> {
     /// that face `radius · tan(bend / 2)` away from the edge (`radius` at a right angle) and
     /// runs off its far edge. Those edges must fail with `radius` and work with 0.9 × the
     /// largest radius that fits the narrowest face. `None` for a chamfer, a selection of more
-    /// than [`MAX_EDGE_PROBES`] edges, or when no such face is the cause.
+    /// than [`MAX_EDGE_PROBES`] edges, or when no such face is the cause. When the round can
+    /// be cut flush with a plane face beyond the narrow faces ([`Self::cap_cut_fillet`]),
+    /// that result, with a note.
     fn narrow_side_wall(
         &self,
         pos: Pos,
@@ -8557,7 +8561,7 @@ impl<K: Kernel> Ev<'_, K> {
         sharp: &Selection,
         op: Op,
         radius: f64,
-    ) -> Option<LangError> {
+    ) -> Option<Result<K::Shape, LangError>> {
         if op != Op::Fillet || sharp.indices.len() > MAX_EDGE_PROBES {
             return None;
         }
@@ -8627,6 +8631,27 @@ impl<K: Kernel> Ev<'_, K> {
         {
             return None;
         }
+        if let Some((s, cap)) = self.cap_cut_fillet(part, sharp, &sides, radius, need) {
+            let narrowest_face = self
+                .k
+                .faces(part)
+                .ok()
+                .and_then(|f| f.get(narrowest.face).map(|x| x.kind.name()))
+                .unwrap_or("side");
+            self.call_notes.borrow_mut().push((
+                pos.line,
+                format!(
+                    "fillet in `{}`: the R{} round runs past the far edge of the {} wide {} \
+                     face beside the edge, so it was rounded on a part that reaches past that \
+                     edge and cut flush with the {cap}",
+                    self.stmt,
+                    radius_text(radius),
+                    short(narrowest.width),
+                    narrowest_face,
+                ),
+            ));
+            return Some(Ok(s));
+        }
         let faces = self.k.faces(part).ok()?;
         let mut shown: Vec<usize> = Vec::new();
         for s in &sides {
@@ -8695,7 +8720,7 @@ impl<K: Kernel> Ev<'_, K> {
         let mut lists = Lists::default();
         lists.add("Narrow faces", &places.join(", "), shown.len());
         lists.tagged("Failing edges", &edges);
-        Some(lists.err(
+        Some(Err(lists.err(
             pos,
             format!(
                 "{}: {} with radius {r} because {faces_word} narrower than {needed} across \
@@ -8725,7 +8750,143 @@ impl<K: Kernel> Ev<'_, K> {
                 w = short(largest),
                 n = short(need)
             ),
-        ))
+        )))
+    }
+
+    /// The fillet of the concave edges `sharp` on `part` when narrow faces beside them
+    /// (`sides`) stop the round (a hub wall 3 high above a web, R4 junction round), made the
+    /// way a SOLIDWORKS round overflows: every narrow face must end at a plane face, its cap
+    /// (the hub top), whose outward normal points away from the edge. The part's slab under
+    /// each cap is stacked beyond it until the part reaches at least `need` past the cap, the
+    /// edges are rounded on that taller part, and everything beyond the cap planes within
+    /// `2 · need` of the caps (the extension and the round's overflow) is cut away. `need` is
+    /// the distance from an edge at which the round touches the narrow face. `None` when a
+    /// narrow face has no cap, the slab is not the cap's prism, the part holds material in
+    /// the cut region, or a step fails. Returns the result and the caps' text ("plane face
+    /// at z = 30").
+    fn cap_cut_fillet(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        sides: &[cad_kernel::SideWidth],
+        radius: f64,
+        need: f64,
+    ) -> Option<(K::Shape, String)> {
+        let k = self.k;
+        let concavity = k.edge_concavity(part).ok()?;
+        if !sharp
+            .indices
+            .iter()
+            .all(|&e| concavity.get(e).copied().flatten() == Some(cad_kernel::Concavity::Concave))
+        {
+            return None;
+        }
+        let faces = k.faces(part).ok()?;
+        // The cap of each narrow face: a plane neighbour on the far side of the gap's
+        // midpoint (at most half the width away, the midpoint inside the plane's normal).
+        // Each cap with the smallest width of its narrow faces.
+        let mut caps: Vec<(usize, f64)> = Vec::new();
+        for s in sides {
+            let tol = 1e-6 * s.width.max(1.0);
+            let cap = k
+                .face_neighbours(part, s.face)
+                .ok()?
+                .into_iter()
+                .filter_map(|c| {
+                    let f = faces.get(c)?;
+                    let n = f.normal.filter(|_| f.kind == cad_kernel::GeomKind::Plane)?;
+                    let d = dot3(n, sub3(s.point, f.center));
+                    (d < -tol && d >= -(s.width / 2.0 + tol)).then_some((c, d))
+                })
+                .min_by(|p, q| {
+                    (p.1 + s.width / 2.0)
+                        .abs()
+                        .total_cmp(&(q.1 + s.width / 2.0).abs())
+                })?
+                .0;
+            match caps.iter_mut().find(|(c, _)| *c == cap) {
+                Some((_, w)) => *w = w.min(s.width),
+                None => caps.push((cap, s.width)),
+            }
+        }
+        let volume = k.volume(part).ok()?;
+        let mut taller: Option<K::Shape> = None;
+        let mut beyond: Option<K::Shape> = None;
+        for &(c, width) in &caps {
+            let n = faces[c].normal?;
+            let profile = k.face_profile(part, c).ok()?;
+            let grown = k.offset_profile(&profile, 2.0 * need, true).ok()?;
+            // The extension is the part's own slab under the cap, stacked beyond it: its
+            // walls lie on the narrow faces' surfaces, so a union makes them one face with
+            // them (a prism of the cap has other surfaces, which stay apart from the narrow
+            // face beside a cut). The slab must be the cap's prism: the narrow faces stand
+            // square to the cap, and no other material lies that close under it.
+            let t = 0.9 * width;
+            let under = k.extrude(&grown, scale3(n, -t)).ok()?;
+            let slab = k.intersection(part, &under).ok()?;
+            let cap_prism = faces[c].size * t;
+            if (k.volume(&slab).ok()? - cap_prism).abs() > 1e-6 * cap_prism {
+                return None;
+            }
+            let copies = (need / t).ceil() as usize;
+            if copies > MAX_CAP_SLABS {
+                return None;
+            }
+            for i in 1..=copies {
+                let copy = k.translate(&slab, scale3(n, t * i as f64)).ok()?;
+                taller = Some(k.union(taller.as_ref().unwrap_or(part), &copy).ok()?);
+            }
+            let mut cut = k
+                .extrude(&grown, scale3(n, t * copies as f64 + 2.0 * need))
+                .ok()?;
+            if k.common_volume(part, &cut).ok()? > 1e-9 * volume.max(1.0) {
+                return None;
+            }
+            // The cut faces at the cap plane replace the cap: they carry its tags.
+            for tag in &faces[c].tags {
+                cut = k.tagged(&cut, tag).ok()?;
+            }
+            beyond = Some(match beyond {
+                Some(b) => k.union(&b, &cut).ok()?,
+                None => cut,
+            });
+        }
+        let taller = taller?;
+        let edges = edges_on(
+            k,
+            part,
+            &sharp.indices,
+            &taller,
+            Some(cad_kernel::Concavity::Concave),
+        );
+        if edges.len() < sharp.indices.len() {
+            return None;
+        }
+        let rounded = k.fillet(&taller, &edges, radius, &self.stmt).ok()?;
+        let out = k.difference(&rounded, &beyond?).ok()?;
+        if !k.is_valid(&out).ok()? || k.volume(&out).ok()? < volume {
+            return None;
+        }
+        let names: Vec<String> = caps
+            .iter()
+            .map(|&(c, _)| {
+                let f = &faces[c];
+                let n = f.normal.unwrap_or([0.0, 0.0, 1.0]);
+                match (0..3).find(|&i| n[i].abs() > 1.0 - 1e-9) {
+                    Some(i) => format!(
+                        "{} face at {} = {}",
+                        f.kind.name(),
+                        ["x", "y", "z"][i],
+                        short(f.center[i])
+                    ),
+                    None => {
+                        let [x, y, z] = f.center.map(short);
+                        format!("{} face through ({x}, {y}, {z})", f.kind.name())
+                    }
+                }
+            })
+            .collect();
+        Some((out, names.join(", ")))
     }
 
     /// True when the shape bound to `name` holds an edge like each edge of `edges` (same
@@ -9405,6 +9566,10 @@ const MAX_GAP_PROBES: usize = 8;
 /// a face (`radius · tan(bend / 2)`): it grows without bound as the faces fold flat onto
 /// each other.
 const MAX_REACH_BEND_DEG: f64 = 170.0;
+
+/// Most copies of the slab under a cap that [`Ev::cap_cut_fillet`] stacks beyond it
+/// (a narrow face 0.5 high under an R4 round takes 9).
+const MAX_CAP_SLABS: usize = 20;
 
 /// Bend range, in degrees, of a convex kink where OCCT cannot join the rounds of a rim
 /// that crosses it: 7°, 10° and 15° fail on stock OCCT, 4° and 25° work (T125). The patched

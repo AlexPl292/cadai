@@ -130,9 +130,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      also cuts a wall rising from it) makes a tangent junction too; end the cut past the
      plane by at least twice the size, or fillet only the edges on the outer face.
      A round must touch the faces beside the edge `radius` away from it: a hub wall that ends
-     3 above a web cannot take an R4 junction round. For the full radius (a round that runs
-     over the hub top), build the hub taller by more than the radius, fillet, then cut the
-     part back: hub = cylinder(17.5, 34) ... f - cylinder(30, 10).move(0, 0, 30).
+     3 above a web is too low for an R4 junction round. A concave round there runs over the
+     hub top and is cut flush with that plane face (a note says so) when the part has no
+     material just beyond it; else (an overhang above the wall) it is an error.
      A fillet result whose faces do not close up (an edge off its faces by more than a
      quarter of the radius, e.g. one fillet over convex web edges and the concave junction
      with a boss the web meets at a small angle) is an error, not a solid: fillet the
