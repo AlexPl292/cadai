@@ -3776,3 +3776,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - hose_adapter_m24 used the `thread("M24x2", 12)` preset in one eval; hole_plate, snapfit_box, face_sketch_block passed on the first eval. No `cad spec` alias losses (T260) and no mixed expect lines (T262) in the run.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence of an engine or interface gap. Plan again after the next bench run.
+## 2026-12-25 Plan tasks T263
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 5fff19f = new bench run 2026-12-24-2313: ModelMania 2001–2004, 2007, 2008. Transcripts `cadai-job-43541-*` read (even index = cadai).
+- Score: cadai P1 4/6 + P2 1/2, build123d P1 3/6 + P2 0/2. `mania_failures`: cadai 2003 P1, 2004 P2, 2008 P1.
+  - 2003: both backends hit the 900 s timeout, as in -1036. Known causes, no new task.
+  - 2004 P2: both fail. The agent's final message lists the sizes it placed itself (step wall heights). Agent reading, as in earlier 2004 triages.
+  - 2008 P1: 431.6 g, P2 394.9 g passes (earlier runs passed P1 near 394.6 g). The P1 bars were built 14 thick; reading, not engine. The cost is the engine gap below.
+- `trace_report` -2313, cadai failed calls: `tangent-junction` 9, `tangent-contact` 6, `edges-fail-alone` 5. The 2008 session (55 calls, 3.6M input) has 4 + 4 + 3 of them; 2007 (passes) the rest, on all-edge rounds.
+- 2008 calls 14–32: the R4 hub round where the arm sides run tangent into the Ø35 hub, the case T253's `boss_ring_fillet` handles. Replayed with HEAD's debug `cad` in /tmp/plan2313 (not committed): the session's profile fails (tangent-junction); the same profile with the tangent point to full precision passes. Reduced to a straight arm whose side is y = 17.5 + eps: eps = 0 passes (71451.1, = the analytic 71451.0968), eps 1e-9 … 1e-4 fail with tangent-junction, eps −1e-6 with tangent-contact. The agent wrote 5-decimal tangent points, so the fallback refused, and it built the rings by hand. → T263 (p2, cad-lang).
+- I tried to add temporary eprintln probes to `boss_ring_fillet` through a Python edit; auto mode blocked it (AGENTS.md forbids script edits). Which check refuses is left to T263's Research.
+- Backlog: T263 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
