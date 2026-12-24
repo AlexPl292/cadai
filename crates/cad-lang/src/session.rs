@@ -44,12 +44,26 @@ impl fmt::Display for PartEvalError {
 impl std::error::Error for PartEvalError {}
 
 /// Report lines of the `expect` checks, each after a line feed: one `expect ok: ...` line
-/// that names the passed quantities, then one `expect FAILED ...` line per failed check.
+/// that names the quantities whose component checks all passed, then one
+/// `expect FAILED ...` line per failed check.
 fn check_lines(checks: &[Check]) -> String {
-    let mut ok: Vec<&str> = Vec::new();
-    for c in checks.iter().filter(|c| c.passed()) {
-        let q = c.quantity.split(' ').next().unwrap_or(&c.quantity);
-        if !ok.contains(&q) {
+    // A quantity of one `expect` (e.g. `bbox`, checked as `bbox x`, `bbox y`, `bbox z`) is
+    // ok only when every component check of it passes.
+    let head = |c: &Check| {
+        c.quantity
+            .split(' ')
+            .next()
+            .unwrap_or(&c.quantity)
+            .to_owned()
+    };
+    let mut ok: Vec<String> = Vec::new();
+    for c in checks {
+        let q = head(c);
+        let whole = checks
+            .iter()
+            .filter(|d| d.pos == c.pos && head(d) == q)
+            .all(Check::passed);
+        if whole && !ok.contains(&q) {
             ok.push(q);
         }
     }
