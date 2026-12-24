@@ -3638,3 +3638,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -1250, cadai failed calls: `junction-at-earlier-round` 7, then 3 each for `later-solid-contact`, `tangent-contact` (2009 above → T257) and `tangent-junction`. `junction-at-earlier-round` and `later-solid-contact` come mostly from 2008, the year T249/T253/T250 changed and that now passes. I did not reduce them in this plan; the next plan should replay the 2008 errors if they recur.
 - `advantage.md` totals: tasks input tokens 1.05×, ModelMania 1.26×.
 - Backlog: T256 (merging), T257 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-24 T257 Fillet names tangent contacts only when they are the cause — done
+- Trigger: parallel autopilot `T257 base-green` (worktree w2). Gate not run first. Base 933b619.
+- Cause: the contact diagnosis checked only that contacts lie on the selection's chains and that a tenth of the size fails. On a drafted rib with tangent arcs, the smooth rib seams counted as contacts and hid the real cause.
+- Built b7bb441: after the convex-first trial (it returns a result, so T248 keeps its two-step success), the selected edges whose tangent chains end at a contact are rounded alone at full size. If they work, the contacts are not the cause and the later diagnoses run. At most one extra fillet call.
+- Reproducer (2009 P1 arm): now "fail together" on circle r 12.0804 and the arm side, 0.2098 apart (analytic: 12.5 − 6·tan 4°, 3·tan 4°).
+- Checks 22934b8 (`fillet_contact_not_cause.rs`): 1 red first; the no-strip guard passed on the base by design. Existing tangent-contact checks pass unchanged.
+- Gate green. Review: no findings. Note (untested): contact edges that work alone but fail together with corner neighbours no longer reach the earlier-round contact message.
+- Follow-ups: none. Retro: my first gate ran in the background with the default 10-minute cap; I stopped it and reran with a 2 h cap. The skill and T255's retro already say so; no workflow change.
