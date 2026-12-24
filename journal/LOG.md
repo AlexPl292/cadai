@@ -3588,3 +3588,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals unchanged (tasks input tokens 1.01×, ModelMania 1.27×); its worst units were triaged in earlier plans.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. T249, T253 and T255 are still not measured. Plan again after a bench run that covers 2024 or 2018/2008.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 280923a. New bench run 2026-12-24-0958: tasks stepped_shaft, face_sketch_block, hole_plate, l_bracket_countersunk, snapfit_box, hose_adapter_m24; no ModelMania year.
+- `bench_failures` -0958: empty; every task passed on both backends. `trace_report` -0958: cadai 19 calls, 1 failed (build123d 14, 0 failed).
+- Transcripts `cadai-job-90792-{4,6,8,10}` read (the cadai sessions with extra cost):
+  - snapfit_box 154383 vs 83209 input tokens (5 vs 3 turns): one `cad spec box polygon extrude` turn, and the one failed call. The agent left a stray, unused line `beads = bead + bead.mirror(XZ)` (two apart solids); the union error named the line and the fix, and the next call worked. Agent mistake, one session; the engine output was right.
+  - hose_adapter_m24 154679 vs 113082 (5 vs 4): two spec turns (`thread`, `regular_polygon`); the first model passed.
+  - l_bracket_countersunk 156210 vs 113155 (5 vs 4): a `--part g` check on the extrude direction plus `cad spec extrude`, and a preview read; passed.
+  - hole_plate 118613 vs 81691 (4 vs 3): one `cad spec hole` turn although the card names the hole keywords (T186); passed first time.
+- The spec reads are the agent's choice of one lookup turn before writing (5 calls in 6 sessions; runs since 12-20 range 1–19). Earlier levers on this (T173, T186, T187, T195) are done; the card is 5245 chars. No engine defect and no new lever with evidence.
+- `advantage.md` totals: tasks input tokens 1.03×, ModelMania 1.27×; worst units triaged in earlier plans.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. T249, T253 and T255 are still not measured. Plan again after a bench run that covers 2024 or 2018/2008.
