@@ -3556,3 +3556,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - test-fix ee8874e. Proof: `OcctShape::metrics` is a `OnceCell`, and `eval` had already filled it. So the measured `metrics` call integrated 0 rules, and `rules > 0` could not hold with any implementation. The check now measures a translate-by-zero copy; the bound (15 × rules) is unchanged.
 - Gate green twice. Review: 1 minor finding (this test-fix proof belongs in the journal; done here). The reviewer also pointed out a risk, not a finding: if the search found no point of a face, the box fell back to the edge box and could shrink below the part. Now OCCT's outer bound stays on that side. No reproducer, so no check.
 - Follow-ups: none. Retro: a gate command with the 600 s foreground limit gets moved to the background with a 10-minute cap. I reran it with `run_in_background` and a 2 h timeout, and waited in foreground loops under 10 minutes. The skill already says to use the longest timeout; no workflow change.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base dfc5249.
+- Since the last plan (72416d8): only T255 landed (tight bbox on trimmed spline faces; it removes the -0132 2024 P2 bbox cause, its reproducer is a check). No new bench run after -0132, `origin/master` has nothing newer.
+- The other -0132 causes were triaged in that run's plan (no reproducer, agent reading, or documented behavior). `advantage.md` worst units were triaged in earlier plans.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run measures T255.
