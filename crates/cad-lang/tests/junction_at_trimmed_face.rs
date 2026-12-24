@@ -9,7 +9,7 @@
 //! (80.55683, 53.46321), 7.65° off tangent (analytic). `plate_r`'s R2 rounds of the arm
 //! side end at that junction; no face of `r4` is there.
 
-use cad_kernel::OcctKernel;
+use cad_kernel::{Kernel, OcctKernel};
 use cad_lang::{eval, LangError};
 
 const HEAD: &str = "hub = cylinder(17.5, 30)\n\
@@ -96,12 +96,30 @@ fn a_round_named_for_its_own_faces_lists_only_their_junctions() {
     );
     let e = err(&src);
     let text = format!("{} {}", e.message, e.hint);
+    assert!(text.contains("tangent junction"), "{e}");
+    let ps = points(&text);
     if text.contains("`r4` made") {
-        let ps = points(&text);
         assert!(!ps.is_empty(), "{e}");
         for p in &ps {
             let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
             assert!(r <= 22.0, "point {p:?} is not at the hub: {e}");
         }
+    } else {
+        assert!(!text.contains("made (an earlier"), "names no round: {e}");
+        assert!(ps.iter().any(at_junction), "junction point: {e}");
     }
+}
+
+/// The hub junction of the guard above is `r4`'s: the hint's order (the hub foot circles and
+/// the arm side's bottom edge in one statement on `body`) gives a valid solid.
+#[test]
+fn the_one_statement_order_works_at_the_hub() {
+    let src = format!(
+        "{HEAD}{RING}body = hub + plate + ring\n\
+         e = (body.edges(created_by=hub, type=\"circle\") & body.edges(created_by=plate)) + body.edges(created_by=plate, min_z=15.9, max_z=16.1, type=\"circle\", radius=175.1)\n\
+         result = body.fillet(e, 2)\n"
+    );
+    let m = eval(&OcctKernel, &src).unwrap_or_else(|e| panic!("{e}"));
+    assert!(OcctKernel.is_valid(m.result()).unwrap());
+    assert_eq!(OcctKernel.solids(m.result()).unwrap().len(), 1);
 }
