@@ -139,14 +139,47 @@ fn section_entries(text: &str) -> (usize, Vec<(usize, usize)>) {
     (header, entries)
 }
 
-/// Finds `topic`, in this order: a section name; the entry that defines the function
-/// `topic(` (entries whose first line starts with it, then an entry whose first line lists
-/// it, like `union(a, b) ... difference(a, b)`); the entry that lists `topic` as an alias
-/// (`box(...)   [cube, cuboid]`); the first entry that mentions `topic(`; the first section
-/// that mentions it.
+/// Other names of sections: (alias, section topic).
+const SECTION_ALIASES: &[(&str, &str)] = &[("math", "numbers")];
+
+/// The names in the alias lists of `text`: a `[a, b]` list of identifiers that follows a
+/// function signature (`)` and spaces before it: `union(a, b) [fuse, add]`) or starts a
+/// continuation line, and ends at a space or the line end. Optional arguments
+/// (`, [depth]`, `[csk_angle])`) and points (`[radius, 0, 0]`) are not alias lists.
+fn alias_lists(text: &str) -> impl Iterator<Item = &str> {
+    let ident = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    text.lines().flat_map(move |line| {
+        line.match_indices('[')
+            .filter_map(move |(i, _)| {
+                let before = &line[..i];
+                let lead = before.trim_end();
+                let opens = (before.is_empty() || before.ends_with(' '))
+                    && (lead.is_empty() || lead.ends_with(')'));
+                let (list, after) = line[i + 1..].split_once(']').filter(|_| opens)?;
+                let items: Vec<&str> = list.split(", ").collect();
+                let closes = after.is_empty() || after.starts_with(' ');
+                (closes && items.iter().all(|a| ident(a))).then_some(items)
+            })
+            .flatten()
+    })
+}
+
+/// Finds `topic`, in this order: a section name (or a name in [`SECTION_ALIASES`]); the
+/// entry that defines the function `topic(` (entries whose first line starts with it, then
+/// an entry whose first line lists it, like `union(a, b) ... difference(a, b)`); the entry
+/// that lists `topic` as an alias (`box(...)   [cube, cuboid]`, read by [`alias_lists`]);
+/// the first entry that mentions `topic(`; the first section that mentions it.
 fn find_topic(sections: &[(String, &str)], topic: &str) -> Result<Found, String> {
     let key = topic.trim().to_lowercase();
-    if let Some(i) = sections.iter().position(|(t, _)| *t == key) {
+    let section = SECTION_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == key)
+        .map_or(key.as_str(), |(_, name)| name);
+    if let Some(i) = sections.iter().position(|(t, _)| t == section) {
         return Ok(Found::Section(i));
     }
     let call = format!("{key}(");
@@ -157,14 +190,7 @@ fn find_topic(sections: &[(String, &str)], topic: &str) -> Result<Found, String>
             .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'))
     };
     let mentions = |text: &str| text.match_indices(&call).any(|(i, _)| word_at(text, i));
-    let aliases = |text: &str| {
-        text.split("  [").skip(1).any(|rest| {
-            rest.split_once(']').is_some_and(|(list, _)| {
-                list.split(", ")
-                    .any(|a| a.trim().eq_ignore_ascii_case(&key))
-            })
-        })
-    };
+    let aliases = |text: &str| alias_lists(text).any(|a| a.eq_ignore_ascii_case(&key));
     let parsed: Vec<(usize, &str, Vec<Span>)> = sections
         .iter()
         .enumerate()

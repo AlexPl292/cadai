@@ -79,7 +79,7 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        and solids.
    Booleans (also operators + - &):
      union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
-     intersection(a, b) [intersect, common]
+       intersection(a, b) [intersect, common]
      One part is one connected solid: union, +, pad and revolution give an error when the
      operands do not touch (or touch only along an edge or at a point), i.e. when the result
      has more solids than either operand, or than one solid when one operand is one solid. A cut that splits the part is an error too:
