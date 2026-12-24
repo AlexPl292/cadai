@@ -3681,3 +3681,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -1614: cadai 17 failed calls, build123d 24. cadai: `edges-fail-alone` 3 and `kernel` 2 (all 2018, above), `full_round` 2 (2015: first touching faces, then `"|Z"` read as vertical faces; the spec says "planar face normal"; fixed in one call each), all others once each (list comprehension syntax, `extrude` with `plane=`, `offset2d` of 2 regions, `+` of separate solids). All are agent slips that the error fixed in one step, or limits triaged earlier.
 - Backlog: T258, T259 (merging); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run (T257–T259 unmeasured).
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 61bc4c5. Since the last plan only a workflow commit (61bc4c5) and the T258 close landed; T259 is done on `auto/done/T259-laptop-1224-152151`, not yet integrated.
+- No bench run since -1614 (newest `bench/results` files and `cadai-job-95267-*` transcripts are the ones the last plan read). `advantage.md` totals are unchanged (tasks 1.05×, ModelMania 1.25× input tokens); the worst units were triaged in earlier plans.
+- Top failed-call causes of -1250/-1614 each have a done task that no run has measured (T257, T258, T259) or a recorded reason against a task.
+- Backlog: T259 (merging); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
