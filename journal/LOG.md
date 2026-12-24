@@ -3695,3 +3695,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 5eeba2e (`junction_over_profile_seams.rs`): 1 red first, 2 regression guards green at the base.
 - Review: no findings. Its note corrected my Research claim: a true contact with no junction at it, plus a junction elsewhere, now names the junction. That is in Result as a limit.
 - Follow-ups: none. Retro: no workflow waste. The background gate plus a poll loop worked (about 20 min).
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 632c2e2. Since the last plan only T259 landed (47fd8fe, close 632c2e2).
+- No bench run since -1614: the newest `bench/results` files and `cadai-job-95267-*` transcripts are the ones earlier plans read; `origin/master` has nothing newer.
+- The top failed-call causes of -1250/-1614 each have a done task that no run has measured (T257, T258, T259) or a recorded reason against a task. `advantage.md` totals are unchanged.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
