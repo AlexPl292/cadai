@@ -3717,3 +3717,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -1827, which the last plan read. `trace_report` -1827: cadai 11 failed calls (build123d 14). The fillet causes (fail-together 7, kernel 4, narrow-side-face 2) are the 2022 loft and 2023 lug sessions triaged in that plan; `intersect` 2 is the spec alias loss of T260.
 - Backlog: T260 in progress (host `server`); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T260 lands or after the next bench run.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base cc1c93a = new bench run 2026-12-24-2001: simple tasks stock, pin, chamfered_block, plate_with_holes, rounded_block, filleted_plate. Transcripts `cadai-job-72968-*` read (even index = cadai).
+- Score: 6/6 both backends. `bench_failures` -2001: no rows. `trace_report` -2001: 0 failed calls on either side; cadai 13 calls (build123d 12), no look-around calls (build123d 6).
+- Cost: cadai input 86k per 2-call session vs build123d 81k; the difference is the `cad skills show` read (32k chars over 6 sessions). The modeling skill is at its size cap (5245 chars, T182); no lever left there.
+- chamfered_block cost 1 extra call: the agent wrote `expect(... volume=5800)` from its own wrong arithmetic (true 5810.67 with the corner overlaps); the `expect FAILED` line gave the value and it fixed it in one call. Agent slip, no task.
+- The run does not measure T260 (in progress, host `server`).
+- Backlog: T260 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T260 lands or after the next bench run.
