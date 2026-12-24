@@ -3712,3 +3712,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2023: 9 failed fillet calls around a 0.5-wide cylinder face of the agent's lug-to-ring geometry; the narrow-face diagnosis named it and the radius. cadai passed both phases, build123d failed.
 - New evidence → T260 (p1, cad-cli): `cad spec intersect` fails although the reference lists `intersect` as an alias. The alias lookup reads only `[...]` lists after two spaces; the Booleans line has one, so none of the 9 boolean aliases resolve. An unknown topic among several prints nothing, so the call is lost. Found in 8 local cadai transcripts (2004, 2007, 2009, 2010, 2022 ×2, 2025, 2026), 2 of 6 sessions in -1827; `cad spec math` in 2 more (2001, 2003). Reproduced with HEAD's debug `cad`.
 - Backlog: T260 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base dd69675 = the T260 plan; nothing landed since, `origin/master` has nothing newer.
+- No bench run since -1827, which the last plan read. `trace_report` -1827: cadai 11 failed calls (build123d 14). The fillet causes (fail-together 7, kernel 4, narrow-side-face 2) are the 2022 loft and 2023 lug sessions triaged in that plan; `intersect` 2 is the spec alias loss of T260.
+- Backlog: T260 in progress (host `server`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T260 lands or after the next bench run.
