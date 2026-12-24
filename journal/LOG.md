@@ -3768,3 +3768,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -2036; the newest local transcripts are still `cadai-job-4137-*`. T257–T260 and T262 have no measurement yet; -2001 and -2036 had no failed cadai calls.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 5dd9c6c = new bench run 2026-12-24-2233: face_sketch_block, hole_plate, l_bracket_countersunk, snapfit_box, hose_adapter_m24, speaker-wall-mount. Transcripts `cadai-job-40354-*` read (even index = cadai).
+- Score: 5/6 cadai, 6/6 build123d. `bench_failures` -2233: no rows. `trace_report` -2233: cadai 2 failed calls (build123d 0), 27 calls (15).
+- speaker-wall-mount: cadai fails only the shell volume (68.59 vs owner 79.6 cm³; skeleton and full pass). Same triage as before (-1036 plan): the prompt leaves the shell interior open; build123d added screw bosses. No task.
+- l_bracket_countersunk (6 calls, 224k input vs 82k): the one failed call was `face("+X", ..., min_z=40)` on the wall face whose centre is z 34; `min_z` filters by centre, as the spec says. The error named the filter that emptied the set and the hint "Remove or relax `min_z=40`"; the agent fixed it in one call. The other extra calls were a `cad spec` read and a PNG preview it chose. Agent slip, no task.
+- hose_adapter_m24 used the `thread("M24x2", 12)` preset in one eval; hole_plate, snapfit_box, face_sketch_block passed on the first eval. No `cad spec` alias losses (T260) and no mixed expect lines (T262) in the run.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence of an engine or interface gap. Plan again after the next bench run.
