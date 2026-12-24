@@ -378,6 +378,35 @@ fn spec_topics_match_the_cli() {
     contains(&text, &["no reference topic `nosuch`"]);
 }
 
+/// T260: boolean aliases and `math` give the same text as the CLI.
+#[test]
+fn spec_aliases_match_the_cli() {
+    let mut s = Server::initialized();
+    let cli = |topics: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_cad"))
+            .arg("spec")
+            .args(topics)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "cad spec {topics:?}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    for topic in ["intersect", "cut", "math"] {
+        assert_eq!(
+            s.ok("spec", json!({"topic": topic})),
+            cli(&[topic]),
+            "{topic}"
+        );
+    }
+    assert_eq!(
+        s.ok(
+            "spec",
+            json!({"topic": ["revolve", "intersect", "extrude"]})
+        ),
+        cli(&["revolve", "intersect", "extrude"])
+    );
+}
+
 /// Review check: a `topic` of a wrong type is a protocol error that names both accepted forms.
 #[test]
 fn review_spec_topic_type_error_names_the_list_form() {
