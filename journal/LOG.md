@@ -3751,3 +3751,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 4f65b03: two checks sleep 5 s before the `ok` lines; red on the base, green now. T251 assertions unchanged. 3 of 3 runs passed with 24 CPU hogs.
 - Review: no findings.
 - Follow-ups: none. Retro: no workflow waste.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 709687b. Since the last plan only T261 landed (harness only, close 709687b); `origin/master` has nothing newer.
+- No bench run since -2036; the newest local transcripts are still `cadai-job-4137-*`. T257–T260 have no measurement yet; -2001 and -2036 had no failed cadai calls.
+- Backlog: T262 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
