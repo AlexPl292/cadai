@@ -3582,3 +3582,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals: tasks input tokens 1.01×, ModelMania 1.27×. The worst units were triaged in earlier plans.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. T249, T253 and T255 are still not measured: this run covered no ModelMania year. Plan again after a bench run that covers 2024 or 2018/2008.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 19a6357.
+- Since the last plan (b7d8386, run -0832 triaged in full): only the workflow commit 19a6357 landed (bench 30 minutes after an empty plan). No new bench run after -0832, no newer `cadai-job-*` transcripts, `origin/master` has nothing newer.
+- `advantage.md` totals unchanged (tasks input tokens 1.01×, ModelMania 1.27×); its worst units were triaged in earlier plans.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. T249, T253 and T255 are still not measured. Plan again after a bench run that covers 2024 or 2018/2008.
