@@ -109,6 +109,13 @@ pub mod testing {
         crate::ffi::bridge::test_integration_rules()
     }
 
+    /// The work of the tight bounding box on this thread beyond OCCT's own face boxes: one
+    /// unit per surface point (with or without derivatives) and per point classified against
+    /// a face. Compare with 15 × [`integration_rules`] (15 surface points per rule).
+    pub fn bbox_evaluations() -> u64 {
+        todo!("T255: count the work of the tight bounding box")
+    }
+
     /// The number of OCCT draft builds that started on this thread. One `draft` takes more
     /// than one when it tries other places for the seams of its round faces.
     pub fn draft_builds() -> u64 {
