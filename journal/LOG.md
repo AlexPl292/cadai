@@ -3600,3 +3600,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals: tasks input tokens 1.03×, ModelMania 1.27×; worst units triaged in earlier plans.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. T249, T253 and T255 are still not measured. Plan again after a bench run that covers 2024 or 2018/2008.
+## 2026-12-24 Plan T256
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 0ac6f9b = new bench run 2026-12-24-1036: speaker-wall-mount, ModelMania 2001–2004 and 2007.
+- ModelMania: cadai P1 3/5 + P2 1/1, build123d P1 3/5 + P2 1/1. `mania_failures`: 2003 P1, 2004 P1. `bench_failures`: empty.
+  - 2003: both backends hit the 900 s timeout (cadai: no result event). The cadai session failed on fillet errors 13 times, mostly `fail-together`/`overlapping-rounds`: edges 2.76 apart need 2 × R3. That is the agent's construction, the known 2003 causes (T207, T212, T222, T227 done). No new task.
+  - 2004 P1: cadai 57653 vs 57967 (−0.54 %), P2 passes. The agent's final message lists three sizes it picked because the drawing does not give them (inner offset height, P2 front wall). Agent reading, as in earlier 2004 triages.
+  - speaker-wall-mount: cadai fails only the shell volume (58.48 vs owner 79.6; build123d 81.03). That is the literal 2.4 mm shell (analytic 58.41, -2218 plan). Same triage as before: the prompt leaves the shell interior open. No task.
+- `trace_report` -1036, cadai failed calls: `fillet/tangent-contact` 18 (of 28), all but 1 in 2007. Transcript `cadai-job-6300-10` read and replayed with the release `cad` at 0ac6f9b in /tmp/plan2007 (not committed):
+  - 2007 P2 (not scored): 20 failed fillets. The agent wrote hand-computed tangent points with 5 decimals. The radius-25 boss arc of the extruded profile then has its centre 1.84e-5 off the boss axis. `arm + boss` leaves a plane sliver face of 0.000919 mm², and every R4 fillet over it fails as "tangent contact". The hint's 0.001 radius nudges cannot remove a sliver; the agent followed them 6 times.
+  - Reduced to 5 lines. With full-precision points the full `fillet(4)` works (cadai 264332; build123d on cadai's STEP 264328.94). build123d fails on the sliver body too. `fuse(tol=2e-5)` of the two operands removes the sliver, and the fillet then works (264328.54).
+  - → T256 (p1, cad-lang + cad-kernel): the union takes a fuzzy retry when the plain result has a sliver face that the retry removes. A real 0.1 mm² step face stays.
+- Other top causes in -1036: `end-wall` 4 and `fail-together` 4 (2001–2003). They are geometric overlaps of the agents' constructions. The tasks on them (T207, T245) are done, and this run measured them.
+- `advantage.md` totals: tasks input tokens 1.05×, ModelMania 1.25×. The worst units were triaged in earlier plans.
+- Backlog: T256 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
