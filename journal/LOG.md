@@ -3687,3 +3687,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top failed-call causes of -1250/-1614 each have a done task that no run has measured (T257, T258, T259) or a recorded reason against a task.
 - Backlog: T259 (merging); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-24 T259 Fillet diagnosis prefers a tangent junction over same-profile seams — done
+- Trigger: parallel autopilot `T259 base-green` (worktree w2). Gate not run first. Base d7799b0.
+- Cause: the contact branch of the fillet diagnosis comes before the junction branch. In the 2008 P2 web-to-ring case, the smooth R189/R6.99/line seams of the `plate` profile were named as "tangent contacts". The real stop is the convex-to-concave junction at the corner round on R88.
+- Built 34c3dda: when contacts and junctions are both on the chains and no junction lies at a contact (1e-4), the contact errors are skipped and the junction diagnosis runs. Plain "any junction wins" broke 13 contact checks: in each, a junction lies exactly at every contact (a boss tangent to a plate side). No extra fillet call.
+- Reproducer now: "tangent junction at (87.9866, -1.5349, 24)" (analytic 87.98661, -1.53488).
+- Checks 5eeba2e (`junction_over_profile_seams.rs`): 1 red first, 2 regression guards green at the base.
+- Review: no findings. Its note corrected my Research claim: a true contact with no junction at it, plus a junction elsewhere, now names the junction. That is in Result as a limit.
+- Follow-ups: none. Retro: no workflow waste. The background gate plus a poll loop worked (about 20 min).
