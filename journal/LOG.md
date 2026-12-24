@@ -3541,3 +3541,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2020 P2 (9, not scored): a pocket in a cone-topped part. "Largest radius R≈0.74 or more" was read as an upper bound; 0.95 worked. One call. No task.
 - Seen, no task: `rect(w, h)` without `at=` puts its corner at the origin (2025, 4 calls). This is documented (T213); one session.
 - Backlog after: T255 ready; blocked T158, T044–T047.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base dbe5d6b.
+- Since the last plan (dbe5d6b, run -0132 triaged in full): no commit landed, no new bench run, `origin/master` has nothing newer.
+- Backlog: T255 ready (p2, cad-kernel; the -0132 bbox defect); blocked T158, T044–T047. All open tasks have `area:` labels.
+- `advantage.md` totals unchanged since that plan (ModelMania input tokens 1.28×); its worst units were triaged in earlier plans.
+- Result: no new evidence. Plan again after T255 lands or the next bench run.
