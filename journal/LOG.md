@@ -3530,3 +3530,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Since the last plan (7173d01): only the workflow commit 7ba3013 landed (bench after one closed task when plans stay empty). No new bench run after -2030, no new transcripts, `origin/master` has nothing newer.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. The next bench run (now allowed by 7ba3013) measures T249, T253 and T254; plan again after it.
+## 2026-12-24 Plan: task T255
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 0be2dda. New bench run 2026-12-24-0132 (ModelMania 2020–2025): cadai P1 5/6, P2 2/3; build123d 3/6, 1/3. Transcripts `cadai-job-83625-*` read; programs replayed with the release `cad` of HEAD in /tmp.
+- `mania_failures`: 2022 P1 and 2024 P2; both backends fail both.
+  - 2022 P1: cadai 133.18 g, build123d 131.51, answer 128.69. The same ambiguous elbow as triaged before (dry run in an earlier plan). No task.
+  - 2024 P2: cadai 192.50 g, build123d 185.39, answer 201.62. A reading gap. But the cadai session lost 5 calls (16–21) to a wrong reported bbox: `y -1.1429..31.1429` on a 30-wide part, so `expect(bbox=...)` failed by 7.6 %. A fine STL spans y 0.0076..29.9924. `AddOptimal` bounds the trimmed spline fillet faces by their whole surface; build123d reports the same loose box. Reduced to 5 lines: a drafted plate, a cone boss and R2 rounds. Without the draft the box is right. → T255 (p2, cad-kernel): tight bbox, analytic bounds in the criteria.
+- `trace_report` -0132, cadai failed calls 29 (build123d 11); all in passed or unscored phases:
+  - 2025 P2 (13): a hook cut exactly on the flat/arc tangent line of the slot body, plus fail-together groups. The agent's own 0.01 nudge fixed it, and a later error pointed to the all-edges fillet that works. A simple seam cut does not reproduce the failure (it rounds, or names the 0.01 overlap). No reduced reproducer, so no task.
+  - 2023 P1 (8): window rim rounds that run tangent into the ring wall (convex to concave). The agent left them out, and the phase passed (338.31 vs 337.97 g). No task.
+  - 2020 P2 (9, not scored): a pocket in a cone-topped part. "Largest radius R≈0.74 or more" was read as an upper bound; 0.95 worked. One call. No task.
+- Seen, no task: `rect(w, h)` without `at=` puts its corner at the origin (2025, 4 calls). This is documented (T213); one session.
+- Backlog after: T255 ready; blocked T158, T044–T047.
