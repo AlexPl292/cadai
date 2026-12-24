@@ -3699,27 +3699,35 @@ impl<K: Kernel> Ev<'_, K> {
                             return done(s);
                         }
                         let fails = |idx: &[usize]| edge_feature(idx).is_err();
-                        if let Some(e) = self.contact_at_earlier_round(
-                            a.call, &head, &part, &sharp, &found, &fails, fname, size_name, size,
-                        ) {
-                            return Err(e);
-                        }
-                        let mut lists = Lists::default();
-                        lists.points("tangent contact", &contacts);
-                        lists.edges("Selected", &sharp);
-                        return Err(lists.err(
-                            a.call,
-                            format!(
-                                "{head}: the selected edges run into a tangent contact, where \
+                        // The contacts are the cause only if the selected edges whose chains
+                        // end at them fail alone too; otherwise the other diagnoses name the
+                        // real cause (smooth seams of a rib path that round fine alone).
+                        let at = selected_at_contacts(k, &part, &sharp.indices, &found);
+                        let cause = at.is_empty() || at.len() == sharp.indices.len() || fails(&at);
+                        if cause {
+                            if let Some(e) = self.contact_at_earlier_round(
+                                a.call, &head, &part, &sharp, &found, &fails, fname, size_name,
+                                size,
+                            ) {
+                                return Err(e);
+                            }
+                            let mut lists = Lists::default();
+                            lists.points("tangent contact", &contacts);
+                            lists.edges("Selected", &sharp);
+                            return Err(lists.err(
+                                a.call,
+                                format!(
+                                    "{head}: the selected edges run into a tangent contact, where \
                                  two faces touch with the same normal (e.g. a cylinder tangent \
                                  to a plane face), and a {fname} cannot end or pass there."
-                            ),
-                            "",
-                            format!(
-                                "No {size_name} helps here. {}; then `{fname}` again.",
-                                contact_way_out(&found, &k.faces(&part).unwrap_or_default())
-                            ),
-                        ));
+                                ),
+                                "",
+                                format!(
+                                    "No {size_name} helps here. {}; then `{fname}` again.",
+                                    contact_way_out(&found, &k.faces(&part).unwrap_or_default())
+                                ),
+                            ));
+                        }
                     }
                     let junctions = junctions_on_chains(k, &part, &sharp.indices);
                     let flush: Vec<[f64; 3]> = junctions
@@ -10075,6 +10083,31 @@ fn contacts_on_chains<K: Kernel>(
                 .iter()
                 .filter_map(|&i| ends[i])
                 .any(|e| e.iter().any(|end| near(&end.point, &c.point)))
+        })
+        .collect()
+}
+
+/// The edges of `selected` whose tangent chain (see [`tangent_chain`]) has an end at one of
+/// the tangent `contacts`.
+fn selected_at_contacts<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    selected: &[usize],
+    contacts: &[TangentContact],
+) -> Vec<usize> {
+    let (_, ends, tol) = tangent_chain(k, part, &[]);
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
+    selected
+        .iter()
+        .copied()
+        .filter(|&i| {
+            chain_from(&ends, tol, &[i])
+                .iter()
+                .filter_map(|&j| ends.get(j).copied().flatten())
+                .any(|e| {
+                    e.iter()
+                        .any(|end| contacts.iter().any(|c| near(&end.point, &c.point)))
+                })
         })
         .collect()
 }
