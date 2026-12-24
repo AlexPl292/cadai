@@ -3569,3 +3569,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals: ModelMania input tokens 1.27× (was 1.28×). The worst units were triaged in earlier plans; their causes are documented behavior, agent reading or ambiguous drawings.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after a bench run that covers 2024 (T255) or 2018/2008 (T249, T253).
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 29f9538.
+- Since the last plan (07147dd): only the workflow commit 29f9538 landed (bench after an empty plan older than `REPLAN_AFTER`). No new bench run after -0429, `origin/master` has nothing newer.
+- `advantage.md` totals unchanged (ModelMania input tokens 1.27×); its worst units were triaged in earlier plans. T249, T253 and T255 are done and not yet measured by a bench run that covers their years.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. The bench that 29f9538 now starts after this plan measures them; plan again after it.
