@@ -106,9 +106,13 @@ fn step_roundtrip_compares_the_tight_box() {
 #[test]
 fn tight_box_costs_at_most_the_integration() {
     let model = eval(&OcctKernel, REPRODUCER).unwrap_or_else(|e| panic!("{e}"));
+    // A fresh shape: the evaluated one may hold its metrics already.
+    let fresh = OcctKernel
+        .translate(model.result(), [0.0, 0.0, 0.0])
+        .expect("copy");
     let rules0 = integration_rules();
     let evals0 = bbox_evaluations();
-    OcctKernel.metrics(model.result()).expect("metrics");
+    OcctKernel.metrics(&fresh).expect("metrics");
     let rules = integration_rules() - rules0;
     let evals = bbox_evaluations() - evals0;
     assert!(rules > 0, "the metrics call integrates");
