@@ -7900,7 +7900,8 @@ impl<K: Kernel> Ev<'_, K> {
     /// earlier fillet statement ends tangent to the face next to it (e.g. a foot round of a
     /// hub that a later cut opens). It names that statement and the order that works: the
     /// cut first, then the edges of both selections in one fillet statement. `None` when no
-    /// junction is at an edge of an earlier fillet statement.
+    /// junction is at an edge of a face an earlier fillet statement made (a face it only
+    /// trimmed does not count).
     #[allow(clippy::too_many_arguments)]
     fn junction_at_earlier_round(
         &self,
@@ -7919,19 +7920,39 @@ impl<K: Kernel> Ev<'_, K> {
         let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
         let at =
             |c: &[f64; 3], i: usize| ends[i].is_some_and(|e| e.iter().any(|x| near(&x.point, c)));
+        let faces = k.faces(part).ok()?;
         let (round, points) = rounds
             .iter()
             .rev()
             .filter(|r| r.stmt != self.stmt && r.fname == "fillet")
             .find_map(|r| {
+                // Only an edge of a face the round made counts: a face it merely trimmed
+                // keeps its earlier tags and carries the round's tag too.
+                let tagged = |i: usize| edges[i].tags.contains(&r.stmt);
+                if !junctions
+                    .iter()
+                    .any(|c| (0..edges.len()).any(|i| tagged(i) && at(c, i)))
+                {
+                    return None;
+                }
+                let earlier: Vec<String> = k
+                    .faces(&r.part)
+                    .ok()?
+                    .into_iter()
+                    .flat_map(|f| f.tags)
+                    .collect();
+                let own: Vec<usize> = faces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| {
+                        f.tags.contains(&r.stmt) && !f.tags.iter().any(|t| earlier.contains(t))
+                    })
+                    .filter_map(|(fi, _)| k.face_edges(part, fi).ok())
+                    .flatten()
+                    .collect();
                 let points: Vec<[f64; 3]> = junctions
                     .iter()
-                    .filter(|c| {
-                        edges
-                            .iter()
-                            .enumerate()
-                            .any(|(i, e)| e.tags.contains(&r.stmt) && at(c, i))
-                    })
+                    .filter(|c| own.iter().any(|&i| tagged(i) && at(c, i)))
                     .copied()
                     .collect();
                 (!points.is_empty()).then_some((r, points))
