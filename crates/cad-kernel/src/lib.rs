@@ -113,7 +113,7 @@ pub mod testing {
     /// unit per surface point (with or without derivatives) and per point classified against
     /// a face. Compare with 15 × [`integration_rules`] (15 surface points per rule).
     pub fn bbox_evaluations() -> u64 {
-        todo!("T255: count the work of the tight bounding box")
+        crate::ffi::bridge::test_bbox_evaluations()
     }
 
     /// The number of OCCT draft builds that started on this thread. One `draft` takes more

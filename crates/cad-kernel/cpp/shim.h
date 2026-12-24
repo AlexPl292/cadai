@@ -395,6 +395,9 @@ std::uint64_t test_boolean_runs();
 // Test hook: Gauss-Kronrod rules of the area and volume integrals on this
 // thread, one per 15-point rule on one interval.
 std::uint64_t test_integration_rules();
+// Test hook: surface points and face classifications of the tight bounding
+// box on this thread.
+std::uint64_t test_bbox_evaluations();
 // Test hook: draft builds that started on this thread; one `draft` may take
 // several.
 std::uint64_t test_draft_builds();

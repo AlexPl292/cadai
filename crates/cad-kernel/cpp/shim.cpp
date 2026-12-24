@@ -69,6 +69,8 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
+#include <BndLib_Add3dCurve.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -184,6 +186,9 @@ std::atomic<std::uint64_t> refused_stop_count{0};
 // Work counts of this thread (testing::boolean_runs, testing::integration_rules).
 thread_local std::uint64_t boolean_run_count = 0;
 thread_local std::uint64_t integration_rule_count = 0;
+// Surface points and face classifications of the tight box on this thread
+// (testing::bbox_evaluations).
+thread_local std::uint64_t bbox_eval_count = 0;
 // Draft builds that started on this thread (testing::draft_builds).
 thread_local std::uint64_t draft_build_count = 0;
 // Profile booleans that still see their merged result as one with another area
@@ -2263,6 +2268,255 @@ double precise_area(const TopoDS_Shape &shape, long face_budget = kFaceBudget) {
   return total;
 }
 
+// Box of the edges and vertices of `shape`. The edges' curves are exact, so
+// the box is tight.
+Bnd_Box edges_box(const TopoDS_Shape &shape) {
+  Bnd_Box box;
+  for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(ex.Current());
+    if (BRep_Tool::Degenerated(edge) || !BRep_Tool::IsGeometric(edge)) {
+      continue;
+    }
+    BRepAdaptor_Curve curve(edge);
+    BndLib_Add3dCurve::AddOptimal(curve, 0.0, box);
+  }
+  for (TopExp_Explorer ex(shape, TopAbs_VERTEX); ex.More(); ex.Next()) {
+    box.Add(BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())));
+  }
+  return box;
+}
+
+// The largest value of d·S over the points S of a trimmed face. Every value it
+// reports is the value of a point of the face, so it never lies above the true
+// largest value. The candidates are the points of a UV grid inside the face
+// and points of its pcurves; the best of them climb by Newton steps (gradient
+// steps where the surface is not concave along d) that stay inside the face,
+// so an interior maximum is found to rounding.
+class FaceExtreme {
+public:
+  explicit FaceExtreme(const TopoDS_Face &face)
+      : face_(TopoDS::Face(face.Oriented(TopAbs_FORWARD))), surf_(face_),
+        cls_(face_, std::max({surf_.UResolution(Precision::Confusion()),
+                              surf_.VResolution(Precision::Confusion()),
+                              Precision::PConfusion()})) {
+    BRepTools::UVBounds(face_, u0_, u1_, v0_, v1_);
+    for (int i = 0; i < kGrid; ++i) {
+      for (int j = 0; j < kGrid; ++j) {
+        const double u = u0_ + (u1_ - u0_) * (i + 0.5) / kGrid;
+        const double v = v0_ + (v1_ - v0_) * (j + 0.5) / kGrid;
+        Sample s{u, v, gp_Pnt(), inside(u, v)};
+        if (s.inside) {
+          s.p = value(u, v);
+        }
+        grid_.push_back(s);
+      }
+    }
+    for (TopExp_Explorer ex(face_, TopAbs_EDGE); ex.More(); ex.Next()) {
+      const TopoDS_Edge &edge = TopoDS::Edge(ex.Current());
+      double first, last;
+      if (BRep_Tool::CurveOnSurface(edge, face_, first, last).IsNull()) {
+        continue;
+      }
+      const BRepAdaptor_Curve2d curve(edge, face_);
+      for (int k = 0; k <= kEdgePoints; ++k) {
+        const gp_Pnt2d uv = curve.Value(first + (last - first) * k / kEdgePoints);
+        if (uv.X() >= u0_ && uv.X() <= u1_ && uv.Y() >= v0_ && uv.Y() <= v1_) {
+          rim_.push_back({uv.X(), uv.Y(), value(uv.X(), uv.Y()), true});
+        }
+      }
+    }
+  }
+
+  double max_along(const gp_Vec &d) {
+    auto f = [&d](const gp_Pnt &p) { return d.Dot(gp_Vec(p.XYZ())); };
+    double best = -std::numeric_limits<double>::infinity();
+    std::vector<std::pair<double, std::size_t>> starts; // grid local maxima
+    for (int i = 0; i < kGrid; ++i) {
+      for (int j = 0; j < kGrid; ++j) {
+        const Sample &s = grid_[i * kGrid + j];
+        if (!s.inside) {
+          continue;
+        }
+        const double fs = f(s.p);
+        best = std::max(best, fs);
+        bool peak = true;
+        for (int di = -1; di <= 1 && peak; ++di) {
+          for (int dj = -1; dj <= 1; ++dj) {
+            const int a = i + di, b = j + dj;
+            if ((di != 0 || dj != 0) && a >= 0 && a < kGrid && b >= 0 &&
+                b < kGrid && grid_[a * kGrid + b].inside &&
+                f(grid_[a * kGrid + b].p) > fs) {
+              peak = false;
+              break;
+            }
+          }
+        }
+        if (peak) {
+          starts.push_back({fs, static_cast<std::size_t>(i * kGrid + j)});
+        }
+      }
+    }
+    std::sort(starts.begin(), starts.end(),
+              [](const auto &a, const auto &b) { return a.first > b.first; });
+    if (starts.size() > kStarts) {
+      starts.resize(kStarts);
+    }
+    for (const auto &st : starts) {
+      const Sample &s = grid_[st.second];
+      best = std::max(best, ascend(d, s.u, s.v, st.first));
+    }
+    const Sample *rim_best = nullptr;
+    for (const Sample &s : rim_) {
+      if (rim_best == nullptr || f(s.p) > f(rim_best->p)) {
+        rim_best = &s;
+      }
+    }
+    if (rim_best != nullptr) {
+      best = std::max(best, ascend(d, rim_best->u, rim_best->v, f(rim_best->p)));
+    }
+    return best;
+  }
+
+private:
+  static constexpr int kGrid = 16;
+  static constexpr int kEdgePoints = 8;
+  static constexpr std::size_t kStarts = 4;
+  static constexpr int kSteps = 50;
+  static constexpr int kHalvings = 40;
+
+  struct Sample {
+    double u, v;
+    gp_Pnt p;
+    bool inside;
+  };
+
+  bool inside(double u, double v) {
+    ++bbox_eval_count;
+    const TopAbs_State state = cls_.Perform(gp_Pnt2d(u, v));
+    return state == TopAbs_IN || state == TopAbs_ON;
+  }
+
+  gp_Pnt value(double u, double v) {
+    ++bbox_eval_count;
+    return surf_.Value(u, v);
+  }
+
+  // Climbs from the face point (u, v) with value `f`; returns the best value
+  // of a face point on the way.
+  double ascend(const gp_Vec &d, double u, double v, double f) {
+    const double ur = u1_ - u0_, vr = v1_ - v0_;
+    for (int step = 0; step < kSteps; ++step) {
+      gp_Pnt p;
+      gp_Vec su, sv, suu, svv, suv;
+      ++bbox_eval_count;
+      surf_.D2(u, v, p, su, sv, suu, svv, suv);
+      const double gu = d.Dot(su), gv = d.Dot(sv);
+      const double huu = d.Dot(suu), hvv = d.Dot(svv), huv = d.Dot(suv);
+      const double det = huu * hvv - huv * huv;
+      double du, dv;
+      if (huu < 0.0 && det > 0.0) {
+        du = -(hvv * gu - huv * gv) / det;
+        dv = -(huu * gv - huv * gu) / det;
+      } else {
+        const double a = gu * ur, b = gv * vr, n = std::hypot(a, b);
+        if (n == 0.0) {
+          break;
+        }
+        du = 0.1 * ur * a / n;
+        dv = 0.1 * vr * b / n;
+      }
+      bool moved = false;
+      for (int h = 0; h < kHalvings && !moved; ++h, du *= 0.5, dv *= 0.5) {
+        const double nu = u + du, nv = v + dv;
+        if (nu < u0_ || nu > u1_ || nv < v0_ || nv > v1_) {
+          continue;
+        }
+        const double nf = d.Dot(gp_Vec(value(nu, nv).XYZ()));
+        if (nf > f && inside(nu, nv)) {
+          u = nu;
+          v = nv;
+          f = nf;
+          moved = true;
+        }
+      }
+      if (!moved) {
+        break;
+      }
+    }
+    return f;
+  }
+
+  TopoDS_Face face_;
+  BRepAdaptor_Surface surf_;
+  BRepTopAdaptor_FClass2d cls_;
+  double u0_ = 0.0, u1_ = 0.0, v0_ = 0.0, v1_ = 0.0;
+  std::vector<Sample> grid_, rim_;
+};
+
+// The bounding box of `shape`, tight on trimmed faces. OCCT's optimal box of a
+// face bounds its surface over the face's UV range, which can overhang the
+// trimmed face (a round's spline surface next to a drafted wall). Where a
+// face's box reaches past the box of its edges, the extreme on that side is
+// either on the edges or an interior extreme of the surface inside the face
+// (FaceExtreme).
+Bnd_Box tight_box(const TopoDS_Shape &shape) {
+  Bnd_Box out;
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  for (int k = 1; k <= faces.Extent(); ++k) {
+    const TopoDS_Face &face = TopoDS::Face(faces(k));
+    Bnd_Box fb;
+    BRepBndLib::AddOptimal(face, fb, Standard_False, Standard_False);
+    if (fb.IsVoid()) {
+      continue;
+    }
+    const Bnd_Box eb = edges_box(face);
+    if (eb.IsVoid()) {
+      out.Add(fb);
+      continue;
+    }
+    double f[6], e[6];
+    fb.Get(f[0], f[1], f[2], f[3], f[4], f[5]);
+    eb.Get(e[0], e[1], e[2], e[3], e[4], e[5]);
+    const double tol =
+        1e-9 * std::max(1.0, std::sqrt(fb.SquareExtent()));
+    std::optional<FaceExtreme> extreme;
+    // The face's largest value along `d`, or none when no point of the face
+    // was found (then OCCT's outer bound stays).
+    auto search = [&](const gp_Vec &d) -> std::optional<double> {
+      if (!extreme) {
+        extreme.emplace(face);
+      }
+      const double v = extreme->max_along(d);
+      return std::isfinite(v) ? std::optional<double>(v) : std::nullopt;
+    };
+    for (int i = 0; i < 3; ++i) {
+      gp_Vec axis(0.0, 0.0, 0.0);
+      axis.SetCoord(i + 1, 1.0);
+      if (f[i] < e[i] - tol) {
+        if (const auto v = search(-axis)) {
+          f[i] = std::min(e[i], -*v);
+        }
+      }
+      if (f[i + 3] > e[i + 3] + tol) {
+        if (const auto v = search(axis)) {
+          f[i + 3] = std::max(e[i + 3], *v);
+        }
+      }
+    }
+    out.Update(f[0], f[1], f[2], f[3], f[4], f[5]);
+  }
+  for (TopExp_Explorer ex(shape, TopAbs_EDGE, TopAbs_FACE); ex.More();
+       ex.Next()) {
+    BRepBndLib::AddOptimal(ex.Current(), out, Standard_False, Standard_False);
+  }
+  for (TopExp_Explorer ex(shape, TopAbs_VERTEX, TopAbs_EDGE); ex.More();
+       ex.Next()) {
+    out.Add(BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())));
+  }
+  return out;
+}
+
 } // namespace
 
 RawMetrics metrics(const Shape &s) {
@@ -2274,8 +2528,7 @@ RawMetrics metrics(const Shape &s) {
     m.area = precise_area(s.shape);
 
     // Exact geometric box: no triangulation, no tolerance gap.
-    Bnd_Box box;
-    BRepBndLib::AddOptimal(s.shape, box, Standard_False, Standard_False);
+    const Bnd_Box box = tight_box(s.shape);
     if (!box.IsVoid()) {
       box.Get(m.bbox_min[0], m.bbox_min[1], m.bbox_min[2], m.bbox_max[0],
               m.bbox_max[1], m.bbox_max[2]);
@@ -2365,8 +2618,7 @@ void set3(std::array<double, 3> &dst, const gp_XYZ &v) {
 }
 
 void set_bbox(RawSub &r, const TopoDS_Shape &sub) {
-  Bnd_Box box;
-  BRepBndLib::AddOptimal(sub, box, Standard_False, Standard_False);
+  const Bnd_Box box = tight_box(sub);
   if (!box.IsVoid()) {
     box.Get(r.bbox_min[0], r.bbox_min[1], r.bbox_min[2], r.bbox_max[0],
             r.bbox_max[1], r.bbox_max[2]);
@@ -9877,6 +10129,8 @@ std::uint64_t test_refused_stops() {
 std::uint64_t test_boolean_runs() { return boolean_run_count; }
 
 std::uint64_t test_integration_rules() { return integration_rule_count; }
+
+std::uint64_t test_bbox_evaluations() { return bbox_eval_count; }
 
 std::uint64_t test_draft_builds() { return draft_build_count; }
 
