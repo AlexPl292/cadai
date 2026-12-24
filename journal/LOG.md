@@ -3613,3 +3613,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Other top causes in -1036: `end-wall` 4 and `fail-together` 4 (2001–2003). They are geometric overlaps of the agents' constructions. The tasks on them (T207, T245) are done, and this run measured them.
 - `advantage.md` totals: tasks input tokens 1.05×, ModelMania 1.25×. The worst units were triaged in earlier plans.
 - Backlog: T256 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base ec6aa54.
+- Since the last plan (ec6aa54, run -1036 triaged in full): no commit landed, no new bench run, no newer `cadai-job-*` transcripts, `origin/master` has nothing newer.
+- The top -1036 cause (`fillet/tangent-contact` 18, the 2007 union sliver) is T256, still open. The other causes were triaged in that plan.
+- Backlog: T256 ready (p1, cad-lang + cad-kernel); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T256 lands or the next bench run.
