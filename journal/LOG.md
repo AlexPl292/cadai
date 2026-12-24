@@ -3756,3 +3756,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -2036; the newest local transcripts are still `cadai-job-4137-*`. T257–T260 have no measurement yet; -2001 and -2036 had no failed cadai calls.
 - Backlog: T262 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-24 T262 expect ok line never lists a partly failed quantity — done
+- Trigger: parallel autopilot `T262 base-green` (worktree w1). Gate not run first. Base daaa37f.
+- Cause: `check_lines` named the first word of every passing check, so one passing `bbox y` put `bbox` on the ok line next to a `bbox x` FAILED line.
+- Built 83b8bc9: checks are grouped by `expect` position and quantity head; a head is ok only when its whole group passes. A partly passing bbox is left off the ok line; FAILED lines unchanged. Reproducer: `expect ok: volume` + the same `bbox x` FAILED line.
+- Checks eccc3cd (`expect_ok_components.rs`): 2 red first, 2 guards (all fail, full pass) green at the base by design.
+- Review: no findings. Gate green.
+- Follow-ups: none. Retro: no workflow waste.
