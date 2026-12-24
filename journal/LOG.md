@@ -3738,3 +3738,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 3fb3613 (`spec_aliases.rs`, plus an MCP-vs-CLI check): 4 red first, and only the boolean aliases failed. The generic check reads the alias lists from `grammar/cad.ebnf` with its own reader.
 - Review: 1 minor finding (comment wrap), fixed. The reviewer's gate run failed only in `gate_hang_guard.rs` (its 1 s fixture limit races on a loaded machine). That file passed alone and in both of my gate runs. → T261 (p2, cad-evals).
 - Follow-ups: T261. Retro: I first edited `lib.rs` through a Python script, which AGENTS.md forbids, and auto mode blocked it. The rule is already written, so no workflow change.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base b026565. Since the T262 plan only T260 landed (5077e05, close b026565); `origin/master` has nothing newer.
+- No bench run since -2036, which the T262 plan read; the newest local transcripts are its `cadai-job-4137-*`. T257–T260 have no measurement yet.
+- The top failed-call causes of -1250/-1614/-1827 each have a done task that no run has measured or a recorded reason against a task; -2001 and -2036 had no failed cadai calls.
+- Backlog: T261 (merging), T262 (in progress, host `server`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
