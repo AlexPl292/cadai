@@ -280,6 +280,12 @@ const FUZZY_STEPS: [(f64, &str); 4] = [
     (1e-4, "1e-4"),
 ];
 
+/// Mean width of a union face, relative to the model size, below which the face is a
+/// sliver: a face that only a near-miss of two surfaces makes (an arc a few 1e-5 off a boss
+/// axis). Its width is its area over its bbox diagonal. A real step face 1e-5 of the model
+/// size wide (0.001 on a 100 mm part) is above it.
+const SLIVER_WIDTH: f64 = 1e-6;
+
 /// Relative volume change below which a step had no effect.
 const NO_EFFECT: f64 = 1e-9;
 
@@ -5633,10 +5639,105 @@ impl<K: Kernel> Ev<'_, K> {
         b: &K::Shape,
         hint: &str,
     ) -> Result<Value<K::Shape>, LangError> {
+        let mark = self.warnings.borrow().len();
         let fused = self.boolean_ladder(pos, what, BooleanOp::Union, a, b, |fused| {
             self.connected_union(pos, what, a, b, fused, hint)
         })?;
+        let fused = self.without_slivers(pos, what, a, b, fused, hint, mark);
         Ok(Value::Shape(Rc::new(fused)))
+    }
+
+    /// `fused` (= `a ∪ b`, checked), or, if it has sliver faces (narrower than
+    /// [`SLIVER_WIDTH`] times the model size: two nearly equal surfaces, such as an arc a
+    /// few 1e-5 off a boss axis), the first fuzzy union up to that width that has none and
+    /// passes the checks of [`Self::connected_union`], with a warning that names it. The
+    /// warnings from `mark` on belong to `fused`; a taken retry replaces them with its own.
+    #[allow(clippy::too_many_arguments)]
+    fn without_slivers(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        fused: K::Shape,
+        hint: &str,
+        mark: usize,
+    ) -> K::Shape {
+        let size = self.model_size(a, b);
+        if size <= 0.0 {
+            return fused;
+        }
+        let limit = SLIVER_WIDTH * size;
+        let slivers = |s: &K::Shape| -> Vec<SubShape> {
+            let Ok(faces) = self.k.faces(s) else {
+                return Vec::new();
+            };
+            faces
+                .into_iter()
+                .filter(|f| {
+                    let diag = (0..3)
+                        .map(|i| (f.bbox.max[i] - f.bbox.min[i]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
+                    diag > 0.0 && f.size < limit * diag
+                })
+                .collect()
+        };
+        let found = slivers(&fused);
+        let Some(first) = found.first() else {
+            return fused;
+        };
+        let own: Vec<LangError> = self.warnings.borrow()[mark..].to_vec();
+        for &(rel, label) in FUZZY_STEPS.iter().filter(|(rel, _)| *rel <= SLIVER_WIDTH) {
+            let d = rel * size;
+            let r = match self
+                .k
+                .boolean_retry(BooleanOp::Union, a, b, BooleanRetry::Fuzzy(d))
+            {
+                Ok(r) => r,
+                Err(e) if e.is_deadline() => break,
+                Err(_) => continue,
+            };
+            if !slivers(&r).is_empty() {
+                continue;
+            }
+            self.warnings.borrow_mut().truncate(mark);
+            match self.connected_union(pos, what, a, b, r, hint) {
+                Ok(r) => {
+                    self.warnings.borrow_mut().push(err(
+                        pos,
+                        format!(
+                            "{what} in `{}` needed a retry: the plain boolean gave {} sliver \
+                             face(s) (the first: area {} at ({}, {}, {})) where two nearly equal \
+                             surfaces meet; the run with fuzzy value {} ({label} of the model \
+                             size {}) removed them and passed the checks.",
+                            self.stmt,
+                            found.len(),
+                            num(first.size),
+                            short(first.center[0]),
+                            short(first.center[1]),
+                            short(first.center[2]),
+                            num(d),
+                            num(size)
+                        ),
+                        format!(
+                            "Faces closer than {} were treated as one, so the result may \
+                             differ from the exact shapes by up to that distance. To get the \
+                             exact union, give the surfaces that should coincide the same \
+                             centre and radius (compute tangent points at full precision).",
+                            num(d)
+                        ),
+                    ));
+                    return r;
+                }
+                Err(_) => {
+                    let mut w = self.warnings.borrow_mut();
+                    w.truncate(mark);
+                    w.extend(own.iter().cloned());
+                }
+            }
+        }
+        fused
     }
 
     /// `fused` = `a ∪ b` if it passes the checks of [`Self::fuse_connected`].
