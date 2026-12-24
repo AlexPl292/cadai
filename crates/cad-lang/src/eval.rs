@@ -3668,6 +3668,7 @@ impl<K: Kernel> Ev<'_, K> {
                     };
                     let found = contacts_on_chains(k, &part, &sharp.indices);
                     let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
+                    let junctions = junctions_on_chains(k, &part, &sharp.indices);
                     if !contacts.is_empty() && small_fails() {
                         // A contact on a seam of the convex edges' chains (a rib path's tangent
                         // arc) is gone once these are rounded: the concave edges then work on
@@ -3699,11 +3700,19 @@ impl<K: Kernel> Ev<'_, K> {
                             return done(s);
                         }
                         let fails = |idx: &[usize]| edge_feature(idx).is_err();
-                        // The contacts are the cause only if the selected edges whose chains
-                        // end at them fail alone too; otherwise the other diagnoses name the
-                        // real cause (smooth seams of a rib path that round fine alone).
-                        let at = selected_at_contacts(k, &part, &sharp.indices, &found);
-                        let cause = at.is_empty() || at.len() == sharp.indices.len() || fails(&at);
+                        // A tangent junction on the same chains, away from every contact, stops
+                        // the round whatever the contacts do (a convex edge cannot run on into a
+                        // concave one); the contacts may be smooth seams of one profile that a
+                        // round passes. The junction diagnosis below names it. A junction at a
+                        // contact (a boss tangent to a plate side) is that contact: it keeps
+                        // the contact error and its hint. Otherwise the contacts are the cause
+                        // only if the selected edges whose chains end at them fail alone too;
+                        // else the other diagnoses name the real cause (smooth seams of a rib
+                        // path that round fine alone).
+                        let cause = !junction_apart_from_contacts(&junctions, &contacts) && {
+                            let at = selected_at_contacts(k, &part, &sharp.indices, &found);
+                            at.is_empty() || at.len() == sharp.indices.len() || fails(&at)
+                        };
                         if cause {
                             if let Some(e) = self.contact_at_earlier_round(
                                 a.call, &head, &part, &sharp, &found, &fails, fname, size_name,
@@ -3717,9 +3726,10 @@ impl<K: Kernel> Ev<'_, K> {
                             return Err(lists.err(
                                 a.call,
                                 format!(
-                                    "{head}: the selected edges run into a tangent contact, where \
-                                 two faces touch with the same normal (e.g. a cylinder tangent \
-                                 to a plane face), and a {fname} cannot end or pass there."
+                                    "{head}: the selected edges run into a tangent contact, \
+                                     where two faces touch with the same normal (e.g. a cylinder \
+                                     tangent to a plane face), and a {fname} cannot end or pass \
+                                     there."
                                 ),
                                 "",
                                 format!(
@@ -3729,7 +3739,6 @@ impl<K: Kernel> Ev<'_, K> {
                             ));
                         }
                     }
-                    let junctions = junctions_on_chains(k, &part, &sharp.indices);
                     let flush: Vec<[f64; 3]> = junctions
                         .iter()
                         .filter(|j| j.flush)
@@ -10630,6 +10639,19 @@ fn junctions_on_chains<K: Kernel>(
                 .any(|e| e.iter().any(|end| near(&end.point, &c.point)))
         })
         .collect()
+}
+
+/// True when `junctions` is not empty and none of them lies at one of the tangent
+/// `contacts` (points within 1e-4).
+fn junction_apart_from_contacts(
+    junctions: &[cad_kernel::TangentJunction],
+    contacts: &[[f64; 3]],
+) -> bool {
+    let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= 1e-4);
+    !junctions.is_empty()
+        && !junctions
+            .iter()
+            .any(|j| contacts.iter().any(|c| near(&j.point, c)))
 }
 
 /// Whether one of the edges `selected` of `part` ends at one of the junction `points` (else
