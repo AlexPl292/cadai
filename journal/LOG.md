@@ -3562,3 +3562,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The other -0132 causes were triaged in that run's plan (no reproducer, agent reading, or documented behavior). `advantage.md` worst units were triaged in earlier plans.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run measures T255.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 496d832. New bench run 2026-12-24-0429: tasks stock, pin, chamfered_block, plate_with_holes, rounded_block, and ModelMania 2026.
+- `bench_failures` and `mania_failures` -0429: empty. Every task passed on both backends; 2026 P1 and P2 passed on both (cadai 300.897 g, build123d 300.900 g). The run covers no year that T249, T253, T254 or T255 changed.
+- `trace_report` -0429: cadai 21 calls, 1 failed (build123d 23, 3 failed). Transcript `cadai-job-73293-10-2026` read: the failed call is an `ls` of a missing `scripts/` dir; every `cad` call succeeded. 2026 cadai input tokens 450943 vs 428084 (1.05×), spent on the drawing PDF reads and three skill reads in the first call.
+- `advantage.md` totals: ModelMania input tokens 1.27× (was 1.28×). The worst units were triaged in earlier plans; their causes are documented behavior, agent reading or ambiguous drawings.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after a bench run that covers 2024 (T255) or 2018/2008 (T249, T253).
