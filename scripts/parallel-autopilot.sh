@@ -557,6 +557,8 @@ bench_due() {
 idle_bench() {
   [[ "$(git log -1 --format=%s master)" == "docs: plan, no new task" ]] || return 1
   bench_due || return 1
+  # Tasks done on worker machines land first: the bench holds the integrate lock.
+  [[ -z "$(git for-each-ref --format=x refs/remotes/origin/auto/done/)" ]] || return 1
   mkdir "$STATE/bench.lock" 2>/dev/null || return 1
   local ran=1
   lock "$STATE/integrate.lock"
