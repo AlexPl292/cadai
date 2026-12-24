@@ -3619,3 +3619,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The top -1036 cause (`fillet/tangent-contact` 18, the 2007 union sliver) is T256, still open. The other causes were triaged in that plan.
 - Backlog: T256 ready (p1, cad-lang + cad-kernel); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T256 lands or the next bench run.
+## 2026-12-24 T256 Union of nearly coaxial cylinders gives no sliver face — done
+- Trigger: parallel autopilot `T256 base-green` (worktree w2). Gate not run first. Base 0ac6f9b.
+- Cause: a 5-decimal arc centre 1.84e-5 off the boss axis; the plain fuse leaves a 0.000919 mm² plane sliver, and every later fillet there fails with `tangent-contact`.
+- Built 090731b: `without_slivers` after the ladder in `fuse_connected`. A face narrower than `SLIVER_WIDTH` (1e-6) × model size (area / face bbox diagonal) is a sliver; fuzzy steps up to that width are tried, the first result without slivers that passes `connected_union` wins, with a "needed a retry ... fuzzy value" warning. Otherwise the plain result stays.
+- Reproducer: `body` 12 → 11 faces (fuzzy 1.98e-5 wins); `fillet(4)` on all edges works, volume 264332 vs oracle 264328.94 (1.2e-5).
+- Checks 3022f6a (`sliver_union.rs`, 3 red first; the stepped-box guard passes on the base by design).
+- Review: 1 major finding, confirmed: with 1e-5 a real 0.001 step on a 100 mm part was merged. Check bc0cadd (red on 1e-5, passes on the base), fixed by `SLIVER_WIDTH = 1e-6`. Gate green after the fix.
+- Limits: pattern/group unions do not run the step; `faces()` runs on each `fuse_connected` result.
+- Follow-ups: none. Retro: the gate again outlived the 600 s foreground limit (as in T255); the skill now says to start it with `run_in_background` and a long timeout and wait in foreground loops (workflow commit).
