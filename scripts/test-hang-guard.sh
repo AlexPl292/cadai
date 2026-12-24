@@ -8,9 +8,14 @@
 #
 # A binary starts at cargo's `Running <src> (<path>)` or `Doc-tests <crate>` line and ends at
 # the next one or at the end of the command.
+#
+# Test hook: with CADAI_TEST_HANG_START_FILE set, the limit of a binary counts only once that
+# file exists (the checks' fake binary creates it after its result lines), so the checks do
+# not depend on how fast the fake binary prints. The gate does not set it.
 set -uo pipefail
 
 limit="${CADAI_TEST_HANG_LIMIT:-1200}"
+start_file="${CADAI_TEST_HANG_START_FILE:-}"
 work="$(mktemp -d)"
 log="$work/log"
 status="$work/status"
@@ -43,6 +48,8 @@ while kill -0 "$tee_pid" 2>/dev/null; do
   if [ "$current" != "$marker" ]; then
     marker=$current
     since=$SECONDS
+  elif [ -n "$start_file" ] && [ ! -e "$start_file" ]; then
+    since=$SECONDS
   elif [ -n "$marker" ] && (( SECONDS - since > limit )); then
     hang=1
     break
@@ -54,6 +61,10 @@ if [ -z "$hang" ]; then
   [ -s "$status" ] || exit 1
   exit "$(cat "$status")"
 fi
+
+# The binary is killed first: once `tee` ends, the log holds every line the binary wrote.
+kill_tree "$(cat "$work/runner")"
+wait "$tee_pid" 2>/dev/null
 
 # The tests of the hanging binary that printed no result.
 unfinished="(unknown)"
@@ -80,9 +91,6 @@ if [[ "$marker" =~ ^\ +Running\ (.*)\ \((.*)\)$ ]]; then
 else
   name="${marker#"${marker%%[! ]*}"}"
 fi
-
-kill_tree "$(cat "$work/runner")"
-wait "$tee_pid" 2>/dev/null
 
 echo "== hang: test binary $name ran longer than $limit s (CADAI_TEST_HANG_LIMIT); it was killed"
 echo "== unfinished tests: $unfinished"
