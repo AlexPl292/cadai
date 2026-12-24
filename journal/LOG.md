@@ -3744,3 +3744,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The top failed-call causes of -1250/-1614/-1827 each have a done task that no run has measured or a recorded reason against a task; -2001 and -2036 had no failed cadai calls.
 - Backlog: T261 (merging), T262 (in progress, host `server`); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-24 T261 Hang-guard checks do not depend on machine load — done
+- Trigger: parallel autopilot `T261 base-green` (worktree w2). Gate not run first. Base 73732a2.
+- Cause: two races in `scripts/test-hang-guard.sh`. The 1 s fixture limit started at cargo's `Running` line, before the fake binary printed. The guard read the log before it killed the binary, so lines still in the `tee` pipe were lost.
+- Built 4d603e3: test hook `CADAI_TEST_HANG_START_FILE` (the limit counts only once the file exists; the fixture creates it after its result lines; the gate does not set it). The guard now kills the binary and waits for `tee` before it reads the finished tests.
+- Checks 4f65b03: two checks sleep 5 s before the `ok` lines; red on the base, green now. T251 assertions unchanged. 3 of 3 runs passed with 24 CPU hogs.
+- Review: no findings.
+- Follow-ups: none. Retro: no workflow waste.
