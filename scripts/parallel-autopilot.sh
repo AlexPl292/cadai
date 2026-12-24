@@ -49,8 +49,8 @@ BENCH_AGENT="${BENCH_AGENT:-claude}"
 BENCH_LIMIT="${BENCH_LIMIT:-12}"
 # An idle worker benches only after this many tasks closed since the newest results.
 BENCH_MIN_TASKS="${BENCH_MIN_TASKS:-3}"
-# With too few tasks for a bench, an idle worker plans again this long after an empty plan.
-REPLAN_AFTER="${REPLAN_AFTER:-7200}"
+# With too few tasks for a bench, an idle worker benches this long after an empty plan.
+REPLAN_AFTER="${REPLAN_AFTER:-1800}"
 ROLE="${ROLE:-main}"
 HOST="${HOST_NAME:-$(hostname -s | tr '[:upper:]' '[:lower:]')}"
 [[ "$ROLE" == main || "$ROLE" == worker ]] || { echo "ROLE must be main or worker" >&2; exit 2; }
