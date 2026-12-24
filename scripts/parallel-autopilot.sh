@@ -298,6 +298,11 @@ prepare() { # $1 = worker, $2 = log prefix
     echo "git rebase onto master has conflicts. Run 'git rebase master' and resolve them."
     return 0
   fi
+  # A branch that changes only the journal (a plan) gates like master, which is green:
+  # no check reads the journal.
+  if [[ "$(git -C "$wt" diff --name-only master HEAD)" == journal/LOG.md ]]; then
+    return 0
+  fi
   if ! (cd "$wt" && scripts/gate.sh) >"$2.gate.log" 2>&1; then
     echo "scripts/gate.sh is red after the rebase onto master; see $2.gate.log"
   fi
