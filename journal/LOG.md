@@ -3575,3 +3575,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals unchanged (ModelMania input tokens 1.27×); its worst units were triaged in earlier plans. T249, T253 and T255 are done and not yet measured by a bench run that covers their years.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. The bench that 29f9538 now starts after this plan measures them; plan again after it.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base b87bab3. New bench run 2026-12-24-0832: tasks filleted_plate, flanged_bushing, shelled_box, slot_plate, l_bracket, pipe_elbow; no ModelMania year.
+- `bench_failures` -0832: empty; every task passed on both backends. `trace_report` -0832: cadai 15 calls, 0 failed (build123d 12, 0 failed).
+- Extra cadai cost: pipe_elbow 151546 vs 81209 input tokens (5 vs 3 turns), slot_plate 118160 vs 81106 (4 vs 3). Transcripts `cadai-job-85532-10`/`-6` read. Both sessions spend one turn on `cad spec` (`path3d sweep`, `slot_center`). The extra pipe_elbow turn comes from the agent's own wrong `expect(bbox=[16, ...])` (the swept bar spans x 0..13); it fixed the value. Every `cad` call worked and the engine output was right. Agent arithmetic, no engine defect.
+- `advantage.md` totals: tasks input tokens 1.01×, ModelMania 1.27×. The worst units were triaged in earlier plans.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. T249, T253 and T255 are still not measured: this run covered no ModelMania year. Plan again after a bench run that covers 2024 or 2018/2008.
