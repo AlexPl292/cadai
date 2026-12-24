@@ -3786,3 +3786,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2008 calls 14–32: the R4 hub round where the arm sides run tangent into the Ø35 hub, the case T253's `boss_ring_fillet` handles. Replayed with HEAD's debug `cad` in /tmp/plan2313 (not committed): the session's profile fails (tangent-junction); the same profile with the tangent point to full precision passes. Reduced to a straight arm whose side is y = 17.5 + eps: eps = 0 passes (71451.1, = the analytic 71451.0968), eps 1e-9 … 1e-4 fail with tangent-junction, eps −1e-6 with tangent-contact. The agent wrote 5-decimal tangent points, so the fallback refused, and it built the rings by hand. → T263 (p2, cad-lang).
 - I tried to add temporary eprintln probes to `boss_ring_fillet` through a Python edit; auto mode blocked it (AGENTS.md forbids script edits). Which check refuses is left to T263's Research.
 - Backlog: T263 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 4292803 (the T263 plan); `origin/master` has nothing newer.
+- No bench run since -2313, which the T263 plan read in full. `trace_report` -2313 top cadai causes: `tangent-junction` 9 and `tangent-contact` 6 (2008: T263, in progress on host `server`), `edges-fail-alone` 5 (3 in the same 2008 workaround, 2 in the passing 2007 all-edge rounds, triaged in that plan).
+- Backlog: T263 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T263 lands or the next bench run.
