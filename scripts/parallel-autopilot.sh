@@ -699,5 +699,15 @@ for ((k = 1; k <= WORKERS; k++)); do
   sleep "${START_SPREAD:-30}" # spread the starts: first builds do not collide
 done
 wait "${workers[@]}"
-[[ -n "$integrator" ]] && kill "$integrator" 2>/dev/null
+# On STOP the integrator finishes its current branch and exits. Otherwise stop it with
+# its children: a gate left running keeps writing to the wr worktree of the next run.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null
+}
+if [[ -n "$integrator" ]]; then
+  stopped || kill_tree "$integrator"
+  wait "$integrator"
+fi
 say "parallel autopilot: all workers stopped"
