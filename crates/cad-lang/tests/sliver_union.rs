@@ -105,3 +105,21 @@ fn real_small_step_faces_stay() {
         .collect();
     assert_eq!(steps.len(), 2, "step faces: {steps:?}");
 }
+
+/// Review check: a real step 0.001 wide on a 100 mm part (model size 142.8) is no sliver.
+/// Two boxes 100 × 100 × 10 sharing a 99.999 × 100 patch: 12 faces (6 + 6, the shared
+/// patch side splits each touching face into one step face 0.001 × 100 = 0.1 mm² at z = 10
+/// that stays), volume 200000 (analytic); the plain union at 0ac6f9b gives exactly this.
+#[test]
+fn thin_real_step_on_a_large_part_stays() {
+    let m = ok("result = box(100, 100, 10) + box(100, 100, 10).move(0.001, 0, 10)");
+    assert!(m.warnings.is_empty(), "warnings: {:?}", m.warnings);
+    let r = part(&m, "result");
+    let steps = OcctKernel
+        .faces(r)
+        .unwrap()
+        .into_iter()
+        .filter(|f| (f.size - 0.1).abs() < 1e-6 && (f.center[2] - 10.0).abs() < 1e-9)
+        .count();
+    assert_eq!(steps, 2, "step faces");
+}
