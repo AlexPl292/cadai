@@ -3663,3 +3663,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Each of the top causes has an open task, a done task that no run has measured, or a reason against a task. `advantage.md` totals are unchanged (tasks 1.05×, ModelMania 1.26× input tokens); the worst units were triaged in earlier plans.
 - Backlog: T258, T259 ready (cad-lang); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T258/T259 land or after the next bench run.
+## 2026-12-24 T258 Fillet junction names an earlier round only for its own faces — done
+- Trigger: parallel autopilot `T258 base-green` (worktree w1). Gate not run first. Base d7799b0.
+- Cause (R1): the arm side face that `r4` only trimmed at the hub carries `[plate, r4]`; its edge at the ring junction inherits `r4`, so `junction_at_earlier_round` named `r4`.
+- Built fe0f619: a junction counts for a round only at an edge of a face the round made (tagged with it, no tag of the round's input part). R1 now names `plate_r`, whose R2 rounds end at the junction; no `r4` in the text.
+- Criterion 2 changed, proof in the issue: R2 lists only hub points, where the web edges run along `r4`'s own tori to the hub wall. That is a real `r4` junction; the hint's one-statement order works there (check). The R2 check asserts that `r4`, if named, comes only with hub points.
+- Checks 2db0593 (R1 red first; the two guards pass on the base by design).
+- Review: 1 major finding, confirmed: the R2 check was conditional and passed for any output. Made unconditional, plus a check that the hub order works (8e097c8; both pass on base and HEAD: no behavior change). 1 minor (a round face merged later with a face of an input tag stops counting; generic fallback): noted as a limit in the issue.
+- Follow-ups: none. Retro: the issue's R2 analysis was not checked against the error's point list in the plan; no workflow change (the plan step already says to reduce and replay).
