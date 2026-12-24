@@ -3725,3 +3725,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The run does not measure T260 (in progress, host `server`).
 - Backlog: T260 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T260 lands or after the next bench run.
+## 2026-12-24 Plan tasks T262
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base d67d77d = new bench run 2026-12-24-2036: tasks flanged_bushing, shelled_box, slot_plate, l_bracket, pipe_elbow, stepped_shaft. Transcripts `cadai-job-4137-*` read (even index = cadai).
+- Score: 6/6 both backends. `bench_failures` -2036: no rows. `trace_report` -2036: 0 failed calls on either side; cadai 14 calls (build123d 12), no look-around calls (build123d 6).
+- pipe_elbow cost 2 extra calls (cadai 4 calls, 149k input vs 81k): one `cad spec path3d sweep` read (the agent's choice; the spec answered it), and an `expect` bbox the agent got wrong (x 16 instead of 13); it fixed that in one call.
+- New evidence in that eval: the observation printed `expect ok: volume, bbox` and `expect FAILED ... bbox x 13, expected 16` together. `check_lines` (`cad-lang/src/session.rs`) lists a quantity as ok when any one of its components passes. Reproduced with HEAD's debug `cad` on a 2-line box program. 12 such observations in 11 local bench sessions (tasks and ModelMania 2007–2025). → T262 (p2, cad-lang).
+- Backlog: T260 (host `server`), T261 (host `laptop`), T262 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
