@@ -3701,3 +3701,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The top failed-call causes of -1250/-1614 each have a done task that no run has measured (T257, T258, T259) or a recorded reason against a task. `advantage.md` totals are unchanged.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-24 Plan tasks T260
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 0337fea = new bench run 2026-12-24-1827: ModelMania 2021–2026. Transcripts `cadai-job-44256-*` read (even index = cadai).
+- Score: cadai P1 5/6 + P2 3/4, build123d P1 3/6 + P2 2/4. Cost: cadai 145 calls, build123d 81; input tokens about 2× per session (2022: 2.13M vs 0.37M, but build123d left out the underside blend and failed).
+- `mania_failures` (cadai): 2021 P1 and 2024 P2.
+  - 2021 P1: 975.80 g, answers 984.58 (981.35 second reading). Same agent reading of the pocket/lug as triaged 4 times before; no failed call. No task. One call lost to `--view bottom` (unknown view; the error names the valid ones). No task.
+  - 2024 P2: 191.93 g, answer 201.62; build123d 192.24 fails too. The reading gap triaged on 2026-12-23. No task.
+- Other cost in passing sessions, no task:
+  - 2022: the agent built the underside as a loft of 21 ellipses; R2 on its spline edges against the side planes fails at R2, 1.5 and 1 (kernel, diagnosis stopped on time). It left those edges sharp and passed (128.79 vs 128.69 g). An approximated loft of the agent's own design; no clean reproducer.
+  - 2023: 9 failed fillet calls around a 0.5-wide cylinder face of the agent's lug-to-ring geometry; the narrow-face diagnosis named it and the radius. cadai passed both phases, build123d failed.
+- New evidence → T260 (p1, cad-cli): `cad spec intersect` fails although the reference lists `intersect` as an alias. The alias lookup reads only `[...]` lists after two spaces; the Booleans line has one, so none of the 9 boolean aliases resolve. An unknown topic among several prints nothing, so the call is lost. Found in 8 local cadai transcripts (2004, 2007, 2009, 2010, 2022 ×2, 2025, 2026), 2 of 6 sessions in -1827; `cad spec math` in 2 more (2001, 2003). Reproduced with HEAD's debug `cad`.
+- Backlog: T260 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
