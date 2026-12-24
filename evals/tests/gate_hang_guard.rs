@@ -5,6 +5,10 @@
 //! A fake `cargo test` (a shell script) prints cargo's `Running` line and starts a fake test
 //! binary that never ends. The checks set the limit to 1 s (`CADAI_TEST_HANG_LIMIT`), so they
 //! do not wait the default limit, and wait for the guard with `HANG_GUARD`.
+//!
+//! T261: the checks do not depend on how fast the fake binary prints. The fake binary calls
+//! `ready` (it creates the file in `CADAI_TEST_HANG_START_FILE`) once its result lines are
+//! written, and the guard's limit counts only from then.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -23,7 +27,8 @@ fn script(path: &Path, text: &str) {
 }
 
 /// A temp dir with `cargo` (fake `cargo test`) and `fake-0123` (fake test binary).
-/// `body` is the part of the fake binary that runs the tests.
+/// `body` is the part of the fake binary that runs the tests; it calls `ready` once its result
+/// lines are written (the guard's limit starts then).
 fn fixture(name: &str, body: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("cadai-hang-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -33,6 +38,7 @@ fn fixture(name: &str, body: &str) -> PathBuf {
         &bin,
         &format!(
             "#!/bin/sh\n\
+             ready() {{ : >'{}'; }}\n\
              if [ \"$1\" = --list ]; then\n\
              echo 'fast_one: test'\n\
              echo 'slow_one: test'\n\
@@ -41,7 +47,8 @@ fn fixture(name: &str, body: &str) -> PathBuf {
              fi\n\
              echo\n\
              echo 'running 3 tests'\n\
-             {body}\n"
+             {body}\n",
+            start_file(&root).display()
         ),
     );
     script(
@@ -63,6 +70,11 @@ fn fixture(name: &str, body: &str) -> PathBuf {
     root
 }
 
+/// The file the fake binary's `ready` creates.
+fn start_file(root: &Path) -> PathBuf {
+    root.join("started")
+}
+
 fn guard(root: &Path, limit: &str) -> Output {
     guard_env(root, limit, &[])
 }
@@ -70,6 +82,7 @@ fn guard(root: &Path, limit: &str) -> Output {
 fn guard_env(root: &Path, limit: &str, envs: &[(&str, &str)]) -> Output {
     let (tx, rx) = std::sync::mpsc::channel();
     let cargo = root.join("cargo");
+    let start = start_file(root);
     let limit = limit.to_string();
     let envs: Vec<(String, String)> = envs
         .iter()
@@ -80,6 +93,7 @@ fn guard_env(root: &Path, limit: &str, envs: &[(&str, &str)]) -> Output {
             .arg(cargo)
             .arg("test")
             .env("CADAI_TEST_HANG_LIMIT", limit)
+            .env("CADAI_TEST_HANG_START_FILE", start)
             .envs(envs)
             .output()
             .expect("run scripts/test-hang-guard.sh");
@@ -102,7 +116,7 @@ fn a_hanging_test_binary_ends_red_with_its_name_and_unfinished_tests() {
     let sleep = (2 * HANG_GUARD).as_secs();
     let root = fixture(
         "hang",
-        &format!("echo 'test fast_one ... ok'\nsleep {sleep}"),
+        &format!("echo 'test fast_one ... ok'\nready\nsleep {sleep}"),
     );
     let out = guard(&root, "1");
     let all = text(&out);
@@ -179,7 +193,7 @@ fn a_binary_that_hangs_after_its_tests_says_so() {
         "after",
         &format!(
             "echo 'test fast_one ... ok'\necho 'test slow_one ... ok'\n\
-             echo 'test slow_two ... ok'\nsleep {sleep}"
+             echo 'test slow_two ... ok'\nready\nsleep {sleep}"
         ),
     );
     let out = guard(&root, "1");
@@ -200,7 +214,7 @@ fn coloured_cargo_output_keeps_the_guard() {
     let sleep = (2 * HANG_GUARD).as_secs();
     let root = fixture(
         "color",
-        &format!("echo 'test fast_one ... ok'\nsleep {sleep}"),
+        &format!("echo 'test fast_one ... ok'\nready\nsleep {sleep}"),
     );
     let out = guard_env(&root, "1", &[("CARGO_TERM_COLOR", "always")]);
     let all = text(&out);
@@ -208,6 +222,52 @@ fn coloured_cargo_output_keeps_the_guard() {
     assert!(
         all.lines()
             .any(|l| l.starts_with("== hang: test binary tests/fake.rs")),
+        "{all}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The delay before a slow binary prints its result lines: longer than the 1 s fixture limit.
+const SLOW_START: u64 = 5;
+
+/// T261: a binary that prints its result lines later than the limit still gets the right
+/// unfinished-test list.
+#[test]
+fn a_binary_that_prints_late_gets_the_right_unfinished_tests() {
+    let sleep = (2 * HANG_GUARD).as_secs();
+    let root = fixture(
+        "late",
+        &format!("sleep {SLOW_START}\necho 'test fast_one ... ok'\nready\nsleep {sleep}"),
+    );
+    let out = guard(&root, "1");
+    let all = text(&out);
+    assert!(!out.status.success(), "{all}");
+    assert!(all.contains("test fast_one ... ok"), "{all}");
+    assert!(
+        all.lines()
+            .any(|l| l == "== unfinished tests: slow_one slow_two"),
+        "{all}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// T261: a binary that prints all its results later than the limit, then hangs, names no test.
+#[test]
+fn a_binary_that_prints_late_and_hangs_after_its_tests_says_so() {
+    let sleep = (2 * HANG_GUARD).as_secs();
+    let root = fixture(
+        "late-after",
+        &format!(
+            "sleep {SLOW_START}\necho 'test fast_one ... ok'\necho 'test slow_one ... ok'\n\
+             echo 'test slow_two ... ok'\nready\nsleep {sleep}"
+        ),
+    );
+    let out = guard(&root, "1");
+    let all = text(&out);
+    assert!(!out.status.success(), "{all}");
+    assert!(
+        all.lines()
+            .any(|l| l == "== unfinished tests: (none; the binary hung after its tests)"),
         "{all}"
     );
     fs::remove_dir_all(root).unwrap();
