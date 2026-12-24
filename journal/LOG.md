@@ -3654,3 +3654,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The final 2008 sources (pass, 394.63 / 394.62 g) leave the R2 web-to-ring rounds out. In P1 the step is 1 mm high, so an R2 round cannot fit there anyway.
 - `later-solid-contact` (3): the 2008 session got it once, after it had reshaped the ring ends by hand. I did not reduce it further.
 - Backlog: T257 (merging), T258, T259 ready (both cad-lang, so they run one after the other); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-24 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 172325b. No bench run since -1250; no newer `cadai-job-*` transcripts.
+- I checked the -1250 failed-call causes that the T258-T259 plan left without a task, in the transcripts:
+  - `later-solid-contact` 3: one call each in 2008, 2011 and 2014. In 2011 the agent followed the 0.001 hint (boss r 13 → 12.999) and the next eval passed. In 2014 it followed the radius hint in one call; the next error was a different one (kernel stop on an 18-edge round). T247 chose the hint and rejected an automatic nudge on purpose (it would change a solid that the fillet does not own). The hint works in one call, so I see no new evidence against that choice.
+  - `tangent-junction` 3: 2008 once (the junction that T258 handles), 2013 twice (P1 and P2, one call each). In 2013 the agent added the boss top circles at z 12 to its round; the arm top edges there run tangentially into the boss walls (hull arcs tangent to the boss circles). That is a real convex-to-concave junction, and the error was right. The agent removed those edges and 2013 passes in both phases.
+  - `tangent-contact` 3: T257, done, not yet measured by a bench run. `junction-at-earlier-round` 7: T258, open.
+- Each of the top causes has an open task, a done task that no run has measured, or a reason against a task. `advantage.md` totals are unchanged (tasks 1.05×, ModelMania 1.26× input tokens); the worst units were triaged in earlier plans.
+- Backlog: T258, T259 ready (cad-lang); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T258/T259 land or after the next bench run.
