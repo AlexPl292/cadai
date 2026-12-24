@@ -3547,3 +3547,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Backlog: T255 ready (p2, cad-kernel; the -0132 bbox defect); blocked T158, T044–T047. All open tasks have `area:` labels.
 - `advantage.md` totals unchanged since that plan (ModelMania input tokens 1.28×); its worst units were triaged in earlier plans.
 - Result: no new evidence. Plan again after T255 lands or the next bench run.
+## 2026-12-24 T255 Tight bounding box on trimmed spline faces — done
+- Trigger: parallel autopilot `T255 base-green` (worktree w2). Gate not run first. Base dbe5d6b.
+- Cause: OCCT `AddOptimal` bounds a spline face by its surface over the exact UV bounds. Its `AdjustFaceBox` step does not shrink that to the edges on the reproducer's rounds.
+- Built e6c7e8a: `tight_box` (shim.cpp). OCCT's face box stays on every side where it does not pass the face's edge box. Where it does, `FaceExtreme` searches the face: a 16×16 UV grid inside the face, plus pcurve points, then Newton ascent that stays inside the face. Only values of real face points count. Used by `metrics` and the sub-shape boxes.
+- Reproducer: y −1.1429..31.1429 → 0.0076..29.9924 (fine STL: 0.0076..29.9924). z stays −5..20. Work: 1548 box evaluations against 27084 integration rules.
+- Checks 8ab3791 (`tight_bbox.rs`): 3 red first. Two are guards against over-shrinking (wall reach, exact z); they pass on the base by design.
+- test-fix ee8874e. Proof: `OcctShape::metrics` is a `OnceCell`, and `eval` had already filled it. So the measured `metrics` call integrated 0 rules, and `rules > 0` could not hold with any implementation. The check now measures a translate-by-zero copy; the bound (15 × rules) is unchanged.
+- Gate green twice. Review: 1 minor finding (this test-fix proof belongs in the journal; done here). The reviewer also pointed out a risk, not a finding: if the search found no point of a face, the box fell back to the edge box and could shrink below the part. Now OCCT's outer bound stays on that side. No reproducer, so no check.
+- Follow-ups: none. Retro: a gate command with the 600 s foreground limit gets moved to the background with a 10-minute cap. I reran it with `run_in_background` and a 2 h timeout, and waited in foreground loops under 10 minutes. The skill already says to use the longest timeout; no workflow change.
