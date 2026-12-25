@@ -60,8 +60,11 @@ result = s2.fillet(s2.edges(radius=4), 4)
 #[test]
 fn the_reproducer_reports_the_fillet_failure_not_a_timeout() {
     let (e, _) = failed(REPRODUCER, None);
-    // `fillet` of line 14 is at col 13 (awk index).
-    assert_eq!((e.line, e.col), (14, 13), "position: {e}");
+    // The 14 selected R4 arcs are 2 seams and 12 junctions between rounds of one tangent
+    // edge chain (their faces' normals agree within 1e-10°): no edge has a corner. The edge
+    // argument of line 14 is at col 20 (awk index).
+    assert_eq!((e.line, e.col), (14, 20), "position: {e}");
+    assert!(e.message.contains("no edge with a corner"), "{e}");
     assert_not_deadline(&e);
 }
 
