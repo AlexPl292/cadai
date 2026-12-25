@@ -9328,8 +9328,9 @@ impl<K: Kernel> Ev<'_, K> {
             });
         }
         // The rounds clipped by the prisms of the plane faces' outlines, or of the outlines
-        // rebuilt through the boss axis (`outline_through_axis`).
-        let rounds = |rebuilt: bool| -> Option<K::Shape> {
+        // rebuilt through the boss axis (`outline_through_axis`). With `split`, the clip
+        // splits the closed faces along their seams first (`BooleanRetry::SplitSeams`).
+        let rounds = |rebuilt: bool, split: bool| -> Option<K::Shape> {
             let mut out: Option<K::Shape> = None;
             let mut added = 0.0;
             let mut area = 0.0;
@@ -9341,7 +9342,17 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 let below = k.translate(outline, cut.down).ok()?;
                 let prism = k.extrude(&below, cut.extent).ok()?;
-                let piece = k.intersection(ring, &prism).ok()?;
+                let piece = if split {
+                    k.boolean_retry(
+                        BooleanOp::Intersection,
+                        ring,
+                        &prism,
+                        BooleanRetry::SplitSeams,
+                    )
+                } else {
+                    k.intersection(ring, &prism)
+                };
+                let piece = piece.ok()?;
                 let m = k.metrics(&piece).ok()?;
                 if m.volume <= 1e-9 * volume {
                     return None;
@@ -9381,7 +9392,15 @@ impl<K: Kernel> Ev<'_, K> {
         if sides && cuts.iter().any(|c| c.rebuilt.is_none()) {
             return None;
         }
-        rounds(false).or_else(|| rounds(true))
+        // OCCT can find no overlap of a ring and a prism that holds most of it (the 2013 part
+        // once another boss's top is flush with the plate top: the plate face's edges then
+        // come from that union, and the clip is empty on both outlines). Splitting the
+        // closed faces along their seams gives the clip; the rebuilt outline goes first, as
+        // the near-tangent sides that need it are the common case there.
+        rounds(false, false)
+            .or_else(|| rounds(true, false))
+            .or_else(|| rounds(true, true))
+            .or_else(|| rounds(false, true))
     }
 
     /// The selected edges of `sharp` split for `rings_after_rest`, as indices into the
