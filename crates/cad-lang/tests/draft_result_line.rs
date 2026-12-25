@@ -106,6 +106,25 @@ fn outer_walls_drafted_about_their_base_open_toward_plus_z_and_lose_volume() {
     assert_near(volume_change(line), -42468.62, line);
 }
 
+/// Review check: a reused statement name. The second `draft` tilts only the -X wall of
+/// `box(40, 40, 10)`, by -5 about z = 10 with pull +Z, so it opens toward -Z (kernel
+/// contract, header). It moves in by 10·tan 5° at z = 0: volume change
+/// −½·10·10·tan 5°·40 = −174.98. The +X wall drafted by the first `r` does not count.
+#[test]
+fn a_reused_statement_name_counts_only_the_faces_of_this_draft() {
+    let obs = observe(
+        "r = box(40, 40, 10).faces(\"+X\").draft(5, XY)\n\
+         r = r.faces(\"-X\").draft(-5, XY.offset(10))\n",
+    );
+    let line = obs
+        .lines()
+        .rfind(|l| l.starts_with("select draft `r`"))
+        .unwrap_or_else(|| panic!("no draft line in:\n{obs}"));
+    assert_eq!(opening(line), "-Z", "{line}");
+    assert!(!line.contains("+Z"), "a false direction in:\n{line}");
+    assert_near(volume_change(line), -174.98, line);
+}
+
 /// Every face of these sets opens toward +Z (header): the line names +Z and no other
 /// direction.
 #[test]
