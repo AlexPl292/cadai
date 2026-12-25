@@ -3996,3 +3996,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals unchanged (tasks 1.10×, ModelMania 1.28× input tokens); the worst units (speaker-wall-mount → T051 triage, 2009 P1, 2021 P1, 2025 P1) were triaged in earlier plans. Top `trace_report` causes each have a done task that no bench run has measured yet (T266–T270).
 - Backlog: no open task besides blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 7bd9475 = new bench run 2026-12-25-1839; `origin/master` has nothing newer.
+- Run -1839: tasks only (shelled_box, rounded_block, chamfered_block, filleted_plate, plate_with_holes, flanged_bushing), no ModelMania file. Both backends 6/6. `bench_failures`: empty. `trace_report` -1839: 0 failed calls on both sides; cadai 2 calls per session (skill read + one eval).
+- `advantage.md` totals unchanged (tasks 1.10×, ModelMania 1.28× input tokens). The worst units were triaged in earlier plans; the top failed-call causes each have a done task (T266–T270) that no ModelMania run has measured yet, since -1839 had no ModelMania years.
+- Backlog: no open task besides blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run with ModelMania years.
