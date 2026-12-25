@@ -7761,7 +7761,71 @@ impl<K: Kernel> Ev<'_, K> {
             String::new()
         };
         let o = self.fresh_name("o");
-        let order = if round.stmt == self.stmt {
+        let edge_refs: Vec<&SubShape> = pick.indices.iter().filter_map(|&i| edges.get(i)).collect();
+        let joined = if round.stmt == self.stmt {
+            Vec::new()
+        } else {
+            self.joined_after(round, &edge_refs)
+        };
+        let order = if !joined.is_empty() {
+            let names: Vec<String> = joined.iter().map(|t| format!("`{t}`")).collect();
+            let (makes, is) = if joined.len() == 1 {
+                ("makes", "is")
+            } else {
+                ("make", "are")
+            };
+            let names = names.join(", ");
+            let j = self.fresh_name("j");
+            let base = if round.input.starts_with('`') {
+                round.input.trim_matches('`').to_string()
+            } else {
+                "<the part before ".to_string() + &maker + ">"
+            };
+            let plus: String = joined.iter().map(|t| format!(" + {t}")).collect();
+            // The other parts these edges come from (a cut that both `boss` and the input
+            // had): their edges next to the joined solid end at the contact too.
+            let named = round.input.trim_matches('`');
+            let mut skip = joined.clone();
+            for t in edge_refs.iter().flat_map(|e| &e.tags) {
+                if *t != round.stmt
+                    && *t != self.stmt
+                    && t != named
+                    && !skip.contains(t)
+                    && self
+                        .env
+                        .iter()
+                        .any(|(n, v)| n == t && matches!(v, Value::Shape(_)))
+                {
+                    skip.push(t.clone());
+                }
+            }
+            let minus: String = skip
+                .iter()
+                .map(|t| format!(" - {j}.edges(created_by={t})"))
+                .collect();
+            let also = if skip.len() > joined.len() {
+                let rest: Vec<String> = skip[joined.len()..]
+                    .iter()
+                    .map(|t| format!("`{t}`"))
+                    .collect();
+                format!(" and those of {}", rest.join(", "))
+            } else {
+                String::new()
+            };
+            let has = if round.input.starts_with('`') {
+                format!("{} does not have them", round.input)
+            } else {
+                format!("the part {maker} changes does not have them")
+            };
+            format!(
+                "{names} {makes} these edges and {is} joined after {maker}: {has}. Join \
+                 {names} before {maker} rounds: `{j} = {base}{plus}`; then the `{}` of \
+                 {maker} on `{j}`, without the edges {names} {makes}{also} (add `{minus}` to its \
+                 selection); then these edges on that result.",
+                round.fname,
+                minus = minus.trim_start_matches(' '),
+            )
+        } else if round.stmt == self.stmt {
             format!(
                 "Split `{}`: apply `{fname}` to those edges on {input}, in a statement of \
                  their own (e.g. `{o} = (<those edges>).{fname}({s})`, selected with \
@@ -7800,6 +7864,34 @@ impl<K: Kernel> Ev<'_, K> {
                  contact is the end of a face that {maker} made. {order}{others}"
             ),
         ))
+    }
+
+    /// The statements whose solids make some of `edges` and are joined after `round`: their
+    /// tags are on no face or edge of the round's input, and their own shapes hold nothing
+    /// that `round` made. Those edges do not exist on the round's input.
+    fn joined_after(&self, round: &Round<K::Shape>, edges: &[&SubShape]) -> Vec<String> {
+        let k = self.k;
+        let tags = |s: &K::Shape| -> Option<Vec<String>> {
+            let mut t: Vec<String> = k.faces(s).ok()?.into_iter().flat_map(|f| f.tags).collect();
+            t.extend(k.edges(s).ok()?.into_iter().flat_map(|e| e.tags));
+            Some(t)
+        };
+        let Some(before) = tags(&round.part) else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = Vec::new();
+        for t in edges.iter().flat_map(|e| &e.tags) {
+            if *t == round.stmt || *t == self.stmt || before.contains(t) || out.contains(t) {
+                continue;
+            }
+            let Some((_, Value::Shape(s))) = self.env.iter().rev().find(|(n, _)| n == t) else {
+                continue;
+            };
+            if tags(s.as_ref()).is_some_and(|own| !own.contains(&round.stmt)) {
+                out.push(t.clone());
+            }
+        }
+        out
     }
 
     /// The error for tangent `contacts` at the end of a face that `round` made, where two
