@@ -9,7 +9,9 @@
 //!   line of the 12 high plate, its middle at z = 6.
 //! - Session case P: no stored value. The fillet with the seam selected must equal the same
 //!   fillet without it (`min_z=7, max_z=8` keeps the 8 pocket lines only; this worked on the
-//!   base commit dbfd954): the same rounds on the same part.
+//!   base commit dbfd954): the same rounds on the same part. The selection has 13 edges; on
+//!   the base commit 4 of them (closed-cylinder seams) were already smooth (its error: "failed
+//!   on 9 edges"), so the tangent seam makes 5 smooth skipped.
 //! - The 1° crease: atan(0.349 / 20) = 0.99975°. On the base commit dbfd954 its edge at
 //!   x = 20, y = 10 is concave, and a R1 fillet of it gives a valid solid.
 
@@ -143,7 +145,7 @@ fn session_case_p_skips_the_seam() {
         .find(|e| e.short.starts_with("select fillet `result`"))
         .expect("fillet echo");
     assert!(
-        echo.short.contains(" 8 edges") && echo.short.contains("(1 smooth skipped)"),
+        echo.short.contains(" 8 edges") && echo.short.contains("(5 smooth skipped)"),
         "{}",
         echo.short
     );
