@@ -406,6 +406,47 @@ impl KernelError {
     pub fn is_unmeshable(&self) -> bool {
         self.message.starts_with(UNMESHABLE_MARK)
     }
+
+    /// The contours that OCCT reports as failed in a failed fillet
+    /// (`BRepFilletAPI_MakeFillet::FaultyContour`), in OCCT's order; empty when OCCT
+    /// reports none or the error is not a fillet failure.
+    pub fn fillet_faults(&self) -> Vec<FilletFault> {
+        todo!()
+    }
+}
+
+/// OCCT's status of a fillet contour that failed (`ChFiDS_ErrorStatus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilletFaultStatus {
+    /// `ChFiDS_StartsolFailure`: OCCT finds no starting section of the round.
+    NoStartingSolution,
+    /// `ChFiDS_WalkingFailure`: the round's surface cannot be followed along the contour.
+    WalkingFailure,
+    /// `ChFiDS_TwistedSurface`: the round's surface twists.
+    TwistedSurface,
+    /// `ChFiDS_Error` or any other status.
+    Error,
+}
+
+impl FilletFaultStatus {
+    /// The status in words: "no starting solution", "walking failure", "twisted surface",
+    /// "error".
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::NoStartingSolution => "no starting solution",
+            Self::WalkingFailure => "walking failure",
+            Self::TwistedSurface => "twisted surface",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// A contour of a failed fillet that OCCT reports as failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilletFault {
+    /// The edges of the contour, as indices into [`Kernel::edges`] of the filleted shape.
+    pub edges: Vec<usize>,
+    pub status: FilletFaultStatus,
 }
 
 /// Start of the message of [`KernelError::is_unmeshable`]; the shim writes it.

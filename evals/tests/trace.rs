@@ -1208,6 +1208,8 @@ fn every_fillet_error_branch_gives_its_cause() {
     // The cases cover the allowlist: each key has a real output.
     let mut covered: Vec<&str> = CAUSE_CASES.iter().map(|(key, _)| *key).collect();
     covered.push("timeout");
+    // Needs a test hook: `faulty_contours_of_a_stopped_search_have_their_cause`.
+    covered.push("faulty-contours");
     covered.sort_unstable();
     let mut keys = fillet_causes();
     keys.sort_unstable();
@@ -1253,6 +1255,34 @@ fn every_fillet_error_branch_gives_its_cause() {
         wrong.push(format!("timeout: got {got:?}"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// T265: a stopped cause search that names OCCT's faulty contours has its own key. The
+/// search is stopped by the probe hang hook of `crates/cad-lang/tests/fillet_probe_hang.rs`
+/// (block with a boss, all edges but the boss top with R2: OCCT reports 4 faulty contours,
+/// `crates/cad-kernel/tests/fillet_faults.rs`).
+#[test]
+fn faulty_contours_of_a_stopped_search_have_their_cause() {
+    use cad_kernel::deadline::Scope;
+    use cad_kernel::testing::{self, HANG_GUARD};
+    let src = "body = box(48, 22, 51).move(-24, -11, 0)\n\
+               boss = cylinder(13, 16).move(0, 0, 51)\n\
+               p = body + boss\n\
+               result = p.fillet(p.edges() - p.edges(\">Z\"), 2)\n";
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        testing::set_limits_lifted(Some(false));
+        let _scope = Scope::start(2 * HANG_GUARD);
+        testing::inject_window_end_at("fillet", 2);
+        let _ = tx.send(cad_error(&cad_kernel::OcctKernel, src));
+    });
+    let output = rx.recv_timeout(HANG_GUARD).expect("eval returns");
+    assert!(output.contains("stopped its search"), "{output}");
+    assert_eq!(
+        cad_diagnostics(&output),
+        vec![Diagnostic::with_cause("error", "fillet", "faulty-contours")],
+        "{output}"
+    );
 }
 
 #[test]
