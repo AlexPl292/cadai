@@ -3849,3 +3849,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Trace -0551, cadai failed calls: `edges-fail-alone` 5, `kernel` 4, `faulty-contours` 3, `end-wall` 3 (all 2025); `face` 4 + `edges` 3 (2024 slips above); one list comprehension `[... for ...]` (2026, syntax error named the fix). Cost: 2023 cadai 781k vs 172k tokens with no failed call. It went to drawing crops and render reads, and cadai passed where build123d failed.
 - Backlog: T264 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence a task could act on. Plan again after T264 lands or the next bench run.
+## 2026-12-25 T264 One fillet over boss-ring edges mixed with other edges — done
+- Trigger: parallel autopilot `T264 base-green` (worktree w1). Gate not run first. Base b902ba9.
+- Cause: the ring fallback ran only when every selected edge was a boss-ring circle.
+- Built 0f5b54b: where the ring fallback is tried and refuses the whole selection, `rings_after_rest` splits it. The other edges go through the whole fillet path again, and their error is the call's error. Then the rings are made on that result. Rings are circles whose plane face has a side tangent within 1°, plus rings on the same wall at the same height. Seam lines at near-tangent points are left as they are, and the note says so.
+- 4-decimal 2013: the union leaves plane strips about 3e-5 wide at the tangent points. The seam lines there bend 56–103°, so a 1° bend test alone did not catch them. They are now recognised by their start at a ring vertex plus a narrow strip. The pocket-floor circles stay with the other edges: they meet the floor arcs at a corner.
+- Checks bed48c5 (`boss_ring_mixed.rs`): 4 red at first; 2 guards (lines alone, rings alone; analytic values) were green at the base by design. Rib rounds cross-checked with build123d (+240.354057).
+- Review: 2 minor findings, both fixed without a new check (no reproducer: one is a rollback of notes on an unreached path, the other a reset of a flag). Gate green.
+- Follow-ups: none. Retro: no workflow waste. An attempted `sed -i` on a scratch file outside the repo was blocked; the edit tool did it.
