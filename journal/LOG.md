@@ -3904,3 +3904,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Phase 2: the boss-ring fallback refuses the left boss's top rings once the lower-right boss's top is flush with the plate top (`.move(22, -36, -8)`); with that boss absent or not lowered it works. The agent left the round out. → T267 (depends on T266: it may fix it).
 - Other 2013 failures (fail-together floor + walls on the part with bosses, `+` separate solids before the outline was right) were fixed by the agent in one or two calls; existing tasks cover their hints.
 - Backlog: T266 ready (p2, cad-kernel + cad-lang), T267 waits for T266; blocked T158, T044–T047.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 3023e7f (plan T266–T267); `origin/master` has nothing newer.
+- No bench run since -1132, which the last plan read in full and turned into T266 and T267. No task landed since, so there is nothing to replay.
+- Backlog: T266 is claimed (`host:laptop`); T267 waits for it; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run or after T266 lands.
