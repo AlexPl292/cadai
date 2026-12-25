@@ -4024,3 +4024,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top `trace_report` causes: `+/separate-solids` → T271 (ready); `tangent-junction` → done T196, T243, T259, T264, T266; the rest one call each.
 - Backlog: T271 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T271 lands or the next bench run.
+## 2026-12-25 T271 Union of disjoint solids is a tool until joined, cut or output — done
+- Trigger: parallel autopilot `T271 base-green` (worktree w1). Gate not run first. Base 1d0ed2f.
+- Cause: `+`/`union` failed at once when the result had separate solids, although agents (build123d habit) join such a set to the part later. Top failed-call cause `+/separate-solids`.
+- Built 28d0d63: after the retry ladder finds no connected result, the plain union becomes a loose union that keeps the error of its `+`. Join, cut, move/rotate/mirror/pattern and `&` work on it (results stay loose while they hold several solids). The output gives the stored error at the `+`; any other operation gives an error at its call naming the union's statement and line. Spec, group entry, skill and `errors.md` updated.
+- Checks 242f47b (`disjoint_union_tool.rs`, `disjoint_union_docs.rs`): red first, except `plate + s` (member floats) and the moved-output check, which errored at base too (guards). Analytic values; the cutting-tool criterion said 8000 − 40π, but two cylinders of 40π give 8000 − 80π (Research in #271).
+- Review: 1 minor finding confirmed: `big & posts` (loose union on the right) errored as a split. Check 9dfd463 red, then fixed by checking the common part against the loose operand. Gate green.
+- Follow-ups: none. Retro: the first gate failed on the `cadai-modeling` size budget (`skills.rs`, 5042 + 200 chars) after a longer skill line. Not a workflow defect: the budget is the point. No workflow change.
