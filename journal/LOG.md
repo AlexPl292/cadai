@@ -3951,3 +3951,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -1306, which earlier plans read in full (→ T268, T269). No task landed since T269 was planned, so there is nothing new to replay. `advantage.md` totals unchanged. T266 and T268 are done, and no bench run has measured them yet.
 - Backlog: T267 (`host:server`) and T269 (`host:laptop`) in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run or after T267/T269 land.
+## 2026-12-25 T267 Boss-ring round when another boss top is flush with the plate top — done
+- Trigger: parallel autopilot `T267 base-green` (worktree w2). Gate not run first. Base f2f34b7 (T266 landed). X still failed there.
+- Cause: the ring fallback found the pair and both outlines, but OCCT's clip `ring ∩ prism` came back empty on both, though the prism holds most of the ring. Clipping a square window about the axis first did not help: the cause is local, not the far boss arc. Glue gave the whole ring, `ring − (window − prism)` more than the ring, and Fuzzy was 0.7 % off. SplitSeams gave the right piece.
+- Built 522d47c: after both plain clips fail, the ring round retries them with `BooleanRetry::SplitSeams`, rebuilt outline first. On the plane-face outline the piece is 4e-6 off the reference; on the rebuilt one, 8e-8. Working cases never reach the retry.
+- Checks 334d206 (`boss_ring_flush_top.rs`): 3 red first. Pappus bound; the equality checks compare against the same fillet without the lower-right boss.
+- Review: no findings. Observation: no test reaches the last retry (plane-face outline with split seams); the volume check guards it. Gate green.
+- Follow-ups: none. Retro: a debug edit done with a Python script was blocked (AGENTS.md: edit files with the edit tool). I made the temporary debug edits with the edit tool and reverted them with `git checkout` of the file. No workflow change.
