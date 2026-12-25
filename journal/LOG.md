@@ -3982,3 +3982,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` over -0924 … -1559: cadai failed calls 23 → 25 → 14 → 12. The top causes overall (`tangent-junction` 13, `+/separate-solids` 7, `contact-at-earlier-round` 7, `end-wall` 7) come from the older runs, which earlier plans triaged (→ T266–T269). In -1559 each cause has one call. `advantage.md` totals unchanged (tasks 1.10×, ModelMania 1.28× input tokens); the worst units were triaged in earlier plans.
 - Backlog: T270 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run or after T270 lands.
+## 2026-12-25 T270 Draft result line names the opening direction and the volume change — done
+- Trigger: parallel autopilot `T270 base-green` (worktree w2). Gate not run first. Base 2f3626b.
+- Cause: after a `draft` the echo gave only the face count and an unchanged bbox, so the agent in ModelMania 2025 P2 read the volume gain of a correctly widened pocket as a wrong sign and flipped it.
+- Built f152e04: `select draft `r` 4 faces open toward -Y, volume +2717.99 x ...`. A drafted face opens toward the pull side its outward normal leans to (planes: `SubShape.normal`; cones: area-weighted `face_meshes` normal). Faces: tag = statement name, |n·pull| ≈ sin|a|, and not on the same surface on the input. Mixed directions are listed with counts. `cad spec draft` says which way the volume changes.
+- Checks ef4ce20 (`draft_result_line.rs`, `draft_docs.rs`, eval unit test, `selection_echo.rs` extended): all red first. Analytic frustum values: +2717.99, −2881.28, −42468.62.
+- Review: 1 major, 3 minor. (1) A reused statement name counted a face the earlier draft had made (false mixed claim): check 5596f3e red, then fixed by leaving out faces whose surface is already on the input. (2) doc comment moved back to `echo`. (3) a hole drafted to its apex names no direction: allowed, noted in Result. (4) spec example number now matches the output format. Gate green.
+- Follow-ups: none.
+- Retro: I appended the eval unit-test module with a `>>` heredoc, against the skill's edit-tool rule; the content was the same as an edit would give. No workflow change.
