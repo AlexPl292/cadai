@@ -3669,6 +3669,24 @@ impl<K: Kernel> Ev<'_, K> {
                     let found = contacts_on_chains(k, &part, &sharp.indices);
                     let contacts: Vec<[f64; 3]> = found.iter().map(|c| c.point).collect();
                     let junctions = junctions_on_chains(k, &part, &sharp.indices);
+                    // The concave round where plate sides run tangent into a boss wall, made
+                    // as rings about the boss axis (`boss_ring_fillet`; `sides`: only where the
+                    // plate runs into the boss).
+                    let ring_round = |sides: bool| {
+                        let s = (op == Op::Fillet)
+                            .then(|| self.boss_ring_fillet(&part, &sharp, size, sides))
+                            .flatten()?;
+                        self.call_notes.borrow_mut().push((
+                            a.call.line,
+                            format!(
+                                "fillet in `{}`: the plate sides run tangent into the boss wall \
+                                 there; each round was made as a ring about the boss axis, \
+                                 clipped to the outline of the plane face",
+                                self.stmt
+                            ),
+                        ));
+                        Some(s)
+                    };
                     if !contacts.is_empty() && small_fails() {
                         // A contact on a seam of the convex edges' chains (a rib path's tangent
                         // arc) is gone once these are rounded: the concave edges then work on
@@ -3714,6 +3732,12 @@ impl<K: Kernel> Ev<'_, K> {
                             at.is_empty() || at.len() == sharp.indices.len() || fails(&at)
                         };
                         if cause {
+                            // A plate side that cuts into the boss by a rounding error touches
+                            // the boss wall at a contact instead of a junction; the ring round
+                            // works there as at a junction.
+                            if let Some(s) = ring_round(true) {
+                                return done(s);
+                            }
                             if let Some(e) = self.contact_at_earlier_round(
                                 a.call, &head, &part, &sharp, &found, &fails, fname, size_name,
                                 size,
@@ -3773,19 +3797,7 @@ impl<K: Kernel> Ev<'_, K> {
                         ));
                     }
                     if !junctions.is_empty() && small_fails() {
-                        if let Some(s) = (op == Op::Fillet)
-                            .then(|| self.boss_ring_fillet(&part, &sharp, size))
-                            .flatten()
-                        {
-                            self.call_notes.borrow_mut().push((
-                                a.call.line,
-                                format!(
-                                    "fillet in `{}`: the plate sides run tangent into the boss \
-                                     wall there; each round was made as a ring about the boss \
-                                     axis, clipped to the outline of the plane face",
-                                    self.stmt
-                                ),
-                            ));
+                        if let Some(s) = ring_round(false) {
                             return done(s);
                         }
                         let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
@@ -9066,12 +9078,16 @@ impl<K: Kernel> Ev<'_, K> {
     /// hub top) cuts the round flush. `None` when an edge is of another kind, the selection
     /// holds only some of the edges between such a pair of faces, a step fails, or the result
     /// is not valid, has another solid count, or its volume is not the part's plus the
-    /// rounds' (the rounds overlap the part).
+    /// rounds' (the rounds overlap the part). With `sides`, also `None` unless each plane
+    /// face's boss arcs are one run of its outer loop between sides (`outline_through_axis`):
+    /// the plate runs into the boss, not around it (a boss standing on a plate whose side
+    /// wall it touches keeps the contact error).
     fn boss_ring_fillet(
         &self,
         part: &K::Shape,
         sharp: &Selection,
         radius: f64,
+        sides: bool,
     ) -> Option<K::Shape> {
         let k = self.k;
         let faces = k.faces(part).ok()?;
@@ -9128,8 +9144,18 @@ impl<K: Kernel> Ev<'_, K> {
         }
         let volume = k.volume(part).ok()?;
         let solids = k.solids(part).ok()?.len();
-        let mut out: Option<K::Shape> = None;
-        let mut added = 0.0;
+        struct Cut<S> {
+            plain: S,
+            /// The ring with its seam turned away from the plane face.
+            turned: S,
+            /// The plane face's outline.
+            profile: S,
+            rebuilt: Option<S>,
+            /// The move of the outline to the prism's base, the prism's extent.
+            down: [f64; 3],
+            extent: [f64; 3],
+        }
+        let mut cuts: Vec<Cut<K::Shape>> = Vec::new();
         for &(w, p) in &pairs {
             let wall = &faces[w];
             let boss = wall.radius?;
@@ -9142,29 +9168,42 @@ impl<K: Kernel> Ev<'_, K> {
                 .unwrap_or(0);
             let mut other = [0.0; 3];
             other[least] = 1.0;
-            let x_dir = unit3(cross3(up, other));
-            // Local (radial, along `up`) coordinates.
-            let plane = Plane {
-                origin: foot,
-                x_dir,
-                normal: cross3(x_dir, up),
+            // The ring with its seam (the section) in direction `x_dir` from the axis.
+            let ring = |x_dir: [f64; 3]| -> Option<K::Shape> {
+                // Local (radial, along `up`) coordinates.
+                let plane = Plane {
+                    origin: foot,
+                    x_dir,
+                    normal: cross3(x_dir, up),
+                };
+                let d = radius * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+                let section = k
+                    .make_profile(
+                        &plane,
+                        [boss, 0.0],
+                        &[
+                            Segment::Line([boss + radius, 0.0]),
+                            Segment::Arc {
+                                through: [boss + d, d],
+                                to: [boss, radius],
+                            },
+                            Segment::Line([boss, 0.0]),
+                        ],
+                    )
+                    .ok()?;
+                k.revolve(&section, foot, up, 360.0).ok()
             };
-            let d = radius * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
-            let section = k
-                .make_profile(
-                    &plane,
-                    [boss, 0.0],
-                    &[
-                        Segment::Line([boss + radius, 0.0]),
-                        Segment::Arc {
-                            through: [boss + d, d],
-                            to: [boss, radius],
-                        },
-                        Segment::Line([boss, 0.0]),
-                    ],
-                )
-                .ok()?;
-            let ring = k.revolve(&section, foot, up, 360.0).ok()?;
+            let plain = ring(unit3(cross3(up, other)))?;
+            // The retry's seam lies opposite the plane face, away from the plate sides: the
+            // plain seam can lie at a tangent point (it does in the 2008 hub), and with a side
+            // 1e-9 or 1e-7 off tangency the clip there loses material.
+            let away = sub3(foot, faces[p].center);
+            let away = sub3(away, scale3(up, dot3(away, up)));
+            let turned = if dot3(away, away).sqrt() > 1e-7 * boss {
+                ring(unit3(away))?
+            } else {
+                ring(unit3(cross3(up, other)))?
+            };
             // A plane face that ends the wall within `radius` (a hub top) cuts the ring.
             let tol = 1e-7 * radius;
             let height = k
@@ -9179,23 +9218,77 @@ impl<K: Kernel> Ev<'_, K> {
                 })
                 .fold(radius, f64::min);
             let profile = k.face_profile(part, p).ok()?;
-            let below = k.translate(&profile, scale3(up, -radius)).ok()?;
-            let prism = k.extrude(&below, scale3(up, radius + height)).ok()?;
-            let piece = k.intersection(&ring, &prism).ok()?;
-            let v = k.volume(&piece).ok()?;
-            if v <= 1e-9 * volume {
-                return None;
-            }
-            added += v;
-            let piece = k.tagged(&piece, &self.stmt).ok()?;
-            out = Some(k.union(out.as_ref().unwrap_or(part), &piece).ok()?);
+            let arcs: Vec<usize> = bounds[p]
+                .iter()
+                .copied()
+                .filter(|e| bounds[w].contains(e))
+                .collect();
+            let rebuilt =
+                outline_through_axis(k, part, &bounds[p], &arcs, &edges, foot, up, boss + radius);
+            cuts.push(Cut {
+                plain,
+                turned,
+                profile,
+                rebuilt,
+                down: scale3(up, -radius),
+                extent: scale3(up, radius + height),
+            });
         }
-        let out = out?;
-        let expected = volume + added;
-        (k.is_valid(&out).ok()?
-            && k.solids(&out).ok()?.len() == solids
-            && (k.volume(&out).ok()? - expected).abs() <= 1e-7 * expected)
-            .then_some(out)
+        // The rounds clipped by the prisms of the plane faces' outlines, or of the outlines
+        // rebuilt through the boss axis (`outline_through_axis`).
+        let rounds = |rebuilt: bool| -> Option<K::Shape> {
+            let mut out: Option<K::Shape> = None;
+            let mut added = 0.0;
+            let mut area = 0.0;
+            for cut in &cuts {
+                let (ring, outline) = if rebuilt {
+                    (&cut.turned, cut.rebuilt.as_ref()?)
+                } else {
+                    (&cut.plain, &cut.profile)
+                };
+                let below = k.translate(outline, cut.down).ok()?;
+                let prism = k.extrude(&below, cut.extent).ok()?;
+                let piece = k.intersection(ring, &prism).ok()?;
+                let m = k.metrics(&piece).ok()?;
+                if m.volume <= 1e-9 * volume {
+                    return None;
+                }
+                added += m.volume;
+                area += m.area;
+                let piece = k.tagged(&piece, &self.stmt).ok()?;
+                out = Some(k.union(out.as_ref().unwrap_or(part), &piece).ok()?);
+            }
+            let out = out?;
+            let expected = volume + added;
+            // A vertex or edge of the part with tolerance t lets the faces at it lie up to t
+            // off their surfaces (a side that misses tangency by t, absorbed by the vertex
+            // where it meets the boss arc: the part measures ~200·t short at the 2008 hub),
+            // so the volumes where the rounds meet the part are uncertain by t × their area.
+            // Only the retry allows it; the plain run keeps the exact check.
+            let slack = if rebuilt {
+                1e-7 * expected + k.max_tolerance(part).ok()? * area
+            } else {
+                1e-7 * expected
+            };
+            (k.is_valid(&out).ok()?
+                && k.solids(&out).ok()?.len() == solids
+                && (k.volume(&out).ok()? - expected).abs() <= slack)
+                .then_some(out)
+        };
+        // A plate side that misses tangency by a rounding error (a tangent point written
+        // with 5 decimals: about 1e-6 off) meets the boss arc of the plane face at a vertex
+        // whose tolerance absorbed the miss. The clip at that vertex loses material, and the
+        // volume check refuses the result. The rebuilt outline has no such vertex: the
+        // side ends at its own end point and turns there to the boss axis.
+        // There is no tangency tolerance to pick: a side counts as running into the boss
+        // whenever the rings, clipped either way, pass the checks above. Covered: sides off
+        // tangency by 1e-9 … 1e-4 outward and 1e-6 inward (5- and 9-decimal tangent points;
+        // tests in `boss_ring_near_tangent.rs`), 1e-3 and 3e-3 tried by hand. A side off by
+        // 1e-2 or more meets the boss at a clear step face, and the plain run works there.
+        if sides && cuts.iter().any(|c| c.rebuilt.is_none()) {
+            return None;
+        }
+        rounds(false).or_else(|| rounds(true))
     }
 
     /// True when the shape bound to `name` holds an edge like each edge of `edges` (same
@@ -10614,6 +10707,147 @@ fn blocked_corners<K: Kernel>(
         " Next to a wall, the rounds of two selected edges cannot meet at the sharp corner \
          named here: {way}"
     )
+}
+
+/// The outline of the plane face bounded by `face_edges` with the run of boss arcs `arcs`
+/// replaced by two straight segments through the boss axis: from the end of the side before
+/// the run to `foot` (the axis point in the face plane), then to the start of the side after
+/// it. Each side is rebuilt from its own curve (a line, or a circular arc through its own
+/// end points and midpoint), so no vertex joins a side to a boss arc. The added region lies
+/// inside the boss circle, where the ring has no material, so it clips a ring about the axis
+/// as the face does. `None` when the arcs are not one run of the face's outer loop, a loop
+/// edge is not a line or circular arc, or another loop (a hole) comes within `reach` of the
+/// axis.
+#[allow(clippy::too_many_arguments)]
+fn outline_through_axis<K: Kernel>(
+    k: &K,
+    part: &K::Shape,
+    face_edges: &[usize],
+    arcs: &[usize],
+    edges: &[SubShape],
+    foot: [f64; 3],
+    up: [f64; 3],
+    reach: f64,
+) -> Option<K::Shape> {
+    let ends: Vec<[[f64; 3]; 2]> = face_edges
+        .iter()
+        .map(|&e| k.edge_ends(part, e).ok().map(|[a, b]| [a.point, b.point]))
+        .collect::<Option<_>>()?;
+    let dist = |p: [f64; 3], q: [f64; 3]| {
+        let d = sub3(p, q);
+        dot3(d, d).sqrt()
+    };
+    // Ends of neighbour edges meet within the tolerance of their vertex, far below this.
+    let join = 1e-3 * reach;
+    let first = face_edges.iter().position(|e| arcs.contains(e))?;
+    // The loop through the first arc: (position in `face_edges`, reversed).
+    let mut chain = vec![(first, false)];
+    let mut used = vec![false; face_edges.len()];
+    used[first] = true;
+    loop {
+        let &(i, rev) = chain.last()?;
+        let at = ends[i][usize::from(!rev)];
+        let next = (0..face_edges.len())
+            .filter(|&j| !used[j])
+            .flat_map(|j| [(j, false), (j, true)])
+            .map(|(j, r)| (j, r, dist(at, ends[j][usize::from(r)])))
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        let home = dist(at, ends[first][0]);
+        match next {
+            Some((j, r, d)) if d <= join && d < home => {
+                used[j] = true;
+                chain.push((j, r));
+            }
+            _ if home <= join => break,
+            _ => return None,
+        }
+    }
+    let is_arc = |i: usize| arcs.contains(&face_edges[i]);
+    if arcs
+        .iter()
+        .any(|e| !chain.iter().any(|&(i, _)| face_edges[i] == *e))
+    {
+        return None;
+    }
+    // One run of arcs: the loop changes between arcs and sides exactly twice.
+    let n = chain.len();
+    let starts: Vec<usize> = (0..n)
+        .filter(|&s| !is_arc(chain[s].0) && is_arc(chain[(s + n - 1) % n].0))
+        .collect();
+    let [s0] = starts[..] else {
+        return None;
+    };
+    chain.rotate_left(s0);
+    // Another loop near the ring changes the clip.
+    for (j, &e) in face_edges.iter().enumerate() {
+        if used[j] {
+            continue;
+        }
+        let b = &edges.get(e)?.bbox;
+        let c = scale3(add3(b.min, b.max), 0.5);
+        let half = dist(b.max, b.min) / 2.0;
+        let off = sub3(c, foot);
+        let across = sub3(off, scale3(up, dot3(off, up)));
+        if dot3(across, across).sqrt() - half <= reach {
+            return None;
+        }
+    }
+    let least = (0..3)
+        .min_by(|&i, &j| up[i].abs().total_cmp(&up[j].abs()))
+        .unwrap_or(0);
+    let mut other = [0.0; 3];
+    other[least] = 1.0;
+    let x_dir = unit3(cross3(up, other));
+    let y_dir = cross3(up, x_dir);
+    let flat = |p: [f64; 3]| {
+        let d = sub3(p, foot);
+        [dot3(d, x_dir), dot3(d, y_dir)]
+    };
+    let start_of = |(i, rev): (usize, bool)| ends[i][usize::from(rev)];
+    let end_of = |(i, rev): (usize, bool)| ends[i][usize::from(!rev)];
+    let start = start_of(chain[0]);
+    let mut segments = Vec::new();
+    for s in 0..n {
+        let (i, rev) = chain[s];
+        let next = chain[(s + 1) % n];
+        // The loop closes exactly at its start.
+        let next_start = if s + 1 == n { start } else { start_of(next) };
+        if is_arc(i) {
+            if !is_arc(next.0) {
+                segments.push(Segment::Line(flat(next_start)));
+            }
+            continue;
+        }
+        let to = if s + 1 == n { start } else { end_of((i, rev)) };
+        let edge = edges.get(face_edges[i])?;
+        segments.push(match edge.kind {
+            cad_kernel::GeomKind::Line => Segment::Line(flat(to)),
+            cad_kernel::GeomKind::Circle => {
+                let o = edge.origin?;
+                let off = sub3(edge.center, o);
+                let across = sub3(off, scale3(up, dot3(off, up)));
+                let len = dot3(across, across).sqrt();
+                if len <= 1e-9 * edge.radius? {
+                    return None;
+                }
+                let mid = add3(o, scale3(across, edge.radius? / len));
+                Segment::Arc {
+                    through: flat(mid),
+                    to: flat(to),
+                }
+            }
+            _ => return None,
+        });
+        if is_arc(next.0) {
+            segments.push(Segment::Line([0.0, 0.0]));
+        }
+    }
+    let plane = Plane {
+        origin: foot,
+        x_dir,
+        normal: up,
+    };
+    k.make_profile(&plane, flat(start), &segments).ok()
 }
 
 /// The tangent junctions of `part` (see [`Kernel::tangent_junctions`]) at an end of the
