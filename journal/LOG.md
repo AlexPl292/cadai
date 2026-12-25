@@ -3825,3 +3825,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -0249, which the T265 plan read in full. `trace_report` -0249 top cadai causes: `contact-at-earlier-round` 8, `kernel` 7, `edges-fail-alone` 6, `timeout` 4, nearly all from the 2018 P2 rounds session that T265 targets (name OCCT's faulty contours instead of a stopped search). The rest are singles or the 2017/2021 readings triaged before.
 - Backlog: T264 and T265 ready (both cad-lang, T263 landed); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T264/T265 land or the next bench run.
+## 2026-12-25 T265 A failed fillet names OCCT's faulty contours — done
+- Trigger: parallel autopilot `T265 base-green` (worktree w2). Gate not run first. Base 4c68f84.
+- Oracle (OCP on cadai's STEP export): the block-with-boss reproducer gives 4 faulty contours, all `ChFiDS_StartsolFailure`, at (0, ±11, 51) and (0, ±13, 51); a 10 cube with R6 on its vertical edges gives none.
+- Built 6d1f89c: the shim appends the faulty contours (edge indices, status) to the fillet failure text; `KernelError::fillet_faults()` parses it (a later query cannot work: after a stopped probe every long kernel call fails at once). A stopped cause search names the faulty edges with their status and a leave-out hint. Trace key `faulty-contours`.
+- Checks 2b1b250: 4 red first (kernel, cad-lang, trace). Review: 2 findings, both confirmed. (1) Raw edge indices leaked into other fillet errors through `{e}`: check 1aa0641, fixed in `Display`. (2) Hint wording for tangent-continuation edges: changed to "the selected edges of these contours". Gate green.
+- Follow-ups: none. Retro: I appended the review check with a `>>` heredoc, which the skill forbids. The rule is already written, so no workflow change.
