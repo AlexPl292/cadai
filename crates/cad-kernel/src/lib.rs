@@ -411,9 +411,57 @@ impl KernelError {
     /// (`BRepFilletAPI_MakeFillet::FaultyContour`), in OCCT's order; empty when OCCT
     /// reports none or the error is not a fillet failure.
     pub fn fillet_faults(&self) -> Vec<FilletFault> {
-        todo!()
+        let Some((_, rest)) = self.message.split_once(FAULTS_MARK) else {
+            return Vec::new();
+        };
+        let mut faults = Vec::new();
+        let mut rest = rest.trim_start();
+        while let Some(group) = rest.strip_prefix("[edges ") {
+            let Some((inside, after)) = group.split_once(']') else {
+                break;
+            };
+            let Some((edges, status)) = inside.split_once(": ") else {
+                break;
+            };
+            let Ok(edges) = edges
+                .split_whitespace()
+                .map(str::parse)
+                .collect::<Result<Vec<usize>, _>>()
+            else {
+                break;
+            };
+            let status = [
+                FilletFaultStatus::NoStartingSolution,
+                FilletFaultStatus::WalkingFailure,
+                FilletFaultStatus::TwistedSurface,
+            ]
+            .into_iter()
+            .find(|s| s.text() == status)
+            .unwrap_or(FilletFaultStatus::Error);
+            faults.push(FilletFault { edges, status });
+            rest = after.trim_start();
+        }
+        faults
+    }
+
+    /// The message without the faulty-contour list of [`Self::fillet_faults`].
+    pub fn without_fillet_faults(&self) -> KernelError {
+        let message = match self.message.split_once(FAULTS_MARK) {
+            Some((head, rest)) => {
+                let tail = &rest[rest.rfind(']').map_or(0, |i| i + 1)..];
+                format!("{}{}", head.trim_end().trim_end_matches('.'), tail)
+            }
+            None => self.message.clone(),
+        };
+        KernelError {
+            op: self.op.clone(),
+            message,
+        }
     }
 }
+
+/// Start of the faulty-contour list of [`KernelError::fillet_faults`]; the shim writes it.
+const FAULTS_MARK: &str = "OCCT's failing contours:";
 
 /// OCCT's status of a fillet contour that failed (`ChFiDS_ErrorStatus`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -463,7 +511,13 @@ pub struct KernelError {
 
 impl fmt::Display for KernelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} failed: {}", self.op, self.message)
+        // The faulty-contour list holds raw edge indices, which no reader can select by.
+        let message = if self.message.contains(FAULTS_MARK) {
+            self.without_fillet_faults().message
+        } else {
+            self.message.clone()
+        };
+        write!(f, "{} failed: {message}", self.op)
     }
 }
 

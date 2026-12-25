@@ -4323,6 +4323,22 @@ impl<K: Kernel> Ev<'_, K> {
                 if diagnosis.is_ok() || !probe.stopped() {
                     return diagnosis;
                 }
+                if let Some(faulty) = faulty_contours(k, &part, &e) {
+                    return Err(selected().err(
+                        a.call,
+                        format!(
+                            "{head}: {e} cadai stopped its search for the cause: a trial \
+                             `{fname}` on some of these edges ran too long in the kernel. \
+                             {FAULTY_CONTOURS_CAUSE}: {faulty}.",
+                        ),
+                        "",
+                        format!(
+                            "Leave the selected edges of these contours out of this `{fname}` \
+                             and round them in a later statement, or with a smaller \
+                             {size_name}; the other edges may work without them."
+                        ),
+                    ));
+                }
                 Err(selected().err(
                     a.call,
                     format!(
@@ -11247,6 +11263,49 @@ fn fail_alone_hint(fname: &str, size_name: &str) -> String {
 }
 
 /// "`fillet` in `r` failed on 3 edges": the head of a fillet or chamfer error.
+/// The sentence before the faulty-contour list of a fillet error ([`faulty_contours`]).
+const FAULTY_CONTOURS_CAUSE: &str = "OCCT names the contours where the fillet failed";
+
+/// The edges of the contours that OCCT reports as failed in the fillet error `e` on `part`,
+/// one group per OCCT status: "no starting solution on 2 edges [line (length 10) at
+/// (0, 0, 5) tags body, ...]; walking failure on 1 edge [...]"; `None` when OCCT reports
+/// none.
+fn faulty_contours<K: Kernel>(k: &K, part: &K::Shape, e: &KernelError) -> Option<String> {
+    let faults = e.fillet_faults();
+    let edges = k.edges(part).ok()?;
+    let mut groups: Vec<(cad_kernel::FilletFaultStatus, Vec<usize>)> = Vec::new();
+    for f in faults {
+        let at = match groups.iter().position(|(s, _)| *s == f.status) {
+            Some(at) => at,
+            None => {
+                groups.push((f.status, Vec::new()));
+                groups.len() - 1
+            }
+        };
+        for i in f.edges {
+            if i < edges.len() && !groups[at].1.contains(&i) {
+                groups[at].1.push(i);
+            }
+        }
+    }
+    groups.retain(|(_, list)| !list.is_empty());
+    if groups.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = groups
+        .into_iter()
+        .map(|(status, indices)| {
+            let s = Selection {
+                entity: Entity::Edge,
+                items: indices.iter().map(|&i| edges[i].clone()).collect(),
+                indices,
+            };
+            format!("{} on {}", status.text(), describe_items(&s, 12, true))
+        })
+        .collect();
+    Some(parts.join("; "))
+}
+
 fn fail_head(fname: &str, stmt: &str, s: &Selection) -> String {
     format!("`{fname}` in `{stmt}` failed on {}", count_items(s))
 }

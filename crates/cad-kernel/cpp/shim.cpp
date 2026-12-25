@@ -3736,6 +3736,71 @@ std::unique_ptr<Shape> finish_edge_feature(Maker &mk, const Shape &s,
   return tagged_edge_feature(mk, s, picked, tag);
 }
 
+// The words of a failed fillet contour's status (FilletFaultStatus on the Rust
+// side).
+const char *fault_status_text(ChFiDS_ErrorStatus status) {
+  switch (status) {
+  case ChFiDS_StartsolFailure:
+    return "no starting solution";
+  case ChFiDS_WalkingFailure:
+    return "walking failure";
+  case ChFiDS_TwistedSurface:
+    return "twisted surface";
+  default:
+    return "error";
+  }
+}
+
+// The contours of the failed fillet `mk` that OCCT reports as failed, as
+// "OCCT's failing contours: [edges 3 7: no starting solution] [edges 12:
+// walking failure]" (edge indices into listed_edges of `shape`;
+// KernelError::fillet_faults reads it), or "" when OCCT reports none.
+std::string faulty_contours(BRepFilletAPI_MakeFillet &mk,
+                            const TopoDS_Shape &shape) {
+  const std::vector<TopoDS_Edge> all = listed_edges(shape);
+  std::ostringstream out;
+  for (int i = 1; i <= mk.NbFaultyContours(); ++i) {
+    const int contour = mk.FaultyContour(i);
+    // OCCT reads the contour's spine unchecked.
+    if (contour < 1 || contour > mk.NbContours()) {
+      continue;
+    }
+    std::ostringstream edges;
+    for (int e = 1; e <= mk.NbEdges(contour); ++e) {
+      const TopoDS_Edge edge = mk.Edge(contour, e);
+      for (std::size_t k = 0; k < all.size(); ++k) {
+        if (all[k].IsSame(edge)) {
+          edges << ' ' << k;
+          break;
+        }
+      }
+    }
+    if (edges.str().empty()) {
+      continue;
+    }
+    out << " [edges" << edges.str() << ": "
+        << fault_status_text(mk.StripeStatus(contour)) << ']';
+  }
+  return out.str().empty() ? std::string()
+                           : "OCCT's failing contours:" + out.str();
+}
+
+// finish_edge_feature of a fillet: a failed build names OCCT's faulty contours.
+std::unique_ptr<Shape> finish_fillet(BRepFilletAPI_MakeFillet &mk, const Shape &s,
+                                     const std::vector<TopoDS_Edge> &picked,
+                                     rust::Str tag) {
+  mk.Build();
+  if (!mk.IsDone()) {
+    std::string message = "BRepFilletAPI_MakeFillet did not finish";
+    const std::string faults = faulty_contours(mk, s.shape);
+    if (!faults.empty()) {
+      message += ". " + faults;
+    }
+    throw std::runtime_error(message);
+  }
+  return tagged_edge_feature(mk, s, picked, tag);
+}
+
 // Largest tolerance of an edge or vertex of `s`.
 double max_tolerance(const TopoDS_Shape &s) {
   double worst = 0.0;
@@ -6877,7 +6942,7 @@ std::unique_ptr<Shape> edge_feature_on(const Shape &s,
       for (const TopoDS_Edge &edge : picked) {
         mk.Add(size, edge);
       }
-      out = finish_edge_feature(mk, s, picked, tag, "BRepFilletAPI_MakeFillet");
+      out = finish_fillet(mk, s, picked, tag);
     } catch (...) {
       failure = std::current_exception();
     }

@@ -394,7 +394,7 @@ const CAUSE_OPS: [&str; 3] = ["fillet", "chamfer", "max_fillet"];
 /// Cause keys of fillet, chamfer and `max_fillet` messages, in match order, each with fixed
 /// phrases of cadai's message texts (`crates/cad-lang/src/eval.rs`, the kernel's
 /// `edge_feature`). The first key with a phrase in the message wins; no match gives `other`.
-const CAUSES: [(&str, &[&str]); 22] = [
+const CAUSES: [(&str, &[&str]); 23] = [
     // A deadline can end any branch.
     ("timeout", &["the kernel did not finish `"]),
     ("no-sharp-edge", &["and no edge with a corner to"]),
@@ -447,6 +447,10 @@ const CAUSES: [(&str, &[&str]); 22] = [
     ),
     ("no-radius", &[": no radius from "]),
     ("bad-tol", &["is not a positive length", "is finer than"]),
+    (
+        "faulty-contours",
+        &["OCCT names the contours where the fillet failed"],
+    ),
     ("kernel", &["OCCT raised "]),
 ];
 
