@@ -3870,3 +3870,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No ModelMania in this run; the -0551 causes were triaged in that plan. T264's effect (boss-ring rounds mixed with other edges) is still unmeasured: no 2008/2013 run since it landed.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 4914cd3 = new bench run 2026-12-25-0759: tasks shelled_box, slot_plate, l_bracket, pipe_elbow, stepped_shaft, face_sketch_block (12 sessions, transcripts `cadai-job-85225-*`, even index = cadai).
+- Score: cadai 6/6, build123d 6/6. `bench_failures`: none. `trace_report`: 0 failed calls on either side; 14 calls each.
+- Cost: cadai took 2 calls in 4 sessions (~86k input) and 3 in slot_plate and pipe_elbow (~118k). The third call was one `cad spec` lookup (`slot_center box`, `path3d sweep`), then a first-try eval that passed. A normal reference read, no failed call, no task.
+- No ModelMania in this run; T264's effect is still unmeasured. The -0551 causes were triaged in that plan.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
