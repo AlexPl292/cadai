@@ -3927,3 +3927,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The all-edges R2 round of the yoke with its boss fails in cadai (end-wall error). On cadai's STEP, build123d segfaults on the same round, and also on the boss junction alone at R1 after the yoke rounds. build123d's own source leaves the junction sharp. These are OCCT limits.
   - The defect: after `yoke_r = yoke...fillet(2)` and `body = yoke_r + boss`, the junction error says to round the edges "on `yoke`, before `yoke_r`". The edges carry the tag `boss` and do not exist on `yoke`. One order works on the session's geometry and on the reduced one: join the boss, round the arm outlines, then the junction, then the slot rims (T087's order). The agent never reached it and left the junction sharp. → T268 (p2, cad-lang).
 - Backlog: T266 ready (in progress elsewhere), T267 waits for it, T268 ready (shares cad-lang with T266); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base f2f34b7 (plan T268); `origin/master` has nothing newer.
+- No bench run since -1306, which the last plan read in full (→ T268). T266 landed after it, so the 2018 reproducers in /tmp/plan1306 were replayed with HEAD's release `cad`: the same results as triaged. The all-edges and junction rounds still fail (OCCT limits, also in build123d), and the `yoke_r` tangent-contact errors (b, h_slot, r3) are T268's case. No new failing case.
+- Backlog: T267 and T268 claimed (`host:server`, `host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run or after T267/T268 land.
