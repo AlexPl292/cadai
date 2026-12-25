@@ -4031,3 +4031,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 242f47b (`disjoint_union_tool.rs`, `disjoint_union_docs.rs`): red first, except `plate + s` (member floats) and the moved-output check, which errored at base too (guards). Analytic values; the cutting-tool criterion said 8000 − 40π, but two cylinders of 40π give 8000 − 80π (Research in #271).
 - Review: 1 minor finding confirmed: `big & posts` (loose union on the right) errored as a split. Check 9dfd463 red, then fixed by checking the common part against the loose operand. Gate green.
 - Follow-ups: none. Retro: the first gate failed on the `cadai-modeling` size budget (`skills.rs`, 5042 + 200 chars) after a longer skill line. Not a workflow defect: the budget is the point. No workflow change.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 25fcd26 (T271 closed); `origin/master` has nothing newer.
+- No bench run since -1947. T271 landed after it, so the failed programs of -1947 were replayed with HEAD's `cad` (scratch dir): snapfit_box's `posts = post + post.mirror(YZ) + ...` / `shell1 + posts` and `beads = bead + bead.mirror(XZ)` / `plate + lip + beads` now evaluate to one valid solid with the agent's final volumes (11162.3, 3694.92). The `+/separate-solids` cause is gone.
+- The other -1947 causes (`tangent-junction`, `edges-fail-alone`, `face`, list `+` list, `draft`, `overlapping-rounds`) were triaged by the two plans above: done tasks or one-call agent/geometry limits.
+- Backlog: blocked T158, T044–T047 only. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
