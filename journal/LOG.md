@@ -3932,3 +3932,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -1306, which the last plan read in full (→ T268). T266 landed after it, so the 2018 reproducers in /tmp/plan1306 were replayed with HEAD's release `cad`: the same results as triaged. The all-edges and junction rounds still fail (OCCT limits, also in build123d), and the `yoke_r` tangent-contact errors (b, h_slot, r3) are T268's case. No new failing case.
 - Backlog: T267 and T268 claimed (`host:server`, `host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run or after T267/T268 land.
+## 2026-12-25 T268 Earlier-round contact hint names a solid joined later — done
+- Trigger: parallel autopilot `T268 base-green` (worktree w2). Gate not run first. Base 4825e72.
+- Cause: the T087 hint sent the failing edges to the round's input (`yoke`), but they came from `boss`, joined after the round.
+- Built cb3cda6: a failing-edge tag that is not on the round's input and names a shape without the round marks a solid joined later. The hint then gives `j = yoke + boss` and the selection part `- j.edges(created_by=boss) - j.edges(created_by=slot)`, then the failing edges on that result.
+- Checks 2ab401c (`contact_at_round_joined_later.rs`): hint check red at first; W guard green at base by design. Oracle: build123d staged W, edges picked by cadai's selector centers (center of mass), Gauss-Kronrod 36241.45520149458.
+- Review: 1 major finding confirmed. Following the first hint literally failed with a sliver error (slot rims next to the boss). Check d146fc5 builds the program from the hint text (red), then the hint also left out the other parts' edges. Guard comment corrected in the same check commit. Gate green.
+- Limit: in that recipe the boss slot rims stay sharp; W's order rounds them. Follow-ups: none.
+- Retro: no workflow waste.
