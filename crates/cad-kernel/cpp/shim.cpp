@@ -2794,10 +2794,10 @@ bool normal_on_edge(const TopoDS_Edge &edge, const TopoDS_Face &face, double t,
 // within 1e-3 rad everywhere is smooth.
 bool smooth_join(const TopoDS_Edge &edge, const TopoDS_Face &f1,
                  const TopoDS_Face &f2) {
-  if (BRepLib::ContinuityOfFaces(edge, f1, f2, 1e-5) != GeomAbs_C0) {
-    return true;
-  }
   try {
+    if (BRepLib::ContinuityOfFaces(edge, f1, f2, 1e-5) != GeomAbs_C0) {
+      return true;
+    }
     double first = 0.0;
     double last = 0.0;
     BRep_Tool::Range(edge, first, last);
@@ -2855,13 +2855,10 @@ rust::Vec<std::uint8_t> edge_joins(const Shape &s) {
         if (BRep_Tool::IsClosed(edge, TopoDS::Face(faces->First()))) {
           join = 1;
         }
-      } else if (faces != nullptr && faces->Extent() == 2) {
-        const GeomAbs_Shape c = BRepLib::ContinuityOfFaces(
-            edge, TopoDS::Face(faces->First()), TopoDS::Face(faces->Last()),
-            1e-5);
-        if (c != GeomAbs_C0) {
-          join = 2;
-        }
+      } else if (faces != nullptr && faces->Extent() == 2 &&
+                 smooth_join(edge, TopoDS::Face(faces->First()),
+                             TopoDS::Face(faces->Last()))) {
+        join = 2;
       }
       out.push_back(join);
     }
@@ -2878,7 +2875,10 @@ rust::Vec<std::uint8_t> edge_concavity(const Shape &s) {
     for (const TopoDS_Edge &edge : listed_edges(s.shape)) {
       std::uint8_t kind = 0;
       const TopTools_ListOfShape *fs = faces_of_edge.Seek(edge);
-      if (fs != nullptr && fs->Extent() == 2 && !BRep_Tool::Degenerated(edge)) {
+      // A tangent join (`smooth_join`) is neither convex nor concave, also where
+      // `DefineConnectType` answers for a seam whose normals differ by ~1e-7 rad.
+      if (fs != nullptr && fs->Extent() == 2 && !BRep_Tool::Degenerated(edge) &&
+          !smooth_join(edge, TopoDS::Face(fs->First()), TopoDS::Face(fs->Last()))) {
         try {
           const ChFiDS_TypeOfConcavity type = ChFi3d::DefineConnectType(
               edge, TopoDS::Face(fs->First()), TopoDS::Face(fs->Last()), 1e-6,

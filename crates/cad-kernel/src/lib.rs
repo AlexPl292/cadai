@@ -868,7 +868,8 @@ pub enum EdgeJoin {
     Sharp,
     /// The edge closes one periodic face (the seam line of a cylinder or a sphere).
     Seam,
-    /// Two faces meet tangent (G1) along the edge, e.g. a line tangent to an arc.
+    /// Two faces meet tangent (G1) along the edge, e.g. a line tangent to an arc: the exact
+    /// test passes, or the outward normals agree within 1e-3 rad at 5 points along it.
     Smooth,
 }
 
