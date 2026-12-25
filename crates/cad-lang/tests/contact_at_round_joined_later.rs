@@ -88,7 +88,41 @@ fn edges_of_a_solid_joined_after_the_round_name_that_solid() {
     );
 }
 
-/// Guard: the order the hint gives works on this geometry (valid at the base commit too).
+/// The text between the first `` ` `` after `after` and the next `` ` `` in `hint`.
+fn quoted_after<'a>(hint: &'a str, after: &str) -> &'a str {
+    let rest = &hint[hint
+        .find(after)
+        .unwrap_or_else(|| panic!("no {after:?} in {hint}"))..];
+    let start = rest.find('`').expect("a quote") + 1;
+    let end = start + rest[start..].find('`').expect("a closing quote");
+    &rest[start..end]
+}
+
+/// Review check: the program the hint spells out (the join it gives, `yoke_r`'s selection
+/// with the part it adds, then the failing selection on that result) builds the part.
+#[test]
+fn following_the_hint_works() {
+    let e = err(&format!(
+        "{PARTS}yoke = (extrude(front, 30, symmetric=true) & extrude(side, 60, symmetric=true)) - slot\n\
+         yoke_r = (yoke.edges() - yoke.edges(\"<Z\")).fillet(2)\n\
+         boss = cylinder(13, 27).move(0, 0, 40) - slot\n\
+         body = yoke_r + boss\n\
+         result = (body.edges(created_by=boss) - body.edges(\">Z\") - body.edges(\"|Z\")).fillet(2)\n"
+    ));
+    let join = quoted_after(&e.hint, "rounds: ");
+    let add = quoted_after(&e.hint, "(add ");
+    let m = metrics(&format!(
+        "{PARTS}yoke = (extrude(front, 30, symmetric=true) & extrude(side, 60, symmetric=true)) - slot\n\
+         boss = cylinder(13, 27).move(0, 0, 40) - slot\n\
+         {join}\n\
+         yoke_r = (j.edges() - j.edges(\"<Z\") {add}).fillet(2)\n\
+         result = (yoke_r.edges(created_by=boss) - yoke_r.edges(\">Z\") - yoke_r.edges(\"|Z\")).fillet(2)\n"
+    ));
+    assert!(m.valid, "valid");
+    assert_eq!(m.solids, 1);
+}
+
+/// Guard: an order that works on this geometry (valid at the base commit too).
 #[test]
 fn joining_the_boss_first_works() {
     let m = metrics(&format!(
