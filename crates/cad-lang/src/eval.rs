@@ -1384,6 +1384,11 @@ struct Ev<'k, K: Kernel> {
     /// selection (the other edges of a boss-ring split, [`Ev::rings_after_rest`]); the call
     /// keeps it as is.
     radius_noted: std::cell::Cell<bool>,
+    /// Loose unions: results of `+` or `union` that hold separate solids, each with the
+    /// error of the union that made them separate. Such a value is a tool until it is joined
+    /// to one part or cut from one; the error fires where one part is needed (the output, a
+    /// part operation). The list holds the shapes, so their addresses stay unique.
+    loose: std::cell::RefCell<Vec<(Rc<K::Shape>, LangError)>>,
 }
 
 impl<'k, K: Kernel> Ev<'k, K> {
@@ -1402,7 +1407,39 @@ impl<'k, K: Kernel> Ev<'k, K> {
             no_match: None,
             fail_alone: std::cell::RefCell::new(None),
             radius_noted: std::cell::Cell::new(false),
+            loose: std::cell::RefCell::new(Vec::new()),
         }
+    }
+
+    /// The error of the union that made `s` a loose union of separate solids, if it is one.
+    fn loose_error(&self, s: &K::Shape) -> Option<LangError> {
+        self.loose
+            .borrow()
+            .iter()
+            .find(|(l, _)| std::ptr::eq(&**l, s))
+            .map(|(_, e)| e.clone())
+    }
+
+    /// Marks the shape of `v` as a loose union with the error `e`.
+    fn mark_loose(&self, v: &Value<K::Shape>, e: LangError) {
+        if let Value::Shape(s) = v {
+            self.loose.borrow_mut().push((Rc::clone(s), e));
+        }
+    }
+
+    /// `v`, marked as a loose union with the error `e` when its shape holds more than one
+    /// solid: the result of an operation on a loose union that leaves it separate.
+    fn still_loose(
+        &self,
+        v: Value<K::Shape>,
+        e: Option<LangError>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        if let (Some(e), Value::Shape(s)) = (e, &v) {
+            if self.k.metrics(s).is_ok_and(|m| m.solids > 1) {
+                self.mark_loose(&v, e);
+            }
+        }
+        Ok(v)
     }
 }
 
@@ -1720,6 +1757,9 @@ impl<'k, K: Kernel> Run<'k, K> {
                         .map_err(|e| kernel_err(stmt.value.pos, &format!("`{name}`"), e))?;
                 // A group or a pattern of one shape is that shape, under its other names too.
                 let one = std::mem::replace(s, Rc::new(marked));
+                if let Some(e) = ev.loose_error(&one) {
+                    ev.loose.get_mut().push((Rc::clone(s), e));
+                }
                 ev.replace_shape(&one, s);
             }
         }
@@ -1810,6 +1850,18 @@ impl<'k, K: Kernel> Run<'k, K> {
                     )
                 })?
         };
+        // A loose union is a tool; the output must be one part.
+        if let Some((_, Value::Shape(s))) = ev.env.iter().find(|(n, _)| *n == result_name) {
+            if let Some(mut e) = ev.loose_error(s) {
+                e.hint = format!(
+                    "{} A union of separate solids works only as a tool: join it to the part \
+                     (`part + union`, every member touching the part) or cut it from the part \
+                     (`part - union`).",
+                    e.hint
+                );
+                return Err(e);
+            }
+        }
         let mut parts = Vec::new();
         let mut selections = Vec::new();
         for (n, v) in ev.env {
@@ -2300,7 +2352,7 @@ impl<K: Kernel> Ev<'_, K> {
                 Value::Selection(y, sy),
             ) => self.combine_selections(op, pos, (x, sx), (y, sy)),
             (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
-                self.fuse_connected(pos, "`+` (union)", x, y, UNION_HINT)
+                self.fuse_loose(pos, "`+` (union)", x, y, UNION_HINT)
             }
             (BinOp::Sub | BinOp::And, Value::Shape(x), Value::Shape(y)) => {
                 let name = if op == BinOp::Sub {
@@ -2308,7 +2360,7 @@ impl<K: Kernel> Ev<'_, K> {
                 } else {
                     "intersection"
                 };
-                self.cut_or_common(pos, &format!("`{sym}` ({name})"), op == BinOp::Sub, x, y)
+                self.cut_or_common_loose(pos, &format!("`{sym}` ({name})"), op == BinOp::Sub, x, y)
             }
             (BinOp::Mul | BinOp::Div, Value::Shape(_), _)
             | (BinOp::Mul | BinOp::Div, _, Value::Shape(_)) => Err(err(
@@ -3084,6 +3136,27 @@ impl<K: Kernel> Ev<'_, K> {
             slots,
             call: pos,
         };
+        // A loose union may be moved, patterned, joined or cut; any other operation needs one
+        // part.
+        let loose = match args.slots.first() {
+            Some(Some((Value::Shape(s), _))) => self.loose_error(s).map(|e| (Rc::clone(s), e)),
+            _ => None,
+        };
+        if let Some((s, origin)) = &loose {
+            if !matches!(
+                b.op,
+                Op::Move
+                    | Op::Rotate
+                    | Op::Mirror
+                    | Op::PatternLinear
+                    | Op::PatternCircular
+                    | Op::Union
+                    | Op::Difference
+                    | Op::Intersection
+            ) {
+                return Err(self.loose_use(pos, fname, s, origin));
+            }
+        }
         self.radius_noted.set(false);
         let out = self.apply(b.op, &args);
         let out = match out {
@@ -3092,12 +3165,36 @@ impl<K: Kernel> Ev<'_, K> {
             }
             out => out,
         };
-        out.map_err(|mut e| {
+        let out = out.map_err(|mut e| {
             if e.message.contains(NOTE_AT) {
                 e.message = e.message.replace(NOTE_AT, "");
             }
             e
-        })
+        })?;
+        match loose {
+            // A union marks its own result.
+            Some((_, origin)) if b.op != Op::Union => self.still_loose(out, Some(origin)),
+            _ => Ok(out),
+        }
+    }
+
+    /// The error of operation `fname` at `pos` on `s`, a loose union whose union gave the
+    /// error `origin`.
+    fn loose_use(&self, pos: Pos, fname: &str, s: &K::Shape, origin: &LangError) -> LangError {
+        let name = self.name_of_shape(s);
+        err(
+            pos,
+            format!(
+                "`{fname}` in `{}` needs one part, but {name} holds separate solids (line {}): \
+                 {}",
+                self.stmt, origin.line, origin.message
+            ),
+            format!(
+                "Join the union to the part first (`part + union`; every member must touch \
+                 the part), then apply `{fname}` to the joined part. Or: {}",
+                origin.hint
+            ),
+        )
     }
 
     /// The error `e` of a failed `fillet` with a sentence on the largest radius that works for
@@ -3619,7 +3716,7 @@ impl<K: Kernel> Ev<'_, K> {
                 })
             }
             Op::Group => self.group(a),
-            Op::Union => self.fuse_connected(
+            Op::Union => self.fuse_loose(
                 a.call,
                 &format!("`{fname}`"),
                 &*a.shape(0)?,
@@ -3629,7 +3726,7 @@ impl<K: Kernel> Ev<'_, K> {
             Op::Difference | Op::Intersection => {
                 let (x, y) = (a.shape(0)?, a.shape(1)?);
                 let what = format!("`{fname}`");
-                self.cut_or_common(a.call, &what, op == Op::Difference, &x, &y)
+                self.cut_or_common_loose(a.call, &what, op == Op::Difference, &x, &y)
             }
             Op::Fillet | Op::Chamfer => {
                 let part = a.shape(0)?;
@@ -5787,6 +5884,40 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(Value::Shape(Rc::new(fused)))
     }
 
+    /// `a + b` or `union(a, b)`: [`Self::fuse_connected`], except that a result of separate
+    /// solids is a loose union (a tool) instead of an error. It is one when the operands do
+    /// not touch, or when an operand is a loose union and not all its members touch the
+    /// other one. The error of that union fires where one part is needed.
+    fn fuse_loose(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        hint: &str,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let origin = self.loose_error(a).or_else(|| self.loose_error(b));
+        let first = match self.fuse_connected(pos, what, a, b, hint) {
+            Ok(v) => return self.still_loose(v, origin),
+            Err(e) => e,
+        };
+        // The retries found no connected result: the plain union, if it is only separate.
+        let mark = self.warnings.borrow().len();
+        let loose = self.k.union(a, b).ok().and_then(|fused| {
+            match self.union_separation(pos, what, a, b, &fused, hint, origin.is_some()) {
+                Ok(Some(e)) => Some((fused, e)),
+                _ => None,
+            }
+        });
+        let Some((fused, e)) = loose else {
+            self.warnings.borrow_mut().truncate(mark);
+            return Err(first);
+        };
+        let v = Value::Shape(Rc::new(fused));
+        self.mark_loose(&v, e);
+        Ok(v)
+    }
+
     /// `fused` (= `a ∪ b`, checked), or, if it has sliver faces (narrower than
     /// [`SLIVER_WIDTH`] times the model size: two nearly equal surfaces, such as an arc a
     /// few 1e-5 off a boss axis), the first fuzzy union up to that width that has none and
@@ -5890,16 +6021,53 @@ impl<K: Kernel> Ev<'_, K> {
         fused: K::Shape,
         hint: &str,
     ) -> Result<K::Shape, LangError> {
+        match self.union_separation(pos, what, a, b, &fused, hint, false)? {
+            None => Ok(fused),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// The checks of [`Self::connected_union`] on `fused` = `a ∪ b`: `Ok(None)` if it passes
+    /// them, `Ok(Some(e))` if it is a valid union of separate solids, with the error `e` that
+    /// says so. `loose_operand`: an operand is a loose union, so a single solid joined with
+    /// it where not all its members touch is such a union too, not an error at once.
+    #[allow(clippy::too_many_arguments)]
+    fn union_separation(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        fused: &K::Shape,
+        hint: &str,
+        loose_operand: bool,
+    ) -> Result<Option<LangError>, LangError> {
         let k = self.k;
         let solids = |s: &K::Shape| {
             k.metrics(s)
                 .map(|m| m.solids)
                 .map_err(|e| kernel_err(pos, what, e))
         };
-        let (na, nb, n) = (solids(a)?, solids(b)?, solids(&fused)?);
+        let (na, nb, n) = (solids(a)?, solids(b)?, solids(fused)?);
         // A single solid joined with a tool of several solids (a pattern) must stay one
         // solid: every copy has to touch it.
-        if n <= na.max(nb) && na.min(nb) == 1 && n > 1 {
+        let partly = n <= na.max(nb) && na.min(nb) == 1 && n > 1;
+        if partly && loose_operand {
+            self.check_union(pos, what, a, b, fused, true)?;
+            return Ok(Some(err(
+                pos,
+                format!(
+                    "{what} in `{}` gives {n} separate solids: one operand is a union of {} \
+                     separate solids, and not all of them share a face with the other operand. \
+                     One part must be one connected solid.",
+                    self.stmt,
+                    na.max(nb)
+                ),
+                "Join the union to a part only where every member touches it: move the \
+                 members that do not touch, or add them to the part one by one.",
+            )));
+        }
+        if partly {
             return Err(err(
                 pos,
                 format!(
@@ -5914,9 +6082,9 @@ impl<K: Kernel> Ev<'_, K> {
                  `(bolt + head).pattern_circular(6)`.",
             ));
         }
-        self.check_union(pos, what, a, b, &fused, true)?;
+        self.check_union(pos, what, a, b, fused, true)?;
         if n > na.max(nb) {
-            return Err(err(
+            return Ok(Some(err(
                 pos,
                 format!(
                     "{what} in `{}` gives {n} separate solids: the new material does not touch \
@@ -5925,9 +6093,9 @@ impl<K: Kernel> Ev<'_, K> {
                     self.stmt
                 ),
                 hint,
-            ));
+            )));
         }
-        Ok(fused)
+        Ok(None)
     }
 
     /// `op` of `a` and `b`, passed to `accept`, which checks the result. If the plain run
@@ -6378,6 +6546,30 @@ impl<K: Kernel> Ev<'_, K> {
             ),
             BOOLEAN_FAULT_HINT,
         ))
+    }
+
+    /// [`Self::cut_or_common`] where an operand may be a loose union. The result of a cut
+    /// from it, or of its common part with another shape, stays loose while it holds several
+    /// solids; as the tool of a cut it is used up. A common part is checked against the
+    /// loose operand, so that its separate solids do not count as a split.
+    fn cut_or_common_loose(
+        &self,
+        pos: Pos,
+        what: &str,
+        cut: bool,
+        a: &Rc<K::Shape>,
+        b: &Rc<K::Shape>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        let (mut a, mut b) = (a, b);
+        let mut origin = self.loose_error(a);
+        if !cut && origin.is_none() {
+            origin = self.loose_error(b);
+            if origin.is_some() {
+                std::mem::swap(&mut a, &mut b);
+            }
+        }
+        let v = self.cut_or_common(pos, what, cut, a, b)?;
+        self.still_loose(v, origin)
     }
 
     /// `a − b` (`cut`) or `a ∩ b`, written as an operator or a call (`what`), run through

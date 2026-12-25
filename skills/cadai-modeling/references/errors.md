@@ -17,6 +17,7 @@ Every error has `line L, col C`, what failed, and a `Hint:`. Fix the line it nam
 
 - The two bodies do not share a face. Check the `.move(...)` offsets against the sizes.
 - Touching along an edge or at a point is not enough. Let them overlap a little or share a face.
+- The error names the `+` that made the solids separate. Such a union is a tool: `body = plate + posts` (every member touching `plate`) or `plate - posts` works; the output, `fillet`, `shell`, `hole` or `draft` on it fails.
 
 ## A cut removes nothing
 

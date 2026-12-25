@@ -72,7 +72,7 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      added with + must touch the part, and a cut must not split it.
    Group (a tool of separate solids at any places, members keep their created_by tags):
      group(shapes)  [compound, tools]   union of a list of one or more shapes; members may be
-       disjoint, like pattern copies (a + b of disjoint shapes is an error). Holes at
+       disjoint, like pattern copies (a + b of disjoint shapes is such a tool too). Holes at
        different heights: part - group([hole1, hole2, hole3]). The pattern rules apply:
        every member added with + must touch the part.
        Profiles on one plane give a profile: group([p1, p2]) = p1 + p2. Do not mix profiles
@@ -80,9 +80,13 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
    Booleans (also operators + - &):
      union(a, b) [fuse, add, join]   difference(a, b) [cut, subtract, sub, minus]
        intersection(a, b) [intersect, common]
-     One part is one connected solid: union, +, pad and revolution give an error when the
-     operands do not touch (or touch only along an edge or at a point), i.e. when the result
-     has more solids than either operand, or than one solid when one operand is one solid. A cut that splits the part is an error too:
+     One part is one connected solid: pad and revolution give an error when the operands do
+     not touch (or touch only along an edge or at a point), i.e. when the result has more
+     solids than either operand. a + b (or union) of disjoint shapes gives a tool of separate
+     solids, like group: it must be joined to the part (every member touching it) or cut
+     from it, and it is an error, at its +, as the output or under a part operation
+     (fillet, shell, hole, draft, ...): posts = p + p.move(20, 0, 0)  body = plate + posts.
+     A cut that splits the part is an error too:
      -, difference, &, intersection, pocket, groove, hole and shell give an error when the
      result has more solids than the part (pieces that touch only along an edge or at a
      point count as separate).

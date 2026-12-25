@@ -27,7 +27,7 @@ result = bore.edges(">Z", created_by=boss).chamfer(1)
 ```
 
 - `a.f(x)` = `f(a, x)`; keywords last; lists index like Python (`p[1][0]`, `v[-1]`).
-- Solids: `box`, `cylinder(r, h)` (axis Z from z 0), `cone(r1, r2, h)`, `sphere(r)`. `a + b`, `a - b`, `a & b`. Union of parts that do not touch fails; disjoint tools: `part - group([h1, h2])`.
+- Solids: `box`, `cylinder(r, h)` (axis Z from z 0), `cone(r1, r2, h)`, `sphere(r)`. `a + b`, `a - b`, `a & b`. Disjoint `a + b` is a tool to join or cut, not output; `part - group([h1, h2])`.
 - Move: `.move(x, y, z)`, `.rotate(a, axis=X, origin=[..])`, `mirror(part, YZ)`, `half.mirror(YZ, keep=true)`. Profiles too: `profile.move(..)`, `profile.rotate(90, X)`, `profile.mirror(XY)`.
 - Copies: `pattern_linear(tool, X, count, spacing)`, `pattern_circular(tool, count, axis=Z)`; cut once: `plate - bolt.pattern_circular(6)`.
 - Profiles (`plane=XY` default; `XZ`, `XY.offset(5)`, `plane(origin=, normal=)`, a planar face): `rect(w, h, at=)` (`at` centre), `circle`, `polygon`, `polyline([.., arc(through, to), spline(points, tangents=[a, b])])` (`radius_arc(to, r)`: r > 0 counterclockwise, `large=true` over 180°; `tangent_arc(to)`; `polyline([[0, 0], [30, 0], radius_arc([30, 20], 10), [0, 20]])`), `slot(len, w)`, `slot_center(dist, w)`, `ellipse(rx, ry, at=, angle=)`, `regular_polygon(d, sides)`, `hull([circle(20), circle(8, at=[80, 0])], plane=XZ)` (XY items on XZ), `outline(face)`, `offset2d(p, d)`. Booleans: profile + profile (also apart), `-`, `&`; corners: `fillet2d(p, r)`, one: `at=[x, y]`.
