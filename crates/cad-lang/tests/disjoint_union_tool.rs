@@ -102,6 +102,21 @@ fn disjoint_union_as_a_cutting_tool() {
     assert_one_solid(&m, 8000.0 - 80.0 * PI);
 }
 
+/// Review finding: a loose union as the right operand of an intersection. The big box holds
+/// both posts, so the intersection is the posts again: V = 1600 + 40π after the join.
+#[test]
+fn intersection_with_a_disjoint_union_on_the_right_joined_to_the_part() {
+    for clip in [
+        "box(100, 100, 100).move(-30, -30, -10) & posts",
+        "intersection(box(100, 100, 100).move(-30, -30, -10), posts)",
+    ] {
+        let m = metrics(&format!(
+            "{POSTS}posts = post + post.move(20, 0, 0)\nclip = {clip}\nresult = base + clip\n"
+        ));
+        assert_one_solid(&m, 1600.0 + 40.0 * PI);
+    }
+}
+
 #[test]
 fn disjoint_union_as_output_is_an_error_at_its_plus() {
     let e = err(&format!("{POSTS}posts = post + post.move(20, 0, 0)\n"));
