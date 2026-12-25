@@ -4018,3 +4018,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2002: two `tangent-junction` fillets where the pocket rim ends at a ring that runs tangent into the top face; the hint's fix (hull side not tangent) worked in two calls, and the agent left the rim sharp. cadai passed and beat build123d (2.62M vs 4.30M input). Many done tasks cover this family (T196, T243, T259, T264, T266); no reduced reproducer without rebuilding a 60-line program; no task now.
   - 2001: `top + [ ... ]` list concatenation is not supported (`+` cannot combine a list and a list); once in 324 transcripts, fixed in one call. The phase-2 R2 junction rounds overlapped (a real geometric limit, the error gave R≈0.75). `face("<X")` matched two faces; the error listed both. No task.
 - Backlog: T271 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base e00ed9b (plan T271); `origin/master` has nothing newer.
+- No bench run since -1947, which the T271 plan read. The one cause it did not triage by name, `fillet/edges-fail-alone` (2 calls), is both in 2001 (transcript `cadai-job-28562-8`): the R2 rib/flange junction rounds, the error gave R≈0.75 and R≈1.9 and listed the failing edges; that is the geometric limit the T271 plan named, phase 2 is not scored, and cadai passed 2001. No task.
+- Top `trace_report` causes: `+/separate-solids` → T271 (ready); `tangent-junction` → done T196, T243, T259, T264, T266; the rest one call each.
+- Backlog: T271 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T271 lands or the next bench run.
