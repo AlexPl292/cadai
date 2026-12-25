@@ -395,7 +395,8 @@ Never push, never reset --hard. End with a clean tree, auto/ws rebased onto orig
 # Prints "five seven five_gone seven_gone": percent used (0-100) of the five-hour and the
 # seven-day Claude subscription window, and percent of each window's time gone, from the
 # newest rate_limit_event in the claude session logs (stream-json). A window whose reset
-# time has passed counts 0 used; no event yet counts 0 used.
+# time has passed counts 0 used, and its time gone counts from that reset, so an idle
+# machine with no new event still moves along the curve; no event yet counts 0 used.
 budget_used() {
   local f
   f="$(ls -t "$LOG_DIR"/*.claude.log 2>/dev/null | head -40 |
@@ -418,7 +419,9 @@ for name, length in (("five_hour", 5 * 3600), ("seven_day", 7 * 86400)):
     left = w.get("resetsAt", 0) - time.time()
     if left > 0:
         u = 1.0 if w.get("status") == "rejected" else w.get("utilization", 0)
-        g = max(0.0, min(1.0, 1 - left / length))
+    elif w.get("resetsAt"):
+        left = length - (-left % length)
+    g = max(0.0, min(1.0, 1 - left / length)) if left > 0 else 0.0
     used.append(str(int(u * 100)))
     gone.append(str(int(g * 100)))
 print(" ".join(used + gone))
