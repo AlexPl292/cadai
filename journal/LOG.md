@@ -3877,3 +3877,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No ModelMania in this run; T264's effect is still unmeasured. The -0551 causes were triaged in that plan.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base f28b93b = new bench run 2026-12-25-0832: tasks hole_plate, l_bracket_countersunk, snapfit_box, hose_adapter_m24, speaker-wall-mount; ModelMania 2001 (P1 only scored). Transcripts `cadai-job-88035-*` read (even index = cadai).
+- Score: tasks cadai 4/5, build123d 5/5; 2001 P1 passes on both (cadai 1.02M vs 1.34M input). `mania_failures` and `bench_failures`: no rows.
+- speaker-wall-mount: cadai fails only the shell volume (58.43 vs owner 79.6 cm³; skeleton and full pass), the literal 2.4 mm shell again. Same triage as the -1036 and -2233 plans: the prompt leaves the shell interior open. Its one warning was a fuzzy-retry union (`peg`) that passed. No task.
+- `trace_report` -0832, cadai failed calls 3: two `+` separate-solids in snapfit_box (`bead + bead.mirror(XZ)` of two disjoint beads; the hint named `group([...])`, fixed in the next call) and one `face` in 2001 (`face("<X", min_x=125)` matched the base face split in two by the arm; the error listed both, fixed in one call). Agent slips with errors that named the fix; no task.
+- Cost: snapfit_box 4 calls / 155k vs 2 / 83k (one `cad spec` read plus the slip above); the other tasks are within 10 % of build123d.
+- T264's effect is still unmeasured (no 2008/2013 in this run).
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
