@@ -3946,3 +3946,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Following the hint literally works only for `r3`, where the arms are not named (that is the geometry of T268's checks). The session's own program `b` names its parts (`yoke = (yoke_f & yoke_s) - slot_t`). Its hint leaves out `boss`, `yoke_s`, `yoke_f`, `slot_t`. Every edge of `yoke` carries one of those tags, so the recipe stops with "no edges left after `-`". With only `boss` and `slot_t` left out, it builds (valid, 1 solid). Reduced in /tmp/plan268 (not committed) to T268's geometry with `arm_f`/`arm_s` named: same result, cadai volume 36241.5. → T269 (p2, cad-lang).
 - With an unnamed slot, the hint also empties the selection, and leaving out only `boss` fails on a sliver. T269 accepts either a recipe that works or one that does not fail at its own `-`.
 - Backlog: T267 claimed (`host:server`), T269 ready (shares cad-lang with T267); blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base e6ab261 (plan T269); `origin/master` has nothing newer.
+- No bench run since -1306, which earlier plans read in full (→ T268, T269). No task landed since T269 was planned, so there is nothing new to replay. `advantage.md` totals unchanged. T266 and T268 are done, and no bench run has measured them yet.
+- Backlog: T267 (`host:server`) and T269 (`host:laptop`) in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run or after T267/T269 land.
