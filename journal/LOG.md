@@ -3857,3 +3857,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks bed48c5 (`boss_ring_mixed.rs`): 4 red at first; 2 guards (lines alone, rings alone; analytic values) were green at the base by design. Rib rounds cross-checked with build123d (+240.354057).
 - Review: 2 minor findings, both fixed without a new check (no reproducer: one is a rollback of notes on an unreached path, the other a reset of a flag). Gate green.
 - Follow-ups: none. Retro: no workflow waste. An attempted `sed -i` on a scratch file outside the repo was blocked; the edit tool did it.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base d2d5c37 (T264 landed); `origin/master` has nothing newer.
+- No bench run since -0551, which the last plan read in full. T264 landed after it, but -0551 has no boss-ring failure: its 2025 rounds fail on plan arcs tangent to band faces and on OCCT's faulty contours, an OCCT limit build123d hits too. T264's own checks already replay the 2013 session case of -0130 (4-decimal tangent points), so its effect waits for a bench run.
+- Top cadai causes of -0551 (`edges-fail-alone`, `kernel`, `faulty-contours`, `end-wall`: all 2025; `face`/`edges`: 2024 agent slips) were triaged in that plan; none has new evidence.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
