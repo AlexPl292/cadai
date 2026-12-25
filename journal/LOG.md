@@ -3990,3 +3990,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major, 3 minor. (1) A reused statement name counted a face the earlier draft had made (false mixed claim): check 5596f3e red, then fixed by leaving out faces whose surface is already on the input. (2) doc comment moved back to `echo`. (3) a hole drafted to its apex names no direction: allowed, noted in Result. (4) spec example number now matches the output format. Gate green.
 - Follow-ups: none.
 - Retro: I appended the eval unit-test module with a `>>` heredoc, against the skill's edit-tool rule; the content was the same as an edit would give. No workflow change.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base f655a41 (T270 closed); `origin/master` has nothing newer.
+- No bench run since -1559, which the T270 plan read in full. T270 landed after it, but it changes only the `draft` echo line and spec. The 2025 P2 failure was an agent misreading, not a failed call, so a replay of the -1559 programs cannot show new evidence; only a new bench run can measure T270.
+- `advantage.md` totals unchanged (tasks 1.10×, ModelMania 1.28× input tokens); the worst units (speaker-wall-mount → T051 triage, 2009 P1, 2021 P1, 2025 P1) were triaged in earlier plans. Top `trace_report` causes each have a done task that no bench run has measured yet (T266–T270).
+- Backlog: no open task besides blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
