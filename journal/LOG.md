@@ -3958,3 +3958,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 334d206 (`boss_ring_flush_top.rs`): 3 red first. Pappus bound; the equality checks compare against the same fillet without the lower-right boss.
 - Review: no findings. Observation: no test reaches the last retry (plane-face outline with split seams); the volume check guards it. Gate green.
 - Follow-ups: none. Retro: a debug edit done with a Python script was blocked (AGENTS.md: edit files with the edit tool). I made the temporary debug edits with the edit tool and reverted them with `git checkout` of the file. No workflow change.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base b280d6a (T267 closed); `origin/master` has nothing newer.
+- No bench run since -1306, which earlier plans read in full (→ T268, T269). T267 landed after it (ring round clip retried with split seams), so the 2018 programs in /tmp/plan1306 were replayed with HEAD's release `cad`. Results as triaged: `a`, `d`, `g`, `h_noslot`, `r2` build; `b`, `h_slot`, `r3` get the joined-later hint; `b268` stops at its own `-` (T269's case); `c`, `e`, `f`, `r` fail on the all-edges and junction rounds (OCCT limits, also in build123d). No new failing case. T267's own case (2013 phase 2) is covered by its checks.
+- Backlog: T269 in progress (`host:laptop`); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run or after T269 lands.
