@@ -75,3 +75,21 @@ fn a_fillet_that_works_or_fails_otherwise_has_no_faults() {
     };
     assert!(e.fillet_faults().is_empty(), "{e}");
 }
+
+/// Review check: the raw edge indices of the faulty-contour list never show in the error
+/// text (`Display`), which an LLM reads; `fillet_faults` still reads them.
+#[test]
+fn the_error_text_hides_the_raw_contour_indices() {
+    let p = part();
+    let edges = K.edges(&p).unwrap();
+    let picked: Vec<usize> = (0..edges.len())
+        .filter(|&i| edges[i].bbox.min[2] < 66.9)
+        .collect();
+    let Err(e) = K.fillet(&p, &picked, 2.0, "") else {
+        panic!("R2 on all edges fails");
+    };
+    assert_eq!(e.fillet_faults().len(), 4, "{e:?}");
+    let text = e.to_string();
+    assert!(!text.contains("[edges "), "{text}");
+    assert!(!text.contains("failing contours"), "{text}");
+}
