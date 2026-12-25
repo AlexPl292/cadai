@@ -7782,15 +7782,26 @@ impl<K: Kernel> Ev<'_, K> {
                 "<the part before ".to_string() + &maker + ">"
             };
             let plus: String = joined.iter().map(|t| format!(" + {t}")).collect();
-            // The other parts these edges come from (a cut that both `boss` and the input
-            // had): their edges next to the joined solid end at the contact too.
+            // The other parts these edges come from that a joined solid also has (a cut
+            // that both `boss` and the input had): their edges next to the joined solid end
+            // at the contact too. A part only the input is built from stays: every edge of
+            // the input carries one of those.
             let named = round.input.trim_matches('`');
+            let shared: Vec<String> = joined
+                .iter()
+                .filter_map(|n| match self.env.iter().rev().find(|(m, _)| m == n) {
+                    Some((_, Value::Shape(s))) => self.shape_tags(s.as_ref()),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
             let mut skip = joined.clone();
             for t in edge_refs.iter().flat_map(|e| &e.tags) {
                 if *t != round.stmt
                     && *t != self.stmt
                     && t != named
                     && !skip.contains(t)
+                    && shared.contains(t)
                     && self
                         .env
                         .iter()
@@ -7870,12 +7881,7 @@ impl<K: Kernel> Ev<'_, K> {
     /// tags are on no face or edge of the round's input, and their own shapes hold nothing
     /// that `round` made. Those edges do not exist on the round's input.
     fn joined_after(&self, round: &Round<K::Shape>, edges: &[&SubShape]) -> Vec<String> {
-        let k = self.k;
-        let tags = |s: &K::Shape| -> Option<Vec<String>> {
-            let mut t: Vec<String> = k.faces(s).ok()?.into_iter().flat_map(|f| f.tags).collect();
-            t.extend(k.edges(s).ok()?.into_iter().flat_map(|e| e.tags));
-            Some(t)
-        };
+        let tags = |s: &K::Shape| self.shape_tags(s);
         let Some(before) = tags(&round.part) else {
             return Vec::new();
         };
@@ -7892,6 +7898,19 @@ impl<K: Kernel> Ev<'_, K> {
             }
         }
         out
+    }
+
+    /// The tags on the faces and edges of `s`; `None` when the kernel cannot list them.
+    fn shape_tags(&self, s: &K::Shape) -> Option<Vec<String>> {
+        let mut t: Vec<String> = self
+            .k
+            .faces(s)
+            .ok()?
+            .into_iter()
+            .flat_map(|f| f.tags)
+            .collect();
+        t.extend(self.k.edges(s).ok()?.into_iter().flat_map(|e| e.tags));
+        Some(t)
     }
 
     /// The error for tangent `contacts` at the end of a face that `round` made, where two
