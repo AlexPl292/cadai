@@ -219,6 +219,8 @@ fn draft_outline_and_full_round_selections_are_echoed() {
         echo(&obs, "r"),
         &["draft", "4 faces", "x 0..40", "y 0..20", "z 0..10"],
     );
+    // T270: the side walls lean in going up (analytic, angle 5 about z = 0).
+    mentions(echo(&obs, "r"), &["open toward +Z", "volume -"]);
     // The top face of the box, at z = 10.
     let obs = observe(&format!("{BOX}r = extrude(b.face(\">Z\").outline(), 5)\n"));
     mentions(echo(&obs, "r"), &["outline", "1 face", "z=10"]);

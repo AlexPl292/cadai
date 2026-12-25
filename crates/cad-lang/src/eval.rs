@@ -11844,6 +11844,17 @@ fn echo_line(
     }
 }
 
+/// "open toward -Y" or, when the drafted faces lean different ways, "open toward +Z 2
+/// faces, -Z 1 face": the directions in which the drafted faces open (outer walls narrower,
+/// pockets wider along them). `dots` holds the mean outward normal of each drafted face dotted
+/// with the unit `pull`; a face whose normal leans toward `pull` opens toward it. `None` when
+/// `dots` is empty.
+#[cfg_attr(not(test), allow(dead_code))]
+fn draft_openings(dots: &[f64], pull: [f64; 3]) -> Option<String> {
+    let _ = (dots, pull);
+    todo!()
+}
+
 /// Wall-clock limit of the search for the largest radius in a fillet error; none while
 /// [`deadline::limits_lifted`].
 const NOTE_SEARCH_BUDGET: Duration = Duration::from_secs(2);
@@ -13027,5 +13038,29 @@ impl<S> Args<S> {
             return v;
         }
         Ok([self.num(i)?, self.num(j)?, self.num(k)?])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::draft_openings;
+
+    /// T270: faces that lean different ways get no single direction.
+    #[test]
+    fn draft_openings_split_faces_that_lean_different_ways() {
+        let tilt = 5.0_f64.to_radians().sin();
+        assert_eq!(
+            draft_openings(&[tilt, tilt], [0.0, 0.0, 1.0]).as_deref(),
+            Some("open toward +Z")
+        );
+        assert_eq!(
+            draft_openings(&[tilt], [0.0, -1.0, 0.0]).as_deref(),
+            Some("open toward -Y")
+        );
+        assert_eq!(
+            draft_openings(&[tilt, -tilt, tilt], [0.0, 0.0, 1.0]).as_deref(),
+            Some("open toward +Z 2 faces, -Z 1 face")
+        );
+        assert_eq!(draft_openings(&[], [0.0, 0.0, 1.0]), None);
     }
 }
