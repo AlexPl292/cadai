@@ -1380,6 +1380,10 @@ struct Ev<'k, K: Kernel> {
     /// The failing edges of the last `fillet` error that found edges failing alone
     /// ([`FAIL_ALONE_CAUSE`]); [`Ev::with_largest_radius`] takes it.
     fail_alone: std::cell::RefCell<Option<Selection>>,
+    /// The last `fillet` error already holds the largest-radius sentence of its own
+    /// selection (the other edges of a boss-ring split, [`Ev::rings_after_rest`]); the call
+    /// keeps it as is.
+    radius_noted: std::cell::Cell<bool>,
 }
 
 impl<'k, K: Kernel> Ev<'k, K> {
@@ -1397,6 +1401,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             orientations: std::cell::RefCell::new(Vec::new()),
             no_match: None,
             fail_alone: std::cell::RefCell::new(None),
+            radius_noted: std::cell::Cell::new(false),
         }
     }
 }
@@ -3003,9 +3008,12 @@ impl<K: Kernel> Ev<'_, K> {
             slots,
             call: pos,
         };
+        self.radius_noted.set(false);
         let out = self.apply(b.op, &args);
         let out = match out {
-            Err(e) if b.op == Op::Fillet => Err(self.with_largest_radius(&args, e)),
+            Err(e) if b.op == Op::Fillet && !self.radius_noted.replace(false) => {
+                Err(self.with_largest_radius(&args, e))
+            }
             out => out,
         };
         out.map_err(|mut e| {
@@ -3671,11 +3679,16 @@ impl<K: Kernel> Ev<'_, K> {
                     let junctions = junctions_on_chains(k, &part, &sharp.indices);
                     // The concave round where plate sides run tangent into a boss wall, made
                     // as rings about the boss axis (`boss_ring_fillet`; `sides`: only where the
-                    // plate runs into the boss).
-                    let ring_round = |sides: bool| {
-                        let s = (op == Op::Fillet)
-                            .then(|| self.boss_ring_fillet(&part, &sharp, size, sides))
-                            .flatten()?;
+                    // plate runs into the boss). A selection that also holds other edges
+                    // rounds those first, then the rings (`rings_after_rest`); the error of
+                    // the other edges is the error of the call.
+                    let ring_round = |sides: bool| -> Option<Result<K::Shape, LangError>> {
+                        if op != Op::Fillet {
+                            return None;
+                        }
+                        let Some(s) = self.boss_ring_fillet(&part, &sharp, size, sides) else {
+                            return self.rings_after_rest(a, &part, &sharp, size, sides);
+                        };
                         self.call_notes.borrow_mut().push((
                             a.call.line,
                             format!(
@@ -3685,7 +3698,7 @@ impl<K: Kernel> Ev<'_, K> {
                                 self.stmt
                             ),
                         ));
-                        Some(s)
+                        Some(Ok(s))
                     };
                     if !contacts.is_empty() && small_fails() {
                         // A contact on a seam of the convex edges' chains (a rib path's tangent
@@ -3736,7 +3749,7 @@ impl<K: Kernel> Ev<'_, K> {
                             // the boss wall at a contact instead of a junction; the ring round
                             // works there as at a junction.
                             if let Some(s) = ring_round(true) {
-                                return done(s);
+                                return done(s?);
                             }
                             if let Some(e) = self.contact_at_earlier_round(
                                 a.call, &head, &part, &sharp, &found, &fails, fname, size_name,
@@ -3798,7 +3811,7 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                     if !junctions.is_empty() && small_fails() {
                         if let Some(s) = ring_round(false) {
-                            return done(s);
+                            return done(s?);
                         }
                         let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
                         // Concave edges beside the junction run out to zero thickness there:
@@ -4323,6 +4336,7 @@ impl<K: Kernel> Ev<'_, K> {
                 if diagnosis.is_ok() || !probe.stopped() {
                     return diagnosis;
                 }
+                self.radius_noted.set(false);
                 if let Some(faulty) = faulty_contours(k, &part, &e) {
                     return Err(selected().err(
                         a.call,
@@ -9113,41 +9127,12 @@ impl<K: Kernel> Ev<'_, K> {
             .map(|f| k.face_edges(part, f))
             .collect::<Result<_, _>>()
             .ok()?;
-        let parallel = |p: [f64; 3], q: [f64; 3]| 1.0 - dot3(unit3(p), unit3(q)).abs() <= 1e-9;
         // (wall, plane face) of each selected edge.
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         for &e in &sharp.indices {
-            let edge = edges.get(e)?;
-            if edge.kind != cad_kernel::GeomKind::Circle
-                || concavity.get(e).copied().flatten() != Some(Concavity::Concave)
-            {
-                return None;
-            }
-            let (r, axis, origin) = (edge.radius?, edge.axis?, edge.origin?);
-            let on: Vec<usize> = (0..faces.len())
-                .filter(|&f| bounds[f].contains(&e))
-                .collect();
-            let [f, g] = on[..] else {
-                return None;
-            };
-            let kind = |f: usize| faces[f].kind;
-            let (wall, plane) = match (kind(f), kind(g)) {
-                (cad_kernel::GeomKind::Cylinder, cad_kernel::GeomKind::Plane) => (f, g),
-                (cad_kernel::GeomKind::Plane, cad_kernel::GeomKind::Cylinder) => (g, f),
-                _ => return None,
-            };
-            let w = &faces[wall];
-            let off = sub3(w.origin?, origin);
-            let across = sub3(off, scale3(unit3(axis), dot3(off, unit3(axis))));
-            if (w.radius? - r).abs() > 1e-7 * r
-                || !parallel(w.axis?, axis)
-                || dot3(across, across).sqrt() > 1e-7 * r
-                || !parallel(faces[plane].normal?, axis)
-            {
-                return None;
-            }
-            if !pairs.contains(&(wall, plane)) {
-                pairs.push((wall, plane));
+            let pair = boss_ring_pair(&faces, &edges, &concavity, &bounds, e)?;
+            if !pairs.contains(&pair) {
+                pairs.push(pair);
             }
         }
         // A ring rounds every edge between its two faces.
@@ -9305,6 +9290,292 @@ impl<K: Kernel> Ev<'_, K> {
             return None;
         }
         rounds(false).or_else(|| rounds(true))
+    }
+
+    /// The selected edges of `sharp` split for `rings_after_rest`, as indices into the
+    /// part's edges. `rings`: the concave circles between a boss wall and a plane face
+    /// square to its axis (`boss_ring_pair`) where a side of that plane face runs tangent
+    /// into the boss: another edge of the face ends at a vertex of the circle with a tangent
+    /// within [`RING_SIDE_ANGLE`] of the circle's; every selected edge between the same wall
+    /// and a plane face at the same height joins them. `seams`: selected lines on the
+    /// cylinder of such a wall that start at a ring vertex, where a side that misses tangency
+    /// by a rounding error meets the wall (faces that bend by at most [`RING_SIDE_ANGLE`], or
+    /// a plane strip narrower than 1e-3 of the boss radius between them). `rest`: the other
+    /// selected edges. `None` when no edge or every edge is a ring edge.
+    fn ring_split(&self, part: &K::Shape, sharp: &Selection) -> Option<RingSplit> {
+        let k = self.k;
+        let faces = k.faces(part).ok()?;
+        let edges = k.edges(part).ok()?;
+        let concavity = k.edge_concavity(part).ok()?;
+        let bounds: Vec<Vec<usize>> = (0..faces.len())
+            .map(|f| k.face_edges(part, f))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        let pair_of: Vec<Option<(usize, usize)>> = sharp
+            .indices
+            .iter()
+            .map(|&e| boss_ring_pair(&faces, &edges, &concavity, &bounds, e))
+            .collect();
+        let max_sin = RING_SIDE_ANGLE.to_radians().sin();
+        let tangent_side = |e: usize, (w, p): (usize, usize)| {
+            let Ok(ends) = k.edge_ends(part, e) else {
+                return false;
+            };
+            // Ends of neighbour edges meet within the tolerance of their vertex, far below
+            // this.
+            let near = 1e-4 * edges[e].radius.unwrap_or(1.0).max(1.0);
+            bounds[p]
+                .iter()
+                .filter(|g| !bounds[w].contains(g))
+                .any(|&g| {
+                    k.edge_ends(part, g).is_ok_and(|other| {
+                        ends.iter().any(|a| {
+                            other.iter().any(|b| {
+                                let d = sub3(a.point, b.point);
+                                let c = cross3(unit3(a.tangent), unit3(b.tangent));
+                                dot3(d, d).sqrt() <= near && dot3(c, c).sqrt() <= max_sin
+                            })
+                        })
+                    })
+                })
+        };
+        let mut tangent: Vec<(usize, usize)> = Vec::new();
+        for (i, &e) in sharp.indices.iter().enumerate() {
+            if let Some(pair) = pair_of[i] {
+                if !tangent.contains(&pair) && tangent_side(e, pair) {
+                    tangent.push(pair);
+                }
+            }
+        }
+        // A ring about the same wall at the same height (a rim top that a pocket splits into
+        // several faces) is part of the same round.
+        let same_ring = |(w, p): (usize, usize)| {
+            tangent.iter().any(|&(tw, tp)| {
+                let (Some(axis), Some(r)) = (faces[w].axis, faces[w].radius) else {
+                    return false;
+                };
+                tw == w
+                    && dot3(sub3(faces[p].center, faces[tp].center), unit3(axis)).abs() <= 1e-7 * r
+            })
+        };
+        #[allow(clippy::type_complexity)]
+        let (rings, others): (Vec<(usize, &usize)>, Vec<(usize, &usize)>) = sharp
+            .indices
+            .iter()
+            .enumerate()
+            .partition(|&(i, _)| pair_of[i].is_some_and(same_ring));
+        let rings: Vec<usize> = rings.into_iter().map(|(_, &e)| e).collect();
+        if rings.is_empty() || rings.len() == sharp.indices.len() {
+            return None;
+        }
+        let bends = k.edge_bends(part).ok()?;
+        let ring_ends: Vec<[f64; 3]> = rings
+            .iter()
+            .filter_map(|&e| k.edge_ends(part, e).ok())
+            .flat_map(|[a, b]| [a.point, b.point])
+            .collect();
+        let walls: Vec<usize> = tangent.iter().map(|&(w, _)| w).collect();
+        // A face on the cylinder of a ring wall (the wall below a rim can be another face).
+        let on_wall = |f: usize| {
+            let c = &faces[f];
+            walls.iter().any(|&w| {
+                let w = &faces[w];
+                let (Some(r), Some(axis), Some(o), Some(s), Some(t), Some(q)) =
+                    (w.radius, w.axis, w.origin, c.radius, c.axis, c.origin)
+                else {
+                    return false;
+                };
+                let off = sub3(q, o);
+                let across = sub3(off, scale3(unit3(axis), dot3(off, unit3(axis))));
+                c.kind == cad_kernel::GeomKind::Cylinder
+                    && (r - s).abs() <= 1e-7 * r
+                    && 1.0 - dot3(unit3(axis), unit3(t)).abs() <= 1e-9
+                    && dot3(across, across).sqrt() <= 1e-7 * r
+            })
+        };
+        // A seam: a line on a ring wall that starts at a ring vertex, where the side meets
+        // the wall with faces that bend by at most `RING_SIDE_ANGLE`, or with a plane strip
+        // narrower than 1e-3 of the boss radius between them (a side that misses tangency
+        // by a rounding error).
+        let seam = |e: usize| {
+            let line = &edges[e];
+            let on: Vec<usize> = (0..faces.len())
+                .filter(|&f| bounds[f].contains(&e))
+                .collect();
+            let [f, g] = on[..] else {
+                return false;
+            };
+            let (wall, other) = if on_wall(f) {
+                (f, g)
+            } else if on_wall(g) {
+                (g, f)
+            } else {
+                return false;
+            };
+            let r = faces[wall].radius.unwrap_or(1.0);
+            let near = 1e-4 * r.max(1.0);
+            let at_ring = k.edge_ends(part, e).is_ok_and(|ends| {
+                ends.iter().any(|a| {
+                    ring_ends.iter().any(|&b| {
+                        let d = sub3(a.point, b);
+                        dot3(d, d).sqrt() <= near
+                    })
+                })
+            });
+            let flat = bends
+                .get(e)
+                .copied()
+                .flatten()
+                .is_some_and(|b| b <= RING_SIDE_ANGLE);
+            let strip = faces[other].kind == cad_kernel::GeomKind::Plane
+                && faces[other].size <= 1e-3 * r * line.size;
+            line.kind == cad_kernel::GeomKind::Line && at_ring && (flat || strip)
+        };
+        let (seams, rest): (Vec<usize>, Vec<usize>) =
+            others.into_iter().map(|(_, &e)| e).partition(|&e| seam(e));
+        Some(RingSplit { rings, seams, rest })
+    }
+
+    /// The ring round (`boss_ring_fillet`) on `first` of the edges `rings` of `part`, found
+    /// on `first` again by their circle (radius, axis, centre; concave). `None` when none is
+    /// found or the ring round refuses.
+    fn rings_on(
+        &self,
+        part: &K::Shape,
+        first: &K::Shape,
+        rings: &[usize],
+        entity: Entity,
+        radius: f64,
+        sides: bool,
+    ) -> Option<K::Shape> {
+        let k = self.k;
+        let before = k.edges(part).ok()?;
+        let circles: Vec<&SubShape> = rings.iter().filter_map(|&e| before.get(e)).collect();
+        let after = k.edges(first).ok()?;
+        let concavity = k.edge_concavity(first).ok()?;
+        let same_circle = |c: &SubShape, e: &SubShape| {
+            let (Some(r), Some(axis), Some(o)) = (c.radius, c.axis, c.origin) else {
+                return false;
+            };
+            let (Some(s), Some(t), Some(q)) = (e.radius, e.axis, e.origin) else {
+                return false;
+            };
+            let d = sub3(o, q);
+            e.kind == cad_kernel::GeomKind::Circle
+                && (r - s).abs() <= 1e-7 * r
+                && 1.0 - dot3(unit3(axis), unit3(t)).abs() <= 1e-9
+                && dot3(d, d).sqrt() <= 1e-7 * r
+        };
+        let found: Vec<usize> = (0..after.len())
+            .filter(|&i| concavity.get(i).copied().flatten() == Some(Concavity::Concave))
+            .filter(|&i| circles.iter().any(|c| same_circle(c, &after[i])))
+            .collect();
+        if found.is_empty() {
+            return None;
+        }
+        let rings = Selection {
+            entity,
+            items: found.iter().map(|&i| after[i].clone()).collect(),
+            indices: found,
+        };
+        self.boss_ring_fillet(first, &rings, radius, sides)
+    }
+
+    /// The fillet of a selection that holds boss-ring edges where the plate sides run
+    /// tangent into a boss wall and other edges (`ring_split`): the other edges first, by
+    /// the whole `fillet` of this call on them alone (OCCT and every fallback), then the
+    /// ring edges, found again on that result by their circle, by `boss_ring_fillet`. The
+    /// seam lines of near-tangent sides are left as they are. `None` when the selection has
+    /// no such split or the rings fail on the result; `Some(Err)` with the error of the other
+    /// edges when they fail (no partial result).
+    fn rings_after_rest(
+        &self,
+        a: &Args<K::Shape>,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        radius: f64,
+        sides: bool,
+    ) -> Option<Result<K::Shape, LangError>> {
+        let split = self.ring_split(part, sharp)?;
+        // Notes of the step on the other edges stay only if the rings work on its result.
+        let notes = self.call_notes.borrow().len();
+        let unchecked = self.unchecked.borrow().len();
+        let first = if split.rest.is_empty() {
+            Rc::clone(part)
+        } else {
+            let items = split
+                .rest
+                .iter()
+                .map(|e| {
+                    let i = sharp.indices.iter().position(|x| x == e)?;
+                    Some(sharp.items[i].clone())
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let rest = Selection {
+                entity: sharp.entity,
+                indices: split.rest.clone(),
+                items,
+            };
+            let mut slots = a.slots.clone();
+            let pos = slots.get(1)?.as_ref()?.1;
+            slots[1] = Some((Value::Selection(Rc::new(rest), Rc::clone(part)), pos));
+            let args = Args {
+                b: a.b,
+                slots,
+                call: a.call,
+            };
+            // The call echoes and records the whole selection, not this step.
+            let echoes = self.echoes.borrow().len();
+            let rounds = self.rounds.borrow().len();
+            let out = self.apply(Op::Fillet, &args);
+            self.echoes.borrow_mut().truncate(echoes);
+            self.rounds.borrow_mut().truncate(rounds);
+            match out {
+                Ok(Value::Shape(s)) => s,
+                Ok(_) => return None,
+                Err(e) => {
+                    let e = self.with_largest_radius(&args, e);
+                    self.radius_noted.set(true);
+                    return Some(Err(e));
+                }
+            }
+        };
+        let Some(out) = self.rings_on(part, &first, &split.rings, sharp.entity, radius, sides)
+        else {
+            self.call_notes.borrow_mut().truncate(notes);
+            self.unchecked.borrow_mut().truncate(unchecked);
+            return None;
+        };
+        let seams = if split.seams.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; the {} lines where a plate side that misses tangency by a rounding error \
+                 meets the boss wall were left as they are",
+                split.seams.len()
+            )
+        };
+        let rings = format!(
+            "the {} boss-ring edges were made as rings about the boss axis",
+            split.rings.len()
+        );
+        let made = if split.rest.is_empty() {
+            rings
+        } else {
+            format!(
+                "the other {} edges were rounded first, then {rings} on that result",
+                split.rest.len()
+            )
+        };
+        self.call_notes.borrow_mut().push((
+            a.call.line,
+            format!(
+                "fillet in `{}`: the plate sides run tangent into the boss wall there; {made}, \
+                 clipped to the outline of the plane face{seams}",
+                self.stmt
+            ),
+        ));
+        Some(Ok(out))
     }
 
     /// True when the shape bound to `name` holds an edge like each edge of `edges` (same
@@ -10723,6 +10994,63 @@ fn blocked_corners<K: Kernel>(
         " Next to a wall, the rounds of two selected edges cannot meet at the sharp corner \
          named here: {way}"
     )
+}
+
+/// The largest angle in degrees between a plate side and the boss circle at their common
+/// vertex for the side to count as running tangent into the boss (`Ev::ring_split`), and
+/// the largest bend of a seam line left unrounded there: a round of radius r across a bend
+/// of θ is r·θ wide (0.026 at R1.5). In the ModelMania 2013 part with 4-decimal tangent
+/// points, the seam whose faces meet directly bends by 0.07°.
+const RING_SIDE_ANGLE: f64 = 1.0;
+
+/// A selection split by `Ev::ring_split` (indices into the part's edges).
+struct RingSplit {
+    rings: Vec<usize>,
+    seams: Vec<usize>,
+    rest: Vec<usize>,
+}
+
+/// The (cylinder wall, plane face) of edge `e` when it is a concave circle where a plane
+/// face square to a boss axis meets the boss's cylinder wall (the circle on the wall's
+/// radius and axis), as indices into `faces`; `bounds` holds each face's edges.
+fn boss_ring_pair(
+    faces: &[SubShape],
+    edges: &[SubShape],
+    concavity: &[Option<Concavity>],
+    bounds: &[Vec<usize>],
+    e: usize,
+) -> Option<(usize, usize)> {
+    let parallel = |p: [f64; 3], q: [f64; 3]| 1.0 - dot3(unit3(p), unit3(q)).abs() <= 1e-9;
+    let edge = edges.get(e)?;
+    if edge.kind != cad_kernel::GeomKind::Circle
+        || concavity.get(e).copied().flatten() != Some(Concavity::Concave)
+    {
+        return None;
+    }
+    let (r, axis, origin) = (edge.radius?, edge.axis?, edge.origin?);
+    let on: Vec<usize> = (0..faces.len())
+        .filter(|&f| bounds[f].contains(&e))
+        .collect();
+    let [f, g] = on[..] else {
+        return None;
+    };
+    let kind = |f: usize| faces[f].kind;
+    let (wall, plane) = match (kind(f), kind(g)) {
+        (cad_kernel::GeomKind::Cylinder, cad_kernel::GeomKind::Plane) => (f, g),
+        (cad_kernel::GeomKind::Plane, cad_kernel::GeomKind::Cylinder) => (g, f),
+        _ => return None,
+    };
+    let w = &faces[wall];
+    let off = sub3(w.origin?, origin);
+    let across = sub3(off, scale3(unit3(axis), dot3(off, unit3(axis))));
+    if (w.radius? - r).abs() > 1e-7 * r
+        || !parallel(w.axis?, axis)
+        || dot3(across, across).sqrt() > 1e-7 * r
+        || !parallel(faces[plane].normal?, axis)
+    {
+        return None;
+    }
+    Some((wall, plane))
 }
 
 /// The outline of the plane face bounded by `face_edges` with the run of boss arcs `arcs`
