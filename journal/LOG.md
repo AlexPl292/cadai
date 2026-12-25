@@ -3863,3 +3863,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top cadai causes of -0551 (`edges-fail-alone`, `kernel`, `faulty-contours`, `end-wall`: all 2025; `face`/`edges`: 2024 agent slips) were triaged in that plan; none has new evidence.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 7e60e35 = new bench run 2026-12-25-0725: tasks pin, chamfered_block, plate_with_holes, rounded_block, filleted_plate, flanged_bushing (12 sessions).
+- Score: cadai 6/6, build123d 6/6. `bench_failures`: none. `trace_report`: 0 failed calls on either side; every cadai session took 2 calls (combined `cat` + `cad skills show`, then `cad eval`).
+- Cost: cadai input ~86k per session vs build123d ~81k. The difference is the skill read (32k chars over 6 sessions), triaged before: the modeling skill is at its size cap (T182). Output, tool calls and wall time favour cadai.
+- No ModelMania in this run; the -0551 causes were triaged in that plan. T264's effect (boss-ring rounds mixed with other edges) is still unmeasured: no 2008/2013 run since it landed.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
