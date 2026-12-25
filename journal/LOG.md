@@ -3909,3 +3909,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -1132, which the last plan read in full and turned into T266 and T267. No task landed since, so there is nothing to replay.
 - Backlog: T266 is claimed (`host:laptop`); T267 waits for it; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run or after T266 lands.
+## 2026-12-25 T266 Tangent seams count as smooth in concave=/convex= filters and fillets — done
+- Trigger: parallel autopilot `T266 base-green` (worktree w1). Gate not run first. Base dbfd954.
+- Cause: `edge_concavity` (OCCT `DefineConnectType`) called a seam with normals ~5e-7 rad apart concave; `edge_joins` (exact `ContinuityOfFaces` 1e-5) called it sharp. The fillet got it and failed on a tangent contact.
+- Built fa65a20: both use the shim's `smooth_join` (exact test, else normals within 1e-3 rad at 5 points, as `tangent_contacts(by_normals)`). One test for filters, fillet/chamfer/max_fillet and diagnostics. The 1° crease (0.0175 rad) stays concave.
+- Checks 0c12bd4 (`tangent_seam_smooth.rs`): 4 red first; the crease guard green on the base by design.
+- test-fix fdfdd19, proof: case P's selection has 13 edges; the base error says "failed on 9 edges", so 4 cylinder seams were already skipped. The echo says `(5 smooth skipped)`, not the criterion's 1.
+- test-fix b2bf4ae, proof: the T191 reproducer (`fillet_probe_hang.rs`) selects 14 R4 arcs; `edge_bends` gives ≤ 3.3e-11° for 12 of them (junctions of rounds along one tangent chain) and the other 2 are seams. They are smooth, so the fillet now gives the no-corner error at its edge argument (col 20) instead of a kernel failure (col 13). Coverage loss: the fast real-kernel failure path is now covered only by the injected `TOO_BIG` checks.
+- Criterion 2 cannot hold literally once criterion 1 holds: the reproducer's `edges("|Z", concave=true)` now matches nothing and stops at the selector with a clear "neither concave nor convex" error. The check selects the seam by position.
+- Review: 4 minor findings, all confirmed. (1, 2) journal proofs and coverage loss: written above. (3) criterion conflict: written above and in Result. (4) `ContinuityOfFaces` ran outside `smooth_join`'s `try`, so an OCCT exception failed all of `edge_concavity`: moved inside, no reproducer. Gate green.
+- Follow-ups: none. Retro: the planner's criterion stated an echo count without checking the base; the skill already says to check external facts before asserting them. No workflow change.
