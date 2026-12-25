@@ -4009,3 +4009,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals: tasks 1.11×, ModelMania 1.28× input tokens. The top failed-call causes each have a done task (T266–T270) that no ModelMania run has measured yet.
 - Backlog: no open task besides blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run with ModelMania years.
+## 2026-12-25 Plan tasks T271
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 1d0ed2f = new bench run 2026-12-25-1947; `origin/master` has nothing newer.
+- Run -1947: tasks l_bracket_countersunk, snapfit_box, hose_adapter_m24, speaker-wall-mount; ModelMania 2001 and 2002 (phase 1 only scored). cadai 2/2, build123d 1/2 (2002 fails). `mania_failures` and `bench_failures`: empty. `advantage.md` totals unchanged in substance (tasks 1.11×, ModelMania 1.26× input tokens).
+- `trace_report` -1947: cadai 17 failed calls, build123d 10. Causes: `+/separate-solids` 3, `fillet/tangent-junction` 2, `fillet/edges-fail-alone` 2, `face` 2, one each of `+` list+list, `draft`, `overlapping-rounds`.
+- Transcripts (`cadai-job-28562-*`, even index = cadai):
+  - snapfit_box: `posts = post + post.mirror(YZ) + ...` and `beads = bead + bead.mirror(XZ)` failed as separate solids, then joined to the body one by one; the same `bead` slip was in -0832, and speaker-wall-mount, 2013, 2019, -2218 had more. Earlier plans called each an agent slip; summed over runs it is the most frequent cadai cause, and build123d accepts the intermediate compound. → T271 (p2, cad-lang, grammar): a disjoint union is a tool value until joined, cut or output; the error stays where a single part is needed. Reproducer checked on HEAD.
+  - 2002: two `tangent-junction` fillets where the pocket rim ends at a ring that runs tangent into the top face; the hint's fix (hull side not tangent) worked in two calls, and the agent left the rim sharp. cadai passed and beat build123d (2.62M vs 4.30M input). Many done tasks cover this family (T196, T243, T259, T264, T266); no reduced reproducer without rebuilding a 60-line program; no task now.
+  - 2001: `top + [ ... ]` list concatenation is not supported (`+` cannot combine a list and a list); once in 324 transcripts, fixed in one call. The phase-2 R2 junction rounds overlapped (a real geometric limit, the error gave R≈0.75). `face("<X")` matched two faces; the error listed both. No task.
+- Backlog: T271 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
