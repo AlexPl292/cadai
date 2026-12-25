@@ -559,6 +559,8 @@ idle_bench() {
   bench_due || return 1
   # Tasks done on worker machines land first: the bench holds the integrate lock.
   [[ -z "$(git for-each-ref --format=x refs/remotes/origin/auto/done/)" ]] || return 1
+  # So do tasks in progress on this machine.
+  [[ -z "$(ls "$STATE/claims")" ]] || return 1
   mkdir "$STATE/bench.lock" 2>/dev/null || return 1
   local ran=1
   lock "$STATE/integrate.lock"
