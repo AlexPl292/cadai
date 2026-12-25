@@ -4002,3 +4002,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals unchanged (tasks 1.10×, ModelMania 1.28× input tokens). The worst units were triaged in earlier plans; the top failed-call causes each have a done task (T266–T270) that no ModelMania run has measured yet, since -1839 had no ModelMania years.
 - Backlog: no open task besides blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run with ModelMania years.
+## 2026-12-25 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 80c4aa9 = new bench run 2026-12-25-1913; `origin/master` has nothing newer.
+- Run -1913: tasks only (slot_plate, l_bracket, pipe_elbow, stepped_shaft, face_sketch_block, hole_plate), no ModelMania file. Both backends 6/6. `bench_failures`: empty. Trace: 0 failed calls on both sides.
+- Extra cadai calls (transcripts `cadai-job-25727-*`, even index = cadai): slot_plate ran `cad inspect` on the cylinder faces after a passing eval (the agent's own check); pipe_elbow read `cad spec sweep path3d`; hole_plate read `cad spec hole`. Each is one call by the agent's choice, the same patterns earlier plans triaged (hole keywords → T186, pipe_elbow spec read). No failed eval, no task.
+- `advantage.md` totals: tasks 1.11×, ModelMania 1.28× input tokens. The top failed-call causes each have a done task (T266–T270) that no ModelMania run has measured yet.
+- Backlog: no open task besides blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run with ModelMania years.
