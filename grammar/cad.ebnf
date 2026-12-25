@@ -317,6 +317,11 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        side, so outer walls lean in and pocket walls lean out (the pocket gets wider toward
        its opening). With XY and side walls the part gets smaller going up; a bottom face as
        plane has normal -Z, so there a positive angle makes the part larger going up.
+       With the neutral plane at a pocket's opening, a pocket that gets wider toward its
+       opening makes the part gain volume (the opening keeps its size, the floor shrinks),
+       and an outer wall drafted about its base makes the part lose volume. `cad eval` prints
+       the direction and the change: select draft `r` 4 faces open toward -Y, volume +2717.99
+       (outer walls narrower and pockets wider toward -Y).
        Faces parallel to the neutral plane (top, bottom) cannot be drafted.
        pull=<vector> sets the pull direction apart from the plane (default: the plane normal),
        for a sloped parting line: walls lean toward the pull above the inclined plane, out

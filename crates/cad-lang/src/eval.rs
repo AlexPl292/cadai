@@ -1891,6 +1891,82 @@ impl<K: Kernel> Ev<'_, K> {
         }
     }
 
+    /// " open toward -Y, volume +2717.99": what the `draft` of statement `self.stmt` from
+    /// `part` to `drafted` did ([`draft_openings`] and the volume change), for its echo line.
+    /// The drafted faces are the faces tagged `self.stmt` that make the draft angle with
+    /// `pull` and were not already on `part` (a reused statement name). A part that cannot be
+    /// measured leaves its piece out.
+    fn draft_summary(
+        &self,
+        part: &K::Shape,
+        drafted: &K::Shape,
+        angle: f64,
+        pull: [f64; 3],
+    ) -> String {
+        let k = self.k;
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let tilt = angle.to_radians().sin().abs();
+        let mut out = String::new();
+        if let Ok(faces) = k.faces(drafted) {
+            let before = k.faces(part).unwrap_or_default();
+            // On the same surface: a face trimmed by this draft keeps its surface.
+            let close = |a: [f64; 3], b: [f64; 3]| (0..3).all(|j| (a[j] - b[j]).abs() < 1e-7);
+            let same = |a: &SubShape, b: &SubShape| match (a.normal, b.normal) {
+                (Some(na), Some(nb)) => {
+                    let gap = [0, 1, 2].map(|j| a.center[j] - b.center[j]);
+                    close(na, nb) && dot(na, gap).abs() < 1e-6
+                }
+                (None, None) => match (a.axis, b.axis, a.origin, b.origin) {
+                    (Some(xa), Some(xb), Some(oa), Some(ob)) => {
+                        a.kind == b.kind
+                            && dot(xa, xb).abs() > 1.0 - 1e-9
+                            && close(oa, ob)
+                            && a.radius == b.radius
+                    }
+                    _ => false,
+                },
+                _ => false,
+            };
+            let ours: Vec<usize> = (0..faces.len())
+                .filter(|&i| faces[i].tags.contains(&self.stmt))
+                .filter(|&i| !before.iter().any(|b| same(&faces[i], b)))
+                .collect();
+            let meshes = if ours.iter().any(|&i| faces[i].normal.is_none()) {
+                let scale = faces
+                    .iter()
+                    .flat_map(|f| (0..3).map(move |j| f.bbox.max[j] - f.bbox.min[j]))
+                    .fold(0.0_f64, f64::max);
+                k.face_meshes(drafted, (scale * 1e-3).max(1e-4)).ok()
+            } else {
+                None
+            };
+            let dots: Vec<f64> = ours
+                .iter()
+                .filter_map(|&i| {
+                    let n = match faces[i].normal {
+                        Some(n) => n,
+                        None => mean_normal(meshes.as_ref()?.get(i)?)?,
+                    };
+                    let d = dot(n, pull);
+                    ((d.abs() - tilt).abs() < 1e-3).then_some(d)
+                })
+                .collect();
+            if let Some(text) = draft_openings(&dots, pull) {
+                out.push(' ');
+                out.push_str(&text);
+                out.push(',');
+            }
+        }
+        if let (Ok(before), Ok(after)) = (k.metrics(part), k.metrics(drafted)) {
+            let change = after.volume - before.volume;
+            let sign = if change >= 0.0 { "+" } else { "" };
+            out.push_str(&format!(" volume {sign}{}", num(change)));
+        } else {
+            out.pop();
+        }
+        out
+    }
+
     /// Records what `fname` of the current statement picked: the `picked` items, the edges
     /// `added` by tangent propagation and the number of `skipped` smooth edges.
     fn echo(&self, fname: &str, picked: &Selection, added: &[SubShape], skipped: usize) {
@@ -5137,6 +5213,11 @@ impl<K: Kernel> Ev<'_, K> {
                         )
                     })?;
                 self.changed(a.call, "`draft`", &part, &drafted)?;
+                let summary = self.draft_summary(&part, &drafted, angle, pull);
+                if let Some(e) = self.echoes.borrow_mut().last_mut() {
+                    e.line.insert_str(e.short.len(), &summary);
+                    e.short.push_str(&summary);
+                }
                 Ok(Value::Shape(Rc::new(drafted)))
             }
             Op::FullRound => self.full_round(a),
@@ -11849,10 +11930,57 @@ fn echo_line(
 /// pockets wider along them). `dots` holds the mean outward normal of each drafted face dotted
 /// with the unit `pull`; a face whose normal leans toward `pull` opens toward it. `None` when
 /// `dots` is empty.
-#[cfg_attr(not(test), allow(dead_code))]
 fn draft_openings(dots: &[f64], pull: [f64; 3]) -> Option<String> {
-    let _ = (dots, pull);
-    todo!()
+    let up = dots.iter().filter(|&&d| d > 0.0).count();
+    let down = dots.len() - up;
+    let word = |sign: f64| direction_text(pull.map(|c| sign * c));
+    let faces = |n: usize| format!("{n} face{}", if n == 1 { "" } else { "s" });
+    match (up, down) {
+        (0, 0) => None,
+        (_, 0) => Some(format!("open toward {}", word(1.0))),
+        (0, _) => Some(format!("open toward {}", word(-1.0))),
+        _ => Some(format!(
+            "open toward {} {}, {} {}",
+            word(1.0),
+            faces(up),
+            word(-1.0),
+            faces(down)
+        )),
+    }
+}
+
+/// `+X` ... `-Z` for a unit vector along an axis, else `[0, 0.342, 0.94]`: a direction the
+/// language accepts.
+fn direction_text(v: [f64; 3]) -> String {
+    for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+        if (v[i].abs() - 1.0).abs() < 1e-9 {
+            return format!("{}{axis}", if v[i] > 0.0 { "+" } else { "-" });
+        }
+    }
+    let c: Vec<String> = v.iter().map(|&x| num((x * 1e3).round() / 1e3)).collect();
+    format!("[{}]", c.join(", "))
+}
+
+/// Area-weighted mean outward unit normal of a face mesh (triangles wound outward); `None`
+/// for a mesh without area.
+fn mean_normal(m: &cad_kernel::Mesh) -> Option<[f64; 3]> {
+    let mut s = [0.0; 3];
+    let mut area = 0.0;
+    for t in &m.triangles {
+        let [a, b, c] = t.map(|i| m.positions[i as usize]);
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let x = [
+            u[1] * w[2] - u[2] * w[1],
+            u[2] * w[0] - u[0] * w[2],
+            u[0] * w[1] - u[1] * w[0],
+        ];
+        area += (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+        for j in 0..3 {
+            s[j] += x[j];
+        }
+    }
+    (area > 0.0).then(|| s.map(|c| c / area))
 }
 
 /// Wall-clock limit of the search for the largest radius in a fillet error; none while
