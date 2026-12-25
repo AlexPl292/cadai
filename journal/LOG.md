@@ -3940,3 +3940,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major finding confirmed. Following the first hint literally failed with a sliver error (slot rims next to the boss). Check d146fc5 builds the program from the hint text (red), then the hint also left out the other parts' edges. Guard comment corrected in the same check commit. Gate green.
 - Limit: in that recipe the boss slot rims stay sharp; W's order rounds them. Follow-ups: none.
 - Retro: no workflow waste.
+## 2026-12-25 Plan tasks T269
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 95d162f (T268 closed); `origin/master` has nothing newer.
+- No bench run since -1306. T268 landed after it, so the 2018 programs in /tmp/plan1306 were replayed with HEAD's release `cad`. All three (`b`, `h_slot`, `r3`) now get the joined-later hint.
+- Following the hint literally works only for `r3`, where the arms are not named (that is the geometry of T268's checks). The session's own program `b` names its parts (`yoke = (yoke_f & yoke_s) - slot_t`). Its hint leaves out `boss`, `yoke_s`, `yoke_f`, `slot_t`. Every edge of `yoke` carries one of those tags, so the recipe stops with "no edges left after `-`". With only `boss` and `slot_t` left out, it builds (valid, 1 solid). Reduced in /tmp/plan268 (not committed) to T268's geometry with `arm_f`/`arm_s` named: same result, cadai volume 36241.5. → T269 (p2, cad-lang).
+- With an unnamed slot, the hint also empties the selection, and leaving out only `boss` fails on a sliver. T269 accepts either a recipe that works or one that does not fail at its own `-`.
+- Backlog: T267 claimed (`host:server`), T269 ready (shares cad-lang with T267); blocked T158, T044–T047. All open tasks have `area:` labels.
