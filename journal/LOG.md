@@ -4136,3 +4136,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No bench run since -0827. The T275 plan, the plan after it and the T276–T277 plan read it, and the last one replayed its 2013 P1 session at HEAD. Top causes: the 2013 union/STEP failure → T276, T277 (ready); `fillet2d`, `edges-fail-alone`, `tangent-contact`, `faces` → triaged in those plans. No lever with new evidence.
 - Backlog: T276, T277 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T276/T277 land or the next bench run.
+## 2026-12-26 T276 Skill cards name hull(items, radius=r) for bosses joined by tangent arcs — done
+- Trigger: parallel autopilot `T276 base-green` (worktree w2). Gate not run first. Base f1949a4.
+- Cause: agents compute tangent points by hand and paste them as 6-decimal numbers. The arcs then sit about 1e-6 off the boss axes, and the STEP export breaks (ModelMania 2013 P1, bench -0827). `hull(items, radius=)` (T180) builds these exactly, but no skill card named it.
+- Built c4f78d4: the modeling card's profiles line shows `hull([circle(10), circle(20, at=[70, 0])], radius=80)`. The drawing card's arcs step maps "an arc tangent to two circles" to `hull([...], radius=R)` and says to compute tangent points in the program (`sqrt`, `atan2`, full precision).
+- Checks 26d0f88 (`hull_radius_docs.rs`): the card example, extruded and joined with cylinders on its circle centres, gives a valid single solid. Its STEP export re-reads valid. All checks were red first.
+- Size: the modeling card was at 5241 of its 5242-char budget (`skills.rs`). To make room I removed `area`, "face kinds" and "Without `expect`, check `bbox` and volume", and shortened two phrases. Result: 5241 chars.
+- Review: 2 minor findings. Fixed: dropping `"%CIRCLE"` lost the edge-shape selector, so I restored it. Kept: the cut observation words, a deliberate trade recorded in the issue. Gate green.
+- Follow-ups: none. Only the next bench run can measure the effect.
+- Retro: the modeling card has almost no free space left (1 char), so the next card addition has to cut text first. No workflow change: the budget is deliberate (T182). Running a test by hand without `CADAI_LIFT_TIME_LIMITS=1` gave a false red in `fillet_blocked_corner`. The gate sets that variable, and `docs/development.md` already says so.
