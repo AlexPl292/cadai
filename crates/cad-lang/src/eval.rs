@@ -1598,6 +1598,8 @@ struct Round<S> {
     out: Rc<S>,
     /// The fillet radius or chamfer size.
     size: f64,
+    /// The selected sharp edges, as indices into the edges of `part`.
+    edges: Vec<usize>,
 }
 
 /// Evaluates the whole `program`.
@@ -3829,6 +3831,7 @@ impl<K: Kernel> Ev<'_, K> {
                             part: Rc::clone(&part),
                             out: Rc::clone(&out),
                             size,
+                            edges: sharp.indices.clone(),
                         });
                     }
                     Ok(Value::Shape(out))
@@ -8605,18 +8608,72 @@ impl<K: Kernel> Ev<'_, K> {
         }
     }
 
+    /// The part that the fillet and chamfer statements leading to `part` started from (the
+    /// statements, each on the output of the one before), and those statements in program
+    /// order. `part` itself and no statement when no such statement made it.
+    fn rounds_back(&self, part: &Rc<K::Shape>) -> (Rc<K::Shape>, Vec<Round<K::Shape>>) {
+        let rounds = self.rounds.borrow();
+        let mut base = Rc::clone(part);
+        let mut chain = Vec::new();
+        while let Some(r) = rounds.iter().rev().find(|r| Rc::ptr_eq(&r.out, &base)) {
+            base = Rc::clone(&r.part);
+            chain.push(Round {
+                stmt: r.stmt.clone(),
+                fname: r.fname,
+                input: r.input.clone(),
+                part: Rc::clone(&r.part),
+                out: Rc::clone(&r.out),
+                size: r.size,
+                edges: r.edges.clone(),
+            });
+        }
+        chain.reverse();
+        (base, chain)
+    }
+
+    /// The operand `j` of the boolean tree of `s` as `s` holds it: cut by every cut above
+    /// its union (each tool marked by its statement, as the cut did). `None` when `j` is not
+    /// in the part side of the tree, lies in an intersection, or a cut fails.
+    fn as_joined(&self, s: &Rc<K::Shape>, j: &Rc<K::Shape>) -> Option<Rc<K::Shape>> {
+        if Rc::ptr_eq(s, j) {
+            return Some(Rc::clone(j));
+        }
+        let Boolean { op, a, b, stmt, .. } = self.boolean_of(s)?;
+        match op {
+            BooleanOp::Union => {
+                let (x, y) = (self.holds(&a, j), self.holds(&b, j));
+                match (x, y) {
+                    (true, false) => self.as_joined(&a, j),
+                    (false, true) => self.as_joined(&b, j),
+                    _ => None,
+                }
+            }
+            BooleanOp::Difference if self.holds(&a, j) && !self.holds(&b, j) => {
+                let inner = self.as_joined(&a, j)?;
+                let k = self.k;
+                k.marked(&b, &stmt)
+                    .and_then(|t| k.difference(&inner, &t))
+                    .ok()
+                    .map(Rc::new)
+            }
+            _ => None,
+        }
+    }
+
     /// The solids joined into `part` by a union of its boolean tree before a cut
     /// ([`Self::joined_before_cut`]) whose faces make the wall at the tangent `junctions` of
     /// `sharp`: a face there that holds no convex selected edge (the concave wall the rim
-    /// runs into) carries one of their tags.
+    /// runs into) carries one of their tags. A `part` made by fillet or chamfer statements
+    /// counts with the tree of the part they started from ([`Self::rounds_back`]).
     fn junction_wall_solids(
         &self,
         part: &Rc<K::Shape>,
         sharp: &Selection,
         junctions: &[[f64; 3]],
     ) -> Vec<Rc<K::Shape>> {
+        let (base, _) = self.rounds_back(part);
         let mut operands = Vec::new();
-        self.joined_before_cut(part, false, &mut operands);
+        self.joined_before_cut(&base, false, &mut operands);
         if operands.is_empty() {
             return operands;
         }
@@ -8682,53 +8739,107 @@ impl<K: Kernel> Ev<'_, K> {
             return None;
         }
         let k = self.k;
-        let v = k.volume(part).ok()?;
-        let edges = k.edges(part).ok()?;
-        let kinds = k.edge_concavity(part).ok()?;
-        let kind = |i: usize| kinds.get(i).copied().flatten();
-        let found = |shape: &K::Shape, idx: &[usize], slack: f64| -> Option<Vec<usize>> {
-            let (on, on_kinds) = (k.edges(shape).ok()?, k.edge_concavity(shape).ok()?);
+        let (base, chain) = self.rounds_back(part);
+        let (v_base, v) = (k.volume(&base).ok()?, k.volume(part).ok()?);
+        let same = |s: &K::Shape, v: f64| k.volume(s).is_ok_and(|w| (w - v).abs() <= 1e-6 * v);
+        // `idx` (edges of `from`) found on `on` within `slack`; `None` when one is missing.
+        let found = |from: &K::Shape, idx: &[usize], on: &K::Shape, slack: f64| {
+            let (edges, kinds) = (k.edges(from).ok()?, k.edge_concavity(from).ok()?);
+            let (on_edges, on_kinds) = (k.edges(on).ok()?, k.edge_concavity(on).ok()?);
             idx.iter()
-                .map(|&i| same_edge(&edges[i], kind(i), &on, &on_kinds, slack))
-                .collect()
+                .map(|&i| {
+                    let kind = kinds.get(i).copied().flatten();
+                    same_edge(edges.get(i)?, kind, &on_edges, &on_kinds, slack)
+                })
+                .collect::<Option<Vec<usize>>>()
         };
-        for j in walls {
-            let Ok(Some(rest)) = self.without_operand(part, &j) else {
+        // `idx` (edges of `from`) split into those `on` has as they are and the others.
+        let split = |from: &K::Shape, idx: &[usize], on: &K::Shape| {
+            idx.iter()
+                .partition::<Vec<usize>, _>(|&&i| found(from, &[i], on, 0.0).is_some())
+        };
+        let feature = |fname: &str, s: &K::Shape, idx: &[usize], size: f64, stmt: &str| {
+            if fname == "fillet" {
+                k.fillet(s, idx, size, stmt).ok()
+            } else {
+                k.chamfer(s, idx, size, stmt).ok()
+            }
+        };
+        // The earlier rounds' edges that only the joined part has, rounded on `s`.
+        let rounds_after = |s: K::Shape, after: &[(&Round<K::Shape>, Vec<usize>)]| {
+            after.iter().try_fold(s, |s, (r, idx)| {
+                let on = found(&r.part, idx, &s, 2.0 * r.size)?;
+                feature(r.fname, &s, &on, r.size, &r.stmt)
+            })
+        };
+        'solids: for j in walls {
+            let Ok(Some(rest)) = self.without_operand(&base, &j) else {
                 continue;
             };
-            let same_part = k
-                .union(&rest, &j)
-                .and_then(|u| k.volume(&u))
-                .is_ok_and(|w| (w - v).abs() <= 1e-6 * v.abs());
-            if !same_part {
+            // The solid as the part holds it: cut by the cuts after its join, when they
+            // change it.
+            let Some(cut_j) = self.as_joined(&base, &j) else {
+                continue;
+            };
+            let cut_j = match k.volume(&j) {
+                Ok(w) if same(&cut_j, w) => Rc::clone(&j),
+                _ => cut_j,
+            };
+            if !k.union(&rest, &cut_j).is_ok_and(|u| same(&u, v_base)) {
                 continue;
             }
-            let (Ok(on), Ok(on_kinds)) = (k.edges(&rest), k.edge_concavity(&rest)) else {
-                continue;
-            };
-            let (first, later): (Vec<usize>, Vec<usize>) = sharp
-                .indices
-                .iter()
-                .partition(|&&i| same_edge(&edges[i], kind(i), &on, &on_kinds, 0.0).is_some());
+            // The earlier rounds again: on the part without the solid where it has their
+            // edges, after the join for the others.
+            let mut cur = rest;
+            let mut after = Vec::new();
+            for r in &chain {
+                let (now, later) = split(&r.part, &r.edges, &cur);
+                if !now.is_empty() {
+                    let Some(on) = found(&r.part, &now, &cur, 0.0) else {
+                        continue 'solids;
+                    };
+                    let Some(s) = feature(r.fname, &cur, &on, r.size, &r.stmt) else {
+                        continue 'solids;
+                    };
+                    cur = Rc::new(s);
+                }
+                if !later.is_empty() {
+                    after.push((r, later));
+                }
+            }
+            if !chain.is_empty() {
+                let plain = k
+                    .union(&cur, &cut_j)
+                    .ok()
+                    .and_then(|u| rounds_after(u, &after));
+                if !plain.is_some_and(|p| same(&p, v)) {
+                    continue;
+                }
+            }
+            let (first, later) = split(part, &sharp.indices, &cur);
             if first.is_empty() {
                 continue;
             }
-            let Some(first_on) = found(&rest, &first, 0.0) else {
+            let Some(first_on) = found(part, &first, &cur, 0.0) else {
                 continue;
             };
-            let Ok(rounded) = k.fillet(&rest, &first_on, size, &self.stmt) else {
+            let Some(rounded) = feature("fillet", &cur, &first_on, size, &self.stmt) else {
                 continue;
             };
-            let Ok(joined) = k.union(&rounded, &j) else {
+            let Some(joined) = k
+                .union(&rounded, &cut_j)
+                .ok()
+                .and_then(|u| rounds_after(u, &after))
+            else {
                 continue;
             };
             let out = if later.is_empty() {
                 joined
             } else {
-                let Some(later_on) = found(&joined, &later, 2.0 * size) else {
+                let Some(later_on) = found(part, &later, &joined, 2.0 * size) else {
                     continue;
                 };
-                let Ok(out) = k.fillet(&joined, &later_on, size, &self.stmt) else {
+                let Some(out) = feature("fillet", &joined, &later_on, size, &self.stmt) else {
                     continue;
                 };
                 out
@@ -8739,6 +8850,32 @@ impl<K: Kernel> Ev<'_, K> {
                 continue;
             }
             let name = self.name_of(&j);
+            let names = |rs: &mut dyn Iterator<Item = &Round<K::Shape>>| {
+                rs.map(|r| format!("`{}`", r.stmt))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let redone = if chain.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (with the rounds of {} made again on it)",
+                    names(&mut chain.iter())
+                )
+            };
+            let cut = if Rc::ptr_eq(&cut_j, &j) {
+                ""
+            } else {
+                " (cut by the cuts after its join)"
+            };
+            let rounds_then = if after.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", then the rounds of {} along its wall",
+                    names(&mut after.iter().map(|(r, _)| *r))
+                )
+            };
             let then = match later.len() {
                 0 => String::new(),
                 1 => ", then the selected edge along its wall on that result".to_string(),
@@ -8747,7 +8884,7 @@ impl<K: Kernel> Ev<'_, K> {
             let note = format!(
                 "fillet in `{}`: the edges run into a tangent junction at the wall of {name}, \
                  which is joined before they were cut; rounded on the part without {name} \
-                 first, then {name} joined{then}",
+                 first{redone}, then {name} joined{cut}{rounds_then}{then}",
                 self.stmt
             );
             return Some((out, note));
@@ -8775,11 +8912,29 @@ impl<K: Kernel> Ev<'_, K> {
             .junction_wall_solids(part, sharp, junctions)
             .into_iter()
             .find_map(|j| Some((Rc::clone(&j), self.var_of(&j)?.to_string())))?;
+        let (base, chain) = self.rounds_back(part);
         let without = self
-            .spell_without(part, &j, true)
+            .spell_without(&base, &j, true)
             .unwrap_or_else(|| "<the part without it>".to_string());
         let p = self.fresh_name("p");
         let o = self.fresh_name("o");
+        // With earlier rounds: they are made again on the part without the solid, as `q`,
+        // except their edges along its wall, which come back after the join.
+        let (on, redo, back) = if chain.is_empty() {
+            (p.clone(), String::new(), String::new())
+        } else {
+            let q = self.fresh_name("q");
+            let names: Vec<String> = chain.iter().map(|r| format!("`{}`", r.stmt)).collect();
+            let names = names.join(", ");
+            (
+                q.clone(),
+                format!(
+                    ", then `{q} = <{p} with the rounds of {names} made again on it>` (leave \
+                     out their edges along the wall of `{name}`)"
+                ),
+                format!(" and the left-out edges of {names}"),
+            )
+        };
         let mut lists = Lists::default();
         lists.points("tangent junction", junctions);
         lists.edges("Selected", sharp);
@@ -8794,11 +8949,12 @@ impl<K: Kernel> Ev<'_, K> {
             "",
             format!(
                 "No {size_name} helps here. Round these edges on the part without `{name}`, \
-                 then join `{name}`: `{p} = {without}`, then `{o} = (<these edges, selected \
-                 on {p}>).fillet({s})`, then `{o} + {name}` (round the edges along its wall on \
-                 that result). cadai tried this order itself, but it changes the part as \
-                 written: a cut after the join also cuts `{name}` (then cut `{name}` with it \
-                 before the join: `{o} + ({name} - <that cut>)`), or the round fails on {p}.",
+                 then join `{name}`: `{p} = {without}`{redo}, then `{o} = (<these edges, \
+                 selected on {on}>).fillet({s})`, then `{o} + {name}` (cut `{name}` first by \
+                 each cut after its join that also cuts it: `{o} + ({name} - <that cut>)`; \
+                 round the edges along its wall{back} on that result). cadai tried this \
+                 order itself, but the round fails on {on} or the order changes the part as \
+                 written.",
                 s = short(size)
             ),
         ))
