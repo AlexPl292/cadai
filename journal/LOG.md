@@ -4065,3 +4065,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Reduced on T272's plate/ring case: an earlier `body.edges(radius=120).fillet(1)` → hull-circle error; a `slot` box through the ring after the join → order-recipe error (no fallback). Analytic volumes (Pappus for the R1 rounds, box volume for the slot) are in the issue. → T273 (p2, cad-lang): fallback through earlier rounds and later cuts that also cut the joined solid; recipe error instead of the hull hint for the earlier-round case. One follow-up to T272's goal (rule 8: first).
 - Other -0021 causes: triaged in the T272 plan and the plan after it.
 - Backlog: T273 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Retro: the replay lost two calls: a script that rewrote the session's `sed -i` and in-place file edits was refused (repo rule: edit files directly). The skill's replay step now says to redo such edits with the edit tool on the scratch copy (`workflow:` commit).
