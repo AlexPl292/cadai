@@ -177,3 +177,20 @@ fn the_spec_names_both_forms_in_one_line() {
     assert!(entry.contains("`+`"), "tool form: {entry}");
     assert!(entry.contains(") & "), "junction form: {entry}");
 }
+
+/// On a shape that holds more than the union (cut or joined after it), the part-form error
+/// does not claim that the shape is the union; such a selection keeps the generic error.
+#[test]
+fn a_shape_that_holds_more_than_the_union_keeps_the_generic_error() {
+    for tail in [
+        "c = body - cylinder(2, 50).move(5, 5, -10)\nx = c.edges(created_by=body)\n",
+        "big = body + box(5, 5, 5).move(-5, 0, 0)\nx = big.faces(created_by=body)\n",
+    ] {
+        let text = err(&format!("{BODY}{tail}")).to_string();
+        assert!(
+            text.contains("Nothing in the shape is created by `body`"),
+            "{tail}: {text}"
+        );
+        assert!(!text.contains("is that union"), "{tail}: {text}");
+    }
+}
