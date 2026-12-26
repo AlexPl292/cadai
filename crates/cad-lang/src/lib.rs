@@ -16,7 +16,8 @@ mod path3;
 mod session;
 
 pub use eval::{
-    fillet_chain_steps, fillet_nudges, fillet_reliefs, fillet_two_steps, with_note_search_probes,
+    fillet_cause_rounds, fillet_chain_steps, fillet_nudges, fillet_reliefs, fillet_two_steps,
+    with_cause_search_rounds, with_note_search_probes,
 };
 pub use session::{PartEvalError, Session, SessionError};
 

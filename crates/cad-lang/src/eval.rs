@@ -13183,6 +13183,29 @@ thread_local! {
     static RELIEFS: Cell<usize> = const { Cell::new(0) };
     /// The trial limit of [`with_note_search_probes`]; `None`: the wall-clock budget holds.
     static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The count of [`fillet_cause_rounds`].
+    static CAUSE_ROUNDS: Cell<usize> = const { Cell::new(0) };
+    /// The round limit of [`with_cause_search_rounds`]; `None`: the default budget.
+    static CAUSE_ROUNDS_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
+/// thread limited to `rounds` rounds instead of the default budget.
+pub fn with_cause_search_rounds<R>(rounds: usize, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CAUSE_ROUNDS_LIMIT.with(|p| p.set(self.0));
+        }
+    }
+    let _restore = Restore(CAUSE_ROUNDS_LIMIT.with(|p| p.replace(Some(rounds))));
+    f()
+}
+
+/// Test hook: the number of rounds of the search for the cause groups of a failed fillet
+/// this thread has run so far.
+pub fn fillet_cause_rounds() -> usize {
+    CAUSE_ROUNDS.with(Cell::get)
 }
 
 /// The finest `max_fillet` tolerance, as a fraction of the part size: it bounds the number of
