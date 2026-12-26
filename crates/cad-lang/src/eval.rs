@@ -1392,6 +1392,9 @@ struct Ev<'k, K: Kernel> {
     /// The shape booleans evaluated so far (`+`, `-`, `&` and their calls), so a fillet can
     /// rebuild a part in another order ([`Ev::join_later_fillet`]).
     booleans: std::cell::RefCell<Vec<Boolean<K::Shape>>>,
+    /// The union statements whose name holds their result now, with the names of the
+    /// parts they join ([`union_operands`]).
+    unions: Vec<(String, Vec<String>)>,
 }
 
 /// A boolean that made a shape value: `out = a op b`, in statement `stmt`.
@@ -1421,6 +1424,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             radius_noted: std::cell::Cell::new(false),
             loose: std::cell::RefCell::new(Vec::new()),
             booleans: std::cell::RefCell::new(Vec::new()),
+            unions: Vec::new(),
         }
     }
 
@@ -1699,6 +1703,54 @@ fn places_shapes(value: &Expr) -> bool {
     })
 }
 
+/// First character of the [`SubShape::made_by`] name that marks the result of a union
+/// statement (`body = plate + boss` marks it `+body`). A cut turns it into the plain name
+/// on its tool ([`Ev::tool_marked`]); on the union's own result `created_by=body` does not
+/// match it, since all its faces would match.
+const UNION_MARK: char = '+';
+
+/// The names of the parts a union statement joins (`plate + boss.move(...)` gives `plate`,
+/// `boss`), when the outermost operation of `value` is `+` or `union`. Operands that start
+/// with no name (an inline primitive) give none.
+fn union_operands(value: &Expr) -> Option<Vec<String>> {
+    fn root(e: &Expr) -> Option<&str> {
+        match &e.kind {
+            ExprKind::Var(n) => Some(n),
+            ExprKind::Method { recv, .. } => root(recv),
+            _ => None,
+        }
+    }
+    fn operands<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        match &e.kind {
+            ExprKind::Bin(BinOp::Add, a, b) => {
+                operands(a, out);
+                operands(b, out);
+            }
+            _ => out.push(e),
+        }
+    }
+    let union_call = find_builtin(&bare_name(value)).is_some_and(|b| b.op == Op::Union);
+    let mut items = Vec::new();
+    match &value.kind {
+        ExprKind::Bin(BinOp::Add, ..) => operands(value, &mut items),
+        ExprKind::Call { args, .. } if union_call => {
+            items.extend(args.iter().map(|a| &a.value));
+        }
+        ExprKind::Method { recv, args, .. } if union_call => {
+            items.push(recv);
+            items.extend(args.iter().map(|a| &a.value));
+        }
+        _ => return None,
+    }
+    let mut names: Vec<String> = Vec::new();
+    for n in items.into_iter().filter_map(root) {
+        if !names.iter().any(|m| m == n) {
+            names.push(n.to_string());
+        }
+    }
+    Some(names)
+}
+
 /// Whether `stmt` is a `material(...)` statement.
 fn is_material(stmt: &Stmt) -> bool {
     stmt.name.is_none() && bare_name(&stmt.value) == "material"
@@ -1784,11 +1836,20 @@ impl<'k, K: Kernel> Run<'k, K> {
             ));
         }
         let mut v = stopped_in(ev.eval(&stmt.value), stmt.value.pos)?;
+        ev.unions.retain(|(n, _)| n != name);
         if let Value::Shape(s) = &mut v {
             ev.not_empty(stmt.value.pos, s)?;
-            if places_shapes(&stmt.value) {
+            let union = union_operands(&stmt.value);
+            let mark = match &union {
+                Some(_) => Some(format!("{UNION_MARK}{name}")),
+                None => places_shapes(&stmt.value).then(|| name.clone()),
+            };
+            if let Some(ops) = union {
+                ev.unions.push((name.clone(), ops));
+            }
+            if let Some(mark) = mark {
                 let marked =
-                    ev.k.marked(s, name)
+                    ev.k.marked(s, &mark)
                         .map_err(|e| kernel_err(stmt.value.pos, &format!("`{name}`"), e))?;
                 // A group or a pattern of one shape is that shape, under its other names too.
                 let one = std::mem::replace(s, Rc::new(marked));
@@ -1965,6 +2026,33 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             }
         }
+        for b in self.booleans.get_mut() {
+            for s in [&mut b.out, &mut b.a, &mut b.b] {
+                if Rc::ptr_eq(s, old) {
+                    *s = Rc::clone(new);
+                }
+            }
+        }
+    }
+
+    /// The tool `b` of a cut in statement `stmt`, marked by that statement: its faces are
+    /// what the cut makes. A union statement in the tool ([`UNION_MARK`]) is marked by its
+    /// name too, so `created_by=<union>` selects what the union cut.
+    fn tool_marked(&self, b: &K::Shape, stmt: &str) -> Result<K::Shape, KernelError> {
+        let mut unions: Vec<String> = self
+            .k
+            .faces(b)?
+            .into_iter()
+            .flat_map(|f| f.made_by)
+            .filter_map(|m| m.strip_prefix(UNION_MARK).map(str::to_string))
+            .collect();
+        unions.sort_unstable();
+        unions.dedup();
+        let mut tool = self.k.marked(b, stmt)?;
+        for name in unions {
+            tool = self.k.marked(&tool, &name)?;
+        }
+        Ok(tool)
     }
 
     /// Records a note at the line of `call` when the kernel did not finish the
@@ -2585,6 +2673,78 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// The error of a `created_by=<union>` (a `+` statement of named parts) selected on that
+    /// union's own result, where every item comes from it: the position of the argument and
+    /// the forms that select the junction, one part or all. `created_at`: the `created_by=`
+    /// names of the selector and their positions.
+    fn union_on_itself(
+        &self,
+        fname: &str,
+        shape: &Rc<K::Shape>,
+        all: &[SubShape],
+        created_at: &[(String, Pos)],
+    ) -> Option<(Pos, select::SelectError)> {
+        let (name, at, ops) = created_at.iter().find_map(|(name, at)| {
+            let mark = format!("{UNION_MARK}{name}");
+            let matched = all
+                .iter()
+                .any(|i| i.tags.contains(name) || i.made_by.contains(name));
+            // The shape is the union: every item comes from it.
+            let on_union = !all.is_empty() && all.iter().all(|i| i.made_by.contains(&mark));
+            let (_, ops) = self.unions.iter().find(|(n, _)| n == name)?;
+            (!matched && on_union && !ops.is_empty()).then_some((name, *at, ops))
+        })?;
+        let part = self
+            .env
+            .iter()
+            .find(|(_, v)| matches!(v, Value::Shape(s) if Rc::ptr_eq(s, shape)))
+            .map_or(name.as_str(), |(n, _)| n.as_str());
+        let plural = if fname.starts_with("edge") {
+            "edges"
+        } else {
+            "faces"
+        };
+        let listed = ops
+            .iter()
+            .map(|o| format!("`{o}`"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let by = |o: &str| format!("{part}.{plural}(created_by={o})");
+        let mut hint = String::new();
+        if plural == "edges" && ops.len() >= 2 {
+            hint.push_str(&format!(
+                "For the edges where `{}` and `{}` meet: `{} & {}`{}. ",
+                ops[0],
+                ops[1],
+                by(&ops[0]),
+                by(&ops[1]),
+                if ops.len() > 2 {
+                    " (one pair of parts at a time)"
+                } else {
+                    ""
+                }
+            ));
+        }
+        hint.push_str(&format!(
+            "For the {plural} of one part: `{}`. For all {plural} of the union: \
+             `{part}.{plural}()`.",
+            by(&ops[0])
+        ));
+        let message = format!(
+            "`created_by={name}`: `{name}` is the union {listed}, and this shape is that \
+             union, so every one of its {plural} comes from `{name}`; `created_by=` names \
+             one of the parts, or a union that a later cut used as its tool."
+        );
+        Some((
+            at,
+            select::SelectError {
+                message,
+                hint,
+                no_match: true,
+            },
+        ))
+    }
+
     /// `faces/edges/face/edge(shape, "<selector>"..., keyword=value...)`; `edges` and `edge`
     /// also take a selection of faces and pick from the edges around them.
     fn select(
@@ -2656,6 +2816,8 @@ impl<K: Kernel> Ev<'_, K> {
         };
 
         let mut steps = Vec::new();
+        // The `created_by=` names and their argument positions.
+        let mut created_at: Vec<(String, Pos)> = Vec::new();
         for a in rest {
             let Some(kw) = &a.keyword else {
                 let text = match self.eval(&a.value)? {
@@ -2725,6 +2887,7 @@ impl<K: Kernel> Ev<'_, K> {
                             ))
                         }
                     };
+                    created_at.push((tag.clone(), a.pos));
                     Filter::CreatedBy(tag)
                 }
                 "radius" | "r" => {
@@ -2885,10 +3048,14 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             Vec::new()
         };
-        let picked = if one {
-            select::select_one(entity, &all, &steps, &convexity, within.as_ref())
-        } else {
-            select::select(entity, &all, &steps, &convexity, within.as_ref())
+        let mut at = pos;
+        let picked = match self.union_on_itself(fname, &shape, &all, &created_at) {
+            Some((p, e)) => {
+                at = p;
+                Err(e)
+            }
+            None if one => select::select_one(entity, &all, &steps, &convexity, within.as_ref()),
+            None => select::select(entity, &all, &steps, &convexity, within.as_ref()),
         };
         let picked = match (picked, &self.no_match) {
             (Err(e), Some(why)) if e.no_match => {
@@ -2904,7 +3071,7 @@ impl<K: Kernel> Ev<'_, K> {
         };
         picked
             .map(|s| Value::Selection(Rc::new(s), Rc::clone(&shape)))
-            .map_err(|e| err(pos, format!("`{fname}(...)`: {}", e.message), e.hint))
+            .map_err(|e| err(at, format!("`{fname}(...)`: {}", e.message), e.hint))
     }
 
     fn call(
@@ -6746,8 +6913,7 @@ impl<K: Kernel> Ev<'_, K> {
         if cut {
             // The faces of the tool are what the cut statement makes.
             let tool = self
-                .k
-                .marked(b, &self.stmt)
+                .tool_marked(b, &self.stmt)
                 .map_err(|e| kernel_err(pos, what, e))?;
             return self.boolean_ladder(pos, what, BooleanOp::Difference, a, &tool, |r| {
                 self.difference_result(pos, what, a, b, r)
@@ -8658,9 +8824,9 @@ impl<K: Kernel> Ev<'_, K> {
             (BooleanOp::Union, Some(x), Some(y)) => k.union(&x, &y),
             (BooleanOp::Union, x, None) | (BooleanOp::Union, None, x) => return Ok(x),
             (BooleanOp::Difference, Some(x), None) => return Ok(Some(x)),
-            (BooleanOp::Difference, Some(x), Some(y)) => {
-                k.marked(&y, &stmt).and_then(|t| k.difference(&x, &t))
-            }
+            (BooleanOp::Difference, Some(x), Some(y)) => self
+                .tool_marked(&y, &stmt)
+                .and_then(|t| k.difference(&x, &t)),
             _ => return Err(()),
         };
         r.map(|r| Some(Rc::new(r))).map_err(|_| ())
@@ -8750,7 +8916,7 @@ impl<K: Kernel> Ev<'_, K> {
             BooleanOp::Difference if self.holds(&a, j) && !self.holds(&b, j) => {
                 let inner = self.as_joined(&a, j)?;
                 let k = self.k;
-                k.marked(&b, &stmt)
+                self.tool_marked(&b, &stmt)
                     .and_then(|t| k.difference(&inner, &t))
                     .ok()
                     .map(Rc::new)

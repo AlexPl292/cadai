@@ -478,7 +478,12 @@ pub fn select(
                         " Nothing in the shape is created by `{tag}`; tags of the shape: {}.",
                         known.join(", ")
                     ));
-                    let made_by = all.iter().flat_map(|i| i.made_by.iter());
+                    // A name that starts with no letter marks a union's own result
+                    // (`+body`), which `created_by=` does not take.
+                    let made_by = all
+                        .iter()
+                        .flat_map(|i| i.made_by.iter())
+                        .filter(|n| n.starts_with(|c: char| c.is_alphabetic() || c == '_'));
                     let names = known.iter().copied().chain(made_by.map(String::as_str));
                     if let Some(s) = suggest(tag, names) {
                         message.push_str(&format!(" Did you mean `{s}`?"));
