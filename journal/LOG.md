@@ -4181,3 +4181,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 minor (the part-form error fired on any shape that held a union mark, e.g. the union cut later, and its hint offered `c.edges()` as "all edges of the union"). Check 21d5eb1 red, fixed: the error needs every item to carry the mark; else the generic error, as at the base. Gate green.
 - Follow-ups: none. Only the next bench run can measure the effect.
 - Retro: no workflow change.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base e854de8 (T278 closed); `origin/master` has nothing newer.
+- No bench run since -1404. T278 landed after it. Replay at HEAD of the plan's reduced reproducers (/tmp/plan1404, not committed): `created_by=pockets` on a `+` cut tool now selects the 4 cut edges. `created_by=body` on the union itself gives the new error, which names the junction form. The junction form evals valid.
+- `trace_report` -1404 top causes are unchanged: `edges-fail-alone` 9 (2018 junction rounds, OCCT limit triaged in earlier plans, build123d fails too), `edges` 5 (→ T278, done, not yet measured), `flush-cut-junction` 4 (triaged under T212/T223). The advantage totals have not changed since the last plan. No lever with new evidence.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run.
