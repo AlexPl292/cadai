@@ -4109,3 +4109,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2013 P1 fillets: the pocket-rim round failed through tangent-contact, end-wall and edges-fail-alone errors; the agent rounded the pocket tool before the cut and passed. 2013 P2 (not scored) gave T272's joined-wall recipe; T272's goal was split twice (rule 8).
   - 2011: later-solid-contact hint and a phase-2 shell failure (not scored); cadai passed. 2014 P2 (not scored): tangent contact of R42 disk and R18 body, the hint gave the 0.001 nudge. 2015: `fillet2d` radius and `at=` slips, each error named the fix. No task.
 - Backlog: T275 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base eb13a69 (plan T275); `origin/master` has nothing newer.
+- No bench run since -0827, which the T275 plan read. Checked the two -0827 `trace_report` causes it did not name, in the cadai transcripts `cadai-job-29174-*` (even index): `error other` 4 = the 2013 P1 preview/STEP failure (→ T275); `faces` 2 = 2015 `faces` called on a selection (the hint gives the one-call form) and a phase-2 `created_by=win` miss (the error lists the tags; not scored). Both one call each. Python `PIL` misses happen in both backends' sessions (environment, not product).
+- Top causes: the 2013 boolean triangulation → T275 (in progress on `host:server`); `fillet2d`, `edges-fail-alone`, `tangent-contact` → triaged in the T275 plan. No lever with new evidence.
+- Backlog: T275 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T275 lands or the next bench run.
