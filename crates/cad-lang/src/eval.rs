@@ -8682,7 +8682,20 @@ impl<K: Kernel> Ev<'_, K> {
             return Vec::new();
         };
         let tol = |p: &[f64; 3]| 1e-4 * (1.0 + dot3(*p, *p).sqrt());
+        // A junction where a selected edge itself ends (not one farther along a tangent
+        // chain): the solids whose wall is there come first.
+        let ends: Vec<EdgeEnd> = sharp
+            .indices
+            .iter()
+            .filter_map(|&e| k.edge_ends(part, e).ok())
+            .flatten()
+            .collect();
+        let at_end = |p: &[f64; 3]| {
+            ends.iter()
+                .any(|e| (0..3).all(|i| (e.point[i] - p[i]).abs() <= tol(p)))
+        };
         let mut wall: Vec<String> = Vec::new();
+        let mut first: Vec<String> = Vec::new();
         for (fi, f) in faces.iter().enumerate() {
             let near: Vec<&[f64; 3]> = junctions
                 .iter()
@@ -8709,24 +8722,34 @@ impl<K: Kernel> Ev<'_, K> {
             });
             if touches {
                 wall.extend(f.tags.iter().cloned());
+                if near.iter().any(|p| at_end(p)) {
+                    first.extend(f.tags.iter().cloned());
+                }
             }
         }
-        operands
+        let on = |j: &Rc<K::Shape>, tags: &[String]| {
+            self.shape_tags(j)
+                .is_some_and(|t| t.iter().any(|t| tags.contains(t)))
+        };
+        let (mut out, rest): (Vec<_>, Vec<_>) = operands
             .into_iter()
-            .filter(|j| {
-                self.shape_tags(j)
-                    .is_some_and(|t| t.iter().any(|t| wall.contains(t)))
-            })
-            .collect()
+            .filter(|j| on(j, &wall))
+            .partition(|j| on(j, &first));
+        out.extend(rest);
+        out
     }
 
     /// The fillet of `sharp` on `part` where its edges run into tangent `junctions` at the
     /// wall of a solid that a union of the part's boolean tree joins
     /// ([`Self::junction_wall_solids`]): the selected edges that the part without that solid
     /// has are rounded there, the solid is joined, then the other selected edges (those
-    /// along its wall) are rounded on that result. Only when the part without the solid,
-    /// joined to it, has the volume of `part`: the order changes nothing else. The result
-    /// and its note; `None` when no such solid gives one valid solid.
+    /// along its wall) are rounded on that result. Earlier fillet/chamfer statements that
+    /// made `part` ([`Self::rounds_back`]) are made again (a fillet by the kernel, else by
+    /// the boss-ring round): first on the part without the solid where it has their edges,
+    /// and if no result comes of that, all of them after the join. Only when the part
+    /// without the solid, joined to it (with the earlier rounds made again), has the volume
+    /// of the part as written: the order changes nothing else. The result and its note;
+    /// `None` when no such solid gives one valid solid.
     fn join_later_fillet(
         &self,
         part: &Rc<K::Shape>,
@@ -8765,14 +8788,34 @@ impl<K: Kernel> Ev<'_, K> {
                 k.chamfer(s, idx, size, stmt).ok()
             }
         };
+        // An earlier round made again on `s` at its edges `idx`: the plain kernel call, and
+        // for a fillet where that fails, the boss-ring round its statement may have used.
+        let redo = |r: &Round<K::Shape>, s: &K::Shape, idx: &[usize]| {
+            feature(r.fname, s, idx, r.size, &r.stmt).or_else(|| {
+                if r.fname != "fillet" {
+                    return None;
+                }
+                let all = k.edges(s).ok()?;
+                let sel = Selection {
+                    entity: Entity::Edge,
+                    items: idx
+                        .iter()
+                        .map(|&i| all.get(i).cloned())
+                        .collect::<Option<_>>()?,
+                    indices: idx.to_vec(),
+                };
+                self.boss_ring_fillet(s, &sel, r.size, false)
+                    .or_else(|| self.boss_ring_fillet(s, &sel, r.size, true))
+            })
+        };
         // The earlier rounds' edges that only the joined part has, rounded on `s`.
         let rounds_after = |s: K::Shape, after: &[(&Round<K::Shape>, Vec<usize>)]| {
             after.iter().try_fold(s, |s, (r, idx)| {
                 let on = found(&r.part, idx, &s, 2.0 * r.size)?;
-                feature(r.fname, &s, &on, r.size, &r.stmt)
+                redo(r, &s, &on)
             })
         };
-        'solids: for j in walls {
+        for j in walls {
             let Ok(Some(rest)) = self.without_operand(&base, &j) else {
                 continue;
             };
@@ -8788,106 +8831,118 @@ impl<K: Kernel> Ev<'_, K> {
             if !k.union(&rest, &cut_j).is_ok_and(|u| same(&u, v_base)) {
                 continue;
             }
-            // The earlier rounds again: on the part without the solid where it has their
-            // edges, after the join for the others.
-            let mut cur = rest;
-            let mut after = Vec::new();
-            for r in &chain {
-                let (now, later) = split(&r.part, &r.edges, &cur);
-                if !now.is_empty() {
-                    let Some(on) = found(&r.part, &now, &cur, 0.0) else {
-                        continue 'solids;
-                    };
-                    let Some(s) = feature(r.fname, &cur, &on, r.size, &r.stmt) else {
-                        continue 'solids;
-                    };
-                    cur = Rc::new(s);
+            // Two orders of the earlier rounds: first on the part without the solid where it
+            // has their edges (after the join for the others, and for a round that fails
+            // there); then all of them after the join, where their statements made them.
+            'orders: for postpone in [false, true] {
+                if postpone && chain.is_empty() {
+                    continue;
                 }
-                if !later.is_empty() {
-                    after.push((r, later));
+                let mut cur = Rc::clone(&rest);
+                let mut before = Vec::new();
+                let mut after = Vec::new();
+                for r in &chain {
+                    let (now, mut later) = split(&r.part, &r.edges, &cur);
+                    if postpone {
+                        later = r.edges.clone();
+                    } else if !now.is_empty() {
+                        let Some(on) = found(&r.part, &now, &cur, 0.0) else {
+                            continue 'orders;
+                        };
+                        match redo(r, &cur, &on) {
+                            Some(s) => {
+                                cur = Rc::new(s);
+                                before.push(r);
+                            }
+                            None => later = r.edges.clone(),
+                        }
+                    }
+                    if !later.is_empty() {
+                        after.push((r, later));
+                    }
                 }
-            }
-            if !chain.is_empty() {
-                let plain = k
-                    .union(&cur, &cut_j)
+                if !chain.is_empty() {
+                    let plain = k
+                        .union(&cur, &cut_j)
+                        .ok()
+                        .and_then(|u| rounds_after(u, &after));
+                    if !plain.is_some_and(|p| same(&p, v)) {
+                        continue;
+                    }
+                }
+                let (first, later) = split(part, &sharp.indices, &cur);
+                if first.is_empty() {
+                    continue;
+                }
+                let Some(first_on) = found(part, &first, &cur, 0.0) else {
+                    continue;
+                };
+                let Some(rounded) = feature("fillet", &cur, &first_on, size, &self.stmt) else {
+                    continue;
+                };
+                let Some(joined) = k
+                    .union(&rounded, &cut_j)
                     .ok()
-                    .and_then(|u| rounds_after(u, &after));
-                if !plain.is_some_and(|p| same(&p, v)) {
+                    .and_then(|u| rounds_after(u, &after))
+                else {
+                    continue;
+                };
+                let out = if later.is_empty() {
+                    joined
+                } else {
+                    let Some(later_on) = found(part, &later, &joined, 2.0 * size) else {
+                        continue;
+                    };
+                    let Some(out) = feature("fillet", &joined, &later_on, size, &self.stmt) else {
+                        continue;
+                    };
+                    out
+                };
+                let one =
+                    k.is_valid(&out).unwrap_or(false) && k.solids(&out).is_ok_and(|s| s.len() == 1);
+                if !one {
                     continue;
                 }
-            }
-            let (first, later) = split(part, &sharp.indices, &cur);
-            if first.is_empty() {
-                continue;
-            }
-            let Some(first_on) = found(part, &first, &cur, 0.0) else {
-                continue;
-            };
-            let Some(rounded) = feature("fillet", &cur, &first_on, size, &self.stmt) else {
-                continue;
-            };
-            let Some(joined) = k
-                .union(&rounded, &cut_j)
-                .ok()
-                .and_then(|u| rounds_after(u, &after))
-            else {
-                continue;
-            };
-            let out = if later.is_empty() {
-                joined
-            } else {
-                let Some(later_on) = found(part, &later, &joined, 2.0 * size) else {
-                    continue;
+                let name = self.name_of(&j);
+                let names = |rs: &mut dyn Iterator<Item = &Round<K::Shape>>| {
+                    rs.map(|r| format!("`{}`", r.stmt))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 };
-                let Some(out) = feature("fillet", &joined, &later_on, size, &self.stmt) else {
-                    continue;
+                let redone = if before.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " (with the rounds of {} made again on it)",
+                        names(&mut before.iter().copied())
+                    )
                 };
-                out
-            };
-            let one =
-                k.is_valid(&out).unwrap_or(false) && k.solids(&out).is_ok_and(|s| s.len() == 1);
-            if !one {
-                continue;
-            }
-            let name = self.name_of(&j);
-            let names = |rs: &mut dyn Iterator<Item = &Round<K::Shape>>| {
-                rs.map(|r| format!("`{}`", r.stmt))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            let redone = if chain.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    " (with the rounds of {} made again on it)",
-                    names(&mut chain.iter())
-                )
-            };
-            let cut = if Rc::ptr_eq(&cut_j, &j) {
-                ""
-            } else {
-                " (cut by the cuts after its join)"
-            };
-            let rounds_then = if after.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    ", then the rounds of {} along its wall",
-                    names(&mut after.iter().map(|(r, _)| *r))
-                )
-            };
-            let then = match later.len() {
-                0 => String::new(),
-                1 => ", then the selected edge along its wall on that result".to_string(),
-                n => format!(", then the {n} selected edges along its wall on that result"),
-            };
-            let note = format!(
-                "fillet in `{}`: the edges run into a tangent junction at the wall of {name}, \
+                let cut = if Rc::ptr_eq(&cut_j, &j) {
+                    ""
+                } else {
+                    " (cut by the cuts after its join)"
+                };
+                let rounds_then = if after.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        ", then the rounds of {} on that result",
+                        names(&mut after.iter().map(|(r, _)| *r))
+                    )
+                };
+                let then = match later.len() {
+                    0 => String::new(),
+                    1 => ", then the selected edge along its wall on that result".to_string(),
+                    n => format!(", then the {n} selected edges along its wall on that result"),
+                };
+                let note = format!(
+                    "fillet in `{}`: the edges run into a tangent junction at the wall of {name}, \
                  which is joined before they were cut; rounded on the part without {name} \
                  first{redone}, then {name} joined{cut}{rounds_then}{then}",
-                self.stmt
-            );
-            return Some((out, note));
+                    self.stmt
+                );
+                return Some((out, note));
+            }
         }
         None
     }
@@ -8930,7 +8985,8 @@ impl<K: Kernel> Ev<'_, K> {
                 q.clone(),
                 format!(
                     ", then `{q} = <{p} with the rounds of {names} made again on it>` (leave \
-                     out their edges along the wall of `{name}`)"
+                     out their edges along the wall of `{name}`; or keep `{q} = {p}` and make \
+                     all rounds of {names} after the join)"
                 ),
                 format!(" and the left-out edges of {names}"),
             )
