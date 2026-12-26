@@ -7166,18 +7166,31 @@ all_faces_kept(const Shape &part,
 
 } // namespace
 
-std::unique_ptr<Shape> edge_feature(const Shape &s,
+std::unique_ptr<Shape> edge_feature(const Shape &input,
                                     rust::Slice<const std::size_t> edges,
                                     double size, bool chamfer, rust::Str tag) {
   const std::lock_guard<std::mutex> lock(edge_feature_mutex);
   const auto build = [&]() -> std::unique_ptr<Shape> {
-    const std::vector<TopoDS_Edge> all = listed_edges(s.shape);
-    std::vector<TopoDS_Edge> picked;
+    const std::vector<TopoDS_Edge> all = listed_edges(input.shape);
     for (std::size_t index : edges) {
       if (index >= all.size()) {
         throw std::runtime_error("edge index out of range");
       }
-      picked.push_back(all[index]);
+    }
+    // OCCT's fillet and chamfer change the edges and vertices of their input
+    // (tolerances, curve representations), whether they work or not, and a
+    // later call on the same input then gives another result (a trial of a
+    // diagnosis changes the next one). They run on a private copy of its
+    // topology, with the tags of the input. The copy shares the curves and
+    // surfaces: faces that lay on one surface still do.
+    BRepBuilderAPI_Copy copy(input.shape, Standard_False, Standard_False);
+    Shape s{copy.Shape(), TagMap()};
+    for (TagMap::Iterator it(input.tags); it.More(); it.Next()) {
+      s.tags.Bind(copy.ModifiedShape(it.Key()), it.Value());
+    }
+    std::vector<TopoDS_Edge> picked;
+    for (std::size_t index : edges) {
+      picked.push_back(TopoDS::Edge(copy.ModifiedShape(all[index])));
     }
     const Tolerances tolerances(s.shape);
     std::unique_ptr<Shape> out;
@@ -7220,8 +7233,7 @@ std::unique_ptr<Shape> edge_feature(const Shape &s,
     }
     return out;
   };
-  return keeping_input(
-      s, [&] { return guarded_op(chamfer ? "chamfer" : "fillet", build); });
+  return guarded_op(chamfer ? "chamfer" : "fillet", build);
 }
 
 namespace {

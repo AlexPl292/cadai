@@ -4009,6 +4009,11 @@ impl<K: Kernel> Ev<'_, K> {
                     Ok(s) => return done(s),
                     Err(e) => e,
                 };
+                let first_call = started.elapsed();
+                // The cause group that the diagnosis names, when the search for the other
+                // groups can start from it (`with_cause_groups`).
+                let first_group: std::cell::RefCell<Option<CauseGroup>> =
+                    std::cell::RefCell::new(None);
                 // The retry at the nudged radius and the trial calls of the diagnosis run in a
                 // probe: a trial that hangs in the kernel ends the diagnosis, and the error is
                 // the failure itself. A diagnosis that finds a way that works (mixed convexity
@@ -4446,9 +4451,10 @@ impl<K: Kernel> Ev<'_, K> {
                             ),
                         ));
                     }
-                    if let Some(e) =
+                    if let Some((e, gap)) =
                         self.overlapping_fillets(a.call, &head, &part, &sharp, op, size)
                     {
+                        *first_group.borrow_mut() = pair_group(&sharp, &gap);
                         return Err(e);
                     }
                     if let Some((
@@ -4723,6 +4729,15 @@ impl<K: Kernel> Ev<'_, K> {
                     needs(&mut lists);
                     if op == Op::Fillet {
                         *self.fail_alone.borrow_mut() = Some(pick(&alone));
+                        *first_group.borrow_mut() = Some(CauseGroup {
+                            text: format!(
+                                "{} that fail alone",
+                                describe_items(&pick(&alone), 6, false)
+                            ),
+                            leave: pick(&alone).indices,
+                            named: pick(&alone).indices,
+                            widen: false,
+                        });
                     }
                     Err(lists.err(
                         a.call,
@@ -4735,12 +4750,37 @@ impl<K: Kernel> Ev<'_, K> {
                         fail_alone_hint(fname, size_name),
                     ))
                 })();
-                if diagnosis.is_ok() || !probe.stopped() {
-                    return diagnosis;
+                let stopped = probe.stopped();
+                drop(probe);
+                if diagnosis.is_ok() || !stopped {
+                    return diagnosis.map_err(|err| {
+                        self.with_cause_groups(
+                            err,
+                            &part,
+                            &sharp,
+                            size,
+                            first_group.take(),
+                            first_call,
+                        )
+                    });
                 }
                 self.radius_noted.set(false);
                 if let Some(faulty) = faulty_contours(k, &part, &e) {
-                    return Err(selected().err(
+                    let mut leave: Vec<usize> = e
+                        .fillet_faults()
+                        .into_iter()
+                        .flat_map(|f| f.edges)
+                        .filter(|i| sharp.indices.contains(i))
+                        .collect();
+                    leave.sort_unstable();
+                    leave.dedup();
+                    let first = (op == Op::Fillet && !leave.is_empty()).then(|| CauseGroup {
+                        text: format!("{FAULTY_CONTOURS_CAUSE}: {faulty}"),
+                        named: leave.clone(),
+                        leave,
+                        widen: true,
+                    });
+                    let err = selected().err(
                         a.call,
                         format!(
                             "{head}: {e} cadai stopped its search for the cause: a trial \
@@ -4753,7 +4793,8 @@ impl<K: Kernel> Ev<'_, K> {
                              and round them in a later statement, or with a smaller \
                              {size_name}; the other edges may work without them."
                         ),
-                    ));
+                    );
+                    return Err(self.with_cause_groups(err, &part, &sharp, size, first, first_call));
                 }
                 Err(selected().err(
                     a.call,
@@ -9602,8 +9643,9 @@ impl<K: Kernel> Ev<'_, K> {
     /// Error for a failed fillet of `sharp` when two of its edges bound one face less than
     /// 2 × `radius` apart (or exactly that) and the two rounds overlap there: each edge works
     /// alone, the two together fail, and the two work with 0.9 × half the gap. The narrowest
-    /// such pair is named (up to [`MAX_GAP_PROBES`] pairs are tried). `None` for a chamfer,
-    /// a selection of more than [`MAX_EDGE_PROBES`] edges, or when no pair is the cause.
+    /// such pair is named (up to [`MAX_GAP_PROBES`] pairs are tried), with the pair. `None` for
+    /// a chamfer, a selection of more than [`MAX_EDGE_PROBES`] edges, or when no pair is the
+    /// cause.
     fn overlapping_fillets(
         &self,
         pos: Pos,
@@ -9612,31 +9654,11 @@ impl<K: Kernel> Ev<'_, K> {
         sharp: &Selection,
         op: Op,
         radius: f64,
-    ) -> Option<LangError> {
+    ) -> Option<(LangError, cad_kernel::EdgeGap)> {
         if op != Op::Fillet || sharp.indices.len() > MAX_EDGE_PROBES {
             return None;
         }
-        // Up to and including 2 × radius: at exactly 2r the rounds meet over the whole face.
-        let mut gaps = self
-            .k
-            .narrow_gaps(part, &sharp.indices, 2.0 * radius * (1.0 + 1e-6))
-            .ok()?;
-        gaps.sort_by(|p, q| p.distance.total_cmp(&q.distance));
-        let mut alone = std::collections::HashMap::new();
-        let mut works_alone = |i: usize| {
-            *alone
-                .entry(i)
-                .or_insert_with(|| self.k.fillet(part, &[i], radius, &self.stmt).is_ok())
-        };
-        let gap = gaps.into_iter().take(MAX_GAP_PROBES).find(|g| {
-            works_alone(g.edges[0])
-                && works_alone(g.edges[1])
-                && self.k.fillet(part, &g.edges, radius, &self.stmt).is_err()
-                && self
-                    .k
-                    .fillet(part, &g.edges, 0.9 * g.distance / 2.0, &self.stmt)
-                    .is_ok()
-        })?;
+        let gap = self.overlap_pair(part, &sharp.indices, radius)?;
         let fit = gap.distance / 2.0;
         let item = |i: usize| {
             sharp
@@ -9648,7 +9670,7 @@ impl<K: Kernel> Ev<'_, K> {
         let (p, q) = (item(gap.edges[0])?, item(gap.edges[1])?);
         let mut lists = Lists::default();
         lists.edges("Selected", sharp);
-        Some(lists.err(
+        let e = lists.err(
             pos,
             format!(
                 "{head}: each edge works alone, but the edges {p} and {q} fail together: \
@@ -9664,7 +9686,262 @@ impl<K: Kernel> Ev<'_, K> {
                  with a smaller radius, or not at all.",
                 short(fit)
             ),
-        ))
+        );
+        Some((e, gap))
+    }
+
+    /// The narrowest pair of the edges `edges` of `part` (up to [`MAX_GAP_PROBES`] pairs
+    /// less than or exactly 2 × `radius` apart) whose rounds overlap: each edge works alone,
+    /// the two together fail, and the two work with 0.9 × half the gap.
+    fn overlap_pair(
+        &self,
+        part: &K::Shape,
+        edges: &[usize],
+        radius: f64,
+    ) -> Option<cad_kernel::EdgeGap> {
+        // Up to and including 2 × radius: at exactly 2r the rounds meet over the whole face.
+        let mut gaps = self
+            .k
+            .narrow_gaps(part, edges, 2.0 * radius * (1.0 + 1e-6))
+            .ok()?;
+        gaps.sort_by(|p, q| p.distance.total_cmp(&q.distance));
+        let mut alone = std::collections::HashMap::new();
+        let mut works_alone = |i: usize| {
+            *alone
+                .entry(i)
+                .or_insert_with(|| self.k.fillet(part, &[i], radius, &self.stmt).is_ok())
+        };
+        gaps.into_iter().take(MAX_GAP_PROBES).find(|g| {
+            works_alone(g.edges[0])
+                && works_alone(g.edges[1])
+                && self.k.fillet(part, &g.edges, radius, &self.stmt).is_err()
+                && self
+                    .k
+                    .fillet(part, &g.edges, 0.9 * g.distance / 2.0, &self.stmt)
+                    .is_ok()
+        })
+    }
+
+    /// The error `e` of a failed `fillet` of `sharp` on `part` with `radius`, whose diagnosis
+    /// named the cause group `first`, with the other independent cause groups of the
+    /// selection: the search leaves out each group it finds and tries the rest again, for at
+    /// most [`MAX_CAUSE_ROUNDS`] rounds (see [`Self::cause_groups`]). When it finds a second
+    /// group, the message names every group and says whether the fillet of the rest works;
+    /// when the rest works, the hint gives the selection without the groups. Else `e` as it
+    /// is. Each kernel call of the search runs in a probe of `call_limit`.
+    fn with_cause_groups(
+        &self,
+        mut e: LangError,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        radius: f64,
+        first: Option<CauseGroup>,
+        call_limit: Duration,
+    ) -> LangError {
+        let Some(first) = first else {
+            return e;
+        };
+        let probe = deadline::Probe::start(probe_limit(call_limit));
+        let (groups, end) = self.cause_groups(part, sharp, radius, first);
+        drop(probe);
+        if groups.len() < 2 {
+            return e;
+        }
+        let left: Vec<usize> = groups.iter().flat_map(|g| g.leave.clone()).collect();
+        let list: Vec<String> = groups
+            .iter()
+            .enumerate()
+            .map(|(n, g)| format!("({}) {}", n + 1, g.text))
+            .collect();
+        let edges = |n: usize| format!("{n} edge{}", if n == 1 { "" } else { "s" });
+        let mut sentence = format!(
+            " cadai left out each cause in turn and tried the rest again: this selection has \
+             {} independent causes: {}.",
+            groups.len(),
+            list.join("; ")
+        );
+        sentence.push_str(&match end {
+            CauseEnd::Works(rest) => format!(
+                " Without the {} left out, the fillet of the other {} works (cadai ran it; \
+                 the result is valid).",
+                edges(left.len()),
+                edges(rest)
+            ),
+            CauseEnd::Stopped(rounds) => format!(
+                " cadai stopped this search after {rounds} round{}, before the rest of the \
+                 selection worked.",
+                if rounds == 1 { "" } else { "s" }
+            ),
+            CauseEnd::NoCause(rest) => format!(
+                " Without the {} left out, the other {} still fail, and cadai found no \
+                 further independent cause there.",
+                edges(left.len()),
+                edges(rest)
+            ),
+            CauseEnd::Empty => " These groups hold every selected edge.".to_string(),
+        });
+        // After the cause and the radius note that `with_largest_radius` puts at NOTE_AT:
+        // agents read the head of the error.
+        e.message = match e.message.split_once(NOTE_AT) {
+            Some((cause, rest)) => format!("{}{NOTE_AT}{sentence}{rest}", cause.trim_end()),
+            None => format!("{}{sentence}", e.message.trim_end()),
+        };
+        if let CauseEnd::Works(_) = end {
+            let var = self.var_of(part).unwrap_or("part");
+            let all = self.k.edges(part).unwrap_or_default();
+            let out: Vec<String> = groups
+                .iter()
+                .flat_map(|g| leave_out_selectors(var, &all, sharp, &g.leave, &left))
+                .collect();
+            e.hint = format!(
+                "{} To round the rest now: `{var}.fillet(<edges> - {}, {})`; then round the \
+                 left-out edges in a later statement with a smaller radius, or leave them \
+                 sharp.",
+                e.hint.trim_end(),
+                out.join(" - "),
+                short(radius)
+            );
+        }
+        e
+    }
+
+    /// The cause groups of a failed `fillet` of `sharp` on `part` with `radius`, from `first`
+    /// on, and how the search ended. Each round tries the selection without the groups found
+    /// so far (one kernel fillet, then the two-step and chain-by-chain ways of a failed
+    /// statement); when it fails, the next group is the selected edges of the contours that
+    /// OCCT reports as faulty, else a pair of edges whose rounds overlap, else the selected
+    /// edges that meet the last faulty-contour group at its ends (a round that would end
+    /// where such an edge stays sharp). A faulty-contour group or a pair whose edges touch the
+    /// edges of an earlier group is not independent and does not count. At most
+    /// [`MAX_CAUSE_ROUNDS`]
+    /// rounds (a test hook may set fewer, [`with_cause_search_rounds`]).
+    fn cause_groups(
+        &self,
+        part: &K::Shape,
+        sharp: &Selection,
+        radius: f64,
+        first: CauseGroup,
+    ) -> (Vec<CauseGroup>, CauseEnd) {
+        let k = self.k;
+        let budget = CAUSE_ROUNDS_LIMIT
+            .with(Cell::get)
+            .unwrap_or(MAX_CAUSE_ROUNDS);
+        let mut groups = vec![first];
+        let mut rounds = 0;
+        let end = loop {
+            let rest: Vec<usize> = (0..sharp.indices.len())
+                .filter(|&n| !groups.iter().any(|g| g.leave.contains(&sharp.indices[n])))
+                .collect();
+            if rest.is_empty() {
+                break CauseEnd::Empty;
+            }
+            if rounds == budget {
+                break CauseEnd::Stopped(rounds);
+            }
+            rounds += 1;
+            CAUSE_ROUNDS.with(|n| n.set(n.get() + 1));
+            let rest = Selection {
+                entity: sharp.entity,
+                indices: rest.iter().map(|&n| sharp.indices[n]).collect(),
+                items: rest.iter().map(|&n| sharp.items[n].clone()).collect(),
+            };
+            let failed = match k.fillet(part, &rest.indices, radius, &self.stmt) {
+                Ok(_) => break CauseEnd::Works(rest.indices.len()),
+                Err(e) if e.is_deadline() => break CauseEnd::Stopped(rounds),
+                Err(e) => e,
+            };
+            let both = [Concavity::Convex, Concavity::Concave];
+            if self
+                .two_steps(part, &rest, Op::Fillet, radius, &both)
+                .or_else(|| self.chain_steps(part, &rest, Op::Fillet, radius))
+                .is_some()
+            {
+                break CauseEnd::Works(rest.indices.len());
+            }
+            let mut faulty: Vec<usize> = failed
+                .fillet_faults()
+                .into_iter()
+                .flat_map(|f| f.edges)
+                .filter(|i| rest.indices.contains(i))
+                .collect();
+            faulty.sort_unstable();
+            faulty.dedup();
+            let next = if !faulty.is_empty() {
+                let text = faulty_contours(k, part, &failed).unwrap_or_default();
+                Some(CauseGroup {
+                    text: format!("{FAULTY_CONTOURS_CAUSE}: {text}"),
+                    named: faulty.clone(),
+                    leave: faulty,
+                    widen: true,
+                })
+            } else {
+                (rest.indices.len() <= MAX_EDGE_PROBES)
+                    .then(|| self.overlap_pair(part, &rest.indices, radius))
+                    .flatten()
+                    .and_then(|gap| pair_group(&rest, &gap))
+            };
+            // A group that touches an earlier one may come from leaving that one out (a round
+            // that now ends where it stays sharp): not an independent cause.
+            if let Some(group) = next {
+                let points = |edges: &[usize]| -> Vec<[f64; 3]> {
+                    edges
+                        .iter()
+                        .filter_map(|&i| k.edge_ends(part, i).ok())
+                        .flat_map(|[a, b]| [a.point, b.point])
+                        .collect()
+                };
+                let earlier: Vec<usize> = groups
+                    .iter()
+                    .flat_map(|g| g.named.iter().copied())
+                    .collect();
+                let earlier = points(&earlier);
+                let touches = points(&group.named)
+                    .iter()
+                    .any(|p| earlier.iter().any(|q| same_point(*p, *q)));
+                if !touches {
+                    groups.push(group);
+                    continue;
+                }
+            }
+            // The selected edges that meet the last faulty-contour group at its ends.
+            let widened = groups.iter_mut().rev().find(|g| g.widen).and_then(|g| {
+                let ends = |i: usize| k.edge_ends(part, i).map(|[a, b]| [a.point, b.point]);
+                let own: Vec<[f64; 3]> = g
+                    .leave
+                    .iter()
+                    .filter_map(|&i| ends(i).ok())
+                    .flatten()
+                    .collect();
+                let meets: Vec<usize> = (0..rest.indices.len())
+                    .filter(|&n| {
+                        ends(rest.indices[n]).is_ok_and(|pts| {
+                            pts.iter().any(|p| own.iter().any(|q| same_point(*p, *q)))
+                        })
+                    })
+                    .collect();
+                if meets.is_empty() {
+                    return None;
+                }
+                let s = Selection {
+                    entity: sharp.entity,
+                    indices: meets.iter().map(|&n| rest.indices[n]).collect(),
+                    items: meets.iter().map(|&n| rest.items[n].clone()).collect(),
+                };
+                g.text = format!(
+                    "{}, with the selected edges that meet them at their ends: {}",
+                    g.text,
+                    describe_items(&s, 6, false)
+                );
+                g.leave.extend(&s.indices);
+                g.named.extend(&s.indices);
+                g.widen = false;
+                Some(())
+            });
+            if widened.is_none() {
+                break CauseEnd::NoCause(rest.indices.len());
+            }
+        };
+        (groups, end)
     }
 
     /// Error for a fillet or chamfer of `sharp` (it fails with `size`) whose chains end
@@ -12932,6 +13209,119 @@ fn faulty_contours<K: Kernel>(k: &K, part: &K::Shape, e: &KernelError) -> Option
     Some(parts.join("; "))
 }
 
+/// One cause group of a failed fillet ([`Ev::cause_groups`]).
+struct CauseGroup {
+    /// What the error says about the group: "the edges ... and ... overlap (left out: ...)".
+    text: String,
+    /// The selected edges left out for it, as indices into the part's edges.
+    leave: Vec<usize>,
+    /// The edges it names (both edges of an overlapping pair), as indices into the part's
+    /// edges: a later group that touches them is not independent.
+    named: Vec<usize>,
+    /// A group of OCCT faulty contours that the search may still widen by the selected edges
+    /// that meet it at its ends.
+    widen: bool,
+}
+
+/// How the search for the cause groups of a failed fillet ended ([`Ev::cause_groups`]).
+enum CauseEnd {
+    /// The fillet of the rest works; the number of its edges.
+    Works(usize),
+    /// The round budget is spent, or the kernel's time limit stopped a trial; the rounds run.
+    Stopped(usize),
+    /// The rest fails and no further group was found; the number of its edges.
+    NoCause(usize),
+    /// The groups hold every selected edge.
+    Empty,
+}
+
+/// The cause group of the pair `gap` of overlapping rounds of edges of `sel`: the first edge
+/// of the pair is left out. `None` when an edge of the pair is not in `sel`.
+fn pair_group(sel: &Selection, gap: &cad_kernel::EdgeGap) -> Option<CauseGroup> {
+    let item = |i: usize| {
+        sel.indices
+            .iter()
+            .position(|&x| x == i)
+            .map(|n| describe_item(&sel.items[n], "length"))
+    };
+    let (p, q) = (item(gap.edges[0])?, item(gap.edges[1])?);
+    Some(CauseGroup {
+        text: format!(
+            "the edges {p} and {q} are {} apart, and their rounds overlap (left out: {p})",
+            short(gap.distance)
+        ),
+        leave: vec![gap.edges[0]],
+        named: gap.edges.to_vec(),
+        widen: false,
+    })
+}
+
+/// Selector expressions of `var` (`p.edges(min_x=3.99, max_x=4.01, ...)`) that hold the
+/// edges `group` (indices into `all`, the part's edges) and no other edge of `sharp` outside
+/// `left` (every left-out edge): one box around the centres of the whole group when it is
+/// exact, else one per edge.
+fn leave_out_selectors(
+    var: &str,
+    all: &[SubShape],
+    sharp: &Selection,
+    group: &[usize],
+    left: &[usize],
+) -> Vec<String> {
+    let centres: Vec<[f64; 3]> = group
+        .iter()
+        .filter_map(|&i| all.get(i).map(|e| e.center))
+        .collect();
+    let bounds = |pts: &[[f64; 3]]| {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in pts {
+            for c in 0..3 {
+                lo[c] = lo[c].min(p[c]);
+                hi[c] = hi[c].max(p[c]);
+            }
+        }
+        // Two decimals, about 0.01 outside the centres (rounding noise of a centre does
+        // not add another 0.01).
+        let lo = lo.map(|v| ((v - 0.01) * 100.0 + 1e-6).floor() / 100.0);
+        let hi = hi.map(|v| ((v + 0.01) * 100.0 - 1e-6).ceil() / 100.0);
+        (lo, hi)
+    };
+    let text = |(lo, hi): ([f64; 3], [f64; 3])| {
+        let keys: Vec<String> = ["x", "y", "z"]
+            .iter()
+            .enumerate()
+            .map(|(c, axis)| {
+                format!(
+                    "min_{axis}={}, max_{axis}={}",
+                    num(lo[c] + 0.0),
+                    num(hi[c] + 0.0)
+                )
+            })
+            .collect();
+        format!("{var}.edges({})", keys.join(", "))
+    };
+    let inside = |(lo, hi): ([f64; 3], [f64; 3]), p: [f64; 3]| {
+        (0..3).all(|c| p[c] >= lo[c] && p[c] <= hi[c])
+    };
+    let whole = bounds(&centres);
+    let exact = sharp
+        .indices
+        .iter()
+        .zip(&sharp.items)
+        .filter(|(_, e)| inside(whole, e.center))
+        .all(|(i, _)| left.contains(i));
+    if exact {
+        return vec![text(whole)];
+    }
+    centres.iter().map(|&c| text(bounds(&[c]))).collect()
+}
+
+/// Whether two points of one part are the same vertex, within 1e-6 of their size.
+fn same_point(p: [f64; 3], q: [f64; 3]) -> bool {
+    let scale = (0..3).fold(1.0_f64, |m, c| m.max(p[c].abs()).max(q[c].abs()));
+    (0..3).all(|c| (p[c] - q[c]).abs() <= 1e-6 * scale)
+}
+
 fn fail_head(fname: &str, stmt: &str, s: &Selection) -> String {
     format!("`{fname}` in `{stmt}` failed on {}", count_items(s))
 }
@@ -13185,12 +13575,17 @@ thread_local! {
     static NOTE_SEARCH_PROBES: Cell<Option<usize>> = const { Cell::new(None) };
     /// The count of [`fillet_cause_rounds`].
     static CAUSE_ROUNDS: Cell<usize> = const { Cell::new(0) };
-    /// The round limit of [`with_cause_search_rounds`]; `None`: the default budget.
+    /// The round limit of [`with_cause_search_rounds`]; `None`: [`MAX_CAUSE_ROUNDS`].
     static CAUSE_ROUNDS_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
+/// At most this many rounds of leave-out-and-retry search for the cause groups of a failed
+/// fillet ([`Ev::cause_groups`]); each round tries the rest once (a kernel fillet, the
+/// two-step and the chain-by-chain way) and looks for the next group.
+const MAX_CAUSE_ROUNDS: usize = 4;
+
 /// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
-/// thread limited to `rounds` rounds instead of the default budget.
+/// thread limited to `rounds` rounds instead of [`MAX_CAUSE_ROUNDS`].
 pub fn with_cause_search_rounds<R>(rounds: usize, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<usize>);
     impl Drop for Restore {
