@@ -4072,3 +4072,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Each of the top three causes has an open task or a triage; no lever with new evidence.
 - Backlog: T273 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T273 lands or the next bench run.
+## 2026-12-26 T273 Joined-wall rim round through earlier rounds and later cuts — done
+- Trigger: parallel autopilot `T273 base-green` (worktree w2). Gate not run first. Base e398e45.
+- Cause: T272's fallback (round the rim on the part without the ring, then join it) ran only when the filleted part was the boolean result itself and no later cut also cut the ring. ModelMania 2008 P2 breaks both conditions, and the error fell through to the hull-circle hint.
+- Built da79a95: the fallback walks back through earlier fillet/chamfer statements and makes them again on the part without the solid (edges along its wall after the join). It cuts the solid by the cuts after its join before it joins it. The recipe error names the earlier rounds. B 463786 (analytic 463786.5), C 458349.
+- Checks c5fd566 (`joined_wall_after_round.rs`): red first.
+- Test-fix 1513a33, proof: T272's `a_cut_through_the_ring_too_keeps_an_error_that_names_the_ring` and `the_recipe_part_without_the_ring_does_not_name_a_shape_that_holds_it` assert an error for a notch (box 10×10×30 at x = −110) through plate and ring after the join, with R2. That is the case criterion C of T273 requires to evaluate (a slot through the ring after the join), so the two checks contradict the task. Changed only their radius, to R10: it is more than the plate's thickness of 8, so it fails on the part without the ring too, and no order works. Same assertions; at the base they give the same error text.
+- Review: 1 major (a rim round reusing the earlier round's name skipped the walk back; check 505abdc red, then fixed) and 1 minor (the recipe now names the rounded intermediate and the postponed rounds), both fixed. Gate green.
+- Known limit: the 2008 P2 session still fails. Its earlier R4 round worked only through the boss-ring fallback, which a plain replay cannot make again. Follow-up → T274 (p2, cad-lang; second split of T272's goal, rule 8).
+- Retro: no workflow change. Debugging the real session needed temporary `eprintln!` lines, restored from a backup copy; that cost no extra fix cycle.
