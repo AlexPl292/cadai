@@ -136,7 +136,9 @@ fn hull_with_three_bosses_gives_no_warning_and_the_same_result() {
 fn the_step_error_gives_the_cause_before_the_generic_text() {
     let m = ok(REPRO);
     let e = step_check("order", m.result()).expect_err("the reproducer's STEP re-read fails");
-    assert!(!e.contains(".."), "double period in: {e}");
+    // A sentence end doubled ("range.. Hint"); the fix text's list ellipsis `...]` is no
+    // sentence end.
+    assert!(!e.contains(".. "), "double period in: {e}");
     let cause = e.find("coaxial").expect("names the cause");
     if let Some(generic) = e.find("Sizes that are too small") {
         assert!(cause < generic, "the generic advice comes first: {e}");
