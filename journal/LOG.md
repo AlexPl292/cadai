@@ -4230,3 +4230,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Faulty contours alone were not enough: without them the rest failed at a flush junction; the issue's all-z=51 set works only through the statement's chain/two-step fallbacks, so "works" includes those.
 - Checks 9f4165c (red first; single-cause guard passed at base by design), oracle `tests/oracle/fillet_cause_groups.py` (OCP crashes SIGBUS on the final rest; that check asserts validity only). Review: 3 minor. Fixed: the slot test now asserts the groups are named (240667f). Follow-up T280: count kernel builds per search (a round can run ~30 builds) and report a probe stop inside a round as "stopped". Gate green (reviewer run) plus full `--no-fail-fast` run and evals 31/31.
 - Retro: no workflow change. The cost was in research: OCCT's in-place input changes made the prototype's numbers inconsistent until I ran each trial on a fresh part; now fixed in the kernel, so later diagnosis work starts from repeatable trials.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base c885942 (T279 closed); no bench run since -1936, `origin/master` has nothing newer.
+- The -1936 causes are all triaged in the plan entries above: `fillet/faulty-contours` (2003 P1) is T279, now landed but not yet measured by a bench run; its follow-up T280 (count kernel builds per search) is ready. The other causes were agent slips or single calls.
+- Backlog: T280 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run (it measures T279).
