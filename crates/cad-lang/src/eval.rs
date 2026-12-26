@@ -9322,6 +9322,41 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// The kernel fillet of the edges `idx` of `shape` with `radius`. Inside a search for the
+    /// cause groups of a failed fillet ([`Self::with_cause_groups`]) it counts against the
+    /// search's build budget, and once that is spent it fails without a build.
+    fn fillet_build(
+        &self,
+        shape: &K::Shape,
+        idx: &[usize],
+        radius: f64,
+    ) -> Result<K::Shape, KernelError> {
+        if let Some(search) = CAUSE_SEARCH.with(Cell::get) {
+            if search.done >= search.cap {
+                CAUSE_SEARCH.with(|c| {
+                    c.set(Some(SearchBuilds {
+                        refused: true,
+                        ..search
+                    }))
+                });
+                return Err(KernelError {
+                    op: "fillet".to_string(),
+                    message: format!(
+                        "cadai's search for the causes spent its budget of {} kernel fillets",
+                        search.cap
+                    ),
+                });
+            }
+            let done = search.done + 1;
+            CAUSE_SEARCH.with(|c| c.set(Some(SearchBuilds { done, ..search })));
+            CAUSE_BUILDS.with(|c| c.set(c.get() + 1));
+            if CAUSE_STOP_AT.with(Cell::get) == Some(done) {
+                cad_kernel::testing::inject_window_end_at("fillet", 1);
+            }
+        }
+        self.k.fillet(shape, idx, radius, &self.stmt)
+    }
+
     /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its edges of the
     /// first kind in `firsts`, then the edges of that result on the other selected edges; when
     /// that fails, the same with the next kind. For a selection whose edges fail only all
@@ -9340,7 +9375,7 @@ impl<K: Kernel> Ev<'_, K> {
         let kinds = k.edge_concavity(part).ok()?;
         let feature = |shape: &K::Shape, idx: &[usize]| {
             if op == Op::Fillet {
-                k.fillet(shape, idx, size, &self.stmt)
+                self.fillet_build(shape, idx, size)
             } else {
                 k.chamfer(shape, idx, size, &self.stmt)
             }
@@ -9436,7 +9471,7 @@ impl<K: Kernel> Ev<'_, K> {
         let feature = |shape: &K::Shape, idx: &[usize]| {
             CHAIN_STEPS.with(|c| c.set(c.get() + 1));
             if op == Op::Fillet {
-                k.fillet(shape, idx, size, &self.stmt)
+                self.fillet_build(shape, idx, size)
             } else {
                 k.chamfer(shape, idx, size, &self.stmt)
             }
@@ -9709,15 +9744,14 @@ impl<K: Kernel> Ev<'_, K> {
         let mut works_alone = |i: usize| {
             *alone
                 .entry(i)
-                .or_insert_with(|| self.k.fillet(part, &[i], radius, &self.stmt).is_ok())
+                .or_insert_with(|| self.fillet_build(part, &[i], radius).is_ok())
         };
         gaps.into_iter().take(MAX_GAP_PROBES).find(|g| {
             works_alone(g.edges[0])
                 && works_alone(g.edges[1])
-                && self.k.fillet(part, &g.edges, radius, &self.stmt).is_err()
+                && self.fillet_build(part, &g.edges, radius).is_err()
                 && self
-                    .k
-                    .fillet(part, &g.edges, 0.9 * g.distance / 2.0, &self.stmt)
+                    .fillet_build(part, &g.edges, 0.9 * g.distance / 2.0)
                     .is_ok()
         })
     }
@@ -9742,7 +9776,26 @@ impl<K: Kernel> Ev<'_, K> {
             return e;
         };
         let probe = deadline::Probe::start(probe_limit(call_limit));
-        let (groups, end) = self.cause_groups(part, sharp, radius, first);
+        let cap = CAUSE_BUILDS_LIMIT
+            .with(Cell::get)
+            .unwrap_or(MAX_CAUSE_BUILDS);
+        let budget = SearchBuilds {
+            done: 0,
+            cap,
+            refused: false,
+        };
+        let (groups, end) = with_cell(&CAUSE_SEARCH, Some(budget), || {
+            let stopped = || {
+                if probe.stopped() {
+                    Some(SearchStop::Probe)
+                } else if CAUSE_SEARCH.with(Cell::get).is_some_and(|s| s.refused) {
+                    Some(SearchStop::Builds(cap))
+                } else {
+                    None
+                }
+            };
+            self.cause_groups(part, sharp, radius, first, &stopped)
+        });
         drop(probe);
         if groups.len() < 2 {
             return e;
@@ -9767,10 +9820,16 @@ impl<K: Kernel> Ev<'_, K> {
                 edges(left.len()),
                 edges(rest)
             ),
-            CauseEnd::Stopped(rounds) => format!(
-                " cadai stopped this search after {rounds} round{}, before the rest of the \
+            CauseEnd::Stopped(rounds, why) => format!(
+                " cadai stopped this search after {rounds} round{}{}, before the rest of the \
                  selection worked.",
-                if rounds == 1 { "" } else { "s" }
+                if rounds == 1 { "" } else { "s" },
+                match why {
+                    SearchStop::Rounds => String::new(),
+                    SearchStop::Builds(cap) =>
+                        format!(" (its budget of {cap} kernel fillets is spent)"),
+                    SearchStop::Probe => " (a trial fillet ran too long in the kernel)".into(),
+                }
             ),
             CauseEnd::NoCause(rest) => format!(
                 " Without the {} left out, the other {} still fail, and cadai found no \
@@ -9814,13 +9873,16 @@ impl<K: Kernel> Ev<'_, K> {
     /// where such an edge stays sharp). A faulty-contour group or a pair whose edges touch the
     /// edges of an earlier group is not independent and does not count. At most
     /// [`MAX_CAUSE_ROUNDS`]
-    /// rounds (a test hook may set fewer, [`with_cause_search_rounds`]).
+    /// rounds (a test hook may set fewer, [`with_cause_search_rounds`]). `stopped` tells why
+    /// the trials can no longer be trusted (the build budget is spent, or the probe stopped a
+    /// trial); then the search ends as stopped, never with a claim about the rest.
     fn cause_groups(
         &self,
         part: &K::Shape,
         sharp: &Selection,
         radius: f64,
         first: CauseGroup,
+        stopped: &dyn Fn() -> Option<SearchStop>,
     ) -> (Vec<CauseGroup>, CauseEnd) {
         let k = self.k;
         let budget = CAUSE_ROUNDS_LIMIT
@@ -9836,7 +9898,15 @@ impl<K: Kernel> Ev<'_, K> {
                 break CauseEnd::Empty;
             }
             if rounds == budget {
-                break CauseEnd::Stopped(rounds);
+                break CauseEnd::Stopped(rounds, SearchStop::Rounds);
+            }
+            if let Some(why) = stopped().or_else(|| {
+                CAUSE_SEARCH
+                    .with(Cell::get)
+                    .filter(|s| s.done >= s.cap)
+                    .map(|s| SearchStop::Builds(s.cap))
+            }) {
+                break CauseEnd::Stopped(rounds, why);
             }
             rounds += 1;
             CAUSE_ROUNDS.with(|n| n.set(n.get() + 1));
@@ -9845,10 +9915,13 @@ impl<K: Kernel> Ev<'_, K> {
                 indices: rest.iter().map(|&n| sharp.indices[n]).collect(),
                 items: rest.iter().map(|&n| sharp.items[n].clone()).collect(),
             };
-            let failed = match k.fillet(part, &rest.indices, radius, &self.stmt) {
+            let failed = match self.fillet_build(part, &rest.indices, radius) {
                 Ok(_) => break CauseEnd::Works(rest.indices.len()),
-                Err(e) if e.is_deadline() => break CauseEnd::Stopped(rounds),
-                Err(e) => e,
+                Err(e) => match stopped() {
+                    Some(why) => break CauseEnd::Stopped(rounds, why),
+                    None if e.is_deadline() => break CauseEnd::Stopped(rounds, SearchStop::Probe),
+                    None => e,
+                },
             };
             let both = [Concavity::Convex, Concavity::Concave];
             if self
@@ -9902,6 +9975,10 @@ impl<K: Kernel> Ev<'_, K> {
                     groups.push(group);
                     continue;
                 }
+            }
+            // A stopped or refused trial of this round may have been the one that works.
+            if let Some(why) = stopped() {
+                break CauseEnd::Stopped(rounds, why);
             }
             // The selected edges that meet the last faulty-contour group at its ends.
             let widened = groups.iter_mut().rev().find(|g| g.widen).and_then(|g| {
@@ -13227,12 +13304,23 @@ struct CauseGroup {
 enum CauseEnd {
     /// The fillet of the rest works; the number of its edges.
     Works(usize),
-    /// The round budget is spent, or the kernel's time limit stopped a trial; the rounds run.
-    Stopped(usize),
+    /// The search stopped before the rest worked; the rounds run, and why.
+    Stopped(usize, SearchStop),
     /// The rest fails and no further group was found; the number of its edges.
     NoCause(usize),
     /// The groups hold every selected edge.
     Empty,
+}
+
+/// Why the search for the cause groups of a failed fillet stopped ([`CauseEnd::Stopped`]).
+#[derive(Clone, Copy)]
+enum SearchStop {
+    /// The round budget is spent.
+    Rounds,
+    /// The budget of kernel fillet builds (this many) is spent.
+    Builds(usize),
+    /// The probe's time limit stopped a trial.
+    Probe,
 }
 
 /// The cause group of the pair `gap` of overlapping rounds of edges of `sel`: the first edge
@@ -13577,6 +13665,14 @@ thread_local! {
     static CAUSE_ROUNDS: Cell<usize> = const { Cell::new(0) };
     /// The round limit of [`with_cause_search_rounds`]; `None`: [`MAX_CAUSE_ROUNDS`].
     static CAUSE_ROUNDS_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The count of [`fillet_cause_builds`].
+    static CAUSE_BUILDS: Cell<usize> = const { Cell::new(0) };
+    /// The build limit of [`with_cause_search_builds`]; `None`: [`MAX_CAUSE_BUILDS`].
+    static CAUSE_BUILDS_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The build of [`with_cause_search_stop_at`].
+    static CAUSE_STOP_AT: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The build budget of the cause search that runs on this thread ([`Ev::fillet_build`]).
+    static CAUSE_SEARCH: Cell<Option<SearchBuilds>> = const { Cell::new(None) };
 }
 
 /// At most this many rounds of leave-out-and-retry search for the cause groups of a failed
@@ -13584,17 +13680,27 @@ thread_local! {
 /// two-step and the chain-by-chain way) and looks for the next group.
 const MAX_CAUSE_ROUNDS: usize = 4;
 
+/// At most this many kernel fillet builds in one search for the cause groups of a failed
+/// fillet ([`Ev::cause_groups`]), over all its rounds: the fillets of the rest, their
+/// two-step and chain-by-chain fallbacks and the overlapping-pair probes. One round can take
+/// ten or more builds, and one build of a large part can take 20 s.
+const MAX_CAUSE_BUILDS: usize = 16;
+
+/// The kernel fillet builds of the running cause search ([`Ev::fillet_build`]).
+#[derive(Clone, Copy)]
+struct SearchBuilds {
+    /// Builds run so far.
+    done: usize,
+    /// Builds allowed.
+    cap: usize,
+    /// A build was refused because the budget was spent.
+    refused: bool,
+}
+
 /// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
 /// thread limited to `rounds` rounds instead of [`MAX_CAUSE_ROUNDS`].
 pub fn with_cause_search_rounds<R>(rounds: usize, f: impl FnOnce() -> R) -> R {
-    struct Restore(Option<usize>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            CAUSE_ROUNDS_LIMIT.with(|p| p.set(self.0));
-        }
-    }
-    let _restore = Restore(CAUSE_ROUNDS_LIMIT.with(|p| p.replace(Some(rounds))));
-    f()
+    with_cell(&CAUSE_ROUNDS_LIMIT, Some(rounds), f)
 }
 
 /// Test hook: the number of rounds of the search for the cause groups of a failed fillet
@@ -13603,25 +13709,41 @@ pub fn fillet_cause_rounds() -> usize {
     CAUSE_ROUNDS.with(Cell::get)
 }
 
+/// Runs `f` with the thread-local `cell` set to `value`, and restores it after.
+fn with_cell<T: Copy + 'static, R>(
+    cell: &'static std::thread::LocalKey<Cell<T>>,
+    value: T,
+    f: impl FnOnce() -> R,
+) -> R {
+    struct Restore<T: Copy + 'static>(&'static std::thread::LocalKey<Cell<T>>, T);
+    impl<T: Copy + 'static> Drop for Restore<T> {
+        fn drop(&mut self) {
+            self.0.with(|c| c.set(self.1));
+        }
+    }
+    let _restore = Restore(cell, cell.with(|c| c.replace(value)));
+    f()
+}
+
 /// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
-/// thread limited to `builds` kernel fillet builds per search.
+/// thread limited to `builds` kernel fillet builds per search instead of
+/// [`MAX_CAUSE_BUILDS`].
 pub fn with_cause_search_builds<R>(builds: usize, f: impl FnOnce() -> R) -> R {
-    let _ = (builds, f);
-    todo!()
+    with_cell(&CAUSE_BUILDS_LIMIT, Some(builds), f)
 }
 
 /// Test hook: the number of kernel fillet builds that the searches for the cause groups of
 /// failed fillets on this thread have run so far.
 pub fn fillet_cause_builds() -> usize {
-    todo!()
+    CAUSE_BUILDS.with(Cell::get)
 }
 
 /// Test hook: runs `f` with the probe of each search for the cause groups of a failed fillet
 /// on this thread stopped in its `nth` kernel fillet build (1 = the first), as a build that
-/// runs past the probe's time limit.
+/// runs past the probe's time limit. The stop ends the evaluation's time window, so every
+/// later long operation of the evaluation fails at once.
 pub fn with_cause_search_stop_at<R>(nth: usize, f: impl FnOnce() -> R) -> R {
-    let _ = (nth, f);
-    todo!()
+    with_cell(&CAUSE_STOP_AT, Some(nth), f)
 }
 
 /// The finest `max_fillet` tolerance, as a fraction of the part size: it bounds the number of
