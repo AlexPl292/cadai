@@ -4235,3 +4235,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The -1936 causes are all triaged in the plan entries above: `fillet/faulty-contours` (2003 P1) is T279, now landed but not yet measured by a bench run; its follow-up T280 (count kernel builds per search) is ready. The other causes were agent slips or single calls.
 - Backlog: T280 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run (it measures T279).
+## 2026-12-27 T280 Fillet cause search: a build cap, and a probe stop says "stopped" — done
+- Trigger: parallel autopilot `T280 base-green` (worktree w1). Gate not run first. Base c885942.
+- Measured at the base (kernel `long_calls("fillet")`): the T279 reproducer's search takes 15 builds (rounds of 3, 9 and 3), the peg variant 22. A probe stop in round 2's fallbacks gave "found no further independent cause" (reproducer builds 5–6, peg 5–22). That confirms the issue's bug.
+- Built a47fe3a: every kernel fillet of the search (the rest, `two_steps`, `chain_steps`, `overlap_pair`) goes through `Ev::fillet_build` and counts against `MAX_CAUSE_BUILDS` = 16 per search. Once the budget is spent, a build is refused without a kernel call. The search checks for a stop (probe or budget) at each round start, after the rest fails, and before the widen/no-cause step, and the message gives the reason. The cap of 16 keeps the reproducer's full search ("works").
+- Checks ae5fa1b (`fillet_cause_budget.rs`), red first (stub `todo!()`; base behaviour shown above). The cap check compares cadai's count with the kernel's own call count beyond a cap-0 run. The stop hook ends the window as build n starts (`inject_window_end_at`), so the check does not depend on time.
+- Review: no findings. Gate green.
+- Known limit: a 2003-size part can still spend about 5 min in the search (16 builds × 15–19 s). Only the next bench run can tell whether that matters; no task.
+- Retro: no workflow change.
