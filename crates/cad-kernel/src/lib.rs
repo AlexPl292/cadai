@@ -143,6 +143,20 @@ pub mod testing {
         crate::ffi::bridge::test_inject_unmeshable(results);
     }
 
+    /// The triangulation runs of the face check of union, difference and intersection results
+    /// on this thread, and the number of faces in them.
+    pub fn boolean_triangulations() -> (u64, u64) {
+        todo!("T275")
+    }
+
+    /// Makes the face check of the next `results` union, difference or intersection results
+    /// on this thread report a face the boolean made or changed as one that cannot be
+    /// triangulated.
+    pub fn inject_unmeshable_boolean(results: usize) {
+        let _ = results;
+        todo!("T275")
+    }
+
     /// Leaves the next `faces` invalid faces of profile booleans on this thread as they are:
     /// a boundary that touches itself is not split into simple wires.
     pub fn inject_unsplit_profile(faces: usize) {
