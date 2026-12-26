@@ -132,3 +132,15 @@ fn no_route_after_an_earlier_round_names_the_ring_and_the_order() {
     assert!(text.contains("`f1`"), "names the earlier round: {e}");
     assert!(!text.contains("hull circle"), "no hull-circle recipe: {e}");
 }
+
+/// Review check: the rim round reuses the name of the earlier round (`f1 = ... f1 ...`).
+/// The name of a statement does not change the part, so it rounds as with a new name.
+#[test]
+fn the_rim_rounds_when_it_reuses_the_earlier_rounds_name() {
+    let src = format!(
+        "{HEAD}body = plate + ring - cutout\n\
+         f1 = body.edges(radius=120).fillet(1)\n\
+         f1 = (f1.edges(created_by=cutout, min_z=7.9, max_z=8.1) - f1.edges(radius=88)).fillet(2)\n"
+    );
+    check(&src, R1);
+}
