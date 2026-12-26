@@ -177,6 +177,8 @@ fn more_groups_than_rounds_stop_the_search() {
     );
     let (e, rounds) = failed(&src, Some(2));
     assert!(rounds <= 2, "rounds run: {rounds}: {e}");
+    // The groups found so far are named.
+    names_both_causes(&e);
     assert!(e.message.contains("stopped"), "{e}");
     assert!(!e.message.contains(WORKS), "{e}");
 }
