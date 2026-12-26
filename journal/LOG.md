@@ -4131,3 +4131,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The agent computed the points in Python because the skill cards never name `hull(..., radius=)`. In the available transcripts, `hull(..., radius=)` shows up in 2 sessions and Python `sqrt`/`hypot`/`atan` calls in about 40.
 - → T276 (p1, cad-cli, docs): the skill cards name `hull(items, radius=r)` and say that tangent points are computed in the program. → T277 (p2, cad-kernel, cad-lang, cad-cli): this union is either cured, or a warning at `cad eval` names the near-coaxial circles and the fix, and the STEP check error names the cause too. It differs from T256 (slivers that a fuzzy retry removes): no retry cures this case.
 - Backlog: T276, T277 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 975567c (plan T276–T277); `origin/master` has nothing newer.
+- No bench run since -0827. The T275 plan, the plan after it and the T276–T277 plan read it, and the last one replayed its 2013 P1 session at HEAD. Top causes: the 2013 union/STEP failure → T276, T277 (ready); `fillet2d`, `edges-fail-alone`, `tangent-contact`, `faces` → triaged in those plans. No lever with new evidence.
+- Backlog: T276, T277 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T276/T277 land or the next bench run.
