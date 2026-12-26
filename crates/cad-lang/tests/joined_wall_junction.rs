@@ -165,3 +165,25 @@ fn a_cut_through_the_ring_too_keeps_an_error_that_names_the_ring() {
     );
     assert!(!text.contains("hull circle"), "no hull-circle recipe: {e}");
 }
+
+/// Review check: the ring joined in a statement of its own (`frame = plate + ring`). The
+/// recipe's part without the ring must not be `frame`, which still holds the ring.
+#[test]
+fn the_recipe_part_without_the_ring_does_not_name_a_shape_that_holds_it() {
+    let src = program(
+        "notch = box(10, 10, 30, center=true).move(-110, 0, 0)\n\
+         frame = plate + ring\n\
+         body = frame - cutout - notch",
+        RIM,
+    );
+    let e = err(&src);
+    assert!(e.hint.contains("without `ring`"), "names the order: {e}");
+    assert!(
+        !e.hint.contains("frame"),
+        "the part without the ring is not `frame`: {e}"
+    );
+    assert!(
+        e.hint.contains("plate - cutout - notch"),
+        "spells it from `plate`: {e}"
+    );
+}
