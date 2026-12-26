@@ -32,6 +32,12 @@ fn program(body: &str, select: &str) -> String {
     format!("{HEAD}{body}\nresult = {select}.fillet(2)\n")
 }
 
+/// The rim round with radius 10: more than the plate's thickness of 8, so it fails on the
+/// part without the ring too, and no order works.
+fn program_r10(body: &str) -> String {
+    format!("{HEAD}{body}\nresult = {RIM}.fillet(10)\n")
+}
+
 const BODY: &str = "body = plate + ring - cutout";
 
 /// The unrounded part (analytic, see the module comment).
@@ -142,15 +148,13 @@ fn the_note_says_the_ring_was_joined_after_the_round() {
     }
 }
 
-/// A second cut `notch` through the ring after the join: the part without the ring, joined
-/// to the ring again, has no notch, so the reorder would change the part. The error names
-/// the ring and the order, not the hull circle of a boss.
+/// A second cut `notch` through the ring after the join, and a radius that no order makes
+/// work. The error names the ring and the order, not the hull circle of a boss.
 #[test]
 fn a_cut_through_the_ring_too_keeps_an_error_that_names_the_ring() {
-    let src = program(
+    let src = program_r10(
         "notch = box(10, 10, 30, center=true).move(-110, 0, 0)\n\
          body = plate + ring - cutout - notch",
-        RIM,
     );
     let e = err(&src);
     let text = format!("{} {}", e.message, e.hint);
@@ -170,11 +174,10 @@ fn a_cut_through_the_ring_too_keeps_an_error_that_names_the_ring() {
 /// recipe's part without the ring must not be `frame`, which still holds the ring.
 #[test]
 fn the_recipe_part_without_the_ring_does_not_name_a_shape_that_holds_it() {
-    let src = program(
+    let src = program_r10(
         "notch = box(10, 10, 30, center=true).move(-110, 0, 0)\n\
          frame = plate + ring\n\
          body = frame - cutout - notch",
-        RIM,
     );
     let e = err(&src);
     assert!(e.hint.contains("without `ring`"), "names the order: {e}");
