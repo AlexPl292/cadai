@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use crate::coaxial::{describe, near_coaxial_in, NEAR_COAXIAL_FIX};
 use crate::{BBox, Kernel, KernelError};
 
 /// Relative volume tolerance of the round trip. On the golden parts an intact round trip
@@ -31,6 +32,20 @@ pub fn step_roundtrip<K: Kernel>(
         op: op.clone(),
         message,
     };
+    // The cause of a failed round trip when the part has nearly coaxial circles, with its fix.
+    let cause = || {
+        let pairs = near_coaxial_in(kernel, shape);
+        let p = pairs.first()?;
+        Some(format!(
+            "Cause: the part has {} nearly coaxial circle pair(s), the first: {} (axis near \
+             ({}, {}, {})); the re-read faces on such circles do not close. {NEAR_COAXIAL_FIX}",
+            pairs.len(),
+            describe(p),
+            num(p.at[0]),
+            num(p.at[1]),
+            num(p.at[2])
+        ))
+    };
     let want = kernel
         .metrics(shape)
         .map_err(|e| fail(format!("metrics of the exported part: {e}")))?;
@@ -40,7 +55,11 @@ pub fn step_roundtrip<K: Kernel>(
         } else {
             "the STEP file cannot be read back"
         };
-        fail(format!("{what}: {}. {HINT}", e.message))
+        let detail = e.message.trim_end_matches('.');
+        fail(match cause() {
+            Some(c) => format!("{what}. {c} (Re-read error: {detail}.)"),
+            None => format!("{what}: {detail}. {HINT}"),
+        })
     })?;
     let got = kernel
         .metrics(&back)
@@ -80,8 +99,9 @@ pub fn step_roundtrip<K: Kernel>(
         Ok(())
     } else {
         Err(fail(format!(
-            "the re-read STEP file differs from the exported part: {}. {HINT}",
-            diffs.join("; ")
+            "the re-read STEP file differs from the exported part: {}. {}",
+            diffs.join("; "),
+            cause().unwrap_or_else(|| HINT.to_string())
         )))
     }
 }

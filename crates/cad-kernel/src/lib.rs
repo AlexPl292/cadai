@@ -4,6 +4,7 @@ use std::cell::OnceCell;
 use std::fmt;
 use std::path::Path;
 
+pub mod coaxial;
 pub mod export;
 #[doc(hidden)]
 pub mod fault;

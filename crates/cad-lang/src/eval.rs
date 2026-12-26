@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use cad_core::observe::{fixed, num};
 use cad_core::select::{self, Entity, FaceEdges, Filter, Selection, Step};
 use cad_kernel::{
-    deadline, BooleanOp, BooleanRetry, Concavity, ContactSurface, EdgeEnd, EdgeJoin, EndWall,
-    Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment, ShellObstacle, SubShape,
-    TangentContact,
+    coaxial, deadline, step_check, BooleanOp, BooleanRetry, Concavity, ContactSurface, EdgeEnd,
+    EdgeJoin, EndWall, Kernel, KernelError, PathSegment, Plane, ProfileOp, Segment, ShellObstacle,
+    SubShape, TangentContact,
 };
 
 use crate::hull::{self, Hull, HullError};
@@ -5943,7 +5943,77 @@ impl<K: Kernel> Ev<'_, K> {
             self.connected_union(pos, what, a, b, fused, hint)
         })?;
         let fused = self.without_slivers(pos, what, a, b, fused, hint, mark);
+        self.warn_near_coaxial(pos, what, a, b, &fused);
         Ok(Value::Shape(Rc::new(fused)))
+    }
+
+    /// A warning at `pos` when `fused` (= `a ∪ b`) has nearly coaxial circles
+    /// ([`cad_kernel::coaxial::near_coaxial`]) that neither operand has, and its STEP file
+    /// does not pass the round-trip check: the union is valid in memory, but its export
+    /// fails. The round trip runs only when the union made such a pair, so a later union of
+    /// the part neither repeats the warning nor the round trip.
+    fn warn_near_coaxial(
+        &self,
+        pos: Pos,
+        what: &str,
+        a: &K::Shape,
+        b: &K::Shape,
+        fused: &K::Shape,
+    ) {
+        let found = coaxial::near_coaxial_in(self.k, fused);
+        if found.is_empty() {
+            return;
+        }
+        let old: Vec<String> = [a, b]
+            .into_iter()
+            .flat_map(|s| coaxial::near_coaxial_in(self.k, s))
+            .map(|p| coaxial::describe(&p))
+            .collect();
+        let pairs: Vec<(coaxial::NearCoaxial, String)> = found
+            .into_iter()
+            .map(|p| {
+                let text = coaxial::describe(&p);
+                (p, text)
+            })
+            .filter(|(_, text)| !old.contains(text))
+            .collect();
+        let Some((p, pair)) = pairs.first() else {
+            return;
+        };
+        if self.step_roundtrip_passes(fused) {
+            return;
+        }
+        let more = match pairs.len() {
+            1 => String::new(),
+            n => format!(" ({} more pair(s) like it)", n - 1),
+        };
+        let at = p.at.map(short);
+        let message = format!(
+            "{what} in `{}` joins nearly coaxial circles: {pair} (axis near ({}, {}, {})){more}. \
+             The union is valid, but STEP export of this part fails its round-trip check: the \
+             re-read faces on these circles do not close.",
+            self.stmt, at[0], at[1], at[2]
+        );
+        self.warnings
+            .borrow_mut()
+            .push(err(pos, message, coaxial::NEAR_COAXIAL_FIX));
+    }
+
+    /// Whether `shape` written to a scratch STEP file re-reads as the same valid part
+    /// ([`cad_kernel::step_check::step_roundtrip`]); `true` when the file cannot be written.
+    fn step_roundtrip_passes(&self, shape: &K::Shape) -> bool {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "cadai-coaxial-check-{}-{n}.step",
+            std::process::id()
+        ));
+        let passes = match self.k.export_step(shape, &path) {
+            Ok(()) => step_check::step_roundtrip(self.k, shape, &path).is_ok(),
+            Err(_) => true,
+        };
+        let _ = std::fs::remove_file(&path);
+        passes
     }
 
     /// `a + b` or `union(a, b)`: [`Self::fuse_connected`], except that a result of separate
