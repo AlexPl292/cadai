@@ -4196,3 +4196,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost: 2026 cadai 464k vs 211k tokens, both perfect (11 vs 6 calls). The difference is the skill cards, a spec read and two preview PNGs. These are the known doc and preview costs (T182 budget), no new lever.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence of an engine defect or a cost lever. Plan again after the next bench run.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 46fb555 = new bench run 2026-12-26-1827: tasks plate_with_holes, rounded_block, filleted_plate, flanged_bushing, shelled_box, slot_plate (no ModelMania year). Transcripts `cadai-job-51948-*` (even index = cadai).
+- Score: all 6 tasks pass on both backends; `bench_failures` empty. `advantage.md` totals: tasks 1.11× input tokens (unchanged), all 1.21× (unchanged).
+- `trace_report` -1827: cadai 15 calls, 1 failed. plate_with_holes: `plate.pocket(circle(...) + circle(...), through=true)` on `box(40, 20, 5)` with the profile on XY (z = 0), so it cuts toward −Z and misses the part. The error named the cause and the fix (raise the plane, flip it, or `symmetric=true`), and the agent fixed it in the next call. Over all traces, cadai has 4 `pocket` errors (2017, 2021, 2026, plate_with_holes), and this message appears in 2 of 384 local transcripts. Rare, and the error already names the fix, so no task.
+- Cost: cadai doc output 33k chars over 6 sessions (one `cad skills show` per session, one `cad spec`). These are the known card costs (T182 budget), no new lever. T276–T278 target ModelMania years that this run did not include, so their effect is still unmeasured.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence of an engine defect or a cost lever. Plan again after the next bench run.
