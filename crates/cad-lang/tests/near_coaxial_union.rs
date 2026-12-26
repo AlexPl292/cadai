@@ -133,6 +133,47 @@ fn hull_with_three_bosses_gives_no_warning_and_the_same_result() {
 }
 
 #[test]
+fn the_step_error_gives_the_cause_before_the_generic_text() {
+    let m = ok(REPRO);
+    let e = step_check("order", m.result()).expect_err("the reproducer's STEP re-read fails");
+    assert!(!e.contains(".."), "double period in: {e}");
+    let cause = e.find("coaxial").expect("names the cause");
+    if let Some(generic) = e.find("Sizes that are too small") {
+        assert!(cause < generic, "the generic advice comes first: {e}");
+    }
+}
+
+/// The same near-coaxial union in two statements, the second 100 higher (a move along z keeps
+/// x and y exact): each union's STEP export fails, so each gets its warning.
+#[test]
+fn the_same_pair_in_another_statement_warns_again() {
+    let second =
+        "other = extrude(outline, 12).move(0, 0, 100) + cylinder(10, 20).move(0, 0, 100)\n";
+    let m = ok(&format!("{REPRO}{second}"));
+    let other = &m.parts.iter().find(|(n, _)| n == "other").unwrap().1;
+    step_check("other", other).expect_err("the second union's STEP re-read fails too");
+    let found = coaxial_warnings(&m);
+    assert_eq!(found.len(), 2, "warnings: {:?}", m.warnings);
+    // Column of `+`: awk '{print index($0, "+")}' on line 3 prints 46.
+    assert_eq!(
+        (found[1].line, found[1].col),
+        (3, 46),
+        "position: {}",
+        found[1]
+    );
+}
+
+/// A later union whose operand already has the pair adds no second warning.
+#[test]
+fn a_later_union_of_the_part_does_not_warn_again() {
+    let m = ok(&format!(
+        "{REPRO}more = result + box(10, 10, 10).move(40, -10, 0)\n"
+    ));
+    let found = coaxial_warnings(&m);
+    assert_eq!(found.len(), 1, "warnings: {:?}", m.warnings);
+}
+
+#[test]
 fn clearly_separate_circles_give_no_warning() {
     let m = ok(APART);
     assert!(m.warnings.is_empty(), "warnings: {:?}", m.warnings);
