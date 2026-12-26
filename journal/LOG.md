@@ -4052,3 +4052,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top `trace_report` causes: `tangent-junction` → T272 (in progress); `edges-fail-alone` and `faulty-contours` → triaged above and in the T272 plan.
 - Backlog: T272 in progress; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T272 lands or the next bench run.
+## 2026-12-26 T272 Rim round at a joined wall rounds before the join — done
+- Trigger: parallel autopilot `T272 base-green` (worktree w2). Gate not run first. Base c724483.
+- Cause: a cutout rim on a ring's inner wall (ModelMania 2008 P2) runs tangentially into the concave plate-to-ring step; OCCT fails at every radius, and the hint gave the hull-circle recipe, which does not fit.
+- Built dfb62ba: the evaluator records shape booleans. In the fillet junction branch, after the boss-ring round, `join_later_fillet` rebuilds the part without a solid joined before a later cut whose faces make the junction wall (guard: rebuilt + solid has the part's volume), rounds the selected edges there, joins the solid, then rounds the step edges on that result; a note says so. Otherwise the error names the solid and the order recipe with the part spelled from names. Rim only V0 − 132.3, rim + step V0 + 304.7 (analytic V0 = 464241.3).
+- Checks b42e20b (`joined_wall_junction.rs`): red first. First gate run: the new error fired on the T243 hull/boss case (`rim + bosses`, no cut after the join); fixed by taking only solids joined before a later cut.
+- Review: 1 major finding confirmed (the recipe named `frame`, which still held the ring); check b295f0d red, then fixed. Gate green.
+- Follow-ups: none. Retro: no workflow change; the earlier gate red came from an over-broad candidate rule, caught by an existing check as intended.
