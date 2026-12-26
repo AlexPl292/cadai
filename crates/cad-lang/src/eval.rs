@@ -13603,6 +13603,27 @@ pub fn fillet_cause_rounds() -> usize {
     CAUSE_ROUNDS.with(Cell::get)
 }
 
+/// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
+/// thread limited to `builds` kernel fillet builds per search.
+pub fn with_cause_search_builds<R>(builds: usize, f: impl FnOnce() -> R) -> R {
+    let _ = (builds, f);
+    todo!()
+}
+
+/// Test hook: the number of kernel fillet builds that the searches for the cause groups of
+/// failed fillets on this thread have run so far.
+pub fn fillet_cause_builds() -> usize {
+    todo!()
+}
+
+/// Test hook: runs `f` with the probe of each search for the cause groups of a failed fillet
+/// on this thread stopped in its `nth` kernel fillet build (1 = the first), as a build that
+/// runs past the probe's time limit.
+pub fn with_cause_search_stop_at<R>(nth: usize, f: impl FnOnce() -> R) -> R {
+    let _ = (nth, f);
+    todo!()
+}
+
 /// The finest `max_fillet` tolerance, as a fraction of the part size: it bounds the number of
 /// probes (about 2 × log2(1e6) ≈ 40).
 const MAX_FILLET_MIN_TOL: f64 = 1e-6;
