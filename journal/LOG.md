@@ -4218,3 +4218,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -1936: cadai 13 failed calls, top `fillet/faulty-contours` 5 (2003), `other` 4, `+/separate-solids` 2, `draft` 2. T265 (faulty contours named) has landed and is measured here; the lever that remains is the one-group-per-call loop.
 - → T279 (p1, cad-lang): one fillet error names every independent cause group found within a counted work budget, and says whether the remaining selection then works.
 - Backlog: T279 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 6ec01e9 (plan T279); no bench run since -1936, `origin/master` has nothing newer.
+- Checked the -1936 causes the last plan did not detail. `+/separate-solids` 2: snapfit-box ran `cad eval lid.cad --part beads` on an intermediate cut-tool union (the error names the tool-only use; the agent switched to `--part bead` in the next call); speaker-wall-mount (T051 triage) joined 3 parts that did not touch, an agent geometry slip it fixed after inspecting the parts. No engine defect, no task. The top cause (`fillet/faulty-contours` 5) is T279, ready and not yet built.
+- Backlog: T279 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T279 lands or the next bench run.
