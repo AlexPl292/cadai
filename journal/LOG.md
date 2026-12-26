@@ -4203,3 +4203,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Cost: cadai doc output 33k chars over 6 sessions (one `cad skills show` per session, one `cad spec`). These are the known card costs (T182 budget), no new lever. T276–T278 target ModelMania years that this run did not include, so their effect is still unmeasured.
 - Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence of an engine defect or a cost lever. Plan again after the next bench run.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base bc3aa3a = new bench run 2026-12-26-1902: tasks l_bracket, pipe_elbow, stepped_shaft, face_sketch_block, hole_plate, l_bracket_countersunk (no ModelMania year). Scratch /tmp/plan1902 (not committed).
+- Score: cadai 5/6, build123d 5/6. `advantage.md` totals: tasks 1.11× input tokens (unchanged), all 1.21× (unchanged).
+- `bench_failures`: cadai l_bracket_countersunk, `face_types` false (25 faces vs the oracle's 23; volume and area match). Replayed the session's source at HEAD: `g2 = g1.move(0, 34, 0)` puts the second gusset at Y 34..38, not 36..40 as the prompt says. `inspect` shows the gap: the inner fillet split (f15, Y 38..40) and an extra gusset side plane at Y = 38. Same volume, so the agent's `expect(bbox=...)` could not see it. Agent slip, no engine defect, no task. build123d failed hole_plate (volume), cadai passed it.
+- `trace_report` -1902: cadai 16 calls, 0 failed. Doc output 38k chars (one `cad skills show` per session, 4 `cad spec`): the known card costs (T182 budget), no new lever. T276–T278 target ModelMania years this run did not include; still unmeasured.
+- Backlog: no ready task; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence of an engine defect or a cost lever. Plan again after the next bench run.
