@@ -290,3 +290,21 @@ fn the_check_triangulates_only_the_faces_the_boolean_made_or_changed() {
     assert_eq!(faces2 - faces, 1);
     assert!((K.volume(&u).unwrap() - 5000.0).abs() < 1e-9 * 5000.0);
 }
+
+/// Review check: faces that the face merge made count as changed. `box(20, 20, 10)` joined
+/// with `box(10, 10, 10)` at x = 20 merges the two tops, the two bottoms and the two fronts
+/// (y = 0) into one face each, and leaves the first box's face at x = 20 with a part cut
+/// away: 4 changed faces. The second box's faces at x = 30 and y = 10 and the first box's
+/// faces at x = 0 and y = 20 stay as they were. Volume: 4000 + 1000.
+#[test]
+fn the_check_triangulates_the_faces_the_merge_made() {
+    let a = ok("result = box(20, 20, 10)\n");
+    let b = ok("result = box(10, 10, 10).move(20, 0, 0)\n");
+    let (runs, faces) = boolean_triangulations();
+    let u = K.union(a.result(), b.result()).unwrap();
+    let (runs2, faces2) = boolean_triangulations();
+    assert_eq!(runs2 - runs, 1);
+    assert_eq!(K.faces(&u).unwrap().len(), 8);
+    assert_eq!(faces2 - faces, 4);
+    assert!((K.volume(&u).unwrap() - 5000.0).abs() < 1e-9 * 5000.0);
+}
