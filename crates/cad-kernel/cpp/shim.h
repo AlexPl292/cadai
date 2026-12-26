@@ -51,14 +51,16 @@ std::unique_ptr<Shape> rotate(const Shape &s, double ox, double oy, double oz,
 std::unique_ptr<Shape> mirror(const Shape &s, double ox, double oy, double oz,
                               double nx, double ny, double nz);
 
-// op: 0 = union, 1 = difference, 2 = intersection.
+// op: 0 = union, 1 = difference, 2 = intersection. Every face the boolean made
+// or changed must triangulate.
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op);
 // boolean_op run with a fuzzy value (0: off), in glue mode (BOPAlgo_GlueShift),
-// or with every closed face of both operands split along its seam first.
+// or with every closed face of both operands split along its seam first; the
+// face check only with `mesh_check`.
 std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
                                      std::uint8_t op, double fuzzy, bool glue,
-                                     bool split_seams);
+                                     bool split_seams, bool mesh_check);
 // Volume of the General Fuse common of `a` and `b` (0 if empty), with no check
 // and no face merging: the overlap check of a cut compares it with the volume
 // the cut removed. It is a check, not a boolean of the model, so it does not
@@ -413,6 +415,11 @@ std::uint64_t test_mesh_check_faces();
 // Test hook: the face check of the next `results` fillet or chamfer results on
 // this thread reports a face the feature made.
 void test_inject_unmeshable(std::size_t results);
+// Test hooks: the same for the face check of union, difference and intersection
+// results (the faces the boolean made or changed).
+std::uint64_t test_boolean_mesh_check_runs();
+std::uint64_t test_boolean_mesh_check_faces();
+void test_inject_unmeshable_boolean(std::size_t results);
 // Test hook: the next `faces` invalid faces of profile booleans on this thread
 // whose boundary touches itself are not split into simple wires.
 void test_inject_unsplit_profile(std::size_t faces);

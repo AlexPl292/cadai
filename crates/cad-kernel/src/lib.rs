@@ -146,15 +146,17 @@ pub mod testing {
     /// The triangulation runs of the face check of union, difference and intersection results
     /// on this thread, and the number of faces in them.
     pub fn boolean_triangulations() -> (u64, u64) {
-        todo!("T275")
+        (
+            crate::ffi::bridge::test_boolean_mesh_check_runs(),
+            crate::ffi::bridge::test_boolean_mesh_check_faces(),
+        )
     }
 
     /// Makes the face check of the next `results` union, difference or intersection results
     /// on this thread report a face the boolean made or changed as one that cannot be
     /// triangulated.
     pub fn inject_unmeshable_boolean(results: usize) {
-        let _ = results;
-        todo!("T275")
+        crate::ffi::bridge::test_inject_unmeshable_boolean(results);
     }
 
     /// Leaves the next `faces` invalid faces of profile booleans on this thread as they are:
@@ -415,8 +417,8 @@ impl KernelError {
         self.message.starts_with(deadline::MARK)
     }
 
-    /// True when a fillet or chamfer was refused because a face of its result cannot be
-    /// triangulated. The message names the face.
+    /// True when a fillet, chamfer or boolean was refused because a face of its result cannot
+    /// be triangulated. The message names the face.
     pub fn is_unmeshable(&self) -> bool {
         self.message.starts_with(UNMESHABLE_MARK)
     }
@@ -1009,7 +1011,9 @@ pub trait Kernel {
         normal: [f64; 3],
     ) -> Result<Self::Shape, KernelError>;
 
-    /// `a ∪ b`.
+    /// `a ∪ b`. As for every boolean below, a face the boolean made or changed that cannot be
+    /// triangulated is an error ([`KernelError::is_unmeshable`]), unless the boolean is a
+    /// [`Kernel::piece_boolean`].
     fn union(&self, a: &Self::Shape, b: &Self::Shape) -> Result<Self::Shape, KernelError>;
 
     /// Union of all `shapes` in one boolean run, with the checks of `union`. Many disjoint
@@ -1042,6 +1046,24 @@ pub trait Kernel {
         b: &Self::Shape,
         retry: BooleanRetry,
     ) -> Result<Self::Shape, KernelError>;
+
+    /// `op` of `a` and `b` (run with `retry` if given) for a piece that only feeds a later
+    /// boolean with its own checks: the faces need not triangulate (a clip whose plane face
+    /// the later union merges into the part's face). The other checks stay.
+    fn piece_boolean(
+        &self,
+        op: BooleanOp,
+        a: &Self::Shape,
+        b: &Self::Shape,
+        retry: Option<BooleanRetry>,
+    ) -> Result<Self::Shape, KernelError> {
+        match (retry, op) {
+            (Some(r), _) => self.boolean_retry(op, a, b, r),
+            (None, BooleanOp::Union) => self.union(a, b),
+            (None, BooleanOp::Difference) => self.difference(a, b),
+            (None, BooleanOp::Intersection) => self.intersection(a, b),
+        }
+    }
 
     /// Volume, area, bounding box, topology counts and validity.
     fn metrics(&self, shape: &Self::Shape) -> Result<Metrics, KernelError>;
@@ -1587,13 +1609,15 @@ impl OcctKernel {
         }
     }
 
-    /// Runs a boolean op; an invalid result or a result without a solid is an error.
+    /// Runs a boolean op; an invalid result or a result without a solid is an error, and with
+    /// `mesh_check` also a face it made or changed that cannot be triangulated.
     fn boolean(
         &self,
         kind: BooleanOp,
         a: &OcctShape,
         b: &OcctShape,
         retry: Option<BooleanRetry>,
+        mesh_check: bool,
     ) -> Result<OcctShape, KernelError> {
         let (name, code, empty_hint) = match kind {
             BooleanOp::Union => ("union", BOOL_UNION, "both operands are empty."),
@@ -1609,17 +1633,16 @@ impl OcctKernel {
             ),
         };
         let op = name.to_string();
-        let built = match retry {
-            None => ffi::bridge::boolean_op(a.inner(), b.inner(), code),
-            Some(BooleanRetry::Fuzzy(d)) => {
-                ffi::bridge::boolean_retry(a.inner(), b.inner(), code, d, false, false)
-            }
-            Some(BooleanRetry::Glue) => {
-                ffi::bridge::boolean_retry(a.inner(), b.inner(), code, 0.0, true, false)
-            }
-            Some(BooleanRetry::SplitSeams) => {
-                ffi::bridge::boolean_retry(a.inner(), b.inner(), code, 0.0, false, true)
-            }
+        let (fuzzy, glue, split) = match retry {
+            None => (0.0, false, false),
+            Some(BooleanRetry::Fuzzy(d)) => (d, false, false),
+            Some(BooleanRetry::Glue) => (0.0, true, false),
+            Some(BooleanRetry::SplitSeams) => (0.0, false, true),
+        };
+        let built = if retry.is_none() && mesh_check {
+            ffi::bridge::boolean_op(a.inner(), b.inner(), code)
+        } else {
+            ffi::bridge::boolean_retry(a.inner(), b.inner(), code, fuzzy, glue, split, mesh_check)
         };
         let shape = match built {
             Ok(ptr) => self.checked_or(op.clone(), ptr, INVALID_BOOLEAN)?,
@@ -1813,7 +1836,7 @@ impl Kernel for OcctKernel {
     }
 
     fn union(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
-        self.boolean(BooleanOp::Union, a, b, None)
+        self.boolean(BooleanOp::Union, a, b, None, true)
     }
 
     fn union_all(&self, shapes: &[&OcctShape]) -> Result<OcctShape, KernelError> {
@@ -1851,11 +1874,11 @@ impl Kernel for OcctKernel {
     }
 
     fn difference(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
-        self.boolean(BooleanOp::Difference, a, b, None)
+        self.boolean(BooleanOp::Difference, a, b, None, true)
     }
 
     fn intersection(&self, a: &OcctShape, b: &OcctShape) -> Result<OcctShape, KernelError> {
-        self.boolean(BooleanOp::Intersection, a, b, None)
+        self.boolean(BooleanOp::Intersection, a, b, None, true)
     }
 
     fn common_volume(&self, a: &OcctShape, b: &OcctShape) -> Result<f64, KernelError> {
@@ -1870,7 +1893,17 @@ impl Kernel for OcctKernel {
         b: &OcctShape,
         retry: BooleanRetry,
     ) -> Result<OcctShape, KernelError> {
-        self.boolean(op, a, b, Some(retry))
+        self.boolean(op, a, b, Some(retry), true)
+    }
+
+    fn piece_boolean(
+        &self,
+        op: BooleanOp,
+        a: &OcctShape,
+        b: &OcctShape,
+        retry: Option<BooleanRetry>,
+    ) -> Result<OcctShape, KernelError> {
+        self.boolean(op, a, b, retry, false)
     }
 
     fn metrics(&self, shape: &OcctShape) -> Result<Metrics, KernelError> {

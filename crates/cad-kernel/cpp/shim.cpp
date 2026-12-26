@@ -201,6 +201,11 @@ thread_local std::uint64_t mesh_check_face_count = 0;
 // Results for which `refuse_unmeshable` still reports a face of the feature
 // (testing::inject_unmeshable).
 thread_local std::size_t injected_unmeshable = 0;
+// The same for the face check of union, difference and intersection results
+// (testing::boolean_triangulations, testing::inject_unmeshable_boolean).
+thread_local std::uint64_t boolean_mesh_run_count = 0;
+thread_local std::uint64_t boolean_mesh_face_count = 0;
+thread_local std::size_t injected_unmeshable_boolean = 0;
 // Faces that `split_self_touching` still leaves as they are
 // (testing::inject_unsplit_profile).
 thread_local std::size_t injected_unsplit_profile = 0;
@@ -1342,7 +1347,15 @@ struct BooleanOptions {
   bool glue = false;
   // Every closed face of both operands is split along its seam first.
   bool split_seams = false;
+  // The faces the boolean made or changed must triangulate
+  // (refuse_unmeshable_boolean). On for the results that Rust receives.
+  bool mesh_check = false;
 };
+
+// Throws when one of `faces` (faces of `out`) cannot be triangulated; defined
+// with `refuse_unmeshable`.
+void refuse_unmeshable_boolean(const TopoDS_Shape &out,
+                               const std::vector<TopoDS_Face> &faces);
 
 // The operands of one boolean: `op` of the arguments and the tools.
 struct Operands {
@@ -1558,6 +1571,9 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
       Handle(BRepTools_History) copy_history;
       // The copy of the General Fuse result that `unify` worked on.
       TopoDS_Shape input;
+      // Each face of the General Fuse result to its face in `input`. Unlike
+      // `copy_history`, the tags step below does not merge into it.
+      TopTools_DataMapOfShapeShape face_copies;
     };
     auto merged = [&](bool only_shared) -> Merged {
       const TopoDS_Shape &gf = algo->Shape();
@@ -1566,8 +1582,12 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
       TopTools_IndexedMapOfShape subs;
       TopExp::MapShapes(gf, TopAbs_FACE, subs);
       TopExp::MapShapes(gf, TopAbs_EDGE, subs);
+      TopTools_DataMapOfShapeShape face_copies;
       for (int i = 1; i <= subs.Extent(); ++i) {
         copy_history->AddModified(subs(i), copy.ModifiedShape(subs(i)));
+        if (subs(i).ShapeType() == TopAbs_FACE) {
+          face_copies.Bind(subs(i), copy.ModifiedShape(subs(i)));
+        }
       }
       TopTools_MapOfShape keep;
       const TopTools_MapOfShape edges =
@@ -1583,7 +1603,7 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
       unify->AllowInternalEdges(Standard_False);
       unify->KeepShapes(keep);
       unify->Build();
-      return Merged{std::move(unify), copy_history, copy.Shape()};
+      return Merged{std::move(unify), copy_history, copy.Shape(), face_copies};
     };
     // A try counts only if it is valid and keeps the volume: on such faces
     // UnifySameDomain can also return a valid solid with a face missing (a
@@ -1671,6 +1691,50 @@ std::unique_ptr<Shape> boolean_shapes(const Operands &in, std::uint8_t op,
     if (chosen.unify || gf_valid) {
       remember_validity(*out, true);
     }
+    if (options.mesh_check) {
+      // Faces of `out` the boolean left as they were: General Fuse keeps an
+      // untouched operand face itself; the merge works on a copy, so there the
+      // copy of such a face counts when the merge neither changed nor removed
+      // it. Every other face of `out` was made or changed by the boolean.
+      TopTools_IndexedMapOfShape operand_faces;
+      for (const Shape *s : in.arguments) {
+        TopExp::MapShapes(s->shape, TopAbs_FACE, operand_faces);
+      }
+      for (const Shape *s : in.tools) {
+        TopExp::MapShapes(s->shape, TopAbs_FACE, operand_faces);
+      }
+      TopTools_IndexedMapOfShape gf_faces;
+      TopExp::MapShapes(algo->Shape(), TopAbs_FACE, gf_faces);
+      TopTools_MapOfShape kept;
+      for (int i = 1; i <= gf_faces.Extent(); ++i) {
+        const TopoDS_Shape &face = gf_faces(i);
+        if (!operand_faces.Contains(face)) {
+          continue;
+        }
+        if (!chosen.unify) {
+          kept.Add(face);
+          continue;
+        }
+        const TopoDS_Shape *found = chosen.face_copies.Seek(face);
+        if (found == nullptr) {
+          continue;
+        }
+        const TopoDS_Shape &copy = *found;
+        const Handle(BRepTools_History) &merge = chosen.unify->History();
+        if (!merge->IsRemoved(copy) && merge->Modified(copy).IsEmpty()) {
+          kept.Add(copy);
+        }
+      }
+      TopTools_IndexedMapOfShape all;
+      TopExp::MapShapes(out->shape, TopAbs_FACE, all);
+      std::vector<TopoDS_Face> changed;
+      for (int i = 1; i <= all.Extent(); ++i) {
+        if (!kept.Contains(all(i))) {
+          changed.push_back(TopoDS::Face(all(i)));
+        }
+      }
+      refuse_unmeshable_boolean(out->shape, changed);
+    }
     return out;
   }
 }
@@ -1686,7 +1750,10 @@ std::unique_ptr<Shape> boolean_shapes(const Shape &a, const Shape &b,
 
 std::unique_ptr<Shape> boolean_op(const Shape &a, const Shape &b,
                                   std::uint8_t op) {
-  return guarded_op(boolean_name(op), [&] { return boolean_shapes(a, b, op); });
+  BooleanOptions options;
+  options.mesh_check = true;
+  return guarded_op(boolean_name(op),
+                    [&] { return boolean_shapes(a, b, op, options); });
 }
 
 std::unique_ptr<ShapeList> shape_list_new() {
@@ -1711,17 +1778,20 @@ std::unique_ptr<Shape> union_all(const ShapeList &list) {
       return std::make_unique<Shape>(
           Shape{list.items.front().shape, list.items.front().tags});
     }
-    return boolean_shapes(in, 0);
+    BooleanOptions options;
+    options.mesh_check = true;
+    return boolean_shapes(in, 0, options);
   });
 }
 
 std::unique_ptr<Shape> boolean_retry(const Shape &a, const Shape &b,
                                      std::uint8_t op, double fuzzy, bool glue,
-                                     bool split_seams) {
+                                     bool split_seams, bool mesh_check) {
   BooleanOptions options;
   options.fuzzy = fuzzy;
   options.glue = glue;
   options.split_seams = split_seams;
+  options.mesh_check = mesh_check;
   return guarded_op(boolean_name(op),
                     [&] { return boolean_shapes(a, b, op, options); });
 }
@@ -5790,38 +5860,22 @@ std::string face_on_edge_text(const TopoDS_Face &face) {
   return out.str();
 }
 
-// Throws when a face that the feature made or changed (a face of `out` that
-// `input` does not have) cannot be triangulated; the error names the first one.
-// BRepCheck_Analyzer accepts such a face, e.g. one of zero width between two
-// coincident edges, where a round ends in one point with another one. One
-// triangulation of a copy of those faces, with the tolerance of an export.
-void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
-                       const std::string &tag) {
-  TopTools_IndexedMapOfShape old, all;
-  TopExp::MapShapes(input, TopAbs_FACE, old);
-  TopExp::MapShapes(out.shape, TopAbs_FACE, all);
+// The first of `faces` (faces of `out`) that has no triangulation, or null.
+// One triangulation of a copy of those faces, with the tolerance of an export.
+const TopoDS_Face *first_unmeshable(const TopoDS_Shape &out,
+                                    const std::vector<TopoDS_Face> &faces) {
   BRep_Builder builder;
   TopoDS_Compound changed;
   builder.MakeCompound(changed);
-  std::vector<TopoDS_Face> faces;
-  for (int i = 1; i <= all.Extent(); ++i) {
-    if (!old.Contains(all(i))) {
-      faces.push_back(TopoDS::Face(all(i)));
-      builder.Add(changed, all(i));
-    }
-  }
-  if (faces.empty()) {
-    return;
+  for (const TopoDS_Face &face : faces) {
+    builder.Add(changed, face);
   }
   Bnd_Box bounds;
-  BRepBndLib::Add(out.shape, bounds, Standard_False);
+  BRepBndLib::Add(out, bounds, Standard_False);
   const double tolerance = 1e-3 * std::sqrt(bounds.SquareExtent());
-  ++mesh_check_run_count;
-  mesh_check_face_count += faces.size();
   const TopoDS_Shape copy =
       BRepBuilderAPI_Copy(changed, Standard_True, Standard_False).Shape();
   BRepMesh_IncrementalMesh(copy, tolerance, Standard_False, 0.3, Standard_False);
-  const TopoDS_Face *bad = nullptr;
   // The copy keeps the order of the faces.
   std::size_t i = 0;
   for (TopoDS_Iterator it(copy); it.More() && i < faces.size(); it.Next(), ++i) {
@@ -5829,10 +5883,42 @@ void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
     const Handle(Poly_Triangulation) mesh =
         BRep_Tool::Triangulation(TopoDS::Face(it.Value()), loc);
     if (mesh.IsNull() || mesh->NbTriangles() == 0) {
-      bad = &faces[i];
-      break;
+      return &faces[i];
     }
   }
+  return nullptr;
+}
+
+// The error of a result whose face `bad` cannot be triangulated.
+[[noreturn]] void throw_unmeshable(const TopoDS_Face &bad) {
+  // The Rust side knows this error by its start (UNMESHABLE_MARK).
+  throw UserError("a face of the result cannot be triangulated: " +
+                  face_on_edge_text(bad) +
+                  ". Such a solid has no STL, 3MF or PNG and can be broken in "
+                  "STEP.");
+}
+
+// Throws when a face that the feature made or changed (a face of `out` that
+// `input` does not have) cannot be triangulated; the error names the first one.
+// BRepCheck_Analyzer accepts such a face, e.g. one of zero width between two
+// coincident edges, where a round ends in one point with another one.
+void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
+                       const std::string &tag) {
+  TopTools_IndexedMapOfShape old, all;
+  TopExp::MapShapes(input, TopAbs_FACE, old);
+  TopExp::MapShapes(out.shape, TopAbs_FACE, all);
+  std::vector<TopoDS_Face> faces;
+  for (int i = 1; i <= all.Extent(); ++i) {
+    if (!old.Contains(all(i))) {
+      faces.push_back(TopoDS::Face(all(i)));
+    }
+  }
+  if (faces.empty()) {
+    return;
+  }
+  ++mesh_check_run_count;
+  mesh_check_face_count += faces.size();
+  const TopoDS_Face *bad = first_unmeshable(out.shape, faces);
   if (injected_unmeshable > 0) {
     --injected_unmeshable;
     for (const TopoDS_Face &face : faces) {
@@ -5844,11 +5930,30 @@ void refuse_unmeshable(const Shape &out, const TopoDS_Shape &input,
     }
   }
   if (bad != nullptr) {
-    // The Rust side knows this error by its start (UNMESHABLE_MARK).
-    throw UserError("a face of the result cannot be triangulated: " +
-                    face_on_edge_text(*bad) +
-                    ". Such a solid has no STL, 3MF or PNG and can be broken in "
-                    "STEP.");
+    throw_unmeshable(*bad);
+  }
+}
+
+// Throws when one of `faces` of a boolean result `out` cannot be triangulated.
+// A General Fuse result of faces that nearly coincide can pass
+// BRepCheck_Analyzer with overlapping edges on one circle (an arc that follows
+// a boss only to 5e-7), and the plane they bound has no triangulation.
+void refuse_unmeshable_boolean(const TopoDS_Shape &out,
+                               const std::vector<TopoDS_Face> &faces) {
+  if (faces.empty()) {
+    return;
+  }
+  ++boolean_mesh_run_count;
+  boolean_mesh_face_count += faces.size();
+  const TopoDS_Face *bad = first_unmeshable(out, faces);
+  if (injected_unmeshable_boolean > 0) {
+    --injected_unmeshable_boolean;
+    if (bad == nullptr) {
+      bad = &faces.front();
+    }
+  }
+  if (bad != nullptr) {
+    throw_unmeshable(*bad);
   }
 }
 
@@ -10223,6 +10328,16 @@ std::uint64_t test_mesh_check_faces() { return mesh_check_face_count; }
 
 void test_inject_unmeshable(std::size_t results) {
   injected_unmeshable = results;
+}
+
+std::uint64_t test_boolean_mesh_check_runs() { return boolean_mesh_run_count; }
+
+std::uint64_t test_boolean_mesh_check_faces() {
+  return boolean_mesh_face_count;
+}
+
+void test_inject_unmeshable_boolean(std::size_t results) {
+  injected_unmeshable_boolean = results;
 }
 
 void test_inject_unsplit_profile(std::size_t faces) {

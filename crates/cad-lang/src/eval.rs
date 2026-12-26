@@ -6183,6 +6183,8 @@ impl<K: Kernel> Ev<'_, K> {
             BooleanOp::Difference => k.difference(a, b),
             BooleanOp::Intersection => k.intersection(a, b),
         };
+        // The face of the plain result that could not be triangulated, if that refused it.
+        let mut unmeshable: Option<String> = None;
         let (first, plain_failed) = match plain {
             Ok(r) => match accept(r) {
                 Ok(v) => return Ok(v),
@@ -6190,7 +6192,33 @@ impl<K: Kernel> Ev<'_, K> {
             },
             // A spent time window stops every retry at once.
             Err(e) if e.is_deadline() => return Err(kernel_err(pos, what, e)),
+            Err(e) if e.is_unmeshable() => {
+                let face = unmeshable_face(&e.message);
+                let error = err(
+                    pos,
+                    format!(
+                        "{what} in `{}` gives a solid with a face that cannot be triangulated: \
+                         {face}. Such a solid has no STL, 3MF or PNG and can be broken in STEP; \
+                         the retries (fuzzy values up to 1e-4 of the model size, glue mode, \
+                         split seams) gave no solid whose faces all triangulate.",
+                        self.stmt
+                    ),
+                    "Faces of the two operands that nearly coincide cause this, e.g. an arc \
+                     that follows a cylinder only to 1e-6 because its points were rounded. Make \
+                     such faces coincide exactly (the same centre and radius, points computed at \
+                     full precision) or move them clearly apart (0.01 or more), or build the \
+                     part in another order.",
+                );
+                unmeshable = Some(face);
+                (error, true)
+            }
             Err(e) => (kernel_err(pos, what, e), true),
+        };
+        let reason = match &unmeshable {
+            Some(face) => {
+                format!("a face of the plain result could not be triangulated ({face})")
+            }
+            None => "the plain boolean failed or gave a wrong result".to_string(),
         };
         // When the plain run gave no shape, the first retry shape that a check rejected
         // says more about the operands than the kernel failure.
@@ -6243,8 +6271,8 @@ impl<K: Kernel> Ev<'_, K> {
                     self.warnings.borrow_mut().push(err(
                         pos,
                         format!(
-                            "{what} in `{}` needed a retry: the plain boolean failed or gave a \
-                             wrong result; the run with {label} passed the checks.",
+                            "{what} in `{}` needed a retry: {reason}; the run with {label} \
+                             passed the checks.",
                             self.stmt
                         ),
                         hint,
@@ -6394,7 +6422,8 @@ impl<K: Kernel> Ev<'_, K> {
         if apart {
             return Some(0.0);
         }
-        match self.k.intersection(a, b) {
+        // Only the volume counts: the faces need not triangulate.
+        match self.k.piece_boolean(BooleanOp::Intersection, a, b, None) {
             Ok(s) => self.k.volume(&s).ok(),
             Err(e) if e.message.contains("the result is empty") => Some(0.0),
             Err(_) => None,
@@ -10221,16 +10250,14 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 let below = k.translate(outline, cut.down).ok()?;
                 let prism = k.extrude(&below, cut.extent).ok()?;
-                let piece = if split {
-                    k.boolean_retry(
-                        BooleanOp::Intersection,
-                        ring,
-                        &prism,
-                        BooleanRetry::SplitSeams,
-                    )
-                } else {
-                    k.intersection(ring, &prism)
-                };
+                // The clip's top lies in the plane face, and the union below merges it into
+                // that face: only the union's faces must triangulate.
+                let piece = k.piece_boolean(
+                    BooleanOp::Intersection,
+                    ring,
+                    &prism,
+                    split.then_some(BooleanRetry::SplitSeams),
+                );
                 let piece = piece.ok()?;
                 let m = k.metrics(&piece).ok()?;
                 if m.volume <= 1e-9 * volume {
@@ -13121,6 +13148,15 @@ fn probe_limit(failed_call: Duration) -> Duration {
 const PROBE_CALL_MIN: Duration = Duration::from_secs(5);
 
 const DEADLINE_HINT: &str = "Follow the way out in the message, or raise the time limit.";
+
+/// The face that the message of an unmeshable result names ("plane face at (x, y, z)"), or
+/// the whole message if it names none.
+fn unmeshable_face(message: &str) -> String {
+    message
+        .split_once("cannot be triangulated: ")
+        .and_then(|(_, rest)| rest.split_once(". "))
+        .map_or_else(|| message.to_string(), |(face, _)| face.to_string())
+}
 
 /// A kernel error reported at the source position of the operation that caused it.
 fn kernel_err(pos: Pos, what: &str, e: KernelError) -> LangError {

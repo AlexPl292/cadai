@@ -132,7 +132,8 @@ pub(crate) mod bridge {
         fn boolean_op(a: &Shape, b: &Shape, op: u8) -> Result<UniquePtr<Shape>>;
 
         /// `boolean_op` with a fuzzy value (0: off), in glue mode, or with every closed
-        /// face of both operands split along its seam first.
+        /// face of both operands split along its seam first. `mesh_check`: the faces the
+        /// boolean made or changed must triangulate (`boolean_op` always checks them).
         fn boolean_retry(
             a: &Shape,
             b: &Shape,
@@ -140,6 +141,7 @@ pub(crate) mod bridge {
             fuzzy: f64,
             glue: bool,
             split_seams: bool,
+            mesh_check: bool,
         ) -> Result<UniquePtr<Shape>>;
 
         /// Volume of the intersection of `a` and `b` (0 if empty), with no check of it.
@@ -398,6 +400,9 @@ pub(crate) mod bridge {
         fn test_mesh_check_runs() -> u64;
         fn test_mesh_check_faces() -> u64;
         fn test_inject_unmeshable(results: usize);
+        fn test_boolean_mesh_check_runs() -> u64;
+        fn test_boolean_mesh_check_faces() -> u64;
+        fn test_inject_unmeshable_boolean(results: usize);
         fn test_inject_unsplit_profile(faces: usize);
         fn test_inject_scope_loop(op: &str);
         fn test_inject_throw_loop(op: &str);
