@@ -4173,3 +4173,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top causes in -1404 are unchanged: `edges-fail-alone` (OCCT limit triaged in earlier plans, build123d fails too), `edges` → T278, `flush-cut-junction` triaged. T276/T277 target -0827 (2013 P1), which no run has measured since. No lever with new evidence.
 - Backlog: T278 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after T278 lands or the next bench run.
+## 2026-12-26 T278 created_by=<union>: tool form selects what it cut, part form names the junction — done
+- Trigger: parallel autopilot `T278 base-green` (worktree w1). Gate not run first. Base 0aa89d0.
+- Cause: `created_by=` resolved tags and T215 marks, but a `+` statement got no mark, so `created_by=pockets` (union used as a cut tool) and `created_by=body` (the union itself) both gave "Nothing in the shape is created by" (bench -1404, ModelMania 2018 and 2020).
+- Built 1f9f30e: a `+`/`union` statement marks its result `+<name>`; a cut promotes the mark to the plain name on its tool (`Ev::tool_marked`, also in the fillet-fallback rebuilds). On a shape that is the union, the error sits at the `created_by=` argument and names the operands, `body.edges(created_by=plate) & body.edges(created_by=boss)` and `body.edges()`. `replace_shape` also updates the recorded booleans (union results are now re-marked copies). Spec: one added line in the `keys:` entry.
+- Checks b8d364d (`created_by_union.rs`): red first, except the regression test (inline-primitive `+`, tags, generic errors), which guards base behaviour and passed at the base.
+- Review: 1 minor (the part-form error fired on any shape that held a union mark, e.g. the union cut later, and its hint offered `c.edges()` as "all edges of the union"). Check 21d5eb1 red, fixed: the error needs every item to carry the mark; else the generic error, as at the base. Gate green.
+- Follow-ups: none. Only the next bench run can measure the effect.
+- Retro: no workflow change.
