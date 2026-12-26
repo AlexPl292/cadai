@@ -4167,3 +4167,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Test-fix 19f8399, proof: my review check asserted no ".." in the error, but the fix text lists `circle(r2, at=c2), ...]` on purpose. The defect was "range.. Cause". The check now looks for ".. ". Gate green.
 - Known limits, no task (no bench evidence): only unions are checked, not `-`/`&`. Each union lists faces and edges once more.
 - Retro: no workflow change. The skill already says to grep the tests for exact assertions on an output that changes. I missed the warning count in `sliver_union.rs` because the new warning's trigger was not designed yet when I wrote the checks.
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 1c16e2c (T277 closed); `origin/master` has nothing newer.
+- No bench run since -1404. Only T277 landed after it. Replay at HEAD (scratch /tmp/plan1404b, not committed): the last heredoc version of each cadai session's `.cad` files in `cadai-job-30032-{0,2,…,10}`. The new near-coaxial warning fires on none of them, so it adds no false positive there. The remaining errors are known causes: 2019 `created_by=body` after a rename (the error names `body0`; `+` names → T278), 2023 window-rim fillet at the ring (`flush-cut-junction`, triaged under T212/T223).
+- Top causes in -1404 are unchanged: `edges-fail-alone` (OCCT limit triaged in earlier plans, build123d fails too), `edges` → T278, `flush-cut-junction` triaged. T276/T277 target -0827 (2013 P1), which no run has measured since. No lever with new evidence.
+- Backlog: T278 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T278 lands or the next bench run.
