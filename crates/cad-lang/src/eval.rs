@@ -1389,6 +1389,18 @@ struct Ev<'k, K: Kernel> {
     /// to one part or cut from one; the error fires where one part is needed (the output, a
     /// part operation). The list holds the shapes, so their addresses stay unique.
     loose: std::cell::RefCell<Vec<(Rc<K::Shape>, LangError)>>,
+    /// The shape booleans evaluated so far (`+`, `-`, `&` and their calls), so a fillet can
+    /// rebuild a part in another order ([`Ev::join_later_fillet`]).
+    booleans: std::cell::RefCell<Vec<Boolean<K::Shape>>>,
+}
+
+/// A boolean that made a shape value: `out = a op b`, in statement `stmt`.
+struct Boolean<S> {
+    out: Rc<S>,
+    op: BooleanOp,
+    a: Rc<S>,
+    b: Rc<S>,
+    stmt: String,
 }
 
 impl<'k, K: Kernel> Ev<'k, K> {
@@ -1408,7 +1420,28 @@ impl<'k, K: Kernel> Ev<'k, K> {
             fail_alone: std::cell::RefCell::new(None),
             radius_noted: std::cell::Cell::new(false),
             loose: std::cell::RefCell::new(Vec::new()),
+            booleans: std::cell::RefCell::new(Vec::new()),
         }
+    }
+
+    /// Records the shape boolean `out = a op b` when it gave a shape.
+    fn record_boolean(
+        &self,
+        op: BooleanOp,
+        a: &Rc<K::Shape>,
+        b: &Rc<K::Shape>,
+        out: Result<Value<K::Shape>, LangError>,
+    ) -> Result<Value<K::Shape>, LangError> {
+        if let Ok(Value::Shape(s)) = &out {
+            self.booleans.borrow_mut().push(Boolean {
+                out: Rc::clone(s),
+                op,
+                a: Rc::clone(a),
+                b: Rc::clone(b),
+                stmt: self.stmt.clone(),
+            });
+        }
+        out
     }
 
     /// The error of the union that made `s` a loose union of separate solids, if it is one.
@@ -2352,15 +2385,18 @@ impl<K: Kernel> Ev<'_, K> {
                 Value::Selection(y, sy),
             ) => self.combine_selections(op, pos, (x, sx), (y, sy)),
             (BinOp::Add, Value::Shape(x), Value::Shape(y)) => {
-                self.fuse_loose(pos, "`+` (union)", x, y, UNION_HINT)
+                let out = self.fuse_loose(pos, "`+` (union)", x, y, UNION_HINT);
+                self.record_boolean(BooleanOp::Union, x, y, out)
             }
             (BinOp::Sub | BinOp::And, Value::Shape(x), Value::Shape(y)) => {
-                let name = if op == BinOp::Sub {
-                    "difference"
+                let (name, kind) = if op == BinOp::Sub {
+                    ("difference", BooleanOp::Difference)
                 } else {
-                    "intersection"
+                    ("intersection", BooleanOp::Intersection)
                 };
-                self.cut_or_common_loose(pos, &format!("`{sym}` ({name})"), op == BinOp::Sub, x, y)
+                let what = format!("`{sym}` ({name})");
+                let out = self.cut_or_common_loose(pos, &what, op == BinOp::Sub, x, y);
+                self.record_boolean(kind, x, y, out)
             }
             (BinOp::Mul | BinOp::Div, Value::Shape(_), _)
             | (BinOp::Mul | BinOp::Div, _, Value::Shape(_)) => Err(err(
@@ -3716,17 +3752,21 @@ impl<K: Kernel> Ev<'_, K> {
                 })
             }
             Op::Group => self.group(a),
-            Op::Union => self.fuse_loose(
-                a.call,
-                &format!("`{fname}`"),
-                &*a.shape(0)?,
-                &*a.shape(1)?,
-                UNION_HINT,
-            ),
+            Op::Union => {
+                let (x, y) = (a.shape(0)?, a.shape(1)?);
+                let out = self.fuse_loose(a.call, &format!("`{fname}`"), &x, &y, UNION_HINT);
+                self.record_boolean(BooleanOp::Union, &x, &y, out)
+            }
             Op::Difference | Op::Intersection => {
                 let (x, y) = (a.shape(0)?, a.shape(1)?);
                 let what = format!("`{fname}`");
-                self.cut_or_common_loose(a.call, &what, op == Op::Difference, &x, &y)
+                let out = self.cut_or_common_loose(a.call, &what, op == Op::Difference, &x, &y);
+                let kind = if op == Op::Difference {
+                    BooleanOp::Difference
+                } else {
+                    BooleanOp::Intersection
+                };
+                self.record_boolean(kind, &x, &y, out)
             }
             Op::Fillet | Op::Chamfer => {
                 let part = a.shape(0)?;
@@ -3983,10 +4023,24 @@ impl<K: Kernel> Ev<'_, K> {
                         ));
                     }
                     if !junctions.is_empty() && small_fails() {
-                        if let Some(s) = ring_round(false) {
-                            return done(s?);
-                        }
                         let points: Vec<[f64; 3]> = junctions.iter().map(|j| j.point).collect();
+                        let ring = match ring_round(false) {
+                            Some(Ok(s)) => return done(s),
+                            ring => ring,
+                        };
+                        // The wall at the junction is a solid joined before these edges were
+                        // cut: round them on the part without it, then join it.
+                        if op == Op::Fillet {
+                            if let Some((s, note)) =
+                                self.join_later_fillet(&part, &sharp, size, &points)
+                            {
+                                self.call_notes.borrow_mut().push((a.call.line, note));
+                                return done(s);
+                            }
+                        }
+                        if let Some(Err(e)) = ring {
+                            return Err(e);
+                        }
                         // Concave edges beside the junction run out to zero thickness there:
                         // without them the selection may work.
                         if let Some(m) = mixed_convexity(k, &part, &sharp) {
@@ -4031,6 +4085,11 @@ impl<K: Kernel> Ev<'_, K> {
                         // A sharp corner that blocks the round is the more specific cause.
                         if op == Op::Fillet && corners.is_empty() {
                             if let Some(e) = self.junction_at_earlier_round(
+                                a.call, &head, &part, &sharp, &points, size_name, size,
+                            ) {
+                                return Err(e);
+                            }
+                            if let Some(e) = self.junction_at_joined_wall(
                                 a.call, &head, &part, &sharp, &points, size_name, size,
                             ) {
                                 return Err(e);
@@ -8429,6 +8488,322 @@ impl<K: Kernel> Ev<'_, K> {
         ))
     }
 
+    /// The boolean that made `s`; `None` when no boolean made it.
+    fn boolean_of(&self, s: &K::Shape) -> Option<Boolean<K::Shape>> {
+        self.booleans
+            .borrow()
+            .iter()
+            .rev()
+            .find(|b| std::ptr::eq(&*b.out, s))
+            .map(|b| Boolean {
+                out: Rc::clone(&b.out),
+                op: b.op,
+                a: Rc::clone(&b.a),
+                b: Rc::clone(&b.b),
+                stmt: b.stmt.clone(),
+            })
+    }
+
+    /// The operands of the unions in the boolean tree of `s` (the booleans that made it,
+    /// down to shapes no boolean made) that a later cut cuts: unions inside the part side of
+    /// a difference (`cut_after`: `s` is there), each once, added to `out`. Unions inside a
+    /// cutting tool do not count.
+    fn joined_before_cut(&self, s: &K::Shape, cut_after: bool, out: &mut Vec<Rc<K::Shape>>) {
+        let Some(Boolean { op, a, b, .. }) = self.boolean_of(s) else {
+            return;
+        };
+        match op {
+            BooleanOp::Difference => self.joined_before_cut(&a, true, out),
+            BooleanOp::Intersection => {
+                self.joined_before_cut(&a, cut_after, out);
+                self.joined_before_cut(&b, cut_after, out);
+            }
+            BooleanOp::Union => {
+                for x in [&a, &b] {
+                    if cut_after && !out.iter().any(|o| Rc::ptr_eq(o, x)) {
+                        out.push(Rc::clone(x));
+                    }
+                    self.joined_before_cut(x, cut_after, out);
+                }
+            }
+        }
+    }
+
+    /// `s` built again by its boolean tree without the operand `j`: a union with `j` gives
+    /// its other operand, a cut by `j` its part, and the booleans above run again (a cut with
+    /// its tool marked by its statement, as the cut did). `Ok(None)`: nothing is left (`s`
+    /// is `j`). `Err`: a boolean failed, or `j` is the part of a cut or in an intersection.
+    fn without_operand(
+        &self,
+        s: &Rc<K::Shape>,
+        j: &Rc<K::Shape>,
+    ) -> Result<Option<Rc<K::Shape>>, ()> {
+        if Rc::ptr_eq(s, j) {
+            return Ok(None);
+        }
+        let Some(Boolean { op, a, b, stmt, .. }) = self.boolean_of(s) else {
+            return Ok(Some(Rc::clone(s)));
+        };
+        let (x, y) = (self.without_operand(&a, j)?, self.without_operand(&b, j)?);
+        let same = |n: &Option<Rc<K::Shape>>, o: &Rc<K::Shape>| {
+            n.as_ref().is_some_and(|n| Rc::ptr_eq(n, o))
+        };
+        if same(&x, &a) && same(&y, &b) {
+            return Ok(Some(Rc::clone(s)));
+        }
+        let k = self.k;
+        let r = match (op, x, y) {
+            (BooleanOp::Union, Some(x), Some(y)) => k.union(&x, &y),
+            (BooleanOp::Union, x, None) | (BooleanOp::Union, None, x) => return Ok(x),
+            (BooleanOp::Difference, Some(x), None) => return Ok(Some(x)),
+            (BooleanOp::Difference, Some(x), Some(y)) => {
+                k.marked(&y, &stmt).and_then(|t| k.difference(&x, &t))
+            }
+            _ => return Err(()),
+        };
+        r.map(|r| Some(Rc::new(r))).map_err(|_| ())
+    }
+
+    /// True when `j` is `s` or an operand in the boolean tree of `s`.
+    fn holds(&self, s: &Rc<K::Shape>, j: &Rc<K::Shape>) -> bool {
+        Rc::ptr_eq(s, j)
+            || self
+                .boolean_of(s)
+                .is_some_and(|b| self.holds(&b.a, j) || self.holds(&b.b, j))
+    }
+
+    /// The tree of `s` without the operand `j` as program text (`plate - cutout`): shapes
+    /// by their names, a shape without a name as `<...>`. `None` when nothing is left.
+    fn spell_without(&self, s: &Rc<K::Shape>, j: &Rc<K::Shape>, top: bool) -> Option<String> {
+        if Rc::ptr_eq(s, j) {
+            return None;
+        }
+        // A name stands for its subtree only when that subtree does not hold `j`.
+        if !top && !self.holds(s, j) {
+            if let Some(n) = self.var_of(s) {
+                return Some(n.to_string());
+            }
+        }
+        let Some(Boolean { op, a, b, .. }) = self.boolean_of(s) else {
+            return Some("<...>".to_string());
+        };
+        let x = self.spell_without(&a, j, false);
+        let y = self.spell_without(&b, j, false).map(|t| {
+            if t.contains(' ') {
+                format!("({t})")
+            } else {
+                t
+            }
+        });
+        match (op, x, y) {
+            (BooleanOp::Union, Some(x), Some(y)) => Some(format!("{x} + {y}")),
+            (BooleanOp::Union, x, None) | (BooleanOp::Union, None, x) => x,
+            (BooleanOp::Difference, Some(x), None) => Some(x),
+            (BooleanOp::Difference, Some(x), Some(y)) => Some(format!("{x} - {y}")),
+            (BooleanOp::Intersection, Some(x), Some(y)) => Some(format!("{x} & {y}")),
+            _ => None,
+        }
+    }
+
+    /// The solids joined into `part` by a union of its boolean tree before a cut
+    /// ([`Self::joined_before_cut`]) whose faces make the wall at the tangent `junctions` of
+    /// `sharp`: a face there that holds no convex selected edge (the concave wall the rim
+    /// runs into) carries one of their tags.
+    fn junction_wall_solids(
+        &self,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        junctions: &[[f64; 3]],
+    ) -> Vec<Rc<K::Shape>> {
+        let mut operands = Vec::new();
+        self.joined_before_cut(part, false, &mut operands);
+        if operands.is_empty() {
+            return operands;
+        }
+        let k = self.k;
+        let (Ok(faces), Ok(kinds)) = (k.faces(part), k.edge_concavity(part)) else {
+            return Vec::new();
+        };
+        let tol = |p: &[f64; 3]| 1e-4 * (1.0 + dot3(*p, *p).sqrt());
+        let mut wall: Vec<String> = Vec::new();
+        for (fi, f) in faces.iter().enumerate() {
+            let near: Vec<&[f64; 3]> = junctions
+                .iter()
+                .filter(|p| {
+                    (0..3).all(|i| f.bbox.min[i] - tol(p) <= p[i] && p[i] <= f.bbox.max[i] + tol(p))
+                })
+                .collect();
+            if near.is_empty() {
+                continue;
+            }
+            let Ok(own) = k.face_edges(part, fi) else {
+                continue;
+            };
+            let convex = |e: &usize| kinds.get(*e).copied().flatten() == Some(Concavity::Convex);
+            if own.iter().any(|e| sharp.indices.contains(e) && convex(e)) {
+                continue;
+            }
+            let touches = near.iter().any(|p| {
+                k.make_vertex(**p).is_ok_and(|v| {
+                    use cad_kernel::DistPart;
+                    k.min_distance(part, DistPart::Face(fi), &v, DistPart::Whole)
+                        .is_ok_and(|d| d <= tol(p))
+                })
+            });
+            if touches {
+                wall.extend(f.tags.iter().cloned());
+            }
+        }
+        operands
+            .into_iter()
+            .filter(|j| {
+                self.shape_tags(j)
+                    .is_some_and(|t| t.iter().any(|t| wall.contains(t)))
+            })
+            .collect()
+    }
+
+    /// The fillet of `sharp` on `part` where its edges run into tangent `junctions` at the
+    /// wall of a solid that a union of the part's boolean tree joins
+    /// ([`Self::junction_wall_solids`]): the selected edges that the part without that solid
+    /// has are rounded there, the solid is joined, then the other selected edges (those
+    /// along its wall) are rounded on that result. Only when the part without the solid,
+    /// joined to it, has the volume of `part`: the order changes nothing else. The result
+    /// and its note; `None` when no such solid gives one valid solid.
+    fn join_later_fillet(
+        &self,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        size: f64,
+        junctions: &[[f64; 3]],
+    ) -> Option<(K::Shape, String)> {
+        let walls = self.junction_wall_solids(part, sharp, junctions);
+        if walls.is_empty() {
+            return None;
+        }
+        let k = self.k;
+        let v = k.volume(part).ok()?;
+        let edges = k.edges(part).ok()?;
+        let kinds = k.edge_concavity(part).ok()?;
+        let kind = |i: usize| kinds.get(i).copied().flatten();
+        let found = |shape: &K::Shape, idx: &[usize], slack: f64| -> Option<Vec<usize>> {
+            let (on, on_kinds) = (k.edges(shape).ok()?, k.edge_concavity(shape).ok()?);
+            idx.iter()
+                .map(|&i| same_edge(&edges[i], kind(i), &on, &on_kinds, slack))
+                .collect()
+        };
+        for j in walls {
+            let Ok(Some(rest)) = self.without_operand(part, &j) else {
+                continue;
+            };
+            let same_part = k
+                .union(&rest, &j)
+                .and_then(|u| k.volume(&u))
+                .is_ok_and(|w| (w - v).abs() <= 1e-6 * v.abs());
+            if !same_part {
+                continue;
+            }
+            let (Ok(on), Ok(on_kinds)) = (k.edges(&rest), k.edge_concavity(&rest)) else {
+                continue;
+            };
+            let (first, later): (Vec<usize>, Vec<usize>) = sharp
+                .indices
+                .iter()
+                .partition(|&&i| same_edge(&edges[i], kind(i), &on, &on_kinds, 0.0).is_some());
+            if first.is_empty() {
+                continue;
+            }
+            let Some(first_on) = found(&rest, &first, 0.0) else {
+                continue;
+            };
+            let Ok(rounded) = k.fillet(&rest, &first_on, size, &self.stmt) else {
+                continue;
+            };
+            let Ok(joined) = k.union(&rounded, &j) else {
+                continue;
+            };
+            let out = if later.is_empty() {
+                joined
+            } else {
+                let Some(later_on) = found(&joined, &later, 2.0 * size) else {
+                    continue;
+                };
+                let Ok(out) = k.fillet(&joined, &later_on, size, &self.stmt) else {
+                    continue;
+                };
+                out
+            };
+            let one =
+                k.is_valid(&out).unwrap_or(false) && k.solids(&out).is_ok_and(|s| s.len() == 1);
+            if !one {
+                continue;
+            }
+            let name = self.name_of(&j);
+            let then = match later.len() {
+                0 => String::new(),
+                1 => ", then the selected edge along its wall on that result".to_string(),
+                n => format!(", then the {n} selected edges along its wall on that result"),
+            };
+            let note = format!(
+                "fillet in `{}`: the edges run into a tangent junction at the wall of {name}, \
+                 which is joined before they were cut; rounded on the part without {name} \
+                 first, then {name} joined{then}",
+                self.stmt
+            );
+            return Some((out, note));
+        }
+        None
+    }
+
+    /// The error for tangent `junctions` of `sharp` at the wall of a named solid that a union
+    /// of the part's boolean tree joins ([`Self::junction_wall_solids`]), when
+    /// [`Self::join_later_fillet`] found no route: it names that solid and the order that
+    /// avoids the junction (round on the part without it, then join it). `None` when no such
+    /// solid has a name.
+    #[allow(clippy::too_many_arguments)]
+    fn junction_at_joined_wall(
+        &self,
+        pos: Pos,
+        head: &str,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        junctions: &[[f64; 3]],
+        size_name: &str,
+        size: f64,
+    ) -> Option<LangError> {
+        let (j, name) = self
+            .junction_wall_solids(part, sharp, junctions)
+            .into_iter()
+            .find_map(|j| Some((Rc::clone(&j), self.var_of(&j)?.to_string())))?;
+        let without = self
+            .spell_without(part, &j, true)
+            .unwrap_or_else(|| "<the part without it>".to_string());
+        let p = self.fresh_name("p");
+        let o = self.fresh_name("o");
+        let mut lists = Lists::default();
+        lists.points("tangent junction", junctions);
+        lists.edges("Selected", sharp);
+        Some(lists.err(
+            pos,
+            format!(
+                "{head}: the selected edges run into a tangent junction at the wall of \
+                 `{name}`, a solid joined to the part before these edges were cut; there a \
+                 convex edge continues smoothly into the concave edge along that wall, and a \
+                 fillet cannot change from convex to concave."
+            ),
+            "",
+            format!(
+                "No {size_name} helps here. Round these edges on the part without `{name}`, \
+                 then join `{name}`: `{p} = {without}`, then `{o} = (<these edges, selected \
+                 on {p}>).fillet({s})`, then `{o} + {name}` (round the edges along its wall on \
+                 that result). cadai tried this order itself, but it changes the part as \
+                 written: a cut after the join also cuts `{name}` (then cut `{name}` with it \
+                 before the join: `{o} + ({name} - <that cut>)`), or the round fails on {p}.",
+                s = short(size)
+            ),
+        ))
+    }
+
     /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its edges of the
     /// first kind in `firsts`, then the edges of that result on the other selected edges; when
     /// that fails, the same with the next kind. For a selection whose edges fail only all
@@ -10440,6 +10815,51 @@ fn unit3(p: [f64; 3]) -> [f64; 3] {
 
 fn dot3(p: [f64; 3], q: [f64; 3]) -> f64 {
     p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+}
+
+/// The index of the edge of `on` (convexity `on_kinds`) that is the edge `e` (convexity
+/// `kind`) of another shape: same kind and convexity, the same circle (radius, axis,
+/// centre) or line direction, and centre and length within `slack` (ends that a round
+/// moved) plus a small tolerance. The nearest centre wins.
+fn same_edge(
+    e: &SubShape,
+    kind: Option<Concavity>,
+    on: &[SubShape],
+    on_kinds: &[Option<Concavity>],
+    slack: f64,
+) -> Option<usize> {
+    let tol = 1e-6 * (1.0 + dot3(e.center, e.center).sqrt() + e.size);
+    let parallel = |a: Option<[f64; 3]>, b: Option<[f64; 3]>| match (a, b) {
+        (Some(a), Some(b)) => 1.0 - dot3(unit3(a), unit3(b)).abs() <= 1e-9,
+        (None, None) => true,
+        _ => false,
+    };
+    let near = |a: Option<[f64; 3]>, b: Option<[f64; 3]>| match (a, b) {
+        (Some(a), Some(b)) => dot3(sub3(a, b), sub3(a, b)).sqrt() <= tol,
+        (None, None) => true,
+        _ => false,
+    };
+    let fits = |c: &SubShape, i: usize| {
+        let radius = match (e.radius, c.radius) {
+            (Some(r), Some(s)) => (r - s).abs() <= tol,
+            (None, None) => true,
+            _ => false,
+        };
+        c.kind == e.kind
+            && on_kinds.get(i).copied().flatten() == kind
+            && radius
+            && parallel(e.axis, c.axis)
+            && parallel(e.direction, c.direction)
+            && (e.kind != cad_kernel::GeomKind::Circle || near(e.origin, c.origin))
+            && (c.size - e.size).abs() <= 2.0 * slack + tol
+            && dot3(sub3(c.center, e.center), sub3(c.center, e.center)).sqrt() <= slack + tol
+    };
+    let dist = |c: &SubShape| dot3(sub3(c.center, e.center), sub3(c.center, e.center));
+    on.iter()
+        .enumerate()
+        .filter(|(i, c)| fits(c, *i))
+        .min_by(|(_, a), (_, b)| dist(a).total_cmp(&dist(b)))
+        .map(|(i, _)| i)
 }
 
 fn cross3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
