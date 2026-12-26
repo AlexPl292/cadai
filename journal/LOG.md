@@ -4066,3 +4066,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Other -0021 causes: triaged in the T272 plan and the plan after it.
 - Backlog: T273 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Retro: the replay lost two calls: a script that rewrote the session's `sed -i` and in-place file edits was refused (repo rule: edit files directly). The skill's replay step now says to redo such edits with the edit tool on the scratch copy (`workflow:` commit).
+## 2026-12-26 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base e398e45 (plan T273 + replay workflow fix); `origin/master` has nothing newer.
+- No bench run since -0021. `trace_report` on -0021, -1947 and -1913: cadai causes `tangent-junction` (T272 done, not yet measured; T273 ready), `edges-fail-alone` and `faulty-contours` (triaged in the T272 plan and the plan after it: actionable one-call errors and the 2003 all-edges round), the rest one call each and triaged by earlier plans. -1947's `+/separate-solids` is gone (T271, replayed in the 2026-12-25 plan).
+- Each of the top three causes has an open task or a triage; no lever with new evidence.
+- Backlog: T273 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T273 lands or the next bench run.
