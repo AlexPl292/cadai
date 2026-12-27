@@ -4388,3 +4388,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Retro:
   - The issue told the checks to hold the limits, but a held order search has a wall-clock budget, and the gate runs tests in parallel. Plans that write "limits held" for a search with `ORDER_SEARCH_BUDGET` should say lifted limits plus a forced hook. Not a workflow change: AGENTS.md already forbids load-dependent checks, and that rule caught it.
   - Lesson: a build trace should print the build's role (step 1 or 2), not just edge indices.
+## 2026-12-27 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 6a72f9a (T287 closed). No bench run since -0936, and `origin/master` has nothing newer. T286 is in progress on another host (`host:server`).
+- T287 landed after -0936, so I replayed the run's programs (scratch /tmp/plan0936c) with this worktree's release `cad` at HEAD, time limits held as in the bench:
+  - 2016 P2 slot-rim fillet: the order search now ends with statements to paste (walls R2, then the ceiling arcs R1.7). One order ran too long and is named apart, not as failed. 29 s.
+  - 2017 P2 `cavity`: valid, 19971.4 (as before).
+  - 2018 P2 pocket-rim fillet: still the `j = fork + cutter + hub + cut_u + outside` recipe → T286 (in progress).
+- Top `trace_report` causes of -0936: `fillet/fail-together` 7 and `contact-at-earlier-round` 3 → T285, T287 (done, not measured by a bench run yet). `fillet/edges-fail-alone` 4: the OCCT limit, build123d leaves those rounds out too. `splits-part` 5 → T284 (done, not measured). `mania_failures` -0936 (2015 P1, 2017 P2, 2018 P1) were triaged as readings. Every top cause has a task or a reason, so no new task until the next bench run.
+- Backlog: T286 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
