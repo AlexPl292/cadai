@@ -4455,3 +4455,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no blocker or major. One minor finding: faces on `Geom_RectangularTrimmedSurface` are not snapped. A coverage gap with no reproducer, written as a known limit in the issue, no task.
 - Process slips: I edited the shim while a base test run was compiling, which made one red check unreliable, so I reran on a clean shim. A Python edit script was refused (the repo rule); I redid the edit with the edit tool.
 - Retro: the plan's "the base hangs" was based on the 8 s stop. A plan that calls a draft a hang should run it lifted once to see whether it ends. That decides which checks can be red. No workflow change: phase 3 already requires every new check to fail.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base af109c8 (T289 closed). `origin/master` has nothing newer, and no bench run since -1952.
+- T289 landed after -1952, so I replayed the 2024 P2 programs (scratch /tmp/plan1952) with the release `cad` at HEAD, built fresh: `d1.cad` and `d7.cad` (the draft reproducers) and the session's full `c24p2.cad` and `c24b.cad` now pass. `c24a.cad` still fails with `fillet/tangent-junction`: the OCCT limit triaged in the T289 plan (build123d's OCCT crashes on the same body). No new cause.
+- The other causes of -0936/-1952 are covered by done tasks (T284–T289) or triaged as readings and OCCT limits. T290 (warnings before a failing statement) is ready.
+- No new evidence, so no new task until the next bench run.
+- Backlog: T290 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
