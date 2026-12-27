@@ -82,6 +82,17 @@ pub mod testing {
         crate::ffi::bridge::test_inject_window_end(op, nth);
     }
 
+    /// Makes the `nth` call (1 = the next one) of the long kernel operation `op` on this
+    /// thread spin inside its deadline guard, with a call limit of 50 ms in the open probe
+    /// ([`crate::deadline::Probe`]): the probe stops that call as a trial that ran too long,
+    /// on an idle and on a loaded machine, and the window goes on. For a call that runs in a
+    /// probe and is not part of another long operation.
+    pub fn inject_probe_stop_at(op: &str, nth: usize) {
+        assert_counted(op);
+        assert!(nth >= 1, "calls count from 1");
+        crate::ffi::bridge::test_inject_probe_stop(op, nth);
+    }
+
     /// The number of calls of the long kernel operation `op` whose body started on this
     /// thread, inside a window or not. A call that a spent window refuses does not count.
     pub fn long_calls(op: &str) -> u64 {
@@ -397,6 +408,16 @@ pub mod deadline {
                 crate::ffi::bridge::deadline_probe_close();
             }
         }
+    }
+
+    /// Runs `f` as a trial of its own in the open probe: a long operation of `f` that the
+    /// probe's call limit stops does not stop the probe, so later long operations of the
+    /// probe get the full call limit again. Also whether such a stop happened in `f`. A probe
+    /// already stopped before `f`, or a window that ran out, stays as it is (`false`).
+    /// Without a probe it just runs `f`.
+    pub fn trial<R>(f: impl FnOnce() -> R) -> (R, bool) {
+        let _ = f;
+        todo!()
     }
 
     /// The first deadline error of the active window, if one happened; it is returned once.

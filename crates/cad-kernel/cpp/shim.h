@@ -375,6 +375,9 @@ void test_inject_hang(rust::Str op, std::size_t nth);
 // Test hook: call number `nth` (1 = the next) of the long operation `op`
 // spins inside its guard, and the time window ends as that call starts.
 void test_inject_window_end(rust::Str op, std::size_t nth);
+// Test hook: call number `nth` (1 = the next) of the long operation `op`
+// spins inside its guard, and the open probe gives it a call limit of 50 ms.
+void test_inject_probe_stop(rust::Str op, std::size_t nth);
 // Test hook: the next call of the long operation `op` holds its thread at a
 // place outside the catch scope of its deadline guard until a stop attempt of
 // the watchdog reaches it there: before the scope (`enter`) or after it. The

@@ -819,6 +819,9 @@ thread_local volatile bool in_allocator_wait = false;
 thread_local bool injected_failure = false;
 // The window ends as the injected hang starts (testing::inject_window_end_at).
 thread_local bool injected_window_end = false;
+// The open probe gives the injected hang a call limit of 50 ms
+// (testing::inject_probe_stop_at).
+thread_local bool injected_probe_stop = false;
 // Calls of each long operation whose body started on this thread
 // (testing::long_calls).
 thread_local std::map<std::string, std::uint64_t> long_call_count;
@@ -1021,7 +1024,14 @@ template <typename F> auto timed(const std::string &op, F f) -> decltype(f()) {
       remaining = 0.0;
     } else {
       remaining = std::min(remaining, probe.call_limit_s);
+      if (spin && injected_probe_stop) {
+        // Not 0: the watchdog must stop a call that runs.
+        remaining = std::min(remaining, 0.05);
+      }
     }
+  }
+  if (spin) {
+    injected_probe_stop = false;
   }
   if (remaining <= 0.0) {
     throw window_error(op, 0.0, way_out(op));
@@ -10249,6 +10259,7 @@ void deadline_close() {
   injected_hang.clear();
   injected_skip = 0;
   injected_window_end = false;
+  injected_probe_stop = false;
   injected_stop_window = StopWindow::None;
   injected_stall.clear();
 }
@@ -10283,6 +10294,7 @@ void test_inject_hang(rust::Str op, std::size_t nth) {
   injected_allocator_wait = false;
   injected_failure = false;
   injected_window_end = false;
+  injected_probe_stop = false;
   injected_stop_window = StopWindow::None;
 }
 
@@ -10297,6 +10309,11 @@ std::uint64_t test_live_watchdogs() { return live_watchdog_count.load(); }
 void test_inject_window_end(rust::Str op, std::size_t nth) {
   test_inject_hang(op, nth);
   injected_window_end = true;
+}
+
+void test_inject_probe_stop(rust::Str op, std::size_t nth) {
+  test_inject_hang(op, nth);
+  injected_probe_stop = true;
 }
 
 std::uint64_t test_long_calls(rust::Str op) {

@@ -19,7 +19,7 @@ pub use eval::{
     fillet_cause_builds, fillet_cause_rounds, fillet_chain_steps, fillet_nudges,
     fillet_order_builds, fillet_reliefs, fillet_two_steps, with_cause_search_builds,
     with_cause_search_rounds, with_cause_search_stop_at, with_note_search_probes,
-    with_order_search_builds, EARLIER_ORDER_BUILDS, MAX_ORDER_BUILDS,
+    with_order_search_builds, with_order_search_stop_at, EARLIER_ORDER_BUILDS, MAX_ORDER_BUILDS,
 };
 pub use session::{PartEvalError, Session, SessionError};
 

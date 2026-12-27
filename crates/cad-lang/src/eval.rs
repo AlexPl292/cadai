@@ -9764,6 +9764,9 @@ impl<K: Kernel> Ev<'_, K> {
             let done = search.done + 1;
             ORDER_SEARCH.with(|c| c.set(Some(OrderBuilds { done, ..search })));
             ORDER_BUILDS.with(|c| c.set(c.get() + 1));
+            if ORDER_STOP_AT.with(Cell::get) == Some(done) {
+                cad_kernel::testing::inject_probe_stop_at("fillet", 1);
+            }
         }
         self.k.fillet(shape, idx, radius, &self.stmt)
     }
@@ -14690,6 +14693,8 @@ thread_local! {
     static ORDER_BUILDS: Cell<usize> = const { Cell::new(0) };
     /// The build limit of [`with_order_search_builds`]; `None`: the constants hold.
     static ORDER_BUILDS_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The build of [`with_order_search_stop_at`].
+    static ORDER_STOP_AT: Cell<Option<usize>> = const { Cell::new(None) };
     /// The build budget of the order trial that runs on this thread ([`Ev::order_build`]).
     static ORDER_SEARCH: Cell<Option<OrderBuilds>> = const { Cell::new(None) };
 }
@@ -14721,6 +14726,13 @@ pub fn fillet_order_builds() -> usize {
 /// thread limited to `builds` kernel fillet builds.
 pub fn with_order_search_builds<R>(builds: usize, f: impl FnOnce() -> R) -> R {
     with_cell(&ORDER_BUILDS_LIMIT, Some(builds), f)
+}
+
+/// Test hook: runs `f` with build `nth` (1 = the first) of each order search and order
+/// trial of a failed fillet on this thread stopped by the diagnosis probe as a trial that
+/// ran too long ([`cad_kernel::testing::inject_probe_stop_at`]).
+pub fn with_order_search_stop_at<R>(nth: usize, f: impl FnOnce() -> R) -> R {
+    with_cell(&ORDER_STOP_AT, Some(nth), f)
 }
 
 /// At most this many rounds of leave-out-and-retry search for the cause groups of a failed

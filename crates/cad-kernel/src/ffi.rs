@@ -388,6 +388,7 @@ pub(crate) mod bridge {
         fn deadline_probe_close();
         fn test_inject_hang(op: &str, nth: usize);
         fn test_inject_window_end(op: &str, nth: usize);
+        fn test_inject_probe_stop(op: &str, nth: usize);
         fn test_inject_stop_at(op: &str, enter: bool, failure: bool);
         fn test_live_watchdogs() -> u64;
         fn test_long_calls(op: &str) -> u64;
