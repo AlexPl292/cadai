@@ -4336,3 +4336,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - T283 landed after -0936. Its effect on the 2018 P2 `pocketed` statement: the glue retry no longer returns the wrong solid, and the plain split error comes instead. T284 is the task that makes that statement work. No other failed program of the run goes through the boolean retry.
 - Backlog: T284 and T285 ready (both cad-lang, so they run one after the other); blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run (it measures T281–T285).
+## 2026-12-27 T284 A split cut or intersection is a tool until output or used as a part — done
+- Trigger: parallel autopilot `T284 base-green` (worktree w1). Gate not run first. Base bb19241 (T283 closed).
+- Built 5316be1: `not_split_kept` keeps the plain split result and its error. When the ladder ends with that same error, `cut_or_common_loose` marks the shape loose. The retries still run first, so a retry that joins touching pieces still gives one part. The reproducer, the `difference` call, the inline `body - (a - b)` and the two-piece `&` tool give 32000 − 750π. Output errors at the `-` as before. `fillet` on a split shape errors at its call and names the split line.
+- Checks e9bbe0b (`split.rs`, `disjoint_union_tool.rs`), red first. No existing test moved: every split test outputs its split statement.
+- `SKILL.md` got no line: it is at its 5242-char budget (`skills.rs`). The rule is in `grammar/cad.ebnf` and `errors.md`.
+- Review: 2 minor findings, both fixed (text only). The spec and errors.md lines said a part-operation error is at the `-`/`&`; it is at the call. Old "loose union" doc comments. Gate green (reviewer run, then mine after the fixes); grammar pytest green.
+- Retro: no workflow change.
