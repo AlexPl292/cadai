@@ -7,22 +7,24 @@
 //! (issue text); in cadai one trial build that fails runs into its probe limit.
 //!
 //! The stop is forced: `with_order_search_stop_at(n)` makes order build `n` spin with a probe
-//! call limit of 50 ms (`cad_kernel::testing::inject_probe_stop_at`). The thread keeps the
-//! time limits (`set_limits_lifted(Some(false))`) under an explicit window that outlasts the
-//! hang guard, so the evaluation's own window does not run out on a loaded machine.
+//! call limit of 50 ms (`cad_kernel::testing::inject_probe_stop_at`). The other time limits
+//! are lifted (the gate's switch): with them held, the order search's own wall-clock budget
+//! (30 s) runs out on a loaded machine (four of these checks in parallel on the debug build
+//! reach it at build 10), so the outcome would depend on the machine's load. The diagnosis
+//! still runs in a probe; only its call limit is lifted, and the hook forces the stop.
 //!
-//! Build numbers (the order search's own count, `fillet_order_builds`): build 1 is the first
-//! step of the order "the other 6 first, then the 2 edges on the sphere" (the six wall and
-//! floor edges), the order whose statements the base gives with lifted limits; builds 2 and 9
-//! are first steps of other orders that fail at the base (1f9ed5f, lifted limits: build 2 is
-//! the 2 sphere edges, build 9 a 5-edge group; neither result is used by the statements).
+//! Build numbers (the order search's own count, `fillet_order_builds`, at the base 1f9ed5f
+//! with lifted limits): build 1 is the first step of the order "the other 6 first, then the 2
+//! edges on the sphere" (the six wall and floor edges), the order whose statements the base
+//! gives; build 2 is its second step with R2, which fails. Build 4 is the second step of the
+//! order "the 2 sphere edges first, then the other 6", and build 9 the first step of a 5-edge
+//! group; both fail at the base, and neither is a step of the order the statements use.
 //!
 //! The checks read the claims of the error and evaluate the statements it gives (one valid
 //! solid, the kernel's own check); no geometric expected value comes from cadai's output.
 
 use std::sync::mpsc;
 
-use cad_kernel::deadline::Scope;
 use cad_kernel::testing::{set_limits_lifted, HANG_GUARD};
 use cad_kernel::{Kernel, Metrics, OcctKernel};
 use cad_lang::{eval, fillet_order_builds, with_order_search_stop_at, LangError, MAX_ORDER_BUILDS};
@@ -59,14 +61,13 @@ struct Run {
     counted: usize,
 }
 
-/// Evaluates `src` on a new thread. `held`: the time limits hold, under an explicit window
-/// that outlasts the hang guard; else they are lifted. `stop`: order build `n` is stopped.
-fn run(src: &str, held: bool, stop: Option<usize>) -> Run {
+/// Evaluates `src` on a new thread with lifted time limits. `stop`: order build `n` is
+/// stopped.
+fn run(src: &str, stop: Option<usize>) -> Run {
     let owned = src.to_string();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        set_limits_lifted(Some(!held));
-        let _scope = held.then(|| Scope::start(2 * HANG_GUARD));
+        set_limits_lifted(Some(true));
         let before = fillet_order_builds();
         let go =
             || eval(&OcctKernel, &owned).map(|m| OcctKernel.metrics(m.result()).expect("metrics"));
@@ -150,18 +151,18 @@ fn went_on(e: &LangError, what: &str) {
 fn each_statement_works(statements: &[String]) {
     for i in 0..statements.len() {
         let src = format!("{PART}{}\n", statements[..=i].join("\n"));
-        match run(&src, false, None).out {
+        match run(&src, None).out {
             Ok(m) => one_valid_solid(&m, &src),
             Err(e) => panic!("pasted statement {} fails:\n{src}\n{e}", i + 1),
         }
     }
 }
 
-/// A stopped first step of an order that fails at the base: the search goes on, gives
-/// statements in place of line 6 that work, and does not list the stopped order as failed.
-/// The search stays within its build budget, and it ran builds after the stop.
+/// A stopped step of an order that fails at the base: the search goes on, gives statements in
+/// place of line 6 that work, and does not list the stopped order as failed. The search stays
+/// within its build budget, and it ran builds after the stop.
 fn stop_of_a_failing_order(n: usize) {
-    let r = run(&q(), true, Some(n));
+    let r = run(&q(), Some(n));
     let what = format!("stop at build {n}");
     let e = r.out.expect_err(&what);
     went_on(&e, &what);
@@ -188,8 +189,8 @@ fn a_slow_failing_order_of_five_edges_does_not_end_the_search() {
 }
 
 #[test]
-fn a_slow_failing_order_of_the_sphere_edges_does_not_end_the_search() {
-    stop_of_a_failing_order(2);
+fn a_slow_second_step_of_the_sphere_edges_first_does_not_end_the_search() {
+    stop_of_a_failing_order(4);
 }
 
 /// A stopped first step of the order that works: the search goes on, names that order as
@@ -197,7 +198,7 @@ fn a_slow_failing_order_of_the_sphere_edges_does_not_end_the_search() {
 /// does not claim that no order works.
 #[test]
 fn a_slow_step_of_the_working_order_is_not_called_a_failure() {
-    let r = run(&q(), true, Some(1));
+    let r = run(&q(), Some(1));
     let e = r.out.expect_err("stop at build 1");
     went_on(&e, "stop at build 1");
     let text = e.to_string();
@@ -218,7 +219,7 @@ fn a_slow_step_of_the_working_order_is_not_called_a_failure() {
 /// Limits lifted, no stop: the base statements stay.
 #[test]
 fn without_a_stop_the_base_statements_stay() {
-    let e = run(&q(), false, None).out.expect_err("Q fails with R2");
+    let e = run(&q(), None).out.expect_err("Q fails with R2");
     let marker = format!("Write these statements in place of line {LINE}");
     assert_eq!(
         statements_after(&e.hint, &marker),
