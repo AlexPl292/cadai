@@ -4432,3 +4432,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The last plan read every failure and trace cause of run -1952 and found one engine defect (T289). No task has landed since then, so a replay would give the same results. `advantage.md` matches the last plan's numbers.
 - No new evidence, so no new task until a task lands or the next bench run.
 - Backlog: T288, T289 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 T288 A profile difference that leaves pieces touching at a point warns at the profile — done
+- Trigger: parallel autopilot `T288 base-green` (worktree w2). Gate not run first. Base aa6e69a.
+- Built ed9436a: after a profile `-` with several regions, regions that share a vertex give one warning at the operator (count, points in plane coordinates, areas, tangent-cutter hint). S warns at line 1 col 51: 3 regions, 2 meet at (0, 0), area 2.41 each; volume unchanged (896.352). No new kernel API: `face_edges` + `edge_ends`.
+- Checks 593959e (`profile_point_contact.rs`), red first. The three no-warning checks pass at base by design (they guard against false positives).
+- Review: 2 minor findings.
+  - Confirmed: a later `-` that removes the slivers still left the warning of the first `-`. Review checks 7846731 (red first; base gave no warning). Fix: the warning waits in `Ev::contacts` until the statement ends; a later profile boolean on that profile replaces it with a check of the new result.
+  - Wording risk (no reproducer): corner-to-corner contact got the tangent hint. The hint now says "usually tangent …; else two corners meet".
+  - The reviewer's gate hit its 600 s tool limit in the test phase (no failure seen). Gate green: my runs before review and after the fix.
+- Retro: no workflow change.
