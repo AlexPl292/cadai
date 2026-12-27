@@ -8592,13 +8592,19 @@ impl<K: Kernel> Ev<'_, K> {
         };
         let o = self.fresh_name("o");
         let edge_refs: Vec<&SubShape> = pick.indices.iter().filter_map(|&i| edges.get(i)).collect();
-        let joined = if round.stmt == self.stmt {
-            Vec::new()
+        // The booleans applied to the round's output on the way to `part`, when a statement
+        // after the round makes some of these edges. When cadai cannot spell them (no
+        // recorded boolean, an unnamed operand), the hint gives the generic order.
+        let applied = if round.stmt == self.stmt || self.joined_after(round, &edge_refs).is_empty()
+        {
+            None
         } else {
-            self.joined_after(round, &edge_refs)
+            self.applied_after(part, &round.out)
+                .filter(|ops| !ops.is_empty())
         };
         let mut earlier_fails = false;
-        let order = if !joined.is_empty() {
+        let order = if let Some(applied) = applied {
+            let joined: Vec<String> = applied.iter().map(|(_, n)| n.clone()).collect();
             let names: Vec<String> = joined.iter().map(|t| format!("`{t}`")).collect();
             let (makes, is) = if joined.len() == 1 {
                 ("makes", "is")
@@ -8612,15 +8618,23 @@ impl<K: Kernel> Ev<'_, K> {
             } else {
                 "<the part before ".to_string() + &maker + ">"
             };
-            let plus: String = joined.iter().map(|t| format!(" + {t}")).collect();
+            let plus: String = applied
+                .iter()
+                .map(|(op, t)| match op {
+                    BooleanOp::Difference => format!(" - {t}"),
+                    _ => format!(" + {t}"),
+                })
+                .collect();
             // The other parts these edges come from that a joined solid also has (a cut
             // that both `boss` and the input had): their edges next to the joined solid end
             // at the contact too. A part only the input is built from stays: every edge of
-            // the input carries one of those.
+            // the input carries one of those. The parts a cut tool is built from do not
+            // count: the cut marks what it makes with its own name.
             let named = round.input.trim_matches('`');
-            let shared: Vec<String> = joined
+            let shared: Vec<String> = applied
                 .iter()
-                .filter_map(|n| match self.env.iter().rev().find(|(m, _)| m == n) {
+                .filter(|(op, _)| *op == BooleanOp::Union)
+                .filter_map(|(_, n)| match self.env.iter().rev().find(|(m, _)| m == n) {
                     Some((_, Value::Shape(s))) => self.shape_tags(s.as_ref()),
                     _ => None,
                 })
@@ -8659,9 +8673,39 @@ impl<K: Kernel> Ev<'_, K> {
             } else {
                 format!("the part {maker} changes does not have them")
             };
+            let (applied_text, verb) = if applied.iter().all(|(op, _)| *op == BooleanOp::Union) {
+                ("joined".to_string(), "Join")
+            } else {
+                let how: Vec<String> = applied
+                    .iter()
+                    .map(|(op, t)| match op {
+                        BooleanOp::Difference => format!("`{t}` cut"),
+                        _ => format!("`{t}` joined"),
+                    })
+                    .collect();
+                (format!("applied ({})", how.join(", ")), "Apply")
+            };
+            // The applied statements whose tag is on these edges; the others (a cut away from
+            // them) are applied after the round but make none of them.
+            let makers: Vec<String> = joined
+                .iter()
+                .filter(|t| edge_refs.iter().any(|e| e.tags.contains(t)))
+                .map(|t| format!("`{t}`"))
+                .collect();
+            let lead = if makers.len() == joined.len() {
+                format!("{names} {makes} these edges and {is} {applied_text}")
+            } else if makers.is_empty() {
+                format!("{names} {is} {applied_text}")
+            } else {
+                let m = if makers.len() == 1 { "makes" } else { "make" };
+                format!(
+                    "{} {m} these edges; {names} {is} {applied_text}",
+                    makers.join(", ")
+                )
+            };
             format!(
-                "{names} {makes} these edges and {is} joined after {maker}: {has}. Join \
-                 {names} before {maker} rounds: `{j} = {base}{plus}`; then the `{}` of \
+                "{lead} after {maker}: {has}. \
+                 {verb} {names} before {maker} rounds: `{j} = {base}{plus}`; then the `{}` of \
                  {maker} on `{j}`, without the edges {names} {makes}{also} (add `{minus}` to its \
                  selection); then these edges on that result.",
                 round.fname,
@@ -8747,6 +8791,25 @@ impl<K: Kernel> Ev<'_, K> {
             }
         }
         out
+    }
+
+    /// The booleans that turned `out` into `s`, from `out` up, each as its operation and the
+    /// name of its other operand (`yoke_r + boss - notch` gives `+ boss`, `- notch`). `None`
+    /// when no chain of recorded booleans leads from `out` to `s`, when `out` is in a cut
+    /// tool, in an intersection or on both sides, or when an other operand has no name.
+    fn applied_after(&self, s: &K::Shape, out: &Rc<K::Shape>) -> Option<Vec<(BooleanOp, String)>> {
+        if std::ptr::eq(s, &**out) {
+            return Some(Vec::new());
+        }
+        let Boolean { op, a, b, .. } = self.boolean_of(s)?;
+        let (path, other) = match (op, self.holds(&a, out), self.holds(&b, out)) {
+            (BooleanOp::Union | BooleanOp::Difference, true, false) => (a, b),
+            (BooleanOp::Union, false, true) => (b, a),
+            _ => return None,
+        };
+        let mut ops = self.applied_after(&path, out)?;
+        ops.push((op, self.var_of(&other)?.to_string()));
+        Some(ops)
     }
 
     /// The tags on the faces and edges of `s`; `None` when the kernel cannot list them.
