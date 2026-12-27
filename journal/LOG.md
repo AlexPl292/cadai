@@ -4319,3 +4319,14 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `edges` 3: one is the 2016 `.edges` on a selection (the hint names the fix, and the agent applied it). The other two are not in the transcripts as `edges` errors. No task.
 - `edges-fail-alone` 4: the OCCT limit triaged by the plan before (build123d leaves those rounds out too). `splits-part` → T284.
 - Backlog: T283 ready, T284 after it, T285 ready (cad-lang, so it runs after T283). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 T283 A boolean retry must agree with a valid plain result — done
+- Trigger: parallel autopilot `T283 base-green` (worktree w2). Gate not run first. Base 9c4b0b5.
+- Cause: the plain `bar & keep` was right (2 pieces, 4000), and `not_split` rejected it. Glue mode on intersecting operands then returned the whole bar (5000): valid, one solid, not larger than an operand. It passed every check, and the warning said the retry "passed the checks".
+- Built 84260e9: `boolean_ladder` keeps the volume of a plain shape that `accept` rejected for a reason other than a volume fault (`BOOLEAN_FAULT_HINT` marks the three volume checks). A retry shape must match it within `d × (area(a) + area(b))` (fuzzy) or 1e-6 relative (glue, split seams). All 8 reproducer cases now give the plain split error. The fuzzy gap closures and the sliver union still agree.
+- Checks 3b6029b (`split_intersection_retry.rs`, new fault `GlueRetryKeepsFirst`), red first: the glue warning and volumes 43000 / 44073.
+- Review: 2 minor findings, no fix.
+  - The extra plain volume call: `volume` and `metrics` cache their value on the shape, and every volume check measures `r` anyway, so it costs nothing on those paths.
+  - The `union_separation` "partly" error comes before `check_union`, so a split, short union can block a repairing retry. It gives an error, never a wrong solid. Noted in the issue's Result.
+- Gate green (mine before review; the reviewer's run too).
+- Follow-up: none new. Using a split intersection as a cut tool is T284, which is already planned.
+- Retro: no workflow change.
