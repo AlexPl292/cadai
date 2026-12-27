@@ -4351,3 +4351,21 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2018 P2 `cutter = (cut_u & outside) - cylinder(...)`: passes. The next error (the pocket-rim fillet after `fork_r`, a tangent contact) gives the T268 recipe `j = fork + cutter + hub + cut_u + outside`. `cutter` is cut from the part, and `cut_u`/`outside` are only its operands. Pasted, it fails at once (`created_by=cutter` matches nothing on `j`), and its `j` holds the pocket material. Reduced to 9 lines on the T268 yoke (a groove `- notch` after `+ boss` gives `j = yoke + boss + notch`; a tool built from `n1 & n2` gives `+ n1`). → T286 (p2, cad-lang). The right order (`yoke + boss - notch`) still fails at the last step on that reproducer, so T286 asks for the right material in `j`, not for a working end result.
   - Side finding, no task: `created_by=cutter` matches nothing when `cutter = a & b` has only named operands (T278 covered `+`). No session hit it: the 2018 `cutter` had an inline cylinder, so it carried its own tag. Across the local transcripts, the "Nothing in the shape is created by" errors since T278 (`h1`, `pocket`, `body`, `outside`, `fork`) are agent slips (wrong part, a tag that was never made).
 - Backlog: T285 in progress, T286 ready (both cad-lang). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 T285 Fillet hints do not send the agent round a loop of orders — done
+- Trigger: parallel autopilot `T285 base-green` (worktree w1). Gate not run first. Base 3d2fd71.
+- Reproduced A/B/C at HEAD. Walls R2 then ceiling arcs R1.7 works (34091.8). The reverse order fails, and all 8 edges work at R0.5. OCCT is not monotone in the radius here.
+- Built 4ecbc4e:
+  - A fail-together order search: splits by face (at most 3), both orders, then a radius search of the second step, then one radius for all. At most 20 counted kernel builds; 30 s while time limits hold.
+  - The error lists the orders that failed and gives box-selector statements to paste in place of the line. A's pasted statements give one valid solid.
+  - The earlier-round hint runs its own order (2 counted builds) and says "fails too" when it fails.
+  - The largest-radius note replaces "No radius helps here" when a radius works.
+- Checks 33d2216, red first. I wrote a prototype first to find which exact assertions change, then saved it as a patch and restored `src/`. The extended HOOK texts in `fillet_chain_by_chain.rs` and `fillet_blocked_corner.rs` keep the base cause, note, kernel text and list. `fillet_order_trace.rs` is a keep-the-cause check: it passes at base by design.
+- Review: 2 major, 2 minor findings, all confirmed.
+  - The trial ran fillets for a chamfer. The T087 yoke with a chamfer reaches the path: 2 builds.
+  - A recipe dropped the rest of the statement (`.move` after the fillet).
+  - Review checks 48dbbe7, red first (run at base: the chamfer hint text is the base's).
+  - Fixed: fillets only; statements only when the fillet is the whole value of a named statement.
+  - Minor findings: two-step and chain orders are listed only when built (`steps_tried`). An order that works but cannot be written is not reported as failed. These two are message wording in paths that no fixture reaches, so they have no check.
+  - Gate green.
+- Process slip: I appended the review checks to the test file with `cat >>` instead of the edit tool. The content is what an edit would give. No workflow change: the rule exists.
+- Retro: the release test build of all cad-lang and cad-cli targets (to find changed assertions before the test commit) took about 40 min. A list of `--test` targets only works when it is passed as separate words, not as one zsh variable. No workflow change.
