@@ -210,3 +210,19 @@ fn a_failing_variant_never_names_the_plate_that_holds_the_rim() {
         }
     }
 }
+
+/// Review check: a ring segment of 182 degrees, so its R88 inner wall spans more than half a
+/// turn. The step round at one R12 end must not take away the ring of the R88 edge on the
+/// other side (at ±30 … ±89 the same statement gives one valid solid).
+#[test]
+fn a_ring_wall_over_half_a_turn_keeps_both_step_rounds() {
+    let src = format!("{HEAD}{A}")
+        .replace("t1 = -30\n", "t1 = -91\n")
+        .replace("t2 = 30\n", "t2 = 91\n");
+    let m = match eval(&OcctKernel, &src) {
+        Ok(m) => m,
+        Err(e) => panic!("expected a solid, got: {e}"),
+    };
+    solid_volume(&m);
+    every_selected_edge_rounded(&m);
+}
