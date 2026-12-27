@@ -4427,3 +4427,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - `draft` (1 call): the agent's draft of the R8-rounded plate + tube ran into the 8 s limit. Reduced to 5 lines: build123d's OCCT drafts the same faces of cadai's STEP export in 7 ms (valid, 17119.916828182962), and cadai drafts the same geometry in 0.3 s when the R8 round comes after the union. The difference is the merged side plane's placement (tube end plane vs plate side plane). A kernel defect with a fallback in reach → T289 (p2, cad-kernel).
 - Cost: 2019 781k vs 453k input tokens (cadai 18 turns, 1 failed eval), 2022 605k vs 125k (build123d stopped after 5 turns and failed). No new lever beyond the readings.
 - Backlog: T288, T289 ready (cad-lang and cad-kernel, so they can run at the same time). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 405faf2 (T289 planned). `origin/master` has nothing newer, and no bench run since -1952.
+- The last plan read every failure and trace cause of run -1952 and found one engine defect (T289). No task has landed since then, so a replay would give the same results. `advantage.md` matches the last plan's numbers.
+- No new evidence, so no new task until a task lands or the next bench run.
+- Backlog: T288, T289 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
