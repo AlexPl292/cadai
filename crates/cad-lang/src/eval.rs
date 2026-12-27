@@ -4216,6 +4216,14 @@ impl<K: Kernel> Ev<'_, K> {
                         if let Some(Err(e)) = ring {
                             return Err(e);
                         }
+                        // The ring round refuses a selection with only some of the edges
+                        // between a plane face and a ring wall: name the others.
+                        if op == Op::Fillet {
+                            if let Some(e) = self.partial_ring_error(a, &head, &part, &sharp, size)
+                            {
+                                return Err(e);
+                            }
+                        }
                         // Concave edges beside the junction run out to zero thickness there:
                         // without them the selection may work.
                         if let Some(m) = mixed_convexity(k, &part, &sharp) {
@@ -9350,6 +9358,161 @@ impl<K: Kernel> Ev<'_, K> {
                  order itself, but the round fails on {on} or the order changes the part as \
                  written.",
                 s = short(size)
+            ),
+        ))
+    }
+
+    /// The error for a selection that holds some, but not all, of the concave edges between a
+    /// plane face and a boss or ring wall square to it (`boss_ring_pair`): the ring round
+    /// rounds every edge between those two faces, so it refuses such a selection. It names
+    /// the unselected edges and a selector of them, when the fillet of this call (OCCT and
+    /// every fallback) works on the selection with them added. `None` when the selection
+    /// holds no such pair or the fillet fails with those edges too.
+    fn partial_ring_error(
+        &self,
+        a: &Args<K::Shape>,
+        head: &str,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        size: f64,
+    ) -> Option<LangError> {
+        let k = self.k;
+        let faces = k.faces(part).ok()?;
+        let edges = k.edges(part).ok()?;
+        let concavity = k.edge_concavity(part).ok()?;
+        let bounds: Vec<Vec<usize>> = (0..faces.len())
+            .map(|f| k.face_edges(part, f))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        // The ring edges: concave circles between a plane face and a wall on their circle's
+        // cylinder. A cut can split the wall or the plane face into several faces; the ring
+        // still rounds every ring edge on its circle.
+        let ring: Vec<bool> = (0..edges.len())
+            .map(|e| boss_ring_pair(&faces, &edges, &concavity, &bounds, e).is_some())
+            .collect();
+        let same_circle = |c: &SubShape, e: &SubShape| {
+            let (Some(r), Some(axis), Some(o)) = (c.radius, c.axis, c.origin) else {
+                return false;
+            };
+            let (Some(s), Some(t), Some(q)) = (e.radius, e.axis, e.origin) else {
+                return false;
+            };
+            let d = sub3(o, q);
+            (r - s).abs() <= 1e-7 * r
+                && 1.0 - dot3(unit3(axis), unit3(t)).abs() <= 1e-9
+                && dot3(d, d).sqrt() <= 1e-7 * r
+        };
+        let mut missing: Vec<usize> = Vec::new();
+        let mut walls: Vec<f64> = Vec::new();
+        for &e in &sharp.indices {
+            if !ring[e] {
+                continue;
+            }
+            for g in 0..edges.len() {
+                if ring[g]
+                    && !sharp.indices.contains(&g)
+                    && !missing.contains(&g)
+                    && same_circle(&edges[e], &edges[g])
+                {
+                    missing.push(g);
+                    if let Some(r) = edges[g].radius {
+                        if !walls.iter().any(|&q| (q - r).abs() <= 1e-7 * r) {
+                            walls.push(r);
+                        }
+                    }
+                }
+            }
+        }
+        if missing.is_empty() {
+            return None;
+        }
+        let mut indices = sharp.indices.clone();
+        indices.extend(&missing);
+        let wider = Selection {
+            entity: sharp.entity,
+            items: indices.iter().map(|&i| edges[i].clone()).collect(),
+            indices,
+        };
+        let mut slots = a.slots.clone();
+        let pos = slots.get(1)?.as_ref()?.1;
+        slots[1] = Some((Value::Selection(Rc::new(wider), Rc::clone(part)), pos));
+        let args = Args {
+            b: a.b,
+            slots,
+            call: a.call,
+        };
+        // A trial: the call records nothing of it.
+        let echoes = self.echoes.borrow().len();
+        let rounds = self.rounds.borrow().len();
+        let notes = self.call_notes.borrow().len();
+        let unchecked = self.unchecked.borrow().len();
+        let booleans = self.booleans.borrow().len();
+        let fail_alone = self.fail_alone.borrow().clone();
+        let radius_noted = self.radius_noted.get();
+        let out = self.apply(Op::Fillet, &args);
+        self.echoes.borrow_mut().truncate(echoes);
+        self.rounds.borrow_mut().truncate(rounds);
+        self.call_notes.borrow_mut().truncate(notes);
+        self.unchecked.borrow_mut().truncate(unchecked);
+        self.booleans.borrow_mut().truncate(booleans);
+        *self.fail_alone.borrow_mut() = fail_alone;
+        self.radius_noted.set(radius_noted);
+        let Ok(Value::Shape(s)) = out else {
+            return None;
+        };
+        if !(k.is_valid(&s).unwrap_or(false) && k.solids(&s).is_ok_and(|v| v.len() == 1)) {
+            return None;
+        }
+        let var = self.var_of(part).unwrap_or("part");
+        let all = Selection {
+            entity: Entity::Edge,
+            indices: (0..edges.len()).collect(),
+            items: edges.clone(),
+        };
+        let selectors = leave_out_selectors(var, &edges, &all, &missing, &missing);
+        // One box per edge holds only its edge when no other edge's centre lies within 0.02
+        // of it; else the selector would add more than cadai tried.
+        let crowded = selectors.len() > 1
+            && missing.iter().any(|&m| {
+                (0..edges.len()).any(|g| {
+                    !missing.contains(&g)
+                        && (0..3).all(|c| (edges[g].center[c] - edges[m].center[c]).abs() <= 0.02)
+                })
+            });
+        let unselected = Selection {
+            entity: sharp.entity,
+            items: missing.iter().map(|&i| edges[i].clone()).collect(),
+            indices: missing,
+        };
+        let radii: Vec<String> = walls.iter().map(|&r| short(r)).collect();
+        let n = unselected.items.len();
+        let (them, edge_s) = if n == 1 {
+            ("it", "edge")
+        } else {
+            ("them", "edges")
+        };
+        let add = if crowded {
+            "(<edges>) + <the edges listed under Not selected>".to_string()
+        } else {
+            format!("(<edges>) + {}", selectors.join(" + "))
+        };
+        let mut lists = Lists::default();
+        lists.edges("Not selected", &unselected);
+        lists.edges("Selected", sharp);
+        Some(lists.err(
+            a.call,
+            format!(
+                "{head}: the selected edges run into a tangent junction at a boss or ring wall \
+                 (radius {}), where a round can only be made as a ring about the wall's axis; \
+                 such a ring rounds every concave edge between the plane face and that wall, \
+                 and the selection leaves out {n} {edge_s} there.",
+                radii.join(", ")
+            ),
+            "",
+            format!(
+                "Select {them} too: `{add}`; then `fillet` again. cadai tried that \
+                 selection, and the round works with radius {}.",
+                short(size)
             ),
         ))
     }
