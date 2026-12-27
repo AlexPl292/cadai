@@ -8969,8 +8969,11 @@ impl<K: Kernel> Ev<'_, K> {
     /// The solids joined into `part` by a union of its boolean tree before a cut
     /// ([`Self::joined_before_cut`]) whose faces make the wall at the tangent `junctions` of
     /// `sharp`: a face there that holds no convex selected edge (the concave wall the rim
-    /// runs into) carries one of their tags. A `part` made by fillet or chamfer statements
-    /// counts with the tree of the part they started from ([`Self::rounds_back`]).
+    /// runs into) carries one of their tags. A solid that holds a selected convex edge or
+    /// every selected edge does not count (the part without it lacks them). The solids whose
+    /// wall lies where a selected edge itself ends come first; when there are such walls but
+    /// none counts, none does. A `part` made by fillet or chamfer statements counts with the
+    /// tree of the part they started from ([`Self::rounds_back`]).
     fn junction_wall_solids(
         &self,
         part: &Rc<K::Shape>,
@@ -9037,10 +9040,39 @@ impl<K: Kernel> Ev<'_, K> {
             self.shape_tags(j)
                 .is_some_and(|t| t.iter().any(|t| tags.contains(t)))
         };
-        let (mut out, rest): (Vec<_>, Vec<_>) = operands
+        // The tags of the faces at each selected edge. The part without a solid that holds a
+        // selected convex edge (a face at it carries the solid's tag), or every selected
+        // edge, has no edges to round before the join.
+        let at_edge: Vec<(bool, Vec<String>)> = sharp
+            .indices
+            .iter()
+            .map(|&e| {
+                let tags = faces
+                    .iter()
+                    .enumerate()
+                    .filter(|&(fi, _)| k.face_edges(part, fi).is_ok_and(|own| own.contains(&e)))
+                    .flat_map(|(_, f)| f.tags.iter().cloned())
+                    .collect();
+                (
+                    kinds.get(e).copied().flatten() == Some(Concavity::Convex),
+                    tags,
+                )
+            })
+            .collect();
+        let holds = |j: &Rc<K::Shape>| {
+            at_edge.iter().any(|(convex, tags)| *convex && on(j, tags))
+                || at_edge.iter().all(|(_, tags)| on(j, tags))
+        };
+        let (out, rest): (Vec<_>, Vec<_>) = operands
             .into_iter()
-            .filter(|j| on(j, &wall))
+            .filter(|j| on(j, &wall) && !holds(j))
             .partition(|j| on(j, &first));
+        if out.is_empty() && !first.is_empty() {
+            // Every wall where a selected edge ends belongs to a solid that holds selected
+            // edges; a wall farther along a tangent chain is no way out then.
+            return Vec::new();
+        }
+        let mut out = out;
         out.extend(rest);
         out
     }
@@ -10694,11 +10726,14 @@ impl<K: Kernel> Ev<'_, K> {
     /// of plane face and wall, the round is the solid of revolution of the corner section
     /// (the `radius` square at the corner minus the disk of `radius` tangent to both faces)
     /// about the boss axis, intersected with the plane face's prism along the axis, and added
-    /// to the part. A plane face that ends the wall closer than `radius` beyond the plate (a
-    /// hub top) cuts the round flush. `None` when an edge is of another kind, the selection
-    /// holds only some of the edges between such a pair of faces, a step fails, or the result
-    /// is not valid, has another solid count, or its volume is not the part's plus the
-    /// rounds' (the rounds overlap the part). With `sides`, also `None` unless each plane
+    /// to the part. Where the plane face lies inside the cylinder (the inner wall of a ring),
+    /// the section lies inside too. Where a selected edge runs on tangentially into another
+    /// concave edge of the plane face (a ring end into a ring wall), its round ends at their
+    /// common normal plane. A plane face that ends the wall closer than `radius` beyond the
+    /// plate (a hub top) cuts the round flush. `None` when an edge is of another kind, the
+    /// selection holds only some of the edges between such a pair of faces, a step fails, or
+    /// the result is not valid, has another solid count, or its volume is not the part's plus
+    /// the rounds' (the rounds overlap the part). With `sides`, also `None` unless each plane
     /// face's boss arcs are one run of its outer loop between sides (`outline_through_axis`):
     /// the plate runs into the boss, not around it (a boss standing on a plate whose side
     /// wall it touches keeps the contact error).
@@ -10719,10 +10754,56 @@ impl<K: Kernel> Ev<'_, K> {
             .ok()?;
         // (wall, plane face) of each selected edge.
         let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut pair_of: Vec<(usize, usize)> = Vec::new();
         for &e in &sharp.indices {
             let pair = boss_ring_pair(&faces, &edges, &concavity, &bounds, e)?;
+            pair_of.push(pair);
             if !pairs.contains(&pair) {
                 pairs.push(pair);
+            }
+        }
+        let ends: Vec<[EdgeEnd; 2]> = sharp
+            .indices
+            .iter()
+            .map(|&e| k.edge_ends(part, e).ok())
+            .collect::<Option<_>>()?;
+        // Where a selected edge runs on tangentially into another concave edge of its plane
+        // face (a ring end that runs into a ring wall), the plane face goes on past the end
+        // along that wall: the ring ends at their common normal plane. (point, unit normal
+        // toward the edge) of each such end, per pair. `None` when the edge does not lie
+        // wholly on one side of that plane.
+        let max_sin = RING_SIDE_ANGLE.to_radians().sin();
+        let mut halves: Vec<Vec<([f64; 3], [f64; 3])>> = vec![Vec::new(); pairs.len()];
+        for (i, &e) in sharp.indices.iter().enumerate() {
+            let near = 1e-4 * edges[e].radius.unwrap_or(1.0).max(1.0);
+            let (w, p) = pair_of[i];
+            for (j, a) in ends[i].iter().enumerate() {
+                let meets = bounds[p].iter().any(|&g| {
+                    g != e
+                        && !bounds[w].contains(&g)
+                        && concavity.get(g).copied().flatten() == Some(Concavity::Concave)
+                        && k.edge_ends(part, g).is_ok_and(|other| {
+                            other.iter().any(|b| {
+                                let d = sub3(a.point, b.point);
+                                let c = cross3(unit3(a.tangent), unit3(b.tangent));
+                                dot3(d, d).sqrt() <= near && dot3(c, c).sqrt() <= max_sin
+                            })
+                        })
+                });
+                if !meets {
+                    continue;
+                }
+                let t = unit3(a.tangent);
+                let n = if dot3(sub3(edges[e].center, a.point), t) >= 0.0 {
+                    t
+                } else {
+                    scale3(t, -1.0)
+                };
+                if dot3(sub3(ends[i][1 - j].point, a.point), n) < -near {
+                    return None;
+                }
+                let at = pairs.iter().position(|&p| p == pair_of[i])?;
+                halves[at].push((a.point, n));
             }
         }
         // A ring rounds every edge between its two faces.
@@ -10745,15 +10826,95 @@ impl<K: Kernel> Ev<'_, K> {
             /// The move of the outline to the prism's base, the prism's extent.
             down: [f64; 3],
             extent: [f64; 3],
+            /// The regions beyond the ends where a ring edge runs on tangentially into another
+            /// concave edge of the plane face, each on its end's side of the axis.
+            beyond: Vec<S>,
+            /// The plane face lies inside the wall's cylinder.
+            inside: bool,
         }
         let mut cuts: Vec<Cut<K::Shape>> = Vec::new();
-        for &(w, p) in &pairs {
+        for (pi, &(w, p)) in pairs.iter().enumerate() {
             let wall = &faces[w];
             let boss = wall.radius?;
             // The direction in which the wall rises from the plane face.
             let up = unit3(faces[p].normal?);
             let o = wall.origin?;
             let foot = add3(o, scale3(up, dot3(sub3(faces[p].center, o), up)));
+            // The plane face lies inside the wall's cylinder (a bore or the inner wall of a
+            // ring) when, at the middle of one of its selected circles, a point a little toward
+            // the axis lies on the face. The round's section then lies inside the cylinder.
+            let i = pair_of.iter().position(|&q| q == (w, p))?;
+            let across = |q: [f64; 3]| {
+                let d = sub3(q, foot);
+                sub3(d, scale3(up, dot3(d, up)))
+            };
+            // The arc's centre of mass lies on the radius through its middle; a full circle's
+            // lies on the axis, and its end point is as good a place.
+            let mut radial = across(edges[sharp.indices[i]].center);
+            if dot3(radial, radial).sqrt() <= 1e-3 * boss {
+                radial = across(ends[i][0].point);
+            }
+            let mid = add3(foot, scale3(unit3(radial), boss));
+            let on_face = |q: [f64; 3]| {
+                k.make_vertex(q).is_ok_and(|v| {
+                    use cad_kernel::DistPart;
+                    k.min_distance(part, DistPart::Face(p), &v, DistPart::Whole)
+                        .is_ok_and(|d| d <= 1e-7 * boss.max(1.0))
+                })
+            };
+            let probe = 1e-2 * radius.min(boss);
+            let inside = on_face(add3(mid, scale3(unit3(radial), -probe)));
+            if inside && (radius >= boss || on_face(add3(mid, scale3(unit3(radial), probe)))) {
+                return None;
+            }
+            // What each end takes away: the wedge about the axis beyond its normal plane, up to
+            // halfway to the nearest end of a selected edge of this pair (its own other end
+            // included) in that direction. The rest of the ring belongs to the pair's other
+            // edges (a wall over half a turn holds edges on both sides of the axis).
+            let reach = 4.0 * (boss + radius);
+            // The solid on the side of the plane through the axis toward `m`.
+            let half = |m: [f64; 3]| -> Option<K::Shape> {
+                let plane = Plane {
+                    origin: foot,
+                    x_dir: up,
+                    normal: m,
+                };
+                let square = k
+                    .make_profile(
+                        &plane,
+                        [-reach, -reach],
+                        &[
+                            Segment::Line([reach, -reach]),
+                            Segment::Line([reach, reach]),
+                            Segment::Line([-reach, reach]),
+                            Segment::Line([-reach, -reach]),
+                        ],
+                    )
+                    .ok()?;
+                k.extrude(&square, scale3(m, reach)).ok()
+            };
+            let mut beyond = Vec::new();
+            for &(at, n) in &halves[pi] {
+                // `away`: the tangent at the end pointing away from its edge.
+                let (out, away) = (unit3(across(at)), scale3(n, -1.0));
+                let tau = std::f64::consts::TAU;
+                let gap = (0..sharp.indices.len())
+                    .filter(|&g| pair_of[g] == (w, p))
+                    .flat_map(|g| ends[g].iter().map(|b| unit3(across(b.point))))
+                    .map(|q| dot3(q, away).atan2(dot3(q, out)).rem_euclid(tau))
+                    .filter(|&a| a > 1e-9)
+                    .fold(tau, f64::min);
+                let d = gap / 2.0;
+                let wedge = half(away)?;
+                let wedge = if d < std::f64::consts::PI {
+                    // The tangent at the wedge's far plane, pointing on away from the end.
+                    let t_m = add3(scale3(out, -d.sin()), scale3(away, d.cos()));
+                    k.intersection(&wedge, &half(scale3(t_m, -1.0))?).ok()?
+                } else {
+                    wedge
+                };
+                beyond.push(wedge);
+            }
             let least = (0..3)
                 .min_by(|&i, &j| up[i].abs().total_cmp(&up[j].abs()))
                 .unwrap_or(0);
@@ -10767,15 +10928,17 @@ impl<K: Kernel> Ev<'_, K> {
                     x_dir,
                     normal: cross3(x_dir, up),
                 };
+                // Toward the plane face: outward from a boss, inward in a bore.
+                let s = if inside { -1.0 } else { 1.0 };
                 let d = radius * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
                 let section = k
                     .make_profile(
                         &plane,
                         [boss, 0.0],
                         &[
-                            Segment::Line([boss + radius, 0.0]),
+                            Segment::Line([boss + s * radius, 0.0]),
                             Segment::Arc {
-                                through: [boss + d, d],
+                                through: [boss + s * d, d],
                                 to: [boss, radius],
                             },
                             Segment::Line([boss, 0.0]),
@@ -10814,8 +10977,13 @@ impl<K: Kernel> Ev<'_, K> {
                 .copied()
                 .filter(|e| bounds[w].contains(e))
                 .collect();
-            let rebuilt =
-                outline_through_axis(k, part, &bounds[p], &arcs, &edges, foot, up, boss + radius);
+            // The rebuilt outline adds a region inside the boss circle, where a ring inside
+            // the cylinder has its material: none there.
+            let rebuilt = if inside {
+                None
+            } else {
+                outline_through_axis(k, part, &bounds[p], &arcs, &edges, foot, up, boss + radius)
+            };
             cuts.push(Cut {
                 plain,
                 turned,
@@ -10823,6 +10991,8 @@ impl<K: Kernel> Ev<'_, K> {
                 rebuilt,
                 down: scale3(up, -radius),
                 extent: scale3(up, radius + height),
+                beyond,
+                inside,
             });
         }
         // The rounds clipped by the prisms of the plane faces' outlines, or of the outlines
@@ -10833,10 +11003,12 @@ impl<K: Kernel> Ev<'_, K> {
             let mut added = 0.0;
             let mut area = 0.0;
             for cut in &cuts {
-                let (ring, outline) = if rebuilt {
-                    (&cut.turned, cut.rebuilt.as_ref()?)
-                } else {
-                    (&cut.plain, &cut.profile)
+                // A ring inside its cylinder has no rebuilt outline and keeps the face's.
+                let (ring, outline) = match (rebuilt, &cut.rebuilt) {
+                    (true, Some(o)) => (&cut.turned, o),
+                    (true, None) if cut.inside => (&cut.turned, &cut.profile),
+                    (true, None) => return None,
+                    _ => (&cut.plain, &cut.profile),
                 };
                 let below = k.translate(outline, cut.down).ok()?;
                 let prism = k.extrude(&below, cut.extent).ok()?;
@@ -10848,7 +11020,10 @@ impl<K: Kernel> Ev<'_, K> {
                     &prism,
                     split.then_some(BooleanRetry::SplitSeams),
                 );
-                let piece = piece.ok()?;
+                let piece = cut
+                    .beyond
+                    .iter()
+                    .try_fold(piece.ok()?, |piece, b| k.difference(&piece, b).ok())?;
                 let m = k.metrics(&piece).ok()?;
                 if m.volume <= 1e-9 * volume {
                     return None;
@@ -11044,8 +11219,9 @@ impl<K: Kernel> Ev<'_, K> {
     }
 
     /// The ring round (`boss_ring_fillet`) on `first` of the edges `rings` of `part`, found
-    /// on `first` again by their circle (radius, axis, centre; concave). `None` when none is
-    /// found or the ring round refuses.
+    /// on `first` again by their circle (radius, axis, centre; concave), except the parts of
+    /// unselected edges of `part` on that circle. `None` when none is found or the ring round
+    /// refuses.
     fn rings_on(
         &self,
         part: &K::Shape,
@@ -11057,7 +11233,6 @@ impl<K: Kernel> Ev<'_, K> {
     ) -> Option<K::Shape> {
         let k = self.k;
         let before = k.edges(part).ok()?;
-        let circles: Vec<&SubShape> = rings.iter().filter_map(|&e| before.get(e)).collect();
         let after = k.edges(first).ok()?;
         let concavity = k.edge_concavity(first).ok()?;
         let same_circle = |c: &SubShape, e: &SubShape| {
@@ -11073,9 +11248,53 @@ impl<K: Kernel> Ev<'_, K> {
                 && 1.0 - dot3(unit3(axis), unit3(t)).abs() <= 1e-9
                 && dot3(d, d).sqrt() <= 1e-7 * r
         };
+        // The point of an arc on its circle at the middle of the arc (toward its centre of
+        // mass; for a full circle, toward its first end).
+        let middle = |s: &K::Shape, i: usize, e: &SubShape| -> Option<[f64; 3]> {
+            let (r, axis, o) = (e.radius?, unit3(e.axis?), e.origin?);
+            let across = |p: [f64; 3]| {
+                let d = sub3(p, o);
+                sub3(d, scale3(axis, dot3(d, axis)))
+            };
+            let mut d = across(e.center);
+            if dot3(d, d).sqrt() <= 1e-3 * r {
+                d = across(k.edge_ends(s, i).ok()?[0].point);
+            }
+            Some(add3(o, scale3(unit3(d), r)))
+        };
+        let lies_on = |s: &K::Shape, i: usize, p: [f64; 3], tol: f64| {
+            use cad_kernel::DistPart;
+            k.make_vertex(p).is_ok_and(|v| {
+                k.min_distance(s, DistPart::Edge(i), &v, DistPart::Whole)
+                    .is_ok_and(|d| d <= tol)
+            })
+        };
+        // A concave edge of `first` on a ring's circle, unless it is a part of a concave edge
+        // of `part` on that circle that is not a ring edge (an unselected edge between the
+        // same faces): the ring edges as the first round left them, and the pieces of the
+        // ring circle that the first round made (the top of a concave round next to the wall,
+        // on a smooth seam of the wall or on no edge of `part`).
+        let kinds = k.edge_concavity(part).ok()?;
+        let unselected = |i: usize| {
+            let Some(p) = middle(first, i, &after[i]) else {
+                return true;
+            };
+            let tol = 1e-6 * after[i].radius.unwrap_or(1.0).max(1.0);
+            (0..before.len()).any(|j| {
+                !rings.contains(&j)
+                    && kinds.get(j).copied().flatten() == Some(Concavity::Concave)
+                    && same_circle(&before[j], &after[i])
+                    && lies_on(part, j, p, tol)
+            })
+        };
         let found: Vec<usize> = (0..after.len())
             .filter(|&i| concavity.get(i).copied().flatten() == Some(Concavity::Concave))
-            .filter(|&i| circles.iter().any(|c| same_circle(c, &after[i])))
+            .filter(|&i| {
+                rings
+                    .iter()
+                    .any(|&r| before.get(r).is_some_and(|c| same_circle(c, &after[i])))
+            })
+            .filter(|&i| !unselected(i))
             .collect();
         if found.is_empty() {
             return None;
