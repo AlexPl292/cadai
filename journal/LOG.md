@@ -4330,3 +4330,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate green (mine before review; the reviewer's run too).
 - Follow-up: none new. Using a split intersection as a cut tool is T284, which is already planned.
 - Retro: no workflow change.
+## 2026-12-27 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base bb19241 (T283 closed). No bench run since -0936, and `origin/master` has nothing newer.
+- Top `trace_report` causes of -0936 (the plans before triaged them): `fillet/fail-together` 7 and `contact-at-earlier-round` 3 → T285 (open). `fillet/edges-fail-alone` 4: the OCCT limit, and build123d leaves those rounds out too. `splits-part` 5 → T284 (open).
+- T283 landed after -0936. Its effect on the 2018 P2 `pocketed` statement: the glue retry no longer returns the wrong solid, and the plain split error comes instead. T284 is the task that makes that statement work. No other failed program of the run goes through the boolean retry.
+- Backlog: T284 and T285 ready (both cad-lang, so they run one after the other); blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run (it measures T281–T285).
