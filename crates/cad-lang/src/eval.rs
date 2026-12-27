@@ -4739,13 +4739,25 @@ impl<K: Kernel> Ev<'_, K> {
                                 let mut tried = vec![format!("all {n} edges in one call")];
                                 tried.extend(steps_tried);
                                 tried.extend(s.tried.iter().cloned());
-                                let tried = format!(
+                                let mut tried = format!(
                                     " cadai tried {} ways, and each fails with {size_name} {}: \
                                      {}.",
                                     tried.len(),
                                     short(size),
                                     tried.join("; ")
                                 );
+                                if !s.slow.is_empty() {
+                                    let (n, they) = if s.slow.len() == 1 {
+                                        ("1 order".to_string(), "it works")
+                                    } else {
+                                        (format!("{} orders", s.slow.len()), "they work")
+                                    };
+                                    tried.push_str(&format!(
+                                        " cadai stopped the trial of {n} that ran too long in \
+                                         the kernel: {}. It is not known whether {they}.",
+                                        s.slow.join("; ")
+                                    ));
+                                }
                                 let hint = match (&s.recipe, s.spent) {
                                     (Some(r), _) => {
                                         let (these, them) = if r.statements.len() == 1 {
@@ -4777,6 +4789,12 @@ impl<K: Kernel> Ev<'_, K> {
                                         ORDER_BUILDS_LIMIT
                                             .with(Cell::get)
                                             .unwrap_or(MAX_ORDER_BUILDS)
+                                    ),
+                                    (None, false) if !s.slow.is_empty() => format!(
+                                        "No other order that cadai finished and no smaller \
+                                         {size_name} down to {} worked. Leave some of these \
+                                         edges sharp, or round fewer edges in this statement.",
+                                        short(size / 16.0)
                                     ),
                                     (None, false) => format!(
                                         "No other order and no smaller {size_name} down to {} \
@@ -9871,18 +9889,32 @@ impl<K: Kernel> Ev<'_, K> {
                 format!("{r}")
             }
         };
-        let fails = |e: &KernelError| !e.is_deadline();
         // A build was refused, or the time window stopped one.
         let stopped = Cell::new(false);
         // An order or radius worked, but no selector can write it.
         let unwritable = Cell::new(false);
+        let step = |shape: &K::Shape, edges: &[usize], r: f64| {
+            let outcome = self.order_step(shape, edges, r);
+            if let Trial::Stopped = outcome {
+                stopped.set(true);
+            }
+            outcome
+        };
+        // A radius that works; one that fails or runs too long does not.
+        let works_with = |shape: &K::Shape, edges: &[usize], r: f64| match step(shape, edges, r) {
+            Trial::Works(_) => Ok(true),
+            Trial::Fails | Trial::Slow => Ok(false),
+            Trial::Stopped => Err(KernelError {
+                op: "fillet".to_string(),
+                message: "cadai's order search stopped".to_string(),
+            }),
+        };
         let (out, spent) = self.with_order_budget(MAX_ORDER_BUILDS, || {
             let mut tried: Vec<String> = Vec::new();
-            // The result of each first step tried (`None`: it fails).
+            let mut slow: Vec<String> = Vec::new();
+            // The outcome of each first step tried.
             let mut firsts: Vec<FirstStep<K::Shape>> = Vec::new();
             let mut viable: Vec<Viable<K::Shape>> = Vec::new();
-            let refused =
-                || stopped.get() || ORDER_SEARCH.with(Cell::get).is_some_and(|s| s.refused);
             'splits: for (g, f) in &splits {
                 let rest: Vec<usize> = (0..n).filter(|i| !g.contains(i)).collect();
                 let face = describe_item(&faces[*f], "area");
@@ -9896,16 +9928,15 @@ impl<K: Kernel> Ev<'_, K> {
                     orders.swap(0, 1);
                 }
                 for (first, d1, second, d2) in orders {
+                    let name = format!("{d1} first, then {d2}");
                     let r1 = match firsts.iter().find(|s| s.edges == first) {
                         Some(s) => s.result.clone(),
                         None => {
-                            let r = match self.order_build(part, &idx(&first), size) {
-                                Ok(s) => Some(Rc::new(s)),
-                                Err(e) if fails(&e) && !refused() => None,
-                                Err(_) => {
-                                    stopped.set(true);
-                                    break 'splits;
-                                }
+                            let r = match step(part, &idx(&first), size) {
+                                Trial::Works(s) => FirstResult::Works(Rc::new(s)),
+                                Trial::Fails => FirstResult::Fails,
+                                Trial::Slow => FirstResult::Slow,
+                                Trial::Stopped => break 'splits,
                             };
                             firsts.push(FirstStep {
                                 edges: first.clone(),
@@ -9914,35 +9945,39 @@ impl<K: Kernel> Ev<'_, K> {
                             r
                         }
                     };
-                    let Some(r1) = r1 else {
-                        tried.push(format!("{d1} first, then {d2}"));
-                        continue;
+                    let r1 = match r1 {
+                        FirstResult::Works(r1) => r1,
+                        FirstResult::Fails => {
+                            tried.push(name);
+                            continue;
+                        }
+                        FirstResult::Slow => {
+                            slow.push(name);
+                            continue;
+                        }
                     };
                     let again = edges_on(k, part, &idx(&second), &r1, None);
                     if again.is_empty() {
                         continue;
                     }
-                    match self.order_build(&r1, &again, size) {
-                        Ok(_) => {
+                    match step(&r1, &again, size) {
+                        Trial::Works(_) => {
                             if let Some(statements) = two(&first, &r1, &again, &short(size)) {
                                 let about = format!(
                                     "The first rounds {d1} with radius {}, the second {d2} \
                                      with the same radius.",
                                     short(size)
                                 );
-                                return (tried, Some(OrderRecipe { statements, about }));
+                                return (tried, slow, Some(OrderRecipe { statements, about }));
                             }
                             // It works, but no selector can write it: not a failed order.
                             unwritable.set(true);
                             continue;
                         }
-                        Err(e) if fails(&e) && !refused() => {}
-                        Err(_) => {
-                            stopped.set(true);
-                            break 'splits;
-                        }
+                        Trial::Fails => tried.push(name),
+                        Trial::Slow => slow.push(name),
+                        Trial::Stopped => break 'splits,
                     }
-                    tried.push(format!("{d1} first, then {d2}"));
                     viable.push(Viable {
                         first,
                         r1,
@@ -9955,7 +9990,7 @@ impl<K: Kernel> Ev<'_, K> {
             // The largest first group first: it keeps the full radius on the most edges.
             viable.sort_by_key(|v| std::cmp::Reverse(v.first.len()));
             for v in &viable {
-                if refused() {
+                if stopped.get() {
                     break;
                 }
                 let Viable {
@@ -9965,21 +10000,12 @@ impl<K: Kernel> Ev<'_, K> {
                     d1,
                     d2,
                 } = v;
-                let mut works = |r: f64| match self.order_build(r1, again, r) {
-                    Ok(_) => Ok(true),
-                    Err(e) if e.is_deadline() => Err(e),
-                    Err(_) => Ok(false),
-                };
+                let mut works = |r: f64| works_with(r1, again, r);
                 let found = largest_working(&mut works, size, size / 16.0, &|lo| 0.02 * lo, None);
-                let radius = match found {
-                    Largest::Found { radius, .. } => radius,
-                    Largest::Stopped(_) => {
-                        stopped.set(true);
-                        break;
-                    }
-                    _ => continue,
+                let Largest::Found { radius, .. } = found else {
+                    continue;
                 };
-                let r2 = radius_text(radius, &mut |r| self.order_build(r1, again, r).is_ok());
+                let r2 = radius_text(radius, &mut |r| works_with(r1, again, r).is_ok_and(|w| w));
                 if let Some(statements) = two(first, r1, again, &r2) {
                     let about = format!(
                         "The first rounds {d1} with radius {}; after it, the second rounds {d2} \
@@ -9987,25 +10013,18 @@ impl<K: Kernel> Ev<'_, K> {
                         short(size),
                         short(size)
                     );
-                    return (tried, Some(OrderRecipe { statements, about }));
+                    return (tried, slow, Some(OrderRecipe { statements, about }));
                 }
                 unwritable.set(true);
             }
-            if refused() {
-                return (tried, None);
+            if stopped.get() {
+                return (tried, slow, None);
             }
-            let mut works = |r: f64| match self.order_build(part, &sharp.indices, r) {
-                Ok(_) => Ok(true),
-                Err(e) if e.is_deadline() => Err(e),
-                Err(_) => Ok(false),
-            };
+            let mut works = |r: f64| works_with(part, &sharp.indices, r);
             let found = largest_working(&mut works, size, size / 16.0, &|lo| 0.02 * lo, None);
-            if let Largest::Stopped(_) = found {
-                stopped.set(true);
-            }
             if let Largest::Found { radius, .. } = found {
                 let r = radius_text(radius, &mut |r| {
-                    self.order_build(part, &sharp.indices, r).is_ok()
+                    works_with(part, &sharp.indices, r).is_ok_and(|w| w)
                 });
                 if let Some(sel) = exact_selector(&var, &all, &joins, &sharp.indices) {
                     let about = format!(
@@ -10014,26 +10033,41 @@ impl<K: Kernel> Ev<'_, K> {
                         short(size)
                     );
                     let statements = vec![format!("{lhs}{var}.fillet({sel}, {r})")];
-                    return (tried, Some(OrderRecipe { statements, about }));
+                    return (tried, slow, Some(OrderRecipe { statements, about }));
                 }
                 unwritable.set(true);
             }
-            (tried, None)
+            (tried, slow, None)
         });
-        let (tried, recipe) = out;
+        let (tried, slow, recipe) = out;
         Some(OrderSearch {
             tried,
+            slow,
             recipe,
             spent: spent || stopped.get(),
             unwritable: unwritable.get(),
         })
     }
 
+    /// One build of an order search ([`Self::order_build`]) as its own probe trial
+    /// ([`deadline::trial`]): a build that the probe's call limit stops ran too long, and
+    /// the probe's later builds still get the full call limit.
+    fn order_step(&self, shape: &K::Shape, edges: &[usize], radius: f64) -> Trial<K::Shape> {
+        let (out, slow) = deadline::trial(|| self.order_build(shape, edges, radius));
+        let refused = ORDER_SEARCH.with(Cell::get).is_some_and(|s| s.refused);
+        match out {
+            Ok(s) => Trial::Works(s),
+            Err(_) if slow => Trial::Slow,
+            Err(e) if !e.is_deadline() && !refused => Trial::Fails,
+            Err(_) => Trial::Stopped,
+        }
+    }
+
     /// Whether rounding the edges `idx` of `part` before `round` fails: their edges on the
     /// round's input with `size`, then the round's own edges on that result with the round's
     /// size ([`EARLIER_ORDER_BUILDS`] kernel builds). `None` when the trial cannot be set up
-    /// (no such edges on the input), its budget is spent, the time window stopped it, or the
-    /// statement (`fname`) or the round is a chamfer.
+    /// (no such edges on the input), its budget is spent, a build ran too long or the time
+    /// window stopped it, or the statement (`fname`) or the round is a chamfer.
     fn earlier_order_fails(
         &self,
         round: &Round<K::Shape>,
@@ -10051,27 +10085,23 @@ impl<K: Kernel> Ev<'_, K> {
         if on_input.is_empty() {
             return None;
         }
-        let (out, refused) = self.with_order_budget(EARLIER_ORDER_BUILDS, || {
-            let o = match self.order_build(&round.part, &on_input, size) {
-                Ok(o) => o,
-                Err(e) if e.is_deadline() => return None,
-                Err(_) => return Some(true),
+        let (out, _) = self.with_order_budget(EARLIER_ORDER_BUILDS, || {
+            let o = match self.order_step(&round.part, &on_input, size) {
+                Trial::Works(o) => o,
+                Trial::Fails => return Some(true),
+                Trial::Slow | Trial::Stopped => return None,
             };
             let again = edges_on(k, &round.part, &round.edges, &o, None);
             if again.is_empty() {
                 return None;
             }
-            match self.order_build(&o, &again, round.size) {
-                Ok(_) => Some(false),
-                Err(e) if e.is_deadline() => None,
-                Err(_) => Some(true),
+            match self.order_step(&o, &again, round.size) {
+                Trial::Works(_) => Some(false),
+                Trial::Fails => Some(true),
+                Trial::Slow | Trial::Stopped => None,
             }
         });
-        if refused {
-            None
-        } else {
-            out
-        }
+        out
     }
 
     /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its edges of the
@@ -14771,10 +14801,39 @@ struct OrderBuilds {
 }
 
 /// A first step of an order in [`Ev::order_search`]: its edges (positions in the selection)
-/// and its result (`None`: it fails).
+/// and its outcome.
 struct FirstStep<S> {
     edges: Vec<usize>,
-    result: Option<Rc<S>>,
+    result: FirstResult<S>,
+}
+
+/// The outcome of a first step of an order in [`Ev::order_search`].
+enum FirstResult<S> {
+    Works(Rc<S>),
+    Fails,
+    /// The diagnosis probe stopped it: it ran too long.
+    Slow,
+}
+
+impl<S> Clone for FirstResult<S> {
+    fn clone(&self) -> Self {
+        match self {
+            FirstResult::Works(s) => FirstResult::Works(Rc::clone(s)),
+            FirstResult::Fails => FirstResult::Fails,
+            FirstResult::Slow => FirstResult::Slow,
+        }
+    }
+}
+
+/// The outcome of one build of [`Ev::order_search`] ([`Ev::order_step`]).
+enum Trial<S> {
+    Works(S),
+    Fails,
+    /// The diagnosis probe's call limit stopped it; the search goes on.
+    Slow,
+    /// The budget refused it, or the time window or an earlier stop of the probe stopped
+    /// it: the search ends.
+    Stopped,
 }
 
 /// An order of [`Ev::order_search`] whose first step works and whose second step fails with
@@ -14795,6 +14854,9 @@ struct Viable<S> {
 struct OrderSearch {
     /// The orders tried with the full size that fail, as the message names them.
     tried: Vec<String>,
+    /// The orders whose trial with the full size the diagnosis probe stopped (it ran too
+    /// long), as the message names them.
+    slow: Vec<String>,
     /// A way out that works.
     recipe: Option<OrderRecipe>,
     /// The build budget or the time ran out, or the time window stopped a build.

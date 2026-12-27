@@ -416,8 +416,14 @@ pub mod deadline {
     /// already stopped before `f`, or a window that ran out, stays as it is (`false`).
     /// Without a probe it just runs `f`.
     pub fn trial<R>(f: impl FnOnce() -> R) -> (R, bool) {
-        let _ = f;
-        todo!()
+        use crate::ffi::bridge;
+        let before = bridge::deadline_probe_stopped();
+        let out = f();
+        let here = !before && bridge::deadline_probe_stopped() && !bridge::deadline_window_spent();
+        if here {
+            bridge::deadline_probe_unstop();
+        }
+        (out, here)
     }
 
     /// The first deadline error of the active window, if one happened; it is returned once.

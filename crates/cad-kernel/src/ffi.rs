@@ -385,6 +385,8 @@ pub(crate) mod bridge {
         fn deadline_take_hit() -> String;
         fn deadline_probe_open(call_limit_seconds: f64) -> bool;
         fn deadline_probe_stopped() -> bool;
+        fn deadline_probe_unstop();
+        fn deadline_window_spent() -> bool;
         fn deadline_probe_close();
         fn test_inject_hang(op: &str, nth: usize);
         fn test_inject_window_end(op: &str, nth: usize);

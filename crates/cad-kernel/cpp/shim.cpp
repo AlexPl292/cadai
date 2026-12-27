@@ -10276,6 +10276,16 @@ bool deadline_probe_open(double call_limit_seconds) {
 
 bool deadline_probe_stopped() { return probe.stopped; }
 
+void deadline_probe_unstop() {
+  if (probe.open) {
+    probe.stopped = false;
+  }
+}
+
+bool deadline_window_spent() {
+  return window.open && Clock::now() >= window.end;
+}
+
 void deadline_probe_close() { probe = Probe(); }
 
 bool deadline_is_open() { return window.open; }

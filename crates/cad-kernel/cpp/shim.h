@@ -368,6 +368,11 @@ rust::String deadline_take_hit();
 bool deadline_probe_open(double call_limit_seconds);
 // True when a long operation was stopped in the open probe.
 bool deadline_probe_stopped();
+// Clears the stop of the open probe: its next long operation gets the full call
+// limit again.
+void deadline_probe_unstop();
+// True when the open window has run out.
+bool deadline_window_spent();
 void deadline_probe_close();
 // Test hook: call number `nth` (1 = the next) of the long operation `op`
 // spins inside its guard.
