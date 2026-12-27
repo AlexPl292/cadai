@@ -60,6 +60,9 @@ pub enum Fault {
     BooleansFailUnlessGlue,
     /// Every boolean fails with a kernel error, except a `boolean_retry` with split seams.
     BooleansFailUnlessSplitSeams,
+    /// Plain booleans are right; a `boolean_retry` in glue mode returns a copy of `a`, and
+    /// every other `boolean_retry` fails with a kernel error.
+    GlueRetryKeepsFirst,
     /// `make_sphere` panics: shows that a statement with a sphere does not reach the kernel.
     SpherePanics,
 }
@@ -264,6 +267,12 @@ impl<K: Kernel> Kernel for Faulty<K> {
             BooleanOp::Intersection => "intersection",
         };
         self.booleans_fail(name, Some(retry))?;
+        if self.is(Fault::GlueRetryKeepsFirst) {
+            if retry == BooleanRetry::Glue {
+                return self.copy(a);
+            }
+            return Err(Self::failed(name));
+        }
         let keeps_first = match op {
             BooleanOp::Union => self.is(Fault::UnionKeepsFirst),
             BooleanOp::Difference => self.is(Fault::DifferenceKeepsFirst),
