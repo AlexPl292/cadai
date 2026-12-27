@@ -195,7 +195,8 @@ fn a_slow_second_step_of_the_sphere_edges_first_does_not_end_the_search() {
 
 /// A stopped first step of the order that works: the search goes on, names that order as
 /// one that ran too long and never as one that fails, gives none of the base statements, and
-/// does not claim that no order works.
+/// does not claim that no order works. Statements it gives for another order work (the issue
+/// expected none; another order does work, and the check runs its statements).
 #[test]
 fn a_slow_step_of_the_working_order_is_not_called_a_failure() {
     let r = run(&q(), Some(1));
@@ -205,6 +206,9 @@ fn a_slow_step_of_the_working_order_is_not_called_a_failure() {
     for s in BASE_STATEMENTS {
         assert!(!text.contains(s), "a statement of the stopped order: {e}");
     }
+    // Another order may work; statements given for it must work.
+    let statements = statements_after(&e.hint, &format!("in place of line {LINE}"));
+    each_statement_works(&statements);
     assert!(
         !text.contains("No other order"),
         "no claim that no order works: {e}"
