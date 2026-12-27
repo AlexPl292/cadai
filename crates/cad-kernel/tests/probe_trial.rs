@@ -29,7 +29,7 @@ fn on_thread(f: impl FnOnce() + Send + 'static) {
         .expect("the checks end (a panic or a hang ends them early)");
 }
 
-/// A fillet of R1 on the 4 vertical edges of a 10 cube: it works.
+/// A fillet of R1 on one edge of a 10 cube: it works.
 fn fillet_works() -> Result<(), cad_kernel::KernelError> {
     let cube = K.make_box(10.0, 10.0, 10.0).expect("box");
     let edges: Vec<usize> = (0..K.edges(&cube).expect("edges").len()).collect();
