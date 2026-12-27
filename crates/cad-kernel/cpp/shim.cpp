@@ -116,6 +116,7 @@
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_CopyModification.hxx>
+#include <Geom_Plane.hxx>
 #include <BRepTools_Modifier.hxx>
 #include <BRepTools_ReShape.hxx>
 #include <BOPAlgo_BuilderFace.hxx>
@@ -9932,6 +9933,143 @@ std::unique_ptr<Shape> with_turned_seams(
   return out;
 }
 
+// A component of a unit vector below this is rounding noise (a rotation by a
+// right angle leaves cos 90° = 6e-17).
+constexpr double AXIS_NOISE = 1e-12;
+
+// `d` with its noise components set to zero; false if it has none.
+bool snap_axis(gp_Dir &d) {
+  double c[3] = {d.X(), d.Y(), d.Z()};
+  bool changed = false;
+  for (double &v : c) {
+    if (v != 0.0 && std::abs(v) < AXIS_NOISE) {
+      v = 0.0;
+      changed = true;
+    }
+  }
+  if (changed) {
+    d = gp_Dir(c[0], c[1], c[2]);
+  }
+  return changed;
+}
+
+// The frame of `surface` (a plane, cylinder or cone) with its axis and x
+// direction snapped (snap_axis); false if neither has noise.
+bool snapped_frame(const Handle(Geom_ElementarySurface) & surface,
+                   gp_Ax3 &frame) {
+  const gp_Ax3 old = surface->Position();
+  gp_Dir n = old.Direction();
+  gp_Dir x = old.XDirection();
+  const bool changed_n = snap_axis(n);
+  const bool changed_x = snap_axis(x);
+  if (!changed_n && !changed_x) {
+    return false;
+  }
+  frame = gp_Ax3(old.Location(), n, x);
+  if (!old.Direct()) {
+    frame.YReverse();
+  }
+  return true;
+}
+
+// The plane, cylinder or cone of `face`; null for another surface.
+Handle(Geom_ElementarySurface) frame_surface(const TopoDS_Face &face) {
+  TopLoc_Location loc;
+  const Handle(Geom_Surface) surface = BRep_Tool::Surface(face, loc);
+  if (surface.IsNull() ||
+      !(surface->IsKind(STANDARD_TYPE(Geom_Plane)) ||
+        surface->IsKind(STANDARD_TYPE(Geom_CylindricalSurface)) ||
+        surface->IsKind(STANDARD_TYPE(Geom_ConicalSurface)))) {
+    return Handle(Geom_ElementarySurface)();
+  }
+  return Handle(Geom_ElementarySurface)::DownCast(surface);
+}
+
+// A copy of a shape in which the surfaces of some faces get their snapped
+// frame (snapped_frame). A surface moves by less than AXIS_NOISE times the size
+// of the face, far inside the tolerances, so the curves of the edges stay.
+class SnappedFrames : public BRepTools_CopyModification {
+public:
+  SnappedFrames()
+      : BRepTools_CopyModification(Standard_False, Standard_False) {}
+
+  void snap(const TopoDS_Face &face, const gp_Ax3 &frame) {
+    frames_.Bind(face, frame);
+  }
+  bool empty() const { return frames_.IsEmpty(); }
+
+  Standard_Boolean NewSurface(const TopoDS_Face &face,
+                              Handle(Geom_Surface) & surface,
+                              TopLoc_Location &location, Standard_Real &tol,
+                              Standard_Boolean &reverse_wires,
+                              Standard_Boolean &reverse_face) override {
+    BRepTools_CopyModification::NewSurface(face, surface, location, tol,
+                                           reverse_wires, reverse_face);
+    if (const gp_Ax3 *frame = frames_.Seek(face)) {
+      Handle(Geom_ElementarySurface) out =
+          Handle(Geom_ElementarySurface)::DownCast(surface->Copy());
+      out->SetPosition(*frame);
+      surface = out;
+    }
+    return Standard_True;
+  }
+
+private:
+  NCollection_DataMap<TopoDS_Shape, gp_Ax3, TopTools_ShapeMapHasher> frames_;
+};
+
+// `s` with snapped frames (snapped_frame) for the planes, cylinders and cones
+// among `ordered` and their neighbours; `picked` and `ordered` are replaced by
+// their images. OCCT's draft can loop on surfaces whose axes are off an axis
+// by rounding noise (the end plane of a rotated cylinder joined to a wall).
+// Null if no surface has noise.
+std::unique_ptr<Shape> with_snapped_frames(
+    const Shape &s,
+    const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge,
+    std::vector<TopoDS_Face> &picked, std::vector<TopoDS_Face> &ordered) {
+  TopTools_IndexedMapOfShape near;
+  for (const TopoDS_Face &face : ordered) {
+    near.Add(face);
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      if (const TopTools_ListOfShape *fs = faces_of_edge.Seek(e.Current())) {
+        for (TopTools_ListOfShape::Iterator f(*fs); f.More(); f.Next()) {
+          near.Add(f.Value());
+        }
+      }
+    }
+  }
+  Handle(SnappedFrames) snap = new SnappedFrames();
+  for (int i = 1; i <= near.Extent(); ++i) {
+    const TopoDS_Face face = TopoDS::Face(near(i));
+    const Handle(Geom_ElementarySurface) surface = frame_surface(face);
+    gp_Ax3 frame;
+    if (!surface.IsNull() && snapped_frame(surface, frame)) {
+      snap->snap(face, frame);
+    }
+  }
+  if (snap->empty()) {
+    return nullptr;
+  }
+  BRepTools_Modifier mk(s.shape, snap);
+  if (!mk.IsDone()) {
+    return nullptr;
+  }
+  auto out =
+      std::make_unique<Shape>(Shape{mk.ModifiedShape(s.shape), TagMap()});
+  // The copy loses the stored continuity of smooth edges, which the draft
+  // needs to place a moved vertex on such an edge exactly (with_turned_seams).
+  BRepLib::EncodeRegularity(out->shape, 1e-5);
+  for (TagMap::Iterator it(s.tags); it.More(); it.Next()) {
+    out->tags.Bind(mk.ModifiedShape(it.Key()), it.Value());
+  }
+  for (std::vector<TopoDS_Face> *list : {&picked, &ordered}) {
+    for (TopoDS_Face &face : *list) {
+      face = TopoDS::Face(mk.ModifiedShape(face));
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 rust::Vec<double> convex_round_radii(const Shape &s) {
@@ -10146,11 +10284,34 @@ std::unique_ptr<Shape> draft(const Shape &s,
                           cones.c_str());
     };
     const std::string tag_text(tag);
+    // The part with the noise taken out of the frames of its surfaces, before
+    // the first build: a build that loops cannot be retried within the limit.
+    std::unique_ptr<Shape> snapped;
+    try {
+      OCC_CATCH_SIGNALS
+      std::vector<TopoDS_Face> snapped_picked = picked;
+      std::vector<TopoDS_Face> snapped_ordered = ordered;
+      snapped = with_snapped_frames(s, faces_of_edge, snapped_picked,
+                                    snapped_ordered);
+      if (snapped) {
+        picked = std::move(snapped_picked);
+        ordered = std::move(snapped_ordered);
+      }
+    } catch (...) {
+      // The draft builds the part as it came.
+      snapped.reset();
+    }
+    const Shape &base = snapped ? *snapped : s;
+    if (snapped) {
+      faces_of_edge.Clear();
+      TopExp::MapShapesAndUniqueAncestors(base.shape, TopAbs_EDGE, TopAbs_FACE,
+                                          faces_of_edge);
+    }
     std::unique_ptr<Shape> first;
     std::exception_ptr failure;
     try {
       OCC_CATCH_SIGNALS
-      first = draft_once(s, picked, ordered, pull, angle_rad, neutral,
+      first = draft_once(base, picked, ordered, pull, angle_rad, neutral,
                          tag_text, run);
     } catch (const DeadlineHit &) {
       if (by_window) {
@@ -10179,7 +10340,7 @@ std::unique_ptr<Shape> draft(const Shape &s,
         std::vector<TopoDS_Face> turned_picked = picked;
         std::vector<TopoDS_Face> turned_ordered = ordered;
         const std::unique_ptr<Shape> turned = with_turned_seams(
-            s, faces_of_edge, turned_picked, turned_ordered, place);
+            base, faces_of_edge, turned_picked, turned_ordered, place);
         if (!turned) {
           break;
         }
