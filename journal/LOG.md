@@ -4292,3 +4292,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The other -0220 causes were triaged in the two plan entries above. T282 (the order recipe on a partial ring selection, from T281's review) is ready.
 - Backlog: T282 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
 - Result: no new evidence. Plan again after the next bench run (it measures T279–T281).
+## 2026-12-27 T282 A partial ring selection names the missing edges — done
+- Trigger: parallel autopilot `T282 base-green` (worktree w1). Gate not run first. Base f43753b (T281 closed).
+- Cause: the ring round refuses a selection that leaves out a concave ring edge on the same circle. On `body` the cutout splits the R88 wall into two faces, so the two step edges share the circle but not the wall face. The missing edges are found by circle, not by face pair.
+- Built 80a173d: `partial_ring_error`, in the tangent-junction branch after the ring round and the join-later route fail and before the joined-wall recipe. A trial fillet of the selection plus the missing edges must give one valid solid. The error then lists them and gives a pasteable selector (`leave_out_selectors`). Reproducer H: names the R88 −y edge, and the way out works. HB (after the rim round), which used to get the nudge hint, gets the same error.
+- Checks e469d5e (`ring_partial_selection.rs`), red first: H showed the recipe, HB had no way out.
+- Review: 3 minor findings, no blocker. Fixed: a failed trial now restores `booleans`, `fail_alone` and `radius_noted`. When a per-edge box could catch another edge, the hint names the list and gives no selector. Kept: the `part` fallback name for an unnamed part, which other errors use too. Gate green (reviewer run, then mine after the fixes).
+- Retro: no workflow change.
