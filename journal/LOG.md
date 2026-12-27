@@ -4412,3 +4412,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   → T288 (p2, cad-lang): a profile difference whose regions meet at a point warns at the profile statement. Reduced to 2 lines; the sliver area is analytic.
 - Other causes of -0936 are unchanged from the last plan (done tasks, not measured by a bench run yet).
 - Backlog: T288 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base cec5820 (T288 planned). No bench run since -0936, and `origin/master` has nothing newer.
+- No task landed since the last plan, so a replay of the -0936 programs would give the same results as before. The 2018 P2 gap is T288 (ready). The top `trace_report` causes of -0936 are covered: `fillet/fail-together` and `contact-at-earlier-round` → T285, T287; `splits-part` → T284, T288; `fillet/edges-fail-alone` is the OCCT limit, and build123d leaves those rounds out too. The `mania_failures` of -0936 were triaged as readings. T285, T287 and T284 are done but no bench run has measured them yet.
+- No new evidence, so no new task until the next bench run.
+- Backlog: T288 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
