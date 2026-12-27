@@ -168,3 +168,23 @@ fn an_unrecorded_application_gives_the_generic_order() {
         "the generic order: {e}"
     );
 }
+
+/// Review check: a cut between the round and the join that makes none of the failing edges
+/// (`hole`, through the yoke bottom) stays in the recipe, but the hint does not say it makes
+/// these edges.
+#[test]
+fn a_cut_that_makes_no_failing_edge_is_not_named_as_their_maker() {
+    let e = err(&format!(
+        "{P}{NOTCH}hole = cylinder(2, 5).move(0, 0, -1)\nbody = yoke_r - hole + boss - notch\n{FILLET}"
+    ));
+    assert_eq!(join_of(&e.hint), "j = yoke - hole + boss - notch", "{e}");
+    let maker = e
+        .hint
+        .find(" these edges")
+        .unwrap_or_else(|| panic!("no maker sentence: {e}"));
+    let sentence_start = e.hint[..maker].rfind(". ").map_or(0, |i| i + 2);
+    assert!(
+        !e.hint[sentence_start..maker].contains("`hole`"),
+        "hole makes none of the failing edges: {e}"
+    );
+}
