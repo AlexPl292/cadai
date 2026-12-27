@@ -6453,6 +6453,12 @@ impl<K: Kernel> Ev<'_, K> {
     /// plain run is returned, except when the plain run gave no shape and `accept` rejected
     /// a retry shape: then the first such rejection, with the plain failure appended.
     /// Warnings of rejected runs are dropped.
+    ///
+    /// When the kernel returned a plain shape whose volume the checks did not call wrong
+    /// (e.g. `accept` refused it as split into pieces), a retry shape must have the same
+    /// volume: within the fuzzy value times the operands' surface area for a fuzzy retry,
+    /// 1e-6 relative for glue mode and split seams. Glue mode on operands that really
+    /// intersect can return a valid but unrelated shape (the whole first operand).
     fn boolean_ladder<T>(
         &self,
         pos: Pos,
@@ -6471,11 +6477,24 @@ impl<K: Kernel> Ev<'_, K> {
         };
         // The face of the plain result that could not be triangulated, if that refused it.
         let mut unmeshable: Option<String> = None;
+        // Volume of the plain shape, when a retry must agree with it.
+        let mut reference: Option<f64> = None;
         let (first, plain_failed) = match plain {
-            Ok(r) => match accept(r) {
-                Ok(v) => return Ok(v),
-                Err(e) => (e, false),
-            },
+            Ok(r) => {
+                let volume = k.volume(&r).ok();
+                match accept(r) {
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        // The volume checks (`check_union`, `check_cut`,
+                        // `check_intersection`) give `BOOLEAN_FAULT_HINT`: a plain shape
+                        // they call wrong is no reference.
+                        if e.hint != BOOLEAN_FAULT_HINT {
+                            reference = volume.filter(|v| v.is_finite());
+                        }
+                        (e, false)
+                    }
+                }
+            }
             // A spent time window stops every retry at once.
             Err(e) if e.is_deadline() => return Err(kernel_err(pos, what, e)),
             Err(e) if e.is_unmeshable() => {
@@ -6546,12 +6565,27 @@ impl<K: Kernel> Ev<'_, K> {
                 exact.to_string(),
             ),
         ];
+        let area = || {
+            let area = |s: &K::Shape| k.metrics(s).map_or(f64::NAN, |m| m.area);
+            area(a) + area(b)
+        };
         for (retry, label, hint) in fuzzy.chain(others) {
             let r = match k.boolean_retry(op, a, b, retry) {
                 Ok(r) => r,
                 Err(e) if e.is_deadline() => break,
                 Err(_) => continue,
             };
+            if let Some(plain_volume) = reference {
+                let tol = match retry {
+                    BooleanRetry::Fuzzy(d) => d * area(),
+                    _ => 1e-6 * plain_volume.abs(),
+                };
+                // A NaN volume or area fails the comparison: the retry is not taken.
+                let agrees = k.volume(&r).is_ok_and(|v| (v - plain_volume).abs() <= tol);
+                if !agrees {
+                    continue;
+                }
+            }
             match accept(r) {
                 Ok(v) => {
                     self.warnings.borrow_mut().push(err(
