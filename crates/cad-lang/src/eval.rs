@@ -1357,6 +1357,9 @@ struct Ev<'k, K: Kernel> {
     /// Name of the statement being evaluated. Primitives it creates carry it as their tag,
     /// so `created_by=<name>` selects their faces and edges later.
     stmt: String,
+    /// The position of the value of the named statement being evaluated (`None` for a bare
+    /// statement): a call at this position is the whole statement.
+    stmt_value: Option<Pos>,
     /// The fillet and chamfer statements evaluated so far, in order.
     rounds: std::cell::RefCell<Vec<Round<K::Shape>>>,
     /// Steps without effect found so far ([`Model::warnings`]).
@@ -1380,6 +1383,9 @@ struct Ev<'k, K: Kernel> {
     /// The failing edges of the last `fillet` error that found edges failing alone
     /// ([`FAIL_ALONE_CAUSE`]); [`Ev::with_largest_radius`] takes it.
     fail_alone: std::cell::RefCell<Option<Selection>>,
+    /// The orders that [`Ev::two_steps`] and [`Ev::chain_steps`] built and that failed, as an
+    /// error names them; the fail-together error takes them.
+    steps_tried: std::cell::RefCell<Vec<String>>,
     /// The last `fillet` error already holds the largest-radius sentence of its own
     /// selection (the other edges of a boss-ring split, [`Ev::rings_after_rest`]); the call
     /// keeps it as is.
@@ -1415,6 +1421,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             k,
             env: Vec::new(),
             stmt: String::new(),
+            stmt_value: None,
             rounds: std::cell::RefCell::new(Vec::new()),
             warnings: std::cell::RefCell::new(Vec::new()),
             echoes: std::cell::RefCell::new(Vec::new()),
@@ -1424,6 +1431,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             orientations: std::cell::RefCell::new(Vec::new()),
             no_match: None,
             fail_alone: std::cell::RefCell::new(None),
+            steps_tried: std::cell::RefCell::new(Vec::new()),
             radius_noted: std::cell::Cell::new(false),
             loose: std::cell::RefCell::new(Vec::new()),
             booleans: std::cell::RefCell::new(Vec::new()),
@@ -1808,6 +1816,7 @@ impl<'k, K: Kernel> Run<'k, K> {
         let Some(name) = &stmt.name else {
             // Errors and tags inside the arguments name the statement by its function.
             ev.stmt = bare_name(&stmt.value);
+            ev.stmt_value = None;
             match stopped_in(ev.bare(&stmt.value), stmt.value.pos)? {
                 checks::Bare::Expect { checks: c, mass } => {
                     self.checks.extend(c);
@@ -1831,6 +1840,7 @@ impl<'k, K: Kernel> Run<'k, K> {
             return Ok(());
         };
         ev.stmt.clone_from(name);
+        ev.stmt_value = Some(stmt.value.pos);
         if CONSTANTS.contains(&name.as_str()) {
             return Err(err(
                 stmt.pos,
@@ -3452,6 +3462,18 @@ impl<K: Kernel> Ev<'_, K> {
             _ => None,
         };
         drop(probe);
+        // A radius that works: the hint does not say that none helps.
+        if let Largest::Found { radius, .. } = found {
+            let size_name = a.b.params[2].names[0];
+            e.hint = e.hint.replacen(
+                &format!("No {size_name} helps here"),
+                &format!(
+                    "Only a smaller {size_name} helps here (R≈{} works)",
+                    sig2_down(radius)
+                ),
+                1,
+            );
+        }
         // The note keeps its length close to the finished form when the search stops at its
         // limit: agents read the head of the error (`head -c 350`).
         let note = match found {
@@ -4686,6 +4708,7 @@ impl<K: Kernel> Ev<'_, K> {
                     }
                     if alone.is_empty() {
                         let both = [Concavity::Convex, Concavity::Concave];
+                        self.steps_tried.borrow_mut().clear();
                         if let Some(s) = self.two_steps(&part, &sharp, op, size, &both) {
                             return done(s);
                         }
@@ -4706,23 +4729,87 @@ impl<K: Kernel> Ev<'_, K> {
                         } else {
                             "works alone or with the selected edges it meets"
                         };
+                        let steps_tried = self.steps_tried.take();
+                        let search = (op == Op::Fillet)
+                            .then(|| self.order_search(&part, &sharp, size, a.call))
+                            .flatten();
+                        let (tried, hint) = match &search {
+                            Some(s) => {
+                                let n = sharp.indices.len();
+                                let mut tried = vec![format!("all {n} edges in one call")];
+                                tried.extend(steps_tried);
+                                tried.extend(s.tried.iter().cloned());
+                                let tried = format!(
+                                    " cadai tried {} ways, and each fails with {size_name} {}: \
+                                     {}.",
+                                    tried.len(),
+                                    short(size),
+                                    tried.join("; ")
+                                );
+                                let hint = match (&s.recipe, s.spent) {
+                                    (Some(r), _) => {
+                                        let (these, them) = if r.statements.len() == 1 {
+                                            ("this statement", "it")
+                                        } else {
+                                            ("these statements", "them")
+                                        };
+                                        let list: Vec<String> =
+                                            r.statements.iter().map(|s| format!("`{s}`")).collect();
+                                        format!(
+                                            "Write {these} in place of line {} (cadai ran {them}; \
+                                             the result is valid): {}. {}",
+                                            a.call.line,
+                                            list.join(" then "),
+                                            r.about
+                                        )
+                                    }
+                                    (None, _) if s.unwritable => format!(
+                                        "An order or a smaller {size_name} that cadai tried \
+                                         works, but no box selector holds exactly its edges. \
+                                         Leave some of these edges sharp, or round fewer edges \
+                                         in this statement."
+                                    ),
+                                    (None, true) => format!(
+                                        "cadai stopped its search (budget {} kernel fillets) \
+                                         before an order or a smaller {size_name} worked. Leave \
+                                         some of these edges sharp, or round fewer edges in this \
+                                         statement.",
+                                        ORDER_BUILDS_LIMIT
+                                            .with(Cell::get)
+                                            .unwrap_or(MAX_ORDER_BUILDS)
+                                    ),
+                                    (None, false) => format!(
+                                        "No other order and no smaller {size_name} down to {} \
+                                         worked. Leave some of these edges sharp, or round fewer \
+                                         edges in this statement.",
+                                        short(size / 16.0)
+                                    ),
+                                };
+                                (tried, hint)
+                            }
+                            None => (
+                                String::new(),
+                                format!(
+                                    "Apply `{fname}` to the edges in groups, one statement each, \
+                                     e.g. first `part.edges(created_by=boss)`, then the rest of \
+                                     the result. Keep edges that meet in a closed loop (a pocket \
+                                     rim) in one group."
+                                ),
+                            ),
+                        };
                         let mut lists = Lists::default();
                         needs(&mut lists);
                         lists.edges("Selected", &sharp);
                         return Err(lists.err(
-                        a.call,
-                        format!(
-                            "{head}: every edge {works} with {size_name} {}; the edges fail \
-                             only all together.",
-                            short(size)
-                        ),
-                        &e.to_string(),
-                        format!(
-                            "Apply `{fname}` to the edges in groups, one statement each, e.g. first \
-                             `part.edges(created_by=boss)`, then the rest of the result. Keep \
-                             edges that meet in a closed loop (a pocket rim) in one group."
-                        ),
-                    ));
+                            a.call,
+                            format!(
+                                "{head}: every edge {works} with {size_name} {}; the edges fail \
+                                 only all together.{tried}",
+                                short(size)
+                            ),
+                            &e.to_string(),
+                            hint,
+                        ));
                     }
                     if let Some(e) = self.ledge_at_edge_ends(a.call, &part, &pick(&alone), op, size)
                     {
@@ -8492,6 +8579,7 @@ impl<K: Kernel> Ev<'_, K> {
         } else {
             self.joined_after(round, &edge_refs)
         };
+        let mut earlier_fails = false;
         let order = if !joined.is_empty() {
             let names: Vec<String> = joined.iter().map(|t| format!("`{t}`")).collect();
             let (makes, is) = if joined.len() == 1 {
@@ -8570,6 +8658,23 @@ impl<K: Kernel> Ev<'_, K> {
                 round.fname,
                 s = short(size)
             )
+        } else if self.earlier_order_fails(round, part, &pick.indices, size, fname) == Some(true) {
+            earlier_fails = true;
+            let together =
+                if round.fname == fname && round.size == size && round.input.starts_with('`') {
+                    format!(
+                        " Select the edges of {maker} and these together in one `{fname}` on {} \
+                     instead: when that fails, its error names the orders cadai tried and, when \
+                     it finds one, a way out that works.",
+                        round.input
+                    )
+                } else {
+                    String::new()
+                };
+            format!(
+                "Rounding those edges before {maker} fails too: cadai rounded them on {input}, \
+                 then the edges of {maker} on that result, and that fails.{together}"
+            )
         } else {
             format!(
                 "Round those edges before {maker}: apply `{fname}` to them on {input} (e.g. \
@@ -8578,6 +8683,7 @@ impl<K: Kernel> Ev<'_, K> {
                 s = short(size)
             )
         };
+        let others = if earlier_fails { String::new() } else { others };
         let mut lists = Lists::default();
         lists.points("tangent contact", &points);
         lists.tagged(
@@ -9628,6 +9734,343 @@ impl<K: Kernel> Ev<'_, K> {
         self.k.fillet(shape, idx, radius, &self.stmt)
     }
 
+    /// The kernel fillet of the edges `idx` of `shape` with `radius` inside an order search or
+    /// order trial ([`Self::with_order_budget`]): it counts against the budget, and once the
+    /// budget is spent (or, while the time limits hold, [`ORDER_SEARCH_BUDGET`] has passed) it
+    /// fails without a build.
+    fn order_build(
+        &self,
+        shape: &K::Shape,
+        idx: &[usize],
+        radius: f64,
+    ) -> Result<K::Shape, KernelError> {
+        if let Some(search) = ORDER_SEARCH.with(Cell::get) {
+            let late = !deadline::limits_lifted() && search.start.elapsed() >= ORDER_SEARCH_BUDGET;
+            if search.done >= search.cap || late {
+                ORDER_SEARCH.with(|c| {
+                    c.set(Some(OrderBuilds {
+                        refused: true,
+                        ..search
+                    }))
+                });
+                return Err(KernelError {
+                    op: "fillet".to_string(),
+                    message: format!(
+                        "cadai's order search spent its budget of {} kernel fillets",
+                        search.cap
+                    ),
+                });
+            }
+            let done = search.done + 1;
+            ORDER_SEARCH.with(|c| c.set(Some(OrderBuilds { done, ..search })));
+            ORDER_BUILDS.with(|c| c.set(c.get() + 1));
+        }
+        self.k.fillet(shape, idx, radius, &self.stmt)
+    }
+
+    /// Runs `f` with a budget of `cap` kernel builds for [`Self::order_build`] (the test hook
+    /// [`with_order_search_builds`] overrides it); also whether a build was refused.
+    fn with_order_budget<R>(&self, cap: usize, f: impl FnOnce() -> R) -> (R, bool) {
+        let cap = ORDER_BUILDS_LIMIT.with(Cell::get).unwrap_or(cap);
+        let budget = OrderBuilds {
+            done: 0,
+            cap,
+            refused: false,
+            start: Instant::now(),
+        };
+        with_cell(&ORDER_SEARCH, Some(budget), || {
+            let out = f();
+            let refused = ORDER_SEARCH.with(Cell::get).is_some_and(|s| s.refused);
+            (out, refused)
+        })
+    }
+
+    /// For a fillet of `sharp` on `part` with `size` whose edges fail only all together, and
+    /// that neither the two-step nor the chain-by-chain way rounds: an order that works. It
+    /// splits the selection into two groups by the faces the edges lie on (each tangent chain
+    /// stays in one group; at most [`MAX_ORDER_SPLITS`] splits, the smallest group first) and
+    /// tries each split in both orders with `size`; then, on the orders whose first step
+    /// works, it searches the largest radius for the second step; then one smaller radius for
+    /// the whole selection. Every build counts against [`MAX_ORDER_BUILDS`]. The way out is
+    /// written as statements that replace the failing one. `None` when no statement can be
+    /// written (the part has no variable name, or the fillet call at `call` is not the whole
+    /// value of a named statement) or another search runs.
+    fn order_search(
+        &self,
+        part: &Rc<K::Shape>,
+        sharp: &Selection,
+        size: f64,
+        call: Pos,
+    ) -> Option<OrderSearch> {
+        let k = self.k;
+        let var = self.var_of(part)?.to_string();
+        let n = sharp.indices.len();
+        if n < 2
+            || self.stmt_value != Some(call)
+            || ORDER_SEARCH.with(Cell::get).is_some()
+            || CAUSE_SEARCH.with(Cell::get).is_some()
+        {
+            return None;
+        }
+        let faces = k.faces(part).ok()?;
+        let all = k.edges(part).ok()?;
+        let joins = k.edge_joins(part).ok()?;
+        let (_, ends, tol) = tangent_chain(k, part, &[]);
+        let chain: Vec<Vec<usize>> = (0..n)
+            .map(|i| {
+                let c = chain_from(&ends, tol, &sharp.indices[i..=i]);
+                (0..n).filter(|&j| c.contains(&sharp.indices[j])).collect()
+            })
+            .collect();
+        let mut splits: Vec<(Vec<usize>, usize)> = Vec::new();
+        for f in 0..faces.len() {
+            let Ok(on) = k.face_edges(part, f) else {
+                continue;
+            };
+            let g: Vec<usize> = (0..n).filter(|&i| on.contains(&sharp.indices[i])).collect();
+            if g.is_empty()
+                || g.len() == n
+                || g.iter().any(|&i| chain[i].iter().any(|j| !g.contains(j)))
+            {
+                continue;
+            }
+            let rest: Vec<usize> = (0..n).filter(|i| !g.contains(i)).collect();
+            if splits.iter().any(|(h, _)| *h == g || *h == rest) {
+                continue;
+            }
+            splits.push((g, f));
+        }
+        splits.sort_by_key(|(g, f)| (g.len().min(n - g.len()), *f));
+        splits.truncate(MAX_ORDER_SPLITS);
+        let idx = |g: &[usize]| -> Vec<usize> { g.iter().map(|&i| sharp.indices[i]).collect() };
+        let lhs = format!("{} = ", self.stmt);
+        let o = self.fresh_name("o");
+        // The statements of an order: the first group with `size`, the second (`again`, edges
+        // of `r1`) with `r2`. `None` when no selector holds exactly one of the groups.
+        let two = |first: &[usize], r1: &K::Shape, again: &[usize], r2: &str| {
+            let sel1 = exact_selector(&var, &all, &joins, &idx(first))?;
+            let (Ok(all1), Ok(joins1)) = (k.edges(r1), k.edge_joins(r1)) else {
+                return None;
+            };
+            let sel2 = exact_selector(&o, &all1, &joins1, again)?;
+            Some(vec![
+                format!("{o} = {var}.fillet({sel1}, {})", short(size)),
+                format!("{lhs}{o}.fillet({sel2}, {r2})"),
+            ])
+        };
+        // The text of a radius that works (`works` holds for `r`): 2 significant digits when
+        // that radius works too, else all digits.
+        let radius_text = |r: f64, works: &mut dyn FnMut(f64) -> bool| {
+            let down = round_down_2(r);
+            if down == r || (down > 0.0 && works(down)) {
+                sig2_down(r)
+            } else {
+                format!("{r}")
+            }
+        };
+        let fails = |e: &KernelError| !e.is_deadline();
+        // A build was refused, or the time window stopped one.
+        let stopped = Cell::new(false);
+        // An order or radius worked, but no selector can write it.
+        let unwritable = Cell::new(false);
+        let (out, spent) = self.with_order_budget(MAX_ORDER_BUILDS, || {
+            let mut tried: Vec<String> = Vec::new();
+            // The result of each first step tried (`None`: it fails).
+            let mut firsts: Vec<FirstStep<K::Shape>> = Vec::new();
+            let mut viable: Vec<Viable<K::Shape>> = Vec::new();
+            let refused =
+                || stopped.get() || ORDER_SEARCH.with(Cell::get).is_some_and(|s| s.refused);
+            'splits: for (g, f) in &splits {
+                let rest: Vec<usize> = (0..n).filter(|i| !g.contains(i)).collect();
+                let face = describe_item(&faces[*f], "area");
+                let on = format!("the {} on the {face}", count_edges(g.len()));
+                let off = format!("the other {}", rest.len());
+                let mut orders = [
+                    (g.clone(), on.clone(), rest.clone(), off.clone()),
+                    (rest, off, g.clone(), on),
+                ];
+                if orders[0].0.len() < orders[0].2.len() {
+                    orders.swap(0, 1);
+                }
+                for (first, d1, second, d2) in orders {
+                    let r1 = match firsts.iter().find(|s| s.edges == first) {
+                        Some(s) => s.result.clone(),
+                        None => {
+                            let r = match self.order_build(part, &idx(&first), size) {
+                                Ok(s) => Some(Rc::new(s)),
+                                Err(e) if fails(&e) && !refused() => None,
+                                Err(_) => {
+                                    stopped.set(true);
+                                    break 'splits;
+                                }
+                            };
+                            firsts.push(FirstStep {
+                                edges: first.clone(),
+                                result: r.clone(),
+                            });
+                            r
+                        }
+                    };
+                    let Some(r1) = r1 else {
+                        tried.push(format!("{d1} first, then {d2}"));
+                        continue;
+                    };
+                    let again = edges_on(k, part, &idx(&second), &r1, None);
+                    if again.is_empty() {
+                        continue;
+                    }
+                    match self.order_build(&r1, &again, size) {
+                        Ok(_) => {
+                            if let Some(statements) = two(&first, &r1, &again, &short(size)) {
+                                let about = format!(
+                                    "The first rounds {d1} with radius {}, the second {d2} \
+                                     with the same radius.",
+                                    short(size)
+                                );
+                                return (tried, Some(OrderRecipe { statements, about }));
+                            }
+                            // It works, but no selector can write it: not a failed order.
+                            unwritable.set(true);
+                            continue;
+                        }
+                        Err(e) if fails(&e) && !refused() => {}
+                        Err(_) => {
+                            stopped.set(true);
+                            break 'splits;
+                        }
+                    }
+                    tried.push(format!("{d1} first, then {d2}"));
+                    viable.push(Viable {
+                        first,
+                        r1,
+                        again,
+                        d1,
+                        d2,
+                    });
+                }
+            }
+            // The largest first group first: it keeps the full radius on the most edges.
+            viable.sort_by_key(|v| std::cmp::Reverse(v.first.len()));
+            for v in &viable {
+                if refused() {
+                    break;
+                }
+                let Viable {
+                    first,
+                    r1,
+                    again,
+                    d1,
+                    d2,
+                } = v;
+                let mut works = |r: f64| match self.order_build(r1, again, r) {
+                    Ok(_) => Ok(true),
+                    Err(e) if e.is_deadline() => Err(e),
+                    Err(_) => Ok(false),
+                };
+                let found = largest_working(&mut works, size, size / 16.0, &|lo| 0.02 * lo, None);
+                let radius = match found {
+                    Largest::Found { radius, .. } => radius,
+                    Largest::Stopped(_) => {
+                        stopped.set(true);
+                        break;
+                    }
+                    _ => continue,
+                };
+                let r2 = radius_text(radius, &mut |r| self.order_build(r1, again, r).is_ok());
+                if let Some(statements) = two(first, r1, again, &r2) {
+                    let about = format!(
+                        "The first rounds {d1} with radius {}; after it, the second rounds {d2} \
+                         with radius {r2}, the largest below {} that cadai found to work there.",
+                        short(size),
+                        short(size)
+                    );
+                    return (tried, Some(OrderRecipe { statements, about }));
+                }
+                unwritable.set(true);
+            }
+            if refused() {
+                return (tried, None);
+            }
+            let mut works = |r: f64| match self.order_build(part, &sharp.indices, r) {
+                Ok(_) => Ok(true),
+                Err(e) if e.is_deadline() => Err(e),
+                Err(_) => Ok(false),
+            };
+            let found = largest_working(&mut works, size, size / 16.0, &|lo| 0.02 * lo, None);
+            if let Largest::Stopped(_) = found {
+                stopped.set(true);
+            }
+            if let Largest::Found { radius, .. } = found {
+                let r = radius_text(radius, &mut |r| {
+                    self.order_build(part, &sharp.indices, r).is_ok()
+                });
+                if let Some(sel) = exact_selector(&var, &all, &joins, &sharp.indices) {
+                    let about = format!(
+                        "It rounds all {n} edges with radius {r}, the largest below {} that \
+                         cadai found to work for them in one statement.",
+                        short(size)
+                    );
+                    let statements = vec![format!("{lhs}{var}.fillet({sel}, {r})")];
+                    return (tried, Some(OrderRecipe { statements, about }));
+                }
+                unwritable.set(true);
+            }
+            (tried, None)
+        });
+        let (tried, recipe) = out;
+        Some(OrderSearch {
+            tried,
+            recipe,
+            spent: spent || stopped.get(),
+            unwritable: unwritable.get(),
+        })
+    }
+
+    /// Whether rounding the edges `idx` of `part` before `round` fails: their edges on the
+    /// round's input with `size`, then the round's own edges on that result with the round's
+    /// size ([`EARLIER_ORDER_BUILDS`] kernel builds). `None` when the trial cannot be set up
+    /// (no such edges on the input), its budget is spent, the time window stopped it, or the
+    /// statement (`fname`) or the round is a chamfer.
+    fn earlier_order_fails(
+        &self,
+        round: &Round<K::Shape>,
+        part: &K::Shape,
+        idx: &[usize],
+        size: f64,
+        fname: &str,
+    ) -> Option<bool> {
+        // The trial builds fillets: a chamfer on either side is not tried.
+        if ORDER_SEARCH.with(Cell::get).is_some() || fname != "fillet" || round.fname != "fillet" {
+            return None;
+        }
+        let k = self.k;
+        let on_input = edges_under(k, part, idx, &round.part);
+        if on_input.is_empty() {
+            return None;
+        }
+        let (out, refused) = self.with_order_budget(EARLIER_ORDER_BUILDS, || {
+            let o = match self.order_build(&round.part, &on_input, size) {
+                Ok(o) => o,
+                Err(e) if e.is_deadline() => return None,
+                Err(_) => return Some(true),
+            };
+            let again = edges_on(k, &round.part, &round.edges, &o, None);
+            if again.is_empty() {
+                return None;
+            }
+            match self.order_build(&o, &again, round.size) {
+                Ok(_) => Some(false),
+                Err(e) if e.is_deadline() => None,
+                Err(_) => Some(true),
+            }
+        });
+        if refused {
+            None
+        } else {
+            out
+        }
+    }
+
     /// The fillet or chamfer of `sharp` on `part` in two kernel calls: first its edges of the
     /// first kind in `firsts`, then the edges of that result on the other selected edges; when
     /// that fails, the same with the next kind. For a selection whose edges fail only all
@@ -9660,7 +10103,14 @@ impl<K: Kernel> Ev<'_, K> {
                 continue;
             }
             TWO_STEPS.with(|n| n.set(n.get() + 1));
+            let word = if kind == cad_kernel::Concavity::Convex {
+                "convex"
+            } else {
+                "concave"
+            };
+            let tried = format!("the {} {word} edges first, then the rest", first.len());
             let Ok(a) = feature(part, &first) else {
+                self.steps_tried.borrow_mut().push(tried);
                 continue;
             };
             let again = edges_on(k, part, &rest, &a, None);
@@ -9670,6 +10120,7 @@ impl<K: Kernel> Ev<'_, K> {
             if let Ok(s) = feature(&a, &again) {
                 return Some(s);
             }
+            self.steps_tried.borrow_mut().push(tried);
         }
         None
     }
@@ -9688,6 +10139,49 @@ impl<K: Kernel> Ev<'_, K> {
         op: Op,
         size: f64,
     ) -> Option<K::Shape> {
+        let k = self.k;
+        let groups = self.chain_groups(part, sharp);
+        if groups.len() < 2 {
+            return None;
+        }
+        let feature = |shape: &K::Shape, idx: &[usize]| {
+            CHAIN_STEPS.with(|c| c.set(c.get() + 1));
+            if op == Op::Fillet {
+                self.fillet_build(shape, idx, size)
+            } else {
+                k.chamfer(shape, idx, size, &self.stmt)
+            }
+        };
+        let tried = || {
+            self.steps_tried.borrow_mut().push(format!(
+                "chain by chain ({} groups that do not touch)",
+                groups.len()
+            ))
+        };
+        let Ok(mut shape) = feature(part, &groups[0]) else {
+            tried();
+            return None;
+        };
+        for g in &groups[1..] {
+            let again = edges_on(k, part, g, &shape, None);
+            if again.is_empty() {
+                return None;
+            }
+            shape = match feature(&shape, &again) {
+                Ok(s) => s,
+                Err(_) => {
+                    tried();
+                    return None;
+                }
+            };
+        }
+        Some(shape)
+    }
+
+    /// The groups of `sharp` (edge indices of `part`) that [`Self::chain_steps`] rounds one
+    /// after the other: two selected edges are in one group when their tangent chains share
+    /// a vertex.
+    fn chain_groups(&self, part: &K::Shape, sharp: &Selection) -> Vec<Vec<usize>> {
         let k = self.k;
         let (_, ends, tol) = tangent_chain(k, part, &[]);
         let near = |p: &[f64; 3], q: &[f64; 3]| (0..3).all(|j| (p[j] - q[j]).abs() <= tol);
@@ -9736,26 +10230,7 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             }
         }
-        if groups.len() < 2 {
-            return None;
-        }
-        let feature = |shape: &K::Shape, idx: &[usize]| {
-            CHAIN_STEPS.with(|c| c.set(c.get() + 1));
-            if op == Op::Fillet {
-                self.fillet_build(shape, idx, size)
-            } else {
-                k.chamfer(shape, idx, size, &self.stmt)
-            }
-        };
-        let mut shape = feature(part, &groups[0]).ok()?;
-        for g in &groups[1..] {
-            let again = edges_on(k, part, g, &shape, None);
-            if again.is_empty() {
-                return None;
-            }
-            shape = feature(&shape, &again).ok()?;
-        }
-        Some(shape)
+        groups
     }
 
     /// The fillet of `sharp` on `part` with `radius` when OCCT cannot close some corners at that
@@ -12472,20 +12947,7 @@ fn edges_on<K: Kernel>(
     ) else {
         return Vec::new();
     };
-    let on = |p: [f64; 3], j: usize| {
-        let b = &old[j].bbox;
-        let tol = 1e-6 * (0..3).fold(1.0_f64, |m, c| m.max(b.min[c].abs()).max(b.max[c].abs()));
-        (0..3).all(|c| p[c] >= b.min[c] - tol && p[c] <= b.max[c] + tol)
-            && k.make_vertex(p).is_ok_and(|v| {
-                k.min_distance(
-                    before,
-                    cad_kernel::DistPart::Edge(j),
-                    &v,
-                    cad_kernel::DistPart::Whole,
-                )
-                .is_ok_and(|d| d <= tol)
-            })
-    };
+    let on = |p: [f64; 3], j: usize| point_on_edge(k, before, &old, j, p);
     (0..new.len())
         .filter(|&i| joins.get(i) == Some(&EdgeJoin::Sharp))
         .filter(|&i| kind.is_none() || kinds.get(i).copied().flatten() == kind)
@@ -12498,6 +12960,56 @@ fn edges_on<K: Kernel>(
                 .any(|&j| old[j].kind == new[i].kind && on(s.point, j) && on(e.point, j))
         })
         .collect()
+}
+
+/// The sharp edges of `earlier` (a part before a round that made `part`) that the edges `idx`
+/// of `part` lie on: both ends on the edge, the same curve kind. The reverse of
+/// [`edges_on`]: the edges of the earlier part that the round trimmed. Empty when the kernel
+/// cannot tell.
+fn edges_under<K: Kernel>(k: &K, part: &K::Shape, idx: &[usize], earlier: &K::Shape) -> Vec<usize> {
+    let (Ok(now), Ok(old), Ok(joins)) = (k.edges(part), k.edges(earlier), k.edge_joins(earlier))
+    else {
+        return Vec::new();
+    };
+    let ends: Vec<Option<[[f64; 3]; 2]>> = idx
+        .iter()
+        .map(|&i| k.edge_ends(part, i).ok().map(|[s, e]| [s.point, e.point]))
+        .collect();
+    (0..old.len())
+        .filter(|&j| joins.get(j) == Some(&EdgeJoin::Sharp))
+        .filter(|&j| {
+            idx.iter().zip(&ends).any(|(&i, ends)| {
+                now.get(i).is_some_and(|e| e.kind == old[j].kind)
+                    && ends.is_some_and(|[s, e]| {
+                        point_on_edge(k, earlier, &old, j, s)
+                            && point_on_edge(k, earlier, &old, j, e)
+                    })
+            })
+        })
+        .collect()
+}
+
+/// Whether `p` lies on the edge `j` of `shape` (`all` = its edges), within 1e-6 of the
+/// edge's size.
+fn point_on_edge<K: Kernel>(
+    k: &K,
+    shape: &K::Shape,
+    all: &[SubShape],
+    j: usize,
+    p: [f64; 3],
+) -> bool {
+    let b = &all[j].bbox;
+    let tol = 1e-6 * (0..3).fold(1.0_f64, |m, c| m.max(b.min[c].abs()).max(b.max[c].abs()));
+    (0..3).all(|c| p[c] >= b.min[c] - tol && p[c] <= b.max[c] + tol)
+        && k.make_vertex(p).is_ok_and(|v| {
+            k.min_distance(
+                shape,
+                cad_kernel::DistPart::Edge(j),
+                &v,
+                cad_kernel::DistPart::Whole,
+            )
+            .is_ok_and(|d| d <= tol)
+        })
 }
 
 /// Concave and convex edges of a selection that meet, as found by [`mixed_convexity`].
@@ -13817,49 +14329,92 @@ fn leave_out_selectors(
         .iter()
         .filter_map(|&i| all.get(i).map(|e| e.center))
         .collect();
-    let bounds = |pts: &[[f64; 3]]| {
-        let mut lo = [f64::INFINITY; 3];
-        let mut hi = [f64::NEG_INFINITY; 3];
-        for p in pts {
-            for c in 0..3 {
-                lo[c] = lo[c].min(p[c]);
-                hi[c] = hi[c].max(p[c]);
-            }
-        }
-        // Two decimals, about 0.01 outside the centres (rounding noise of a centre does
-        // not add another 0.01).
-        let lo = lo.map(|v| ((v - 0.01) * 100.0 + 1e-6).floor() / 100.0);
-        let hi = hi.map(|v| ((v + 0.01) * 100.0 - 1e-6).ceil() / 100.0);
-        (lo, hi)
-    };
-    let text = |(lo, hi): ([f64; 3], [f64; 3])| {
-        let keys: Vec<String> = ["x", "y", "z"]
-            .iter()
-            .enumerate()
-            .map(|(c, axis)| {
-                format!(
-                    "min_{axis}={}, max_{axis}={}",
-                    num(lo[c] + 0.0),
-                    num(hi[c] + 0.0)
-                )
-            })
-            .collect();
-        format!("{var}.edges({})", keys.join(", "))
-    };
-    let inside = |(lo, hi): ([f64; 3], [f64; 3]), p: [f64; 3]| {
-        (0..3).all(|c| p[c] >= lo[c] && p[c] <= hi[c])
-    };
-    let whole = bounds(&centres);
+    let whole = centre_box(&centres);
     let exact = sharp
         .indices
         .iter()
         .zip(&sharp.items)
-        .filter(|(_, e)| inside(whole, e.center))
+        .filter(|(_, e)| in_box(whole, e.center))
         .all(|(i, _)| left.contains(i));
     if exact {
-        return vec![text(whole)];
+        return vec![box_selector(var, whole)];
     }
-    centres.iter().map(|&c| text(bounds(&[c]))).collect()
+    centres
+        .iter()
+        .map(|&c| box_selector(var, centre_box(&[c])))
+        .collect()
+}
+
+/// A selector expression of `var` that holds exactly the sharp edges `group` (indices into
+/// `all`, the part's edges, whose joins are `joins`): one box around the centres of the group
+/// when no other sharp edge has its centre in it, else one box per edge joined by `+`. Smooth
+/// edges in a box do not count: a fillet skips them. `None` when a box per edge still holds
+/// another sharp edge.
+fn exact_selector(
+    var: &str,
+    all: &[SubShape],
+    joins: &[EdgeJoin],
+    group: &[usize],
+) -> Option<String> {
+    let centres: Vec<[f64; 3]> = group
+        .iter()
+        .map(|&i| all.get(i).map(|e| e.center))
+        .collect::<Option<_>>()?;
+    let alone = |b: ([f64; 3], [f64; 3])| {
+        (0..all.len()).all(|j| {
+            group.contains(&j)
+                || joins.get(j) != Some(&EdgeJoin::Sharp)
+                || !in_box(b, all[j].center)
+        })
+    };
+    let whole = centre_box(&centres);
+    if alone(whole) {
+        return Some(box_selector(var, whole));
+    }
+    let boxes: Vec<String> = centres
+        .iter()
+        .map(|&c| {
+            let b = centre_box(&[c]);
+            alone(b).then(|| box_selector(var, b))
+        })
+        .collect::<Option<_>>()?;
+    Some(boxes.join(" + "))
+}
+
+/// The box around `pts` with two decimals, about 0.01 outside them (rounding noise of a
+/// point does not add another 0.01).
+fn centre_box(pts: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in pts {
+        for c in 0..3 {
+            lo[c] = lo[c].min(p[c]);
+            hi[c] = hi[c].max(p[c]);
+        }
+    }
+    let lo = lo.map(|v| ((v - 0.01) * 100.0 + 1e-6).floor() / 100.0);
+    let hi = hi.map(|v| ((v + 0.01) * 100.0 - 1e-6).ceil() / 100.0);
+    (lo, hi)
+}
+
+fn in_box((lo, hi): ([f64; 3], [f64; 3]), p: [f64; 3]) -> bool {
+    (0..3).all(|c| p[c] >= lo[c] && p[c] <= hi[c])
+}
+
+/// `var.edges(min_x=.., max_x=.., ...)` for the box `(lo, hi)`.
+fn box_selector(var: &str, (lo, hi): ([f64; 3], [f64; 3])) -> String {
+    let keys: Vec<String> = ["x", "y", "z"]
+        .iter()
+        .enumerate()
+        .map(|(c, axis)| {
+            format!(
+                "min_{axis}={}, max_{axis}={}",
+                num(lo[c] + 0.0),
+                num(hi[c] + 0.0)
+            )
+        })
+        .collect();
+    format!("{var}.edges({})", keys.join(", "))
 }
 
 /// Whether two points of one part are the same vertex, within 1e-6 of their size.
@@ -14131,6 +14686,41 @@ thread_local! {
     static CAUSE_STOP_AT: Cell<Option<usize>> = const { Cell::new(None) };
     /// The build budget of the cause search that runs on this thread ([`Ev::fillet_build`]).
     static CAUSE_SEARCH: Cell<Option<SearchBuilds>> = const { Cell::new(None) };
+    /// The count of [`fillet_order_builds`].
+    static ORDER_BUILDS: Cell<usize> = const { Cell::new(0) };
+    /// The build limit of [`with_order_search_builds`]; `None`: the constants hold.
+    static ORDER_BUILDS_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The build budget of the order trial that runs on this thread ([`Ev::order_build`]).
+    static ORDER_SEARCH: Cell<Option<OrderBuilds>> = const { Cell::new(None) };
+}
+
+/// At most this many kernel fillet builds in one search for an order of a fail-together
+/// selection that works ([`Ev::order_search`]): the first and second steps of each order,
+/// the radius search of the second step and the one-statement radius search.
+pub const MAX_ORDER_BUILDS: usize = 20;
+
+/// At most this many splits of a selection into two groups (by the faces the edges lie on)
+/// in one [`Ev::order_search`]; each split is tried in both orders.
+const MAX_ORDER_SPLITS: usize = 3;
+
+/// The kernel fillet builds of the trial of an earlier-round order hint
+/// ([`Ev::earlier_order_fails`]): the edges on the round's input, then the round's edges.
+pub const EARLIER_ORDER_BUILDS: usize = 2;
+
+/// The time an order search may take while the time limits hold
+/// ([`deadline::limits_lifted`]); checked between kernel builds.
+const ORDER_SEARCH_BUDGET: Duration = Duration::from_secs(30);
+
+/// Test hook: the number of kernel fillet builds that the order searches and order trials of
+/// failed fillets on this thread have run so far.
+pub fn fillet_order_builds() -> usize {
+    ORDER_BUILDS.with(Cell::get)
+}
+
+/// Test hook: runs `f` with each order search and order trial of a failed fillet on this
+/// thread limited to `builds` kernel fillet builds.
+pub fn with_order_search_builds<R>(builds: usize, f: impl FnOnce() -> R) -> R {
+    with_cell(&ORDER_BUILDS_LIMIT, Some(builds), f)
 }
 
 /// At most this many rounds of leave-out-and-retry search for the cause groups of a failed
@@ -14155,23 +14745,62 @@ struct SearchBuilds {
     refused: bool,
 }
 
-/// At most this many kernel fillet builds in one search for an order of a fail-together
-/// selection that works.
-pub const MAX_ORDER_BUILDS: usize = 20;
-
-/// The kernel fillet builds of the trial of an earlier-round order hint.
-pub const EARLIER_ORDER_BUILDS: usize = 2;
-
-/// Test hook: the number of kernel fillet builds that the order searches and order trials of
-/// failed fillets on this thread have run so far.
-pub fn fillet_order_builds() -> usize {
-    todo!("T285")
+/// The kernel fillet builds of the running order search or order trial ([`Ev::order_build`]).
+#[derive(Clone, Copy)]
+struct OrderBuilds {
+    /// Builds run so far.
+    done: usize,
+    /// Builds allowed.
+    cap: usize,
+    /// A build was refused because the budget was spent.
+    refused: bool,
+    /// When the search started.
+    start: Instant,
 }
 
-/// Test hook: runs `f` with each order search and order trial of a failed fillet on this
-/// thread limited to `builds` kernel fillet builds.
-pub fn with_order_search_builds<R>(_builds: usize, _f: impl FnOnce() -> R) -> R {
-    todo!("T285")
+/// A first step of an order in [`Ev::order_search`]: its edges (positions in the selection)
+/// and its result (`None`: it fails).
+struct FirstStep<S> {
+    edges: Vec<usize>,
+    result: Option<Rc<S>>,
+}
+
+/// An order of [`Ev::order_search`] whose first step works and whose second step fails with
+/// the full size.
+struct Viable<S> {
+    /// The first group (positions in the selection).
+    first: Vec<usize>,
+    /// The result of the first step.
+    r1: Rc<S>,
+    /// The second group's edges on `r1`.
+    again: Vec<usize>,
+    /// The two groups as the message names them.
+    d1: String,
+    d2: String,
+}
+
+/// Outcome of [`Ev::order_search`].
+struct OrderSearch {
+    /// The orders tried with the full size that fail, as the message names them.
+    tried: Vec<String>,
+    /// A way out that works.
+    recipe: Option<OrderRecipe>,
+    /// The build budget or the time ran out, or the time window stopped a build.
+    spent: bool,
+    /// An order or a radius worked, but no selector holds exactly its edges.
+    unwritable: bool,
+}
+
+/// Statements that replace a failed fillet statement; cadai ran them.
+struct OrderRecipe {
+    statements: Vec<String>,
+    /// What each statement rounds, with which radius.
+    about: String,
+}
+
+/// "1 edge", "3 edges".
+fn count_edges(n: usize) -> String {
+    format!("{n} edge{}", if n == 1 { "" } else { "s" })
 }
 
 /// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
