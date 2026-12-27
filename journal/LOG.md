@@ -4403,3 +4403,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Checks 2d83f2f (`contact_recipe_cut_after.rs`), red first: `+ notch`, `+ n1`, and the material of `j`.
 - Review: 1 minor finding, confirmed and fixed. Every applied statement was said to "make these edges", including a `- hole` that makes none of them. Review check 829a457 (red first), then the fix: only statements whose tag is on the edges are called their makers. Gate green (my run, the reviewer's, then mine after the fix).
 - Retro: no workflow change.
+## 2026-12-27 Plan task T288
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base aa6e69a (T286 closed). No bench run since -0936, and `origin/master` has nothing newer.
+- T286 landed after -0936, so I replayed the 2018 P2 program (scratch /tmp/plan0936c, release `cad` at HEAD). The pocket-rim fillet error now gives `j = fork + hub - cutter` (right material). Pasted as given, the reordered fillet fails at tangent contacts at (±16, 0, 0) and (0, ±11.16, 43). Both come from the agent's geometry, not the order:
+  - `u = polygon([[-yo0, 0], ...]) - circle(Rb, at=[0, Rb])`: the circle is tangent to the polygon's base, so `u` is 3 regions, two cusped slivers that meet at (0, 0). cadai says only "valid, 3 solids". The same slivers caused the session's 6 `splits-part` errors (transcript `cadai-job-94169-10-2018`), and the agent never saw that `u` was the cause.
+  - `hub_bot = zi + Ri`: the hub's floor is tangent to the top of the inner arc.
+  - With both moved off the tangencies, OCCT stops at a convex/concave tangent junction (the generic diagnosis). So this year's fillet set is an OCCT limit after the slips.
+  → T288 (p2, cad-lang): a profile difference whose regions meet at a point warns at the profile statement. Reduced to 2 lines; the sliver area is analytic.
+- Other causes of -0936 are unchanged from the last plan (done tasks, not measured by a bench run yet).
+- Backlog: T288 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
