@@ -4282,3 +4282,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The order recipe on a partial ring selection → T282 (p2, cad-lang).
   - Gate green.
 - Retro: a review check must be run at the base before its commit. The skill already says so for regression findings; I skipped it, and that cost one test-fix. No workflow change: the rule exists.
+## 2026-12-27 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base f43753b (T281 closed). No bench run since -0220, and `origin/master` has nothing newer.
+- T281 landed after -0220, so I replayed the 2008 cadai session's scratch programs (`/tmp/mm08/*.cad`, from transcript `cadai-job-19182-4`) with this worktree's release `cad` at HEAD:
+  - t2.cad (the session's phase-2 statement, before the agent's workarounds): valid, 1 solid. The ring-round notes name the rounds that T281 builds.
+  - t4/t5 and the other session files: valid.
+  - t3.cad still fails with `fillet/tangent-junction`. This is the agent's variant `Rra = Rr - 1.0`: the new polyline `B0, B1, P1` leaves a sharp corner at (28.224, 10.072) between two selected edges. The error names that corner and the fix (`fillet2d(..., at=...)`). The agent dropped the variant and went on with t4. Not an engine defect.
+  - p2_manual.cad and x.cad are from the 2026-12-25 sessions (a split `&`, an unknown name). They are agent slips, triaged then.
+- The other -0220 causes were triaged in the two plan entries above. T282 (the order recipe on a partial ring selection, from T281's review) is ready.
+- Backlog: T282 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after the next bench run (it measures T279–T281).
