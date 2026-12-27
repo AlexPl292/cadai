@@ -4461,3 +4461,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The other causes of -0936/-1952 are covered by done tasks (T284–T289) or triaged as readings and OCCT limits. T290 (warnings before a failing statement) is ready.
 - No new evidence, so no new task until the next bench run.
 - Backlog: T290 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 T290 Warnings raised before a failing statement are printed with the error — done
+- Trigger: parallel autopilot `T290 base-green` (worktree w1). Gate not run first. Base 003e133.
+- Cause: `Run::step` keeps every warning in `Ev::warnings`, even those of the failing statement (`flush_contacts` runs before `?`). `eval::run` then dropped them with the error.
+- Built 6b840e2: `run_warned` returns `EvalFailure { error, warnings }`, each warning once, in the order first raised. `Session::eval_with_warnings` feeds MCP `eval`. `PartEvalError::warnings` lets `cad eval` print the warning lines after the error and its `inspect:` line. `Session::eval` and `cad_lang::eval` keep `LangError`, so no caller or test changed. G now prints the line-1 col-51 point-contact warning after the line-3 fillet error.
+- Checks 72a2469 (`warnings_before_error.rs`). Three failed first. Two are guards that pass at base by design (no-warning output byte for byte, `--part` unchanged). The "same error as today" text is `cad_lang::eval`'s error, a path this task leaves as it was.
+- Review: 1 minor finding, confirmed. The measuring-failure path passed `model.warnings` on without removing repeats. Fixed: both paths share `session::each_once`. No check: no known program fails at measuring after a valid eval, or raises one warning twice. Gate green (mine before review, the reviewer's run, mine after the fix).
+- Retro: no workflow change.
