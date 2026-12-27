@@ -234,7 +234,11 @@ impl<'k> Server<'k> {
             "eval" => {
                 let src =
                     string_arg(args, "source", name)?.ok_or_else(|| missing("source", name))?;
-                Ok(text(self.session.eval(&src).map_err(|e| e.to_string())))
+                Ok(text(
+                    self.session
+                        .eval_with_warnings(&src)
+                        .map_err(|e| e.to_string()),
+                ))
             }
             "history" => {
                 let action =

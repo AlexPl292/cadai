@@ -16,7 +16,8 @@ use cad_kernel::{
 use crate::hull::{self, Hull, HullError};
 use crate::path3::{self, PathError};
 use crate::{
-    Arg, BinOp, Check, Echo, Expr, ExprKind, LangError, Model, PartEvalError, Pos, Program, Stmt,
+    Arg, BinOp, Check, Echo, EvalFailure, Expr, ExprKind, LangError, Model, PartEvalError, Pos,
+    Program, Stmt,
 };
 
 mod checks;
@@ -1635,13 +1636,26 @@ struct Round<S> {
 
 /// Evaluates the whole `program`.
 pub(crate) fn run<K: Kernel>(k: &K, program: &Program) -> Result<Model<K::Shape>, LangError> {
+    run_warned(k, program).map_err(|f| f.error)
+}
+
+/// [`run`] whose failure also holds the warnings raised before the error.
+pub(crate) fn run_warned<K: Kernel>(
+    k: &K,
+    program: &Program,
+) -> Result<Model<K::Shape>, EvalFailure> {
     // The time window of this evaluation; a caller's window (`--timeout`) wins.
     let _window = deadline::Scope::start(deadline::default_limit());
     let mut run = Run::new(k);
     for stmt in &program.statements {
-        run.step(stmt)?;
+        if let Err(error) = run.step(stmt) {
+            let warnings = run.warnings();
+            return Err(EvalFailure { error, warnings });
+        }
     }
+    let warnings = run.warnings();
     run.finish(program, None)
+        .map_err(|error| EvalFailure { error, warnings })
 }
 
 /// Evaluates `program` up to the last assignment of `part`, which is the output part.
@@ -1666,6 +1680,7 @@ pub(crate) fn run_part<K: Kernel>(
             return Err(PartEvalError {
                 message: e.to_string(),
                 last_part: run.last_part(program, i),
+                warnings: run.warnings(),
             });
         }
     }
@@ -1696,13 +1711,16 @@ pub(crate) fn run_part<K: Kernel>(
         return Err(PartEvalError {
             message: format!("{what} Hint: parts of the model{stop}: {parts}."),
             last_part: None,
+            warnings: Vec::new(),
         });
     }
     let last_part = run.last_part(program, end);
+    let warnings = run.warnings();
     run.finish(program, part.map(|name| (name, end)))
         .map_err(|e| PartEvalError {
             message: e.to_string(),
             last_part,
+            warnings,
         })
 }
 
@@ -1800,6 +1818,11 @@ impl<'k, K: Kernel> Run<'k, K> {
             mass_checks: Vec::new(),
             density: None,
         }
+    }
+
+    /// The warnings raised so far, each once, in the order first raised.
+    fn warnings(&self) -> Vec<LangError> {
+        crate::session::each_once(&self.ev.warnings.borrow())
     }
 
     /// Whether `name` holds a shape now.

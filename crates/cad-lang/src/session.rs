@@ -25,6 +25,41 @@ impl fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
+/// Why [`Session::eval_with_warnings`] gave no model: the error and the warnings raised
+/// before it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvalFailure {
+    pub error: LangError,
+    /// Warnings raised by the statements evaluated up to the failure (the failing one
+    /// included), each once, in program order.
+    pub warnings: Vec<LangError>,
+}
+
+impl fmt::Display for EvalFailure {
+    /// The error, then one `warning: ...` line per warning.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.error, warning_lines(&self.warnings))
+    }
+}
+
+impl std::error::Error for EvalFailure {}
+
+/// `warnings` with each warning once, in the order first raised.
+pub(crate) fn each_once(warnings: &[LangError]) -> Vec<LangError> {
+    let mut out: Vec<LangError> = Vec::new();
+    for w in warnings {
+        if !out.contains(w) {
+            out.push(w.clone());
+        }
+    }
+    out
+}
+
+/// One `warning: ...` line per warning, each after a line feed.
+pub fn warning_lines(warnings: &[LangError]) -> String {
+    warnings.iter().map(|w| format!("\nwarning: {w}")).collect()
+}
+
 /// Why [`Session::eval_part`] gave no model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartEvalError {
@@ -33,6 +68,9 @@ pub struct PartEvalError {
     /// The last part finished before the failing statement, when [`Session::eval_part`] can
     /// evaluate it: no later statement assigns its name again.
     pub last_part: Option<String>,
+    /// Warnings raised by the statements evaluated up to the failure (the failing one
+    /// included), each once, in program order. [`PartEvalError::message`] does not hold them.
+    pub warnings: Vec<LangError>,
 }
 
 impl fmt::Display for PartEvalError {
@@ -193,22 +231,39 @@ impl<'k, K: Kernel> Session<'k, K> {
     /// Evaluates `src`. On success commits it and returns the observation of the result part
     /// against the previous model. On failure returns the error; the session is unchanged.
     pub fn eval(&mut self, src: &str) -> Result<String, LangError> {
-        let program = crate::parse(src)?;
-        let model = crate::eval::run(self.kernel, &program)?;
+        self.eval_with_warnings(src).map_err(|f| f.error)
+    }
+
+    /// [`Session::eval`] whose failure also holds the warnings raised before the error.
+    pub fn eval_with_warnings(&mut self, src: &str) -> Result<String, EvalFailure> {
+        let bare = |error: LangError| EvalFailure {
+            error,
+            warnings: Vec::new(),
+        };
+        let program = crate::parse(src).map_err(bare)?;
+        let model = crate::eval::run_warned(self.kernel, &program)?;
+        let warnings = each_once(&model.warnings);
         self.commit_model(src, &program, model)
+            .map_err(|error| EvalFailure { error, warnings })
     }
 
     /// [`Session::eval`] of `src` up to the last assignment of `part`, with `part` as the
     /// output part. The later statements are parsed but not evaluated; the model counts them
     /// in [`Model::left_out`]. `None`: the whole program.
     pub fn eval_part(&mut self, src: &str, part: Option<&str>) -> Result<String, PartEvalError> {
-        let no_part = |e: LangError| PartEvalError {
+        let program = crate::parse(src).map_err(|e| PartEvalError {
             message: e.to_string(),
             last_part: None,
-        };
-        let program = crate::parse(src).map_err(no_part)?;
+            warnings: Vec::new(),
+        })?;
         let model = crate::eval::run_part(self.kernel, &program, part)?;
-        self.commit_model(src, &program, model).map_err(no_part)
+        let warnings = each_once(&model.warnings);
+        self.commit_model(src, &program, model)
+            .map_err(|e| PartEvalError {
+                message: e.to_string(),
+                last_part: None,
+                warnings,
+            })
     }
 
     /// Measures and commits `model`, the evaluation of `program` with the text `src`; returns

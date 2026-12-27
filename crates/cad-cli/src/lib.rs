@@ -568,13 +568,17 @@ pub fn run(args: &[String]) -> i32 {
             };
             load_part(&kernel, file, part)
                 .map(|(_, obs)| println!("{obs}"))
-                .map_err(|e| match e.last_part {
-                    Some(p) => format!(
-                        "{}\ninspect: cad inspect {} --part {p}",
-                        e.message,
-                        shell_word(file)
-                    ),
-                    None => e.message,
+                .map_err(|e| {
+                    // The warnings come last: they often explain the error.
+                    let warnings = cad_lang::warning_lines(&e.warnings);
+                    match e.last_part {
+                        Some(p) => format!(
+                            "{}\ninspect: cad inspect {} --part {p}{warnings}",
+                            e.message,
+                            shell_word(file)
+                        ),
+                        None => e.message + &warnings,
+                    }
                 })
         }
         ["inspect", file, rest @ ..] => {
@@ -774,6 +778,7 @@ fn load_part<'k>(
     let src = std::fs::read_to_string(file).map_err(|e| PartEvalError {
         message: format!("{file}: cannot read the model file: {e}."),
         last_part: None,
+        warnings: Vec::new(),
     })?;
     let mut session = Session::new(kernel);
     let obs = session.eval_part(&src, part).map_err(|e| PartEvalError {

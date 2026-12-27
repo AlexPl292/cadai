@@ -21,7 +21,7 @@ pub use eval::{
     with_cause_search_rounds, with_cause_search_stop_at, with_note_search_probes,
     with_order_search_builds, with_order_search_stop_at, EARLIER_ORDER_BUILDS, MAX_ORDER_BUILDS,
 };
-pub use session::{PartEvalError, Session, SessionError};
+pub use session::{warning_lines, EvalFailure, PartEvalError, Session, SessionError};
 
 /// A language error at a source position. Written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
