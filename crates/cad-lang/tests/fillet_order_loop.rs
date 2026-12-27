@@ -255,3 +255,64 @@ fn the_order_search_counts_its_builds() {
         assert!(e.message.contains("There a face that"), "{name}: {e}");
     }
 }
+
+/// The T087 yoke (`hint_fresh_name.rs`): an earlier fillet `cc`, then a chamfer that runs into
+/// a tangent contact where `cc` ends (review finding: the order trial is a fillet trial).
+const YOKE_CHAMFER: &str = "h = 67
+c = 40
+ro = 24
+ri = 11
+a = 7
+b = 2
+xb = ro - c * tan(a)
+outer = polyline([[-xb, 0], [xb, 0], [ro, c], arc([0, c + ro], [-ro, c]), [-xb, 0]], plane=XZ)
+slot = rect(2 * ri, c + 1, center=true, plane=XZ).move(0, 0, (c - 1) / 2) + circle(ri, at=[0, c], plane=XZ)
+yt = 10 * cos(b)
+zt = 10 - 10 * sin(b)
+ytop = yt + (70 - zt) * tan(b)
+side = extrude(polyline([[-yt, zt], arc([0, 0], [yt, zt]), [ytop, 70], [-ytop, 70], [-yt, zt]], plane=YZ), 60, symmetric=true)
+arms = extrude(outer, 40, symmetric=true) & side
+hub = arms + cylinder(13, h - c).move(0, 0, c)
+cut = hub - extrude(slot, 40, symmetric=true)
+cc = (cut.edges(created_by=hub) - cut.edges(\">Z\") - cut.edges(\"|Z\") - cut.edges(created_by=cut)).fillet(2)
+rest = cc.edges() - cc.edges(created_by=cc) - cc.edges(\">Z\") - (cc.edges(created_by=cut) & cc.edges(created_by=hub))
+result = rest.chamfer(2)
+";
+
+/// A chamfer at an earlier round's contact runs no fillet trial, and its hint names the
+/// chamfer order as on the base (3d2fd71).
+#[test]
+fn a_chamfer_runs_no_fillet_order_trial() {
+    let r = counted(YOKE_CHAMFER, None);
+    assert_eq!(r.counted, 0, "no fillet trial for a chamfer");
+    let e = r.out.expect_err("the base fails here");
+    assert!(e.message.contains("There a face that"), "{e}");
+    assert!(
+        e.hint
+            .contains("Round those edges before `cc`: apply `chamfer` to them on `cut`"),
+        "the base hint: {e}"
+    );
+}
+
+/// A fillet inside a larger expression (`.move(...)` after it): statements given in place of
+/// the line keep the whole statement's result (the move).
+#[test]
+fn a_way_out_keeps_the_rest_of_the_statement() {
+    let src = format!("{PART}result = cut.fillet(rim, 2).move(100, 0, 0)\n");
+    let e = match run(&src).out {
+        Ok(m) => return one_valid_solid(&m, "moved A"),
+        Err(e) => e,
+    };
+    let recipe = statements_after(&e.hint, &format!("in place of line {A_LINE}"));
+    if recipe.is_empty() {
+        return;
+    }
+    let pasted = format!("{PART}{}\n", recipe.join("\n"));
+    let model = eval(&OcctKernel, &pasted).unwrap_or_else(|e| panic!("{pasted}\n{e}"));
+    let m = OcctKernel.metrics(model.result()).expect("metrics");
+    assert!(
+        m.bbox.min[0] > 50.0,
+        "the pasted statements drop the move: bbox {:?}\n{pasted}",
+        m.bbox
+    );
+}
