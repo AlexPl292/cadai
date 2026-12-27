@@ -197,11 +197,14 @@ fn a_failing_variant_never_names_the_plate_that_holds_the_rim() {
         let e = err(tail);
         let text = format!("{e}");
         assert!(text.contains("tangent junction"), "junction: {e}");
+        // The join step of the recipe ends its code span: `o + frame`. A part expression that
+        // keeps `frame` (`p = hub + frame - cutout`) is no such step.
         for bad in [
             "without `frame`",
             "wall of `frame`",
             "join `frame`",
-            "+ frame",
+            "+ frame`",
+            "+ (frame -",
         ] {
             assert!(!text.contains(bad), "names `frame` ({bad}): {e}");
         }
