@@ -175,3 +175,28 @@ fn hole_on_a_disjoint_union_is_an_error() {
 fn draft_on_a_disjoint_union_is_an_error() {
     part_op_error("r = s.faces(\"#Z\").draft(5, XY)", "draft");
 }
+
+/// T284: a split cut is a loose tool like a disjoint union. `t` = two 10×10×10 halves of
+/// `box(30, 10, 10)` less x ∈ [10, 20] (analytic); a part operation on it errors at its
+/// call and names the split statement's line.
+const SPLIT: &str = "bar = box(30, 10, 10)\n\
+                     gap = box(10, 10, 10).move(10, 0, 0)\n\
+                     s = bar - gap\n";
+
+#[test]
+fn fillet_on_a_split_cut_is_an_error() {
+    let line = "r = s.edges(\">Z\").fillet(1)";
+    let e = err(&format!("{SPLIT}{line}\n"));
+    let col = line.find("fillet").unwrap() + 1;
+    assert_eq!((e.line, e.col), (4, col), "wrong position: {e}");
+    assert_mentions(&e.message, &["`s`", "separate solids", "fillet", "line 3"]);
+}
+
+#[test]
+fn split_cut_joined_back_to_one_part() {
+    // V = 3000 − 1000 + bridge box(30, 10, 2) on top (z 10..12) = 2000 + 600 = 2600.
+    let m = metrics(&format!(
+        "{SPLIT}result = s + box(30, 10, 2).move(0, 0, 10)\n"
+    ));
+    assert_one_solid(&m, 2600.0);
+}

@@ -142,3 +142,98 @@ fn grammar_states_the_cut_rule() {
     .unwrap();
     assert_mentions(&g, &["splits the part"]);
 }
+
+// T284: a split `-` or `&` is a tool of separate solids until it is output or used as a
+// part. Provenance (analytic): `body` = box(40, 40, 20, center) = 32000. `bar` =
+// cylinder(5, 60) turned +90° about X (axis along −Y), moved +30 in y: y ∈ [−30, 30] on the
+// axis z = 0. `box(60, 10, 60, center)` removes y ∈ [−5, 5], so two R5 pins remain; inside
+// the body (y ∈ [−20, 20]) each is 15 long: V = 32000 − 2·π·25·15.
+// `&` form: cylinder(5, 50) at y ∈ [−25, 25]; `keep` = the cube 60 less the tunnel
+// y ∈ [−5, 5], z ∈ [−20, 20] along x, so `bar & keep` is the pins y ∈ [−25, −5] and
+// [5, 25]; inside the body each is 15 long: the same V.
+
+const PINS: &str = "body = box(40, 40, 20, center=true)\n\
+                    bar = cylinder(5, 60).rotate(90, axis=X).move(0, 30, 0)\n";
+
+fn one_solid(src: &str) -> f64 {
+    let m = eval(&OcctKernel, src).unwrap_or_else(|e| panic!("expected success for {src:?}: {e}"));
+    let m = OcctKernel.metrics(m.result()).unwrap();
+    assert!(m.valid, "invalid result for {src:?}");
+    assert_eq!(m.solids, 1, "solids for {src:?}");
+    m.volume
+}
+
+fn assert_pins_cut(v: f64) {
+    let want = 32000.0 - 2.0 * std::f64::consts::PI * 25.0 * 15.0;
+    assert!(
+        (v - want).abs() <= 1e-6 * want,
+        "volume {v} expected {want}"
+    );
+}
+
+#[test]
+fn split_difference_cut_away_as_a_tool() {
+    assert_pins_cut(one_solid(&format!(
+        "{PINS}pins = bar - box(60, 10, 60, center=true)\nresult = body - pins\n"
+    )));
+}
+
+#[test]
+fn split_difference_call_cut_away_as_a_tool() {
+    assert_pins_cut(one_solid(&format!(
+        "{PINS}pins = difference(bar, box(60, 10, 60, center=true))\nresult = body - pins\n"
+    )));
+}
+
+#[test]
+fn split_difference_inline_cut_away_as_a_tool() {
+    assert_pins_cut(one_solid(&format!(
+        "{PINS}result = body - (bar - box(60, 10, 60, center=true))\n"
+    )));
+}
+
+#[test]
+fn split_intersection_cut_away_as_a_tool() {
+    assert_pins_cut(one_solid(
+        "body = box(40, 40, 20, center=true)\n\
+         bar = cylinder(5, 50).rotate(90, axis=X).move(0, 25, 0)\n\
+         keep = box(60, 60, 60, center=true) - box(70, 10, 40, center=true)\n\
+         pins = bar & keep\n\
+         result = body - pins\n",
+    ));
+}
+
+#[test]
+fn split_difference_as_output_is_an_error_at_its_minus() {
+    let e = err(&format!(
+        "{PINS}pins = bar - box(60, 10, 60, center=true)\nresult = pins\n"
+    ));
+    assert_at(&e, 3, 12);
+    assert_mentions(&e.message, &["`pins", "-", "2 separate solids"]);
+    assert_mentions(&e.hint, &["position"]);
+}
+
+#[test]
+fn split_part_used_as_a_part_is_an_error() {
+    let e = err(&format!(
+        "{PINS}parts = body - box(10, 60, 30, center=true)\n\
+         m = parts.fillet(parts.edges(\"|Z\"), 1)\n"
+    ));
+    assert_at(&e, 4, 11);
+    assert_mentions(
+        &e.message,
+        &["fillet", "`parts`", "line 3", "2 separate solids"],
+    );
+}
+
+#[test]
+fn grammar_and_errors_reference_state_the_split_tool() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    for file in [
+        "grammar/cad.ebnf",
+        "skills/cadai-modeling/references/errors.md",
+    ] {
+        let text = std::fs::read_to_string(format!("{root}/{file}")).unwrap();
+        assert_mentions(&text, &["a - b or a & b that splits"]);
+    }
+}
