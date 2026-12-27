@@ -4447,3 +4447,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   → T290 (p2, cad-lang + cad-cli): warnings raised before a failing statement are printed after the error (CLI and MCP); output with no warnings stays byte for byte the same.
 - T289 is in progress on `host:server`. Other causes of -0936/-1952 are unchanged from the last plans.
 - Backlog: T289 in progress, T290 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 T289 A draft of rounded walls joined to a crossing tube does not hang — done
+- Trigger: parallel autopilot `T289 base-green` (worktree w2). Gate not run first. Base 405faf2.
+- Cause: the plane placement the plan suspected was not it. Moving the origin of the merged side planes still hangs. Their normal is (0, 1, 1.1e-16), the cos 90° of `rotate(-90, axis=X)`, and OCCT 7.9.3's draft loops on that noise.
+- Built 7ca84e0: before the first build, `draft` sets the axis components below 1e-12 to zero for the planes, cylinders and cones of the drafted chain and their neighbours, then calls `EncodeRegularity`. Without that call the first build is invalid at the R8 cone/plane seam, and the seam fallback built a second time. A part without noise is not rewritten. D: valid, 17119.9, 0.3 s release, one build.
+- Checks 76a63c7, `draft_rotated_plane.rs`. The held-limit checks were red first (the 8 s stop). The lifted-limit check passes on base by design: unbounded, OCCT ends D after about 2 min (debug) with the right solid. I first had the one-side check lifted; it passed on base, so it now holds the limits as well.
+- Review: no blocker or major. One minor finding: faces on `Geom_RectangularTrimmedSurface` are not snapped. A coverage gap with no reproducer, written as a known limit in the issue, no task.
+- Process slips: I edited the shim while a base test run was compiling, which made one red check unreliable, so I reran on a clean shim. A Python edit script was refused (the repo rule); I redid the edit with the edit tool.
+- Retro: the plan's "the base hangs" was based on the 8 s stop. A plan that calls a draft a hang should run it lifted once to see whether it ends. That decides which checks can be red. No workflow change: phase 3 already requires every new check to fail.
