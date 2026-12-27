@@ -91,6 +91,28 @@ fn a_union_of_apart_rectangles_gives_no_warning() {
     assert!(point_warnings(&m).is_empty(), "warnings: {:?}", m.warnings);
 }
 
+/// Review check: a later `-` of the same expression removes the slivers (the rect 8 × 4
+/// centred at (0, 2) covers y 0..4, the slivers lie in y 0..2), so the statement's value is
+/// one region and no warning names the intermediate difference.
+#[test]
+fn slivers_removed_by_a_later_cut_give_no_warning() {
+    let m = ok(
+        "u = polygon([[-4, 0], [4, 0], [4, 20], [-4, 20]]) - circle(5, at=[0, 5]) \
+         - rect(8, 4, at=[0, 2])\nresult = extrude(u, 10)\n",
+    );
+    assert!(point_warnings(&m).is_empty(), "warnings: {:?}", m.warnings);
+}
+
+/// Review check: a later `-` that leaves the slivers keeps one warning, not one per `-`.
+#[test]
+fn slivers_kept_by_a_later_cut_warn_once() {
+    let m = ok(
+        "u = polygon([[-4, 0], [4, 0], [4, 20], [-4, 20]]) - circle(5, at=[0, 5]) \
+         - circle(1, at=[0, 15])\nresult = extrude(u, 10)\n",
+    );
+    assert_eq!(point_warnings(&m).len(), 1, "warnings: {:?}", m.warnings);
+}
+
 #[test]
 fn a_difference_into_apart_regions_gives_no_warning() {
     let m = ok("u = rect(20, 4) - rect(2, 10)\nresult = extrude(u, 3)\n");
