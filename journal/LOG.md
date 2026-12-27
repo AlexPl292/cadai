@@ -4396,3 +4396,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - 2018 P2 pocket-rim fillet: still the `j = fork + cutter + hub + cut_u + outside` recipe → T286 (in progress).
 - Top `trace_report` causes of -0936: `fillet/fail-together` 7 and `contact-at-earlier-round` 3 → T285, T287 (done, not measured by a bench run yet). `fillet/edges-fail-alone` 4: the OCCT limit, build123d leaves those rounds out too. `splits-part` 5 → T284 (done, not measured). `mania_failures` -0936 (2015 P1, 2017 P2, 2018 P1) were triaged as readings. Every top cause has a task or a reason, so no new task until the next bench run.
 - Backlog: T286 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 T286 The join-before-round recipe spells the booleans as applied — done
+- Trigger: parallel autopilot `T286 base-green` (worktree w2). Gate not run first. Base 5f5d210.
+- Cause: the recipe read its names from the tags on the failing edges, so it could not tell a join from a cut. It also named the operands of a cut tool (`n1`), whose tags sit on the edges the cut made.
+- Built 6e47a4a: `applied_after` walks the recorded booleans from the round's output up to the filleted part, and gives each operand by name with its own operation. G, N and the `difference(body0, notch)` form give `j = yoke + boss - notch`. Only joined operands add shared `created_by=` tags, so `slot` stays and `n1` does not. If cadai cannot spell the chain (no recorded boolean, a tool side, an intersection, an unnamed operand), the hint is the generic order. A union-only chain keeps the old text word for word.
+- Checks 2d83f2f (`contact_recipe_cut_after.rs`), red first: `+ notch`, `+ n1`, and the material of `j`.
+- Review: 1 minor finding, confirmed and fixed. Every applied statement was said to "make these edges", including a `- hole` that makes none of them. Review check 829a457 (red first), then the fix: only statements whose tag is on the edges are called their makers. Gate green (my run, the reviewer's, then mine after the fix).
+- Retro: no workflow change.
