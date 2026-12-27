@@ -22,7 +22,9 @@
 //! - `HOOK` (the T214 part, `fillet_blocked_corner.rs`) at R2.01: the error texts are
 //!   `cad eval` of the base commit 29cb0ac with `CADAI_LIFT_TIME_LIMITS=1`. Its 18 edges form
 //!   two groups that do not touch (one per corner OCCT cannot close at R2.01); the 8 edges
-//!   with `min_y=0` are one group whose edges meet at that corner.
+//!   with `min_y=0` are one group whose edges meet at that corner. Since T285 the error also
+//!   names the orders cadai tried (after the cause) and gives a way out that works in place of
+//!   the generic group hint ([`assert_base_with_orders`]); the rest of the text is the base's.
 
 use std::sync::mpsc;
 
@@ -76,6 +78,22 @@ const HALF_BASE: &str = "line 7, col 47: `fillet` in `r` failed on 8 edges: ever
     (17.3205, 29.9098, 10), line (length 1.906) at (20.8253, 10, 12.0235), ellipse (length \
     3.101) at (18.6587, 9.9399, 10.7726), spline (length 10.4755) at (19.0982, 9.9635, \
     5.1187), and 2 more].";
+
+/// `e` is the base error `base` with the T285 additions: the sentence on the orders cadai
+/// tried after the cause, and a hint without the generic group advice. The cause, the radius
+/// note, the kernel text and the list of selected edges are the base's.
+fn assert_base_with_orders(e: &str, base: &str) {
+    let cause_end = "the edges fail only all together.";
+    let (head, rest) = base.split_once(cause_end).expect("the base cause");
+    let (details, _) = rest.split_once(" Hint: ").expect("the base hint");
+    let (_, selected) = base.split_once(" Selected: ").expect("the base list");
+    assert!(e.starts_with(&format!("{head}{cause_end}")), "{e}");
+    assert!(e.contains(" cadai tried "), "the orders tried: {e}");
+    assert!(e.contains(details), "the base details {details:?}: {e}");
+    assert!(e.ends_with(&format!(" Selected: {selected}")), "{e}");
+    let (_, hint) = e.split_once(" Hint: ").expect("a hint");
+    assert!(!hint.contains("in groups"), "no group advice: {e}");
+}
 
 /// Evaluates `src` in a thread with lifted time limits; the metrics of the result (or the
 /// error text) and the chain steps the eval made.
@@ -144,7 +162,7 @@ fn connected_chains_are_not_split() {
         format!("{HOOK}r = hook.edges(min_y=0, max_y=49.9, min_x=10).fillet(2.01)\nresult = r\n");
     let (out, steps) = run(&src);
     let e = out.expect_err("the base fails here");
-    assert_eq!(e, HALF_BASE);
+    assert_base_with_orders(&e, HALF_BASE);
     assert_eq!(steps, 0, "one group: no chain steps");
 }
 
@@ -156,7 +174,7 @@ fn chains_that_fail_in_turn_keep_the_error() {
     );
     let (out, steps) = run(&src);
     let e = out.expect_err("the base fails here");
-    assert_eq!(e, HOOK_BASE);
+    assert_base_with_orders(&e, HOOK_BASE);
     assert!(steps >= 1, "the groups are tried in turn");
 }
 

@@ -290,7 +290,21 @@ fn corners_that_stay_blocked_keep_the_error() {
     let src = hook_src().replace("fillet(2)", "fillet(2.01)");
     let (e, calls) = counted(|| err(&OcctKernel, &src));
     let text = e.to_string();
-    assert!(text.starts_with(HOOK_201_BASE_START), "{text}");
+    // Since T285 the error names the orders cadai tried after the cause and gives a way out
+    // in place of the generic group hint; the cause, the radius note and the kernel text are
+    // the base's.
+    let cause_end = "the edges fail only all together.";
+    let (head, rest) = HOOK_201_BASE_START
+        .split_once(cause_end)
+        .expect("the base cause");
+    let (details, _) = rest.split_once(" Hint: ").expect("the base hint");
+    assert!(text.starts_with(&format!("{head}{cause_end}")), "{text}");
+    assert!(text.contains(" cadai tried "), "the orders tried: {text}");
+    assert!(
+        text.contains(details),
+        "the base details {details:?}: {text}"
+    );
+    assert!(!e.hint.contains("in groups"), "no group advice: {text}");
     assert!((1..=MAX_CALLS).contains(&calls), "{calls} kernel fillets");
 }
 

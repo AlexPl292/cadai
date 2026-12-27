@@ -14155,6 +14155,25 @@ struct SearchBuilds {
     refused: bool,
 }
 
+/// At most this many kernel fillet builds in one search for an order of a fail-together
+/// selection that works.
+pub const MAX_ORDER_BUILDS: usize = 20;
+
+/// The kernel fillet builds of the trial of an earlier-round order hint.
+pub const EARLIER_ORDER_BUILDS: usize = 2;
+
+/// Test hook: the number of kernel fillet builds that the order searches and order trials of
+/// failed fillets on this thread have run so far.
+pub fn fillet_order_builds() -> usize {
+    todo!("T285")
+}
+
+/// Test hook: runs `f` with each order search and order trial of a failed fillet on this
+/// thread limited to `builds` kernel fillet builds.
+pub fn with_order_search_builds<R>(_builds: usize, _f: impl FnOnce() -> R) -> R {
+    todo!("T285")
+}
+
 /// Test hook: runs `f` with the search for the cause groups of a failed fillet on this
 /// thread limited to `rounds` rounds instead of [`MAX_CAUSE_ROUNDS`].
 pub fn with_cause_search_rounds<R>(rounds: usize, f: impl FnOnce() -> R) -> R {
