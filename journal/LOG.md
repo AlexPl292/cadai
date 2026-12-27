@@ -4441,3 +4441,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Wording risk (no reproducer): corner-to-corner contact got the tangent hint. The hint now says "usually tangent …; else two corners meet".
   - The reviewer's gate hit its 600 s tool limit in the test phase (no failure seen). Gate green: my runs before review and after the fix.
 - Retro: no workflow change.
+## 2026-12-27 Plan task T290
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 92c7252 (T288 closed). `origin/master` has nothing newer, and no bench run since -1952.
+- T288 landed after -0936, so I replayed the 2018 P2 programs (scratch /tmp/plan0936c, /tmp/plan288) with the release `cad` at HEAD. `base18.cad` still fails at `cutter` ("splits the part into 5 separate solids"), and `m18p2.cad`/`orig3.cad` still fail at the pocket-rim fillet (the T286 recipe). None of them prints the T288 warning about `u`: when an eval fails, every warning raised by earlier statements is dropped (`eval` returns only the `LangError`). Reduced to 4 lines (sliver profile, extrude, failing fillet): only the fillet error is printed; without the fillet line, the warning is printed. So T288 never reaches the session it was built for, because there the agent saw only errors.
+  → T290 (p2, cad-lang + cad-cli): warnings raised before a failing statement are printed after the error (CLI and MCP); output with no warnings stays byte for byte the same.
+- T289 is in progress on `host:server`. Other causes of -0936/-1952 are unchanged from the last plans.
+- Backlog: T289 in progress, T290 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
