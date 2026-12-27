@@ -1384,8 +1384,8 @@ struct Ev<'k, K: Kernel> {
     /// selection (the other edges of a boss-ring split, [`Ev::rings_after_rest`]); the call
     /// keeps it as is.
     radius_noted: std::cell::Cell<bool>,
-    /// Loose unions: results of `+` or `union` that hold separate solids, each with the
-    /// error of the union that made them separate. Such a value is a tool until it is joined
+    /// Loose shapes: results of `+`, `-`, `&` (or their calls) that hold separate solids,
+    /// each with the error of the boolean that made them separate. Such a value is a tool until it is joined
     /// to one part or cut from one; the error fires where one part is needed (the output, a
     /// part operation). The list holds the shapes, so their addresses stay unique.
     loose: std::cell::RefCell<Vec<(Rc<K::Shape>, LangError)>>,
@@ -1396,6 +1396,9 @@ struct Ev<'k, K: Kernel> {
     /// parts they join ([`union_operands`]).
     unions: Vec<(String, Vec<String>)>,
 }
+
+/// The first result of a boolean that split its part, with the split error.
+type SplitResult<S> = std::cell::RefCell<Option<(Rc<S>, LangError)>>;
 
 /// A boolean that made a shape value: `out = a op b`, in statement `stmt`.
 struct Boolean<S> {
@@ -1448,7 +1451,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
         out
     }
 
-    /// The error of the union that made `s` a loose union of separate solids, if it is one.
+    /// The error of the boolean that made `s` a loose shape of separate solids, if it is one.
     fn loose_error(&self, s: &K::Shape) -> Option<LangError> {
         self.loose
             .borrow()
@@ -1457,15 +1460,15 @@ impl<'k, K: Kernel> Ev<'k, K> {
             .map(|(_, e)| e.clone())
     }
 
-    /// Marks the shape of `v` as a loose union with the error `e`.
+    /// Marks the shape of `v` as a loose shape with the error `e`.
     fn mark_loose(&self, v: &Value<K::Shape>, e: LangError) {
         if let Value::Shape(s) = v {
             self.loose.borrow_mut().push((Rc::clone(s), e));
         }
     }
 
-    /// `v`, marked as a loose union with the error `e` when its shape holds more than one
-    /// solid: the result of an operation on a loose union that leaves it separate.
+    /// `v`, marked as a loose shape with the error `e` when its shape holds more than one
+    /// solid: the result of an operation on a loose shape that leaves it separate.
     fn still_loose(
         &self,
         v: Value<K::Shape>,
@@ -1950,9 +1953,9 @@ impl<'k, K: Kernel> Run<'k, K> {
         if let Some((_, Value::Shape(s))) = ev.env.iter().find(|(n, _)| *n == result_name) {
             if let Some(mut e) = ev.loose_error(s) {
                 e.hint = format!(
-                    "{} A union of separate solids works only as a tool: join it to the part \
-                     (`part + union`, every member touching the part) or cut it from the part \
-                     (`part - union`).",
+                    "{} A shape of separate solids (a union of disjoint shapes, a cut or `&` \
+                     that splits) works only as a tool: join it to the part (`part + tool`, \
+                     every member touching the part) or cut it from the part (`part - tool`).",
                     e.hint
                 );
                 return Err(e);
@@ -3395,8 +3398,9 @@ impl<K: Kernel> Ev<'_, K> {
                 self.stmt, origin.line, origin.message
             ),
             format!(
-                "Join the union to the part first (`part + union`; every member must touch \
-                 the part), then apply `{fname}` to the joined part. Or: {}",
+                "Join the separate solids to the part first (`part + tool`; every member must \
+                 touch the part), then apply `{fname}` to the joined part, or cut them from \
+                 the part (`part - tool`). Or: {}",
                 origin.hint
             ),
         )
@@ -6673,6 +6677,19 @@ impl<K: Kernel> Ev<'_, K> {
         result: K::Shape,
         hint: &str,
     ) -> Result<Value<K::Shape>, LangError> {
+        self.not_split_kept(pos, what, part, result, hint, None)
+    }
+
+    /// [`Self::not_split`] that keeps the first split result and its error in `split`.
+    fn not_split_kept(
+        &self,
+        pos: Pos,
+        what: &str,
+        part: &K::Shape,
+        result: K::Shape,
+        hint: &str,
+        split: Option<&SplitResult<K::Shape>>,
+    ) -> Result<Value<K::Shape>, LangError> {
         let solids = |s: &K::Shape| {
             self.k
                 .metrics(s)
@@ -6681,7 +6698,7 @@ impl<K: Kernel> Ev<'_, K> {
         };
         let (before, after) = (solids(part)?, solids(&result)?);
         if after > before {
-            return Err(err(
+            let e = err(
                 pos,
                 format!(
                     "{what} in `{}` splits the part into {after} separate solids (or leaves \
@@ -6690,7 +6707,12 @@ impl<K: Kernel> Ev<'_, K> {
                     self.stmt
                 ),
                 hint,
-            ));
+            );
+            if let Some(cell) = split {
+                cell.borrow_mut()
+                    .get_or_insert_with(|| (Rc::new(result), e.clone()));
+            }
+            return Err(e);
         }
         Ok(Value::Shape(Rc::new(result)))
     }
@@ -6962,7 +6984,9 @@ impl<K: Kernel> Ev<'_, K> {
     /// [`Self::cut_or_common`] where an operand may be a loose union. The result of a cut
     /// from it, or of its common part with another shape, stays loose while it holds several
     /// solids; as the tool of a cut it is used up. A common part is checked against the
-    /// loose operand, so that its separate solids do not count as a split.
+    /// loose operand, so that its separate solids do not count as a split. A result that
+    /// splits its part, when no retry joins it, is loose too, with the split error: a tool
+    /// until it is output or used as a part.
     fn cut_or_common_loose(
         &self,
         pos: Pos,
@@ -6979,12 +7003,28 @@ impl<K: Kernel> Ev<'_, K> {
                 std::mem::swap(&mut a, &mut b);
             }
         }
-        let v = self.cut_or_common(pos, what, cut, a, b)?;
+        let split = SplitResult::default();
+        let v = match self.cut_or_common(pos, what, cut, a, b, &split) {
+            Ok(v) => v,
+            Err(e) => {
+                // Only the plain result's own split error: a retry's error, or another
+                // check's, is no loose tool.
+                let Some((s, first)) = split.into_inner() else {
+                    return Err(e);
+                };
+                if (first.line, first.col, &first.message) != (e.line, e.col, &e.message) {
+                    return Err(e);
+                }
+                let v = Value::Shape(s);
+                self.mark_loose(&v, origin.unwrap_or(first));
+                return Ok(v);
+            }
+        };
         self.still_loose(v, origin)
     }
 
     /// `a − b` (`cut`) or `a ∩ b`, written as an operator or a call (`what`), run through
-    /// the retry ladder and checked.
+    /// the retry ladder and checked. `split` keeps the first result that split `a`.
     fn cut_or_common(
         &self,
         pos: Pos,
@@ -6992,6 +7032,7 @@ impl<K: Kernel> Ev<'_, K> {
         cut: bool,
         a: &Rc<K::Shape>,
         b: &Rc<K::Shape>,
+        split: &SplitResult<K::Shape>,
     ) -> Result<Value<K::Shape>, LangError> {
         if cut {
             // The faces of the tool are what the cut statement makes.
@@ -6999,12 +7040,12 @@ impl<K: Kernel> Ev<'_, K> {
                 .tool_marked(b, &self.stmt)
                 .map_err(|e| kernel_err(pos, what, e))?;
             return self.boolean_ladder(pos, what, BooleanOp::Difference, a, &tool, |r| {
-                self.difference_result(pos, what, a, b, r)
+                self.difference_result(pos, what, a, b, r, split)
             });
         }
         self.boolean_ladder(pos, what, BooleanOp::Intersection, a, b, |r| {
             self.check_intersection(pos, what, a, b, &r)?;
-            self.not_split(pos, what, a, r, INTERSECT_HINT)
+            self.not_split_kept(pos, what, a, r, INTERSECT_HINT, Some(split))
         })
     }
 
@@ -7017,6 +7058,7 @@ impl<K: Kernel> Ev<'_, K> {
         a: &Rc<K::Shape>,
         b: &Rc<K::Shape>,
         r: K::Shape,
+        split: &SplitResult<K::Shape>,
     ) -> Result<Value<K::Shape>, LangError> {
         if self.check_cut(pos, what, a, b, &r)? {
             let part = self.name_of(a);
@@ -7036,7 +7078,7 @@ impl<K: Kernel> Ev<'_, K> {
                 ),
             ));
         }
-        self.not_split(pos, what, a, r, CUT_HINT)
+        self.not_split_kept(pos, what, a, r, CUT_HINT, Some(split))
     }
 
     /// Error if a finishing feature returned its input: same face count and volume.

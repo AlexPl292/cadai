@@ -89,7 +89,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      A cut that splits the part is an error too:
      -, difference, &, intersection, pocket, groove, hole and shell give an error when the
      result has more solids than the part (pieces that touch only along an edge or at a
-     point count as separate).
+     point count as separate). a - b or a & b that splits is a tool like a disjoint union:
+     body - (bar - gap) works; as the output it errors at its - or &, under a part
+     operation at that call (naming the line of the split).
    Edge features (edges = a selection of edges of the same part; faces they create get the
    statement name as tag, so `created_by=<name>` selects them):
      fillet(part, edges, radius)     [round]   part.edges("|Z").fillet(3)
