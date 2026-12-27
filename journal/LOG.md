@@ -4256,3 +4256,17 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -0220: cadai 20 failed calls, top `fillet/tangent-junction` 7 (6 in 2008, 1 in 2007), `fillet/other` 2 (2008, "concave edges next to a tangent junction"), the rest 1–2 each.
 - 2008 P2 calls 36–48: the arm-to-ring R2 rounds. The arm side runs tangent into the ring's R12 end, and the pocket's R2 corners run tangent into the ring's R88 inner wall (the arm is 8 thick, the ring 16). Replayed the session's own scratch files (`/tmp/mm08/t2.cad` …) at HEAD: the one-statement form (rim + step) fails with "leave out the concave edges"; rim first, then the step, fails with "round both in one statement". The hints loop. Rim + the R88 step edges works (T272 fallback, then the boss-ring round), and the R12 step edges alone work (boss-ring round); the two statements in turn give one valid solid. Reduced on T274's hub/hull-plate/ring-segment part: A (rim + step) and B (rim, then step) fail, and their recipe says "round on the part without `frame`", although `frame` is the plate that holds the rim. C and D (the halves) work. → T281 (p1, cad-lang). It is not T272's goal (split twice): T272–T274 make a rim at one joined wall work. T281 covers a step along walls of two axes, with the plate side tangent into the ring end, plus the recipe loop.
 - Backlog: T281 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-27 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base ff40019 (plan T281). No bench run since -0220, and `origin/master` has nothing newer.
+- Checked the -0220 causes that the last plan grouped as "the rest 1–2 each". I read every failed call (`is_error`) in the cadai transcripts (`cadai-job-19182-{0,2,4,6,8,10}`). Each one is a single call, and each error named the fix that the agent then applied:
+  - `draft` 2 (2004): 15° does not fit in 80 or 42 of height. The error gave the largest angle (13.3°) or height (37.3). The agent changed the height.
+  - `fillet2d` 2: a 2004 corner next to an arc with no radius that fits (the agent left it sharp), and a 2008 profile with 2 regions.
+  - `edges` 2: a 2011 selection passed as a positional argument (the hint names the keyword form).
+  - `fillet/overlapping-rounds` 2: in 2004 the agent split the pair. 2009 was already triaged by the last plan.
+  - `fillet/later-solid-contact` 1 (2011, `tube` meets `body` after `body_r`): the agent rounded in a different order. 2011 scored.
+  - `polyline/straight-arc` 1 (2004): the agent typed an arc whose middle point is its start point.
+  - `extrude` 1 (2008): the agent used an unknown `plane=` argument.
+  - The other failed calls were image tools (PIL missing) or `ls`.
+  - None of these is an engine defect, and none repeated within a session. The top cause (`fillet/tangent-junction` 7 plus `fillet/other` 2, both 2008) is T281: ready, not built yet.
+- Backlog: T281 ready; blocked T158, T044–T047. All open tasks have `area:` labels.
+- Result: no new evidence. Plan again after T281 lands or after the next bench run.
