@@ -271,6 +271,9 @@ const UNION_HINT: &str = "Move one operand so that the two share a face (overlap
 /// OCCT's volume integration on spline faces.
 const VOLUME_TOL: f64 = 1e-3;
 
+/// Distance (mm) under which two vertices of separate profile regions are one contact point.
+const POINT_CONTACT_TOL: f64 = 1e-6;
+
 /// Fuzzy values of the boolean retry ladder, relative to the model size (the diagonal of
 /// the operands' common bbox), smallest first.
 const FUZZY_STEPS: [(f64, &str); 4] = [
@@ -1364,6 +1367,10 @@ struct Ev<'k, K: Kernel> {
     rounds: std::cell::RefCell<Vec<Round<K::Shape>>>,
     /// Steps without effect found so far ([`Model::warnings`]).
     warnings: std::cell::RefCell<Vec<LangError>>,
+    /// Point-contact warnings of the statement being evaluated, with the profile each one
+    /// is about. A later profile boolean on that profile replaces its warning; the rest go
+    /// to `warnings` when the statement ends ([`Ev::flush_contacts`]).
+    contacts: std::cell::RefCell<Vec<(Rc<K::Shape>, LangError)>>,
     /// Selection echo lines so far ([`Model::echoes`]).
     echoes: std::cell::RefCell<Vec<Echo>>,
     /// Lines of the calls whose result's self-intersection check did not finish
@@ -1424,6 +1431,7 @@ impl<'k, K: Kernel> Ev<'k, K> {
             stmt_value: None,
             rounds: std::cell::RefCell::new(Vec::new()),
             warnings: std::cell::RefCell::new(Vec::new()),
+            contacts: std::cell::RefCell::new(Vec::new()),
             echoes: std::cell::RefCell::new(Vec::new()),
             unchecked: std::cell::RefCell::new(Vec::new()),
             call_notes: std::cell::RefCell::new(Vec::new()),
@@ -1437,6 +1445,14 @@ impl<'k, K: Kernel> Ev<'k, K> {
             booleans: std::cell::RefCell::new(Vec::new()),
             unions: Vec::new(),
         }
+    }
+
+    /// Moves the point-contact warnings of the statement that just ended to `warnings`.
+    fn flush_contacts(&self) {
+        let pending = self.contacts.take();
+        self.warnings
+            .borrow_mut()
+            .extend(pending.into_iter().map(|(_, w)| w));
     }
 
     /// Records the shape boolean `out = a op b` when it gave a shape.
@@ -1817,7 +1833,9 @@ impl<'k, K: Kernel> Run<'k, K> {
             // Errors and tags inside the arguments name the statement by its function.
             ev.stmt = bare_name(&stmt.value);
             ev.stmt_value = None;
-            match stopped_in(ev.bare(&stmt.value), stmt.value.pos)? {
+            let bare = ev.bare(&stmt.value);
+            ev.flush_contacts();
+            match stopped_in(bare, stmt.value.pos)? {
                 checks::Bare::Expect { checks: c, mass } => {
                     self.checks.extend(c);
                     self.mass_checks.extend(mass);
@@ -1848,7 +1866,9 @@ impl<'k, K: Kernel> Run<'k, K> {
                 "Choose another name.",
             ));
         }
-        let mut v = stopped_in(ev.eval(&stmt.value), stmt.value.pos)?;
+        let v = ev.eval(&stmt.value);
+        ev.flush_contacts();
+        let mut v = stopped_in(v, stmt.value.pos)?;
         ev.unions.retain(|(n, _)| n != name);
         if let Value::Shape(s) = &mut v {
             ev.not_empty(stmt.value.pos, s)?;
@@ -2479,8 +2499,21 @@ impl<K: Kernel> Ev<'_, K> {
                     BinOp::Sub => ProfileOp::Difference,
                     _ => ProfileOp::Intersection,
                 };
-                self.combine_profiles(pos, &format!("`{sym}`"), kop, (x, px), (y, py))
-                    .map(|s| Value::Profile(Rc::new(s), *px))
+                let s = self.combine_profiles(pos, &format!("`{sym}`"), kop, (x, px), (y, py))?;
+                let s = Rc::new(s);
+                // A pending contact warning of an operand gives way to the check of `s`.
+                let consumed = {
+                    let mut pending = self.contacts.borrow_mut();
+                    let before = pending.len();
+                    pending.retain(|(p, _)| !Rc::ptr_eq(p, x) && !Rc::ptr_eq(p, y));
+                    pending.len() < before
+                };
+                if kop == ProfileOp::Difference || consumed {
+                    if let Some(w) = self.point_contact(pos, &format!("`{sym}`"), &s, px) {
+                        self.contacts.borrow_mut().push((Rc::clone(&s), w));
+                    }
+                }
+                Ok(Value::Profile(s, *px))
             }
             (
                 BinOp::Add | BinOp::Sub | BinOp::And,
@@ -2572,6 +2605,91 @@ impl<K: Kernel> Ev<'_, K> {
                 hint,
             )
         })
+    }
+
+    /// A warning at `pos` when the regions of `profile` (on `pl`), the result of the profile
+    /// boolean `what`, meet only at points: a cutter tangent to an edge leaves cusped
+    /// slivers. A kernel error while looking gives no warning.
+    fn point_contact(
+        &self,
+        pos: Pos,
+        what: &str,
+        profile: &K::Shape,
+        pl: &Plane,
+    ) -> Option<LangError> {
+        let faces = self.k.faces(profile).ok()?;
+        if faces.len() < 2 {
+            return None;
+        }
+        let mut ends: Vec<Vec<[f64; 3]>> = Vec::with_capacity(faces.len());
+        for i in 0..faces.len() {
+            let edges = self.k.face_edges(profile, i).ok()?;
+            let mut pts = Vec::new();
+            for e in edges {
+                let ee = self.k.edge_ends(profile, e).ok()?;
+                pts.extend(ee.iter().map(|x| x.point));
+            }
+            ends.push(pts);
+        }
+        let near =
+            |p: [f64; 3], q: [f64; 3]| dot3(sub3(p, q), sub3(p, q)) <= POINT_CONTACT_TOL.powi(2);
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        let mut touching = vec![false; faces.len()];
+        for i in 0..faces.len() {
+            for j in i + 1..faces.len() {
+                for &p in &ends[i] {
+                    if ends[j].iter().any(|&q| near(p, q)) {
+                        touching[i] = true;
+                        touching[j] = true;
+                        if !points.iter().any(|&q| near(p, q)) {
+                            points.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        if points.is_empty() {
+            return None;
+        }
+        let pts: Vec<String> = points
+            .iter()
+            .map(|&p| {
+                let [u, v] = plane_local(pl, p).map(short);
+                format!("({u}, {v})")
+            })
+            .collect();
+        let areas: Vec<String> = faces
+            .iter()
+            .zip(&touching)
+            .filter(|(_, t)| **t)
+            .map(|(f, _)| sig3(f.size))
+            .collect();
+        let met = areas.len();
+        let area_text = if areas.iter().all(|a| *a == areas[0]) {
+            format!("area {} each", areas[0])
+        } else {
+            format!("areas {}", areas.join(", "))
+        };
+        let at = if pts.len() == 1 {
+            format!("at the point {}", pts[0])
+        } else {
+            format!("at the points {}", pts.join(", "))
+        };
+        Some(err(
+            pos,
+            format!(
+                "the {what} of two profiles in `{}` leaves {} regions; {met} of them meet only \
+                 {at} (the regions that meet have {area_text}). Regions that touch at a point \
+                 make cusped slivers: an extrusion of them splits a part or blocks a fillet \
+                 there.",
+                self.stmt,
+                faces.len()
+            ),
+            "Usually the cutting shape is tangent to an edge of the outline there; else two \
+             corners meet. If the slivers are not wanted, start the outline at the tangent \
+             line (e.g. the polygon edge on the circle's centre line), or move or resize the \
+             cutter so that the pieces either overlap or separate.",
+        ))
     }
 
     /// `a + b` (union), `a - b` (difference), `a & b` (intersection) of two selections of the
@@ -15150,6 +15268,20 @@ fn radius_text(v: f64) -> String {
     let digits = (5 - v.abs().log10().floor() as i32).max(4) as usize;
     let s = format!("{v:.digits$}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A number with 3 significant digits, without trailing zeros, and every integer digit: "2.41", "84.8", "1234".
+fn sig3(v: f64) -> String {
+    if v == 0.0 || !v.is_finite() {
+        return short(v);
+    }
+    let digits = (2 - v.abs().log10().floor() as i32).max(0) as usize;
+    let s = format!("{v:.digits$}");
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    }
 }
 
 /// A 2D point with [`short`] numbers: "[7.0711, 0]".
