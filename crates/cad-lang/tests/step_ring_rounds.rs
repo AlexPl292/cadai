@@ -211,15 +211,24 @@ fn a_failing_variant_never_names_the_plate_that_holds_the_rim() {
     }
 }
 
-/// Review check: a ring segment of 182 degrees, so its R88 inner wall spans more than half a
-/// turn. The step round at one R12 end must not take away the ring of the R88 edge on the
-/// other side (at ±30 … ±89 the same statement gives one valid solid).
+/// Review check: a ring of 300 degrees (an annulus less a 60-degree gap, with R12 ends), so its
+/// R88 inner wall spans more than half a turn and holds a step edge on each side of the axis
+/// (each 138 degrees). The round where one step edge ends at an R12 end must not take away
+/// the ring of the step edge on the other side of the axis.
 #[test]
 fn a_ring_wall_over_half_a_turn_keeps_both_step_rounds() {
-    let src = format!("{HEAD}{A}")
-        .replace("t1 = -30\n", "t1 = -91\n")
-        .replace("t2 = 30\n", "t2 = 91\n");
-    let m = match eval(&OcctKernel, &src) {
+    let src = "t = 150\n\
+        gap = polygon([[0, 0], [200 * cos(t), 200 * sin(t)], [-200, 200], [-200, -200], [200 * cos(t), -200 * sin(t)]])\n\
+        ring_p = (circle(112) - circle(88) - gap) + circle(12, at=[100 * cos(t), 100 * sin(t)]) + circle(12, at=[100 * cos(t), -100 * sin(t)])\n\
+        frame = extrude(hull([circle(17.5), ring_p]), 8)\n\
+        ring = extrude(ring_p, 16).move(0, 0, -4)\n\
+        cut_p = fillet2d(circle(88) & rect(58, 40, at=[59, 0]), 2, at=[[sqrt(88 ^ 2 - 400), -20], [sqrt(88 ^ 2 - 400), 20]])\n\
+        cutout = extrude(cut_p, 20).move(0, 0, -5)\n\
+        body = frame + ring - cutout\n\
+        rim = body.edges(created_by=cutout, min_z=7.9, max_z=8.1) - body.edges(radius=88)\n\
+        step = body.edges(created_by=ring, concave=true, min_z=7.9, max_z=8.1)\n\
+        result = (rim + step).fillet(2)\n";
+    let m = match eval(&OcctKernel, src) {
         Ok(m) => m,
         Err(e) => panic!("expected a solid, got: {e}"),
     };
