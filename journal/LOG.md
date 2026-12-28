@@ -4517,3 +4517,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Read the 2026 cadai transcript (`cadai-job-48591-10`) again, call by call. Its one failed call is a Python list comprehension, `group([cylinder(...).move(p[0], p[1], -H) for p in hc])`. The same slip shows in -1614 and -0551. Those entries said the error named the fix. Replayed with the release `cad` at HEAD, it does not: "expected `]` to close the vector `[`, found name `for`. Hint: Add the missing `]`." A `for` statement gets the generic "does not assign a name" error. → T293 (p3, cad-lang): the error names `pattern_linear`/`pattern_polar` and an explicit list. It is a better hint, not a kernel fallback; no kernel cause is open.
 - Other causes are singletons with no pattern, as in the last plans.
 - Backlog: T293 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base add1dff (T293 planned). `origin/master` has nothing newer, and no bench run since -0155 (the newest local transcripts are still those of run 48591).
+- No task has landed since the T293 plan, which read the -0155 transcripts again and whose predecessors replayed them at this code. The top failed-call causes of trace-0155 are covered by T291 and T292 (done, not yet measured) and the list-comprehension slip by T293 (ready). Every other cause appears once. The worst units in `advantage.md` have no newer data than the plans that triaged them.
+- No new evidence, so no new task until a task lands or the next bench run.
+- Backlog: T293 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
