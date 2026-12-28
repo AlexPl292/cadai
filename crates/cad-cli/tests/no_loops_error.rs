@@ -104,6 +104,31 @@ fn cad(args: &[&str]) -> Output {
         .expect("run cad")
 }
 
+/// Review check: the hint offers only function names that exist. `pattern_polar` is not one
+/// (`cad spec patterns` lists `pattern_circular`, `circular_pattern`, `polar_pattern`), so
+/// the hint must not offer it as a call or an alias; every name it does offer must run.
+#[test]
+fn hint_offers_only_functions_that_exist() {
+    let text = parse_err(C1).to_string();
+    assert!(
+        !text.contains("`pattern_polar(") && !text.contains("alias `pattern_polar`"),
+        "offers the unknown `pattern_polar`: {text:?}"
+    );
+    for name in ["pattern_linear", "pattern_circular", "polar_pattern"] {
+        if !text.contains(&format!("`{name}")) {
+            continue;
+        }
+        let src = if name == "pattern_linear" {
+            format!("a = box(1, 1, 1)\nresult = {name}(a, [1, 0, 0], 2, 5)\n")
+        } else {
+            format!("a = box(1, 1, 1).move(5, 0, 0)\nresult = {name}(a, 4)\n")
+        };
+        if let Err(e) = cad_lang::eval(&cad_kernel::OcctKernel, &src) {
+            panic!("the hint names `{name}`, which fails: {e}");
+        }
+    }
+}
+
 #[test]
 fn cli_eval_prints_the_same_errors() {
     for (name, src) in [("c1.cad", C1), ("c2.cad", C2), ("loop.cad", LOOP)] {
