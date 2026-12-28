@@ -4555,3 +4555,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No task has landed since the T294 plan, which read all 6 cadai transcripts of -1359. Both backends passed every task of the last two runs with 0 failed calls. The only cost lever they showed (the `cad spec` turn before the first model) is T294, in progress on host `server`. The fillet and list-comprehension causes of trace-0155 are covered by T291–T293 (done, not yet measured). The worst units in `advantage.md` (speaker-wall-mount, 2009 P1, l_bracket_countersunk) have no newer data than the plans that triaged them.
 - No new evidence, so no new task until T294 lands or the next bench run.
 - Backlog: T294 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 T294 The modeling loop writes the first model from the card, with no spec lookup first — done
+- Trigger: parallel autopilot `T294 base-green` (worktree w2). Gate not run first. Base 447f280.
+- Built b6ee440: loop step 5 of `skills/cadai-modeling/SKILL.md` now says "No `cad spec` before the first eval: write from the card; an unknown or missing argument prints the `Usage:`. After an error or for what the card lacks: `cad spec ...`". To pay for the new words I shortened prose only: the intro, loop steps 1–3, the rib label, the hull aside, and the Strategy bullets. Before cutting, I grepped every test string that occurs in the card. The skill is 5238 chars; the cap is still 5242.
+- Checks b7270c0. The loop-wording check failed first. The usage guard runs a hand-written `zz_unknown=1` program for each of the 47 built-ins the card calls (`f` is the placeholder, checked to be unknown). It passes at base: every card function already prints its usage, so cad-lang needed no fix.
+- Review: 2 minor findings, both confirmed and fixed in wording, with no new check (text only). (1) A wrong-type argument gets a type hint, not the usage, so the skill now names only unknown or missing arguments. (2) The criterion's "after an error" was only implied; the line now says it.
+- The reviewer's first gate hit its 10-minute tool limit; its second run was green. My gate was green before the review and after the fix.
+- Not yet measured. The next bench run should count the cadai sessions with a `cad spec` call before their first `cad eval` (5 of 6 in -1359).
+- Retro: no workflow change.
