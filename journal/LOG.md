@@ -4563,3 +4563,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The reviewer's first gate hit its 10-minute tool limit; its second run was green. My gate was green before the review and after the fix.
 - Not yet measured. The next bench run should count the cadai sessions with a `cad spec` call before their first `cad eval` (5 of 6 in -1359).
 - Retro: no workflow change.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base f42fa62 (T294 closed). `origin/master` has nothing newer, and no bench run since -1359 (the newest local transcripts are still those of job 53154).
+- T294 landed after the last plan. It changes only the skill's loop wording, so only a bench run can measure it. The -1359 run had 0 failed calls on both sides, so there are no failed programs to replay at HEAD. The top failed-call causes of trace-0155 are covered by T291–T293, and the spec-lookup turn of -1359 by T294. All four are done and not yet measured. The worst units in `advantage.md` (speaker-wall-mount, 2009 P1, l_bracket_countersunk) have no newer data than the plans that triaged them.
+- No new evidence, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
