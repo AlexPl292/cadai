@@ -9,9 +9,10 @@
 //! one top hook line (or the top line on y = 100) first, then the rest, works (issue, by hand
 //! with the release `cad` at 16676bd).
 //!
-//! The checks read the claims of the error and evaluate the statements it gives: one valid
-//! solid (the kernel's own check), with less volume than `hooks` (material was rounded off),
-//! every statement with radius 2. No expected value comes from cadai's output.
+//! T295: that order keeps radius 2 in both steps, so the fillet line now gives the solid
+//! itself. The checks evaluate it: one valid solid (the kernel's own check), with less volume
+//! than `hooks` (material was rounded off), and the volume of the order's two statements in
+//! place of the line. No expected value comes from cadai's one-statement output.
 
 use std::sync::mpsc;
 
@@ -73,31 +74,6 @@ fn run(src: &str) -> Run {
         .unwrap_or_else(|_| panic!("{src:?} did not finish in {HANG_GUARD:?}"))
 }
 
-/// The backticked statements of the way out (`name = ...`) after `marker` in `hint`.
-fn statements_after(hint: &str, marker: &str) -> Vec<String> {
-    let Some((_, rest)) = hint.split_once(marker) else {
-        return Vec::new();
-    };
-    rest.split('`')
-        .skip(1)
-        .step_by(2)
-        .filter(|s| s.contains(" = ") && s.contains(".fillet("))
-        .map(str::to_string)
-        .collect()
-}
-
-/// The radius of a `... .fillet(<edges>, r)` statement: the number before its last `)`.
-fn radius_of(statement: &str) -> f64 {
-    let body = statement
-        .trim_end()
-        .strip_suffix(')')
-        .expect("ends with `)`");
-    let (_, r) = body.rsplit_once(',').expect("a radius argument");
-    r.trim()
-        .parse()
-        .unwrap_or_else(|_| panic!("radius of `{statement}`"))
-}
-
 /// The orders of "cadai tried N ways, and each fails with radius 2: a; b; c." and N.
 fn tried(message: &str) -> (usize, Vec<String>) {
     let (_, rest) = message
@@ -110,74 +86,75 @@ fn tried(message: &str) -> (usize, Vec<String>) {
     (count.parse().expect("N"), ways)
 }
 
-/// The error of `part` + `fillet` (its fillet on line `line`) gives statements in place of
-/// that line; pasted, they give one valid solid with less volume than `hooks`, and each has
-/// radius 2.
-fn way_out_works(name: &str, part: &str, fillet: &str, line: usize) {
+/// The order's first statement on T and S: the error gave it at 45aac07 (the top line on
+/// y = 100).
+const FIRST: &str = "o = hooks.fillet(hooks.edges(min_x=-0.01, max_x=0.01, min_y=99.99, max_y=100.01, min_z=24.99, max_z=25.01), 2)\n";
+
+/// The order's second statement on T: the selected edges still sharp on `o`.
+const T_SECOND: &str = "result = o.fillet((o.edges(created_by=hook_tool) + o.faces(\"<Y\").edges() + o.faces(\">Y\").edges()) - o.edges(created_by=o), 2)\n";
+
+/// The order's second statement on S.
+const S_SECOND: &str = "result = o.fillet((o.edges(created_by=pocket_tool) + o.edges(created_by=hook_tool) + o.faces(\"<Y\").edges() + o.faces(\">Y\").edges()) - o.edges(created_by=o), 2)\n";
+
+/// The fillet line of `part` + `fillet` gives one valid solid with less volume than `hooks`,
+/// and the volume (to 1e-6 relative) of [`FIRST`] then `second` in place of that line. The
+/// order's statements: the first is the one the error gave at 45aac07; the second selects
+/// the same edges by tag, which gives the volume of the error's own second statement at
+/// 45aac07 (T and S).
+fn order_applied(name: &str, part: &str, fillet: &str, second: &str) {
     let hooks = match run(&format!("{part}result = hooks\n")).out {
         Ok(m) => m,
         Err(e) => panic!("{name}: hooks: {e}"),
     };
-    let src = format!("{part}{fillet}");
-    let e = match run(&src).out {
-        Ok(m) => panic!("{name}: line {line} works in one statement now: {m:?}"),
-        Err(e) => e,
+    let steps = format!("{part}{FIRST}{second}");
+    let order = match run(&steps).out {
+        Ok(m) => m,
+        Err(e) => panic!("{name}: the order's statements fail:\n{steps}\n{e}"),
     };
+    let m = match run(&format!("{part}{fillet}")).out {
+        Ok(m) => m,
+        Err(e) => panic!("{name}: the fillet gives no solid: {e}"),
+    };
+    assert!(m.valid, "{name}: not valid");
+    assert_eq!(m.solids, 1, "{name}: {} solids", m.solids);
     assert!(
-        e.message.contains("the edges fail only all together"),
-        "{name}: the cause: {e}"
+        m.volume < hooks.volume,
+        "{name}: volume {} not below hooks {}",
+        m.volume,
+        hooks.volume
     );
-    let marker = format!("Write these statements in place of line {line}");
-    let recipe = statements_after(&e.hint, &marker);
     assert!(
-        !recipe.is_empty(),
-        "{name}: statements after `{marker}`: {e}"
+        (m.volume - order.volume).abs() <= 1e-6 * order.volume,
+        "{name}: volume {} vs the order's statements {}",
+        m.volume,
+        order.volume
     );
-    let last = recipe.last().expect("a statement");
-    assert!(
-        last.starts_with("result = "),
-        "{name}: the last is `result`: {last}"
-    );
-    for s in &recipe {
-        assert_eq!(radius_of(s), 2.0, "{name}: radius 2: {s}");
-    }
-    let pasted = format!("{part}{}\n", recipe.join("\n"));
-    match run(&pasted).out {
-        Ok(m) => {
-            assert!(m.valid, "{name}: not valid:\n{pasted}");
-            assert_eq!(m.solids, 1, "{name}: {} solids:\n{pasted}", m.solids);
-            assert!(
-                m.volume < hooks.volume,
-                "{name}: volume {} not below hooks {}:\n{pasted}",
-                m.volume,
-                hooks.volume
-            );
-        }
-        Err(e) => panic!("{name}: the way out fails:\n{pasted}\n{e}"),
-    }
 }
 
 #[test]
 fn t_gets_an_order_with_radius_2() {
-    way_out_works("T", T, T_FILLET, 10);
+    order_applied("T", T, T_FILLET, T_SECOND);
 }
 
 #[test]
 fn s_gets_an_order_with_radius_2() {
-    way_out_works("S", S, S_FILLET, 13);
+    order_applied("S", S, S_FILLET, S_SECOND);
 }
 
-/// The search stays within its build budget, and no order is listed twice.
+/// The search stays within its build budget, and when it ends in an error, no order is
+/// listed twice.
 #[test]
 fn search_stays_in_budget_without_repeats() {
     for (name, part, fillet) in [("T", T, T_FILLET), ("S", S, S_FILLET)] {
         let r = run(&format!("{part}{fillet}"));
-        let e = r.out.expect_err(name);
         assert!(
             r.counted <= MAX_ORDER_BUILDS,
             "{name}: {} order builds, budget {MAX_ORDER_BUILDS}",
             r.counted
         );
+        let Err(e) = r.out else {
+            continue;
+        };
         let (count, ways) = tried(&e.message);
         assert_eq!(count, ways.len(), "{name}: N and the list: {ways:?}");
         for (i, w) in ways.iter().enumerate() {
