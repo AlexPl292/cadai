@@ -4491,3 +4491,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - Not changed: the second step of an open order is described as "the other N" (N = edges off the chains), which matches when the kernel rounds the whole chain.
   - Gate green before review and after the fix.
 - Retro: the plan wrote a reproducer it had not run in reduced form at HEAD. Phase 2 caught it, so no workflow change. A plan should run its reduced program once with the stated binary.
+## 2026-12-28 Plan task T292
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 16676bd (T291 closed). `origin/master` has nothing newer, and no bench run since -0155. Scratch /tmp/plan0155b.
+- T291 landed after -0155, so I replayed the 2025 P2 programs of `cadai-job-48591-8` with the release `cad` at HEAD. The full 84-edge R2 fillet still fails: 12 ways tried (both open face groups among them), then the 24-build budget, no statements. The other session programs (the agent's final split) pass.
+- Rounding a single chain of the top open face group first works: one top hook line, both top hook lines, or the y = 100 top line, then the rest: valid, 1 solid. The whole group first, the y = 0 line with its arcs first, or a bottom hook line first: the second step fails. Reduced to 10 lines (T: no pockets or drafts; the Ø35 hole is needed, without it the search already gives statements) and 13 lines (S, with the pockets). Each reproducer ran with the release `cad` at HEAD.
+  → T292 (p2, cad-lang): after the open face groups, the order search tries single tangent chains of them first. This is the second task with this goal (rule 8): if it fails, it is blocked with no further task.
+- Other causes of -0155 are unchanged from the last plans.
+- Backlog: T292 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
