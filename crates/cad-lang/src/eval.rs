@@ -4871,9 +4871,25 @@ impl<K: Kernel> Ev<'_, K> {
                             "works alone or with the selected edges it meets"
                         };
                         let steps_tried = self.steps_tried.take();
-                        let search = (op == Op::Fillet)
+                        let mut search = (op == Op::Fillet)
                             .then(|| self.order_search(&part, &sharp, size, a.call))
                             .flatten();
+                        if let Some(Applied { shape, d1, d2 }) =
+                            search.as_mut().and_then(|s| s.applied.take())
+                        {
+                            self.call_notes.borrow_mut().push((
+                                a.call.line,
+                                format!(
+                                    "fillet in `{}`: the {} edges fail in one call; cadai \
+                                     rounded them in two steps, both with the full R{}: first \
+                                     {d1}, then {d2}",
+                                    self.stmt,
+                                    sharp.indices.len(),
+                                    radius_text(size)
+                                ),
+                            ));
+                            return done(shape);
+                        }
                         let (tried, hint) = match &search {
                             Some(s) => {
                                 let n = sharp.indices.len();
@@ -10018,27 +10034,27 @@ impl<K: Kernel> Ev<'_, K> {
     /// [`MAX_OPEN_SPLITS`] open face groups first (the selected edges on one face whose
     /// tangent chains reach selected edges off it; the largest face first), each followed by
     /// the edges still sharp after it, then at most [`MAX_CHAIN_SPLITS`] single tangent
-    /// chains of those groups first (the fewest selected edges first). Then, on the orders
-    /// whose first step
-    /// works, it searches the largest radius for the second step; then one smaller radius for
-    /// the whole selection. Every build counts against [`MAX_ORDER_BUILDS`]. The way out is
-    /// written as statements that replace the failing one. `None` when no statement can be
-    /// written (the part has no variable name, or the fillet call at `call` is not the whole
-    /// value of a named statement) or another search runs.
+    /// chains of those groups first (the fewest selected edges first). The first order whose
+    /// two steps work with `size` ends the search: its result is the fillet's. Then, on the
+    /// orders whose first step works, it searches the largest radius for the second step;
+    /// then one smaller radius for the whole selection. Every build counts against
+    /// [`MAX_ORDER_BUILDS`]. A way out with a smaller radius is written as statements that
+    /// replace the failing one; when none can be written (the part has no variable name, or
+    /// the fillet call at `call` is not the whole value of a named statement), the search
+    /// tries only the orders with `size`. `None` when another search runs, or when no
+    /// statement can be written and no order works with `size`.
     fn order_search(
         &self,
         part: &Rc<K::Shape>,
         sharp: &Selection,
         size: f64,
         call: Pos,
-    ) -> Option<OrderSearch> {
+    ) -> Option<OrderSearch<K::Shape>> {
         let k = self.k;
-        let var = self.var_of(part)?.to_string();
+        let var = self.var_of(part).map(str::to_string);
+        let writable = var.is_some() && self.stmt_value == Some(call);
         let n = sharp.indices.len();
-        if n < 2
-            || self.stmt_value != Some(call)
-            || ORDER_SEARCH.with(Cell::get).is_some()
-            || CAUSE_SEARCH.with(Cell::get).is_some()
+        if n < 2 || ORDER_SEARCH.with(Cell::get).is_some() || CAUSE_SEARCH.with(Cell::get).is_some()
         {
             return None;
         }
@@ -10140,7 +10156,8 @@ impl<K: Kernel> Ev<'_, K> {
         // The statements of an order: the first group with `size`, the second (`again`, edges
         // of `r1`) with `r2`. `None` when no selector holds exactly one of the groups.
         let two = |first: &[usize], r1: &K::Shape, again: &[usize], r2: &str| {
-            let sel1 = exact_selector(&var, &all, &joins, &idx(first))?;
+            let var = var.as_deref().filter(|_| writable)?;
+            let sel1 = exact_selector(var, &all, &joins, &idx(first))?;
             let (Ok(all1), Ok(joins1)) = (k.edges(r1), k.edge_joins(r1)) else {
                 return None;
             };
@@ -10267,18 +10284,9 @@ impl<K: Kernel> Ev<'_, K> {
                         continue;
                     }
                     match step(&r1, &again, size) {
-                        Trial::Works(_) => {
-                            if let Some(statements) = two(&first, &r1, &again, &short(size)) {
-                                let about = format!(
-                                    "The first rounds {d1} with radius {}, the second {d2} \
-                                     with the same radius.",
-                                    short(size)
-                                );
-                                return (tried, slow, Some(OrderRecipe { statements, about }));
-                            }
-                            // It works, but no selector can write it: not a failed order.
-                            unwritable.set(true);
-                            continue;
+                        Trial::Works(shape) => {
+                            let applied = Applied { shape, d1, d2 };
+                            return (tried, slow, Some(applied), None);
                         }
                         Trial::Fails => tried.push(name),
                         Trial::Slow => slow.push(name),
@@ -10292,6 +10300,10 @@ impl<K: Kernel> Ev<'_, K> {
                         d2,
                     });
                 }
+            }
+            // A smaller radius only helps as statements to paste.
+            if !writable {
+                return (tried, slow, None, None);
             }
             // The largest first group first: it keeps the full radius on the most edges.
             viable.sort_by_key(|v| std::cmp::Reverse(v.first.len()));
@@ -10319,12 +10331,12 @@ impl<K: Kernel> Ev<'_, K> {
                         short(size),
                         short(size)
                     );
-                    return (tried, slow, Some(OrderRecipe { statements, about }));
+                    return (tried, slow, None, Some(OrderRecipe { statements, about }));
                 }
                 unwritable.set(true);
             }
             if stopped.get() {
-                return (tried, slow, None);
+                return (tried, slow, None, None);
             }
             let mut works = |r: f64| works_with(part, &sharp.indices, r);
             let found = largest_working(&mut works, size, size / 16.0, &|lo| 0.02 * lo, None);
@@ -10332,23 +10344,28 @@ impl<K: Kernel> Ev<'_, K> {
                 let r = radius_text(radius, &mut |r| {
                     works_with(part, &sharp.indices, r).is_ok_and(|w| w)
                 });
-                if let Some(sel) = exact_selector(&var, &all, &joins, &sharp.indices) {
+                let var = var.as_deref().unwrap_or_default();
+                if let Some(sel) = exact_selector(var, &all, &joins, &sharp.indices) {
                     let about = format!(
                         "It rounds all {n} edges with radius {r}, the largest below {} that \
                          cadai found to work for them in one statement.",
                         short(size)
                     );
                     let statements = vec![format!("{lhs}{var}.fillet({sel}, {r})")];
-                    return (tried, slow, Some(OrderRecipe { statements, about }));
+                    return (tried, slow, None, Some(OrderRecipe { statements, about }));
                 }
                 unwritable.set(true);
             }
-            (tried, slow, None)
+            (tried, slow, None, None)
         });
-        let (tried, slow, recipe) = out;
+        let (tried, slow, applied, recipe) = out;
+        if !writable && applied.is_none() {
+            return None;
+        }
         Some(OrderSearch {
             tried,
             slow,
+            applied,
             recipe,
             spent: spent || stopped.get(),
             unwritable: unwritable.get(),
@@ -15174,14 +15191,24 @@ struct Viable<S> {
     d2: String,
 }
 
+/// An order of [`Ev::order_search`] that works with the full size in both steps: its result.
+struct Applied<S> {
+    shape: S,
+    /// The two groups as the message names them, the first group first.
+    d1: String,
+    d2: String,
+}
+
 /// Outcome of [`Ev::order_search`].
-struct OrderSearch {
+struct OrderSearch<S> {
     /// The orders tried with the full size that fail, as the message names them.
     tried: Vec<String>,
     /// The orders whose trial with the full size the diagnosis probe stopped (it ran too
     /// long), as the message names them.
     slow: Vec<String>,
-    /// A way out that works.
+    /// An order that works with the full size in both steps; the fillet uses it.
+    applied: Option<Applied<S>>,
+    /// A way out that works with a smaller size.
     recipe: Option<OrderRecipe>,
     /// The build budget or the time ran out, or the time window stopped a build.
     spent: bool,

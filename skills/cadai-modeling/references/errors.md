@@ -52,7 +52,7 @@ When several edges fail, cadai tries each edge alone and names the ones that fai
 `fillet` in `f` failed on 90 edges. Tried alone and with the selected edges they meet, 2 of them fail with radius 2. ... Failing edges: 2 edges [spline ... at (9.6, 0, -22.6), ...].
 
 - Leave the named edges out of the selection (`min_x=`, `max_z=`, `created_by=`), fillet the rest, then the named ones with a smaller radius.
-- "Every edge works alone; the edges fail only together": the error lists the orders cadai tried (each fails) and, when it finds one, statements that work (cadai ran them): paste them in place of the failing line. Do not retry an order it lists.
+- "Every edge works alone; the edges fail only together": an order that keeps the full radius is applied with no error (a note names it). Else the error lists the orders cadai tried (each fails) and, when it finds one with a smaller radius, statements that work (cadai ran them): paste them in place of the failing line. Do not retry an order it lists.
 - "Rounding those edges before `x` fails too": cadai tried that order. Do not move the round earlier; select both groups in one `fillet` on the part before `x` to get the orders and statements above.
 
 Seams (the line that closes a cylinder face) and smooth edges (a flat side tangent to an arc) have no corner. A fillet skips them; a selection of only such edges is an error: select the sharp edges next to them.
