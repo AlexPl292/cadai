@@ -134,12 +134,12 @@ Paired runs from 2026-12-18 to 2026-12-28 ([advantage.md](bench/results/advantag
 
 | suite | pairs | cadai | build123d | input tokens | output tokens | tool calls | wall time |
 |---|---|---|---|---|---|---|---|
-| tasks | 268 | 253/268 | 247/268 | 1.12 | 0.93 | 0.98 | 0.80 |
+| tasks | 274 | 259/274 | 253/274 | 1.12 | 0.93 | 0.98 | 0.80 |
 | ModelMania | 332 | 354/448 | 292/448 | 1.22 | 0.92 | 1.19 | 0.97 |
-| all | 600 | 607/716 | 539/716 | 1.21 | 0.92 | 1.16 | 0.96 |
+| all | 606 | 613/722 | 545/722 | 1.21 | 0.92 | 1.16 | 0.96 |
 
-- Success: **cadai solves more**, cadai 607/716, build123d 539/716.
-- Input tokens: cadai uses 1.21 times the input tokens of build123d over 600 pairs.
+- Success: **cadai solves more**, cadai 613/722, build123d 545/722.
+- Input tokens: cadai uses 1.21 times the input tokens of build123d over 606 pairs.
 
 <!-- bench:end -->
 
