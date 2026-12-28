@@ -4597,3 +4597,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Process slip: I first edited the oracle script with a python one-off; auto mode blocked it, and I redid the edit with the edit tool.
 - Not yet measured: the 2003 P1 R3 statement (30 edges) of bench -1838 should now give a solid with no error.
 - Retro: no workflow change.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 0ca5853 (T295 closed). `origin/master` has nothing newer, and no bench run since -1838 (job 75992). Scratch /tmp/plan1838.
+- T295 landed after -1838, so I replayed its target with a release `cad` rebuilt at HEAD. The 2003 P1 program with the single 30-edge R3 statement (`f6.cad`, the call of transcript `cadai-job-75992-8` that gave the recipe) is now valid, 1 solid (volume 217715), with a note: the line (length 77) at (-71.5, 40, 13) first, then the other 28, both R3. 10.2 s. The agent's final program (the pasted recipe, sharp edges elsewhere) is unchanged: 140995.
+- The other failed calls of -1838 (`draft` 5, end-wall 3, tangent contact 2, and singletons) came from the agent's own geometry or honest errors that named the fix; the T295 plan triaged each one, and T295 does not touch them. speaker-wall-mount and 2004 P1 remain prompt and drawing ambiguities. The worst units in `advantage.md` have no newer data.
+- No new evidence, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
