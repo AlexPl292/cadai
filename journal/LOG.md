@@ -4479,3 +4479,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No task has landed since the last plan, which read every transcript of -0155, so a replay would give the same results. `trace_report` on trace-0155: the top failed-call causes are `fillet/edges-fail-alone` (6) and `fillet/fail-together` (2), both from the 2025 P2 session that T291 covers. Every other cause appears once (syntax, unknown name, edges, no-sharp-edge), with no pattern across sessions.
 - No new evidence, so no new task until a task lands or the next bench run.
 - Backlog: T291 in progress (`host:server`). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 T291 The fillet order search tries open face groups — done
+- Trigger: parallel autopilot `T291 base-green` (worktree w2). Gate not run first. Base 5e27a0d.
+- The plan's reproducers did not reproduce. H and H2 already got statements at HEAD; the planner's reduction had dropped the mirror. Reproducer M = H with the hook cuts at both ends: 44 edges, no statements (budget spent). The full 2025 P2 program did reproduce. Revised criteria and Research in the issue.
+- The planned approach was wrong too. On M, the face edges plus their chain edges, listed one by one, fail as a first step. The 2 top lines alone work, because the kernel runs the fillet on along the chain itself.
+- Built 3f059ce: at most 2 open face groups (the selected edges on one face whose chains reach off it), largest face first, are tried after the plain splits, as the group first only. With the old 20-build budget they took the radius search's builds, and H2 and M2 lost their R1.7 recipes. So `MAX_ORDER_BUILDS` = 20 + 2 per open split = 24. M now gets an R2 order.
+- Checks c819a81 (`fillet_open_face_group.rs`). The M check failed first. The H, H2, M2, budget and no-repeat checks are guards that pass at base.
+- Known limit: the full 84-edge selection still stops on the budget. Its working group (the 4 hook lines) is not one face's selection. No new task until a bench run measures T291.
+- Review: 2 minor findings.
+  - Confirmed: the dedupe dropped an open group that is the complement of an earlier open group, an order that was never tried. Fixed: only a plain split's complement counts as tried. No check: no known fixture has two complementary open groups.
+  - Not changed: the second step of an open order is described as "the other N" (N = edges off the chains), which matches when the kernel rounds the whole chain.
+  - Gate green before review and after the fix.
+- Retro: the plan wrote a reproducer it had not run in reduced form at HEAD. Phase 2 caught it, so no workflow change. A plan should run its reduced program once with the stated binary.
