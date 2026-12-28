@@ -552,6 +552,9 @@ pub struct FilletFault {
 /// Start of the message of [`KernelError::is_unmeshable`]; the shim writes it.
 const UNMESHABLE_MARK: &str = "a face of the result cannot be triangulated";
 
+/// Start of the message of a boolean that gives no solid.
+const EMPTY_RESULT: &str = "the result is empty (no solid)";
+
 /// A failed kernel operation. The message is written for an LLM reader.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KernelError {

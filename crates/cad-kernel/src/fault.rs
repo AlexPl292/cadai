@@ -65,6 +65,9 @@ pub enum Fault {
     GlueRetryKeepsFirst,
     /// `make_sphere` panics: shows that a statement with a sphere does not reach the kernel.
     SpherePanics,
+    /// Every boolean, plain and `boolean_retry`, returns no solid, as OCCT sometimes does for
+    /// a union of two valid solids: the kernel error of an empty result.
+    BooleansEmpty,
 }
 
 /// `inner` with the operation of `fault` returning a wrong shape.
@@ -136,6 +139,12 @@ impl<K: Kernel> Faulty<K> {
 
     /// An injected failure of every boolean, unless the run is the retry the fault allows.
     fn booleans_fail(&self, op: &str, retry: Option<BooleanRetry>) -> Result<(), KernelError> {
+        if self.is(Fault::BooleansEmpty) {
+            return Err(KernelError {
+                op: op.to_string(),
+                message: format!("{}.", crate::EMPTY_RESULT),
+            });
+        }
         let allowed = match self.fault {
             Fault::BooleansFailUnlessGlue => Some(BooleanRetry::Glue),
             Fault::BooleansFailUnlessSplitSeams => Some(BooleanRetry::SplitSeams),
@@ -244,6 +253,9 @@ impl<K: Kernel> Kernel for Faulty<K> {
 
     /// The inner kernel's measure, unless a fault changes the plain intersection.
     fn common_volume(&self, a: &Self::Shape, b: &Self::Shape) -> Result<f64, KernelError> {
+        if self.is(Fault::BooleansEmpty) {
+            return Ok(0.0);
+        }
         if self.is(Fault::IntersectionKeepsFirst)
             || self.is(Fault::PlainIntersectionKeepsFirst)
             || self.booleans_fail("intersection", None).is_err()
