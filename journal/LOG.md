@@ -4584,3 +4584,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No task has landed since the T295 plan, which read every transcript of -1838 and replayed its failing programs at this code. The top causes in trace-1838 are triaged there: the fillet order recipe is T295 (in progress, `host:server`); the `draft`, end-wall and tangent-contact calls came from the agent's own geometry and got errors that named the fix; speaker-wall-mount and 2004 P1 are ambiguities in the prompt or drawing. The worst units in `advantage.md` have no newer data than that plan.
 - No new evidence, so no new task until T295 lands or the next bench run.
 - Backlog: T295 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 T295 A fillet uses the order its search found when both steps keep the full radius — done
+- Trigger: parallel autopilot `T295 base-green` (worktree w2). Gate not run first. Base 45aac07.
+- Built 72a843e: when the order search finds an order whose two steps both work with the full radius, the fillet returns the solid it already built and adds a note on the line that names the group rounded first. There is no extra build: H runs 3 order builds, the same as at base. A fillet inside `.move(...)`, or on a part with no name, could not be written as statements, so at base it ran no search; now it runs only the full-radius orders. The spec (`edge-features`) and `skills/.../errors.md` say this. `grammar/check` pytest: 29 passed.
+- Checks c1ca277. New file `fillet_order_applied.rs`; 4 of its checks failed first. The build-count guard and the smaller-radius guard (2016 P2 rim A, R1.7) pass at base by design. Oracle: `tests/oracle/hook_fillet_two_steps.py` runs build123d on cadai's STEP of `hooks` and `hook_tool` and gives 554227.3105585346. OCP's result depends on the order of the edges: 6 of 12 orders fail, and the ones that work agree to 3.2e-7. cadai's volume is within 4e-10 of the oracle.
+- Changed assertions: each now expects one valid solid with the volume of the order's two statements in place of the line. The first statement is the one the error gave at 45aac07; the second selects the same edges by tag, which gave the same volume as the error's own second statement for all 6 fixtures.
+  - `fillet_open_face_group.rs`: `m_gets_an_order_with_radius_2`, `h_keeps_its_way_out`, `h2_keeps_its_way_out`, `m2_keeps_its_way_out`. `search_stays_in_budget_without_repeats` now checks for repeated orders only when the result is an error.
+  - `fillet_open_chain.rs`: `t_gets_an_order_with_radius_2`, `s_gets_an_order_with_radius_2`, and `search_stays_in_budget_without_repeats` (same change).
+  - Unchanged: `fillet_order_loop.rs` and `fillet_order_slow_trial.rs`. Neither has an R2 recipe: Q gives R1.7 with every forced stop (1, 4, 9).
+  - H2 gets R2 at HEAD, not the R1.7 the issue text says, so the smaller-radius check uses fixture A.
+- Review: no findings.
+- Process slip: I first edited the oracle script with a python one-off; auto mode blocked it, and I redid the edit with the edit tool.
+- Not yet measured: the 2003 P1 R3 statement (30 edges) of bench -1838 should now give a solid with no error.
+- Retro: no workflow change.
