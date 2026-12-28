@@ -727,3 +727,270 @@ fn card_hole_example_is_a_valid_solid() {
         text(&out.stderr)
     );
 }
+
+/// The phrase on the loop's `cad spec` line that rules out a lookup before the first model.
+/// Provenance: the wording chosen for T294.
+const NO_LOOKUP_FIRST: &str = "No `cad spec` before the first eval";
+
+/// T294: the loop line that names `cad spec` tells the agent to write and eval the first
+/// model from the card with no lookup, because a wrong argument's error prints the usage.
+#[test]
+fn modeling_loop_writes_the_first_model_without_a_spec_lookup() {
+    let modeling = modeling_file("SKILL.md");
+    let section = loop_section(&modeling);
+    let lines: Vec<&str> = section.lines().filter(|l| l.contains("cad spec")).collect();
+    assert_eq!(lines.len(), 1, "one loop line names `cad spec`:\n{section}");
+    let line = lines[0];
+    assert!(line.contains(NO_LOOKUP_FIRST), "{line}");
+    assert!(line.contains("card"), "{line}");
+    assert!(line.contains("Usage") || line.contains("usage"), "{line}");
+}
+
+/// The `## Language card` section of the modeling skill: from its heading to the next `## `.
+fn card_section(text: &str) -> String {
+    let start = text
+        .find("\n## Language card\n")
+        .expect("a `## Language card` section");
+    let rest = &text[start + 1..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |i| i + 3);
+    rest[..end].to_string()
+}
+
+/// Every `name(` call on `text`: an identifier right before `(`, with no identifier
+/// character before it.
+fn called_names(text: &str) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for (i, _) in text.match_indices('(') {
+        let name: String = text[..i]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        if name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && names_call(text, &name)
+        {
+            names.insert(name);
+        }
+    }
+    names.into_iter().collect()
+}
+
+/// Per card function: a program that builds its required arguments and passes the unknown
+/// keyword `zz_unknown=1` to that call. Written by hand (T294).
+const UNKNOWN_KEYWORD_PROGRAMS: &[(&str, &str)] = &[
+    (
+        "arc",
+        "result = extrude(polyline([[0, 0], [10, 0], arc([15, 5], [10, 10], zz_unknown=1), [0, 10]]), 5)",
+    ),
+    ("box", "result = box(10, 10, 10, zz_unknown=1)"),
+    (
+        "chamfer",
+        "result = box(10, 10, 10).edges(\"|Z\").chamfer(1, zz_unknown=1)",
+    ),
+    ("circle", "result = extrude(circle(5, zz_unknown=1), 5)"),
+    ("cone", "result = cone(5, 2, 10, zz_unknown=1)"),
+    ("cylinder", "result = cylinder(5, 10, zz_unknown=1)"),
+    (
+        "draft",
+        "result = box(10, 10, 10).faces(\"#Z\").draft(5, XY, zz_unknown=1)",
+    ),
+    (
+        "edges",
+        "result = box(10, 10, 10).edges(\"|Z\", zz_unknown=1).fillet(1)",
+    ),
+    ("ellipse", "result = extrude(ellipse(10, 5, zz_unknown=1), 5)"),
+    (
+        "face",
+        "b = box(10, 10, 10)\nresult = b.pad(circle(2, at=[5, 5], plane=b.face(\">Z\", zz_unknown=1)), 3)",
+    ),
+    (
+        "faces",
+        "result = box(10, 10, 10).faces(\">Z\", zz_unknown=1).shell(1)",
+    ),
+    (
+        "fillet",
+        "result = box(10, 10, 10).edges(\"|Z\").fillet(1, zz_unknown=1)",
+    ),
+    (
+        "fillet2d",
+        "result = extrude(fillet2d(rect(10, 10), 1, zz_unknown=1), 5)",
+    ),
+    (
+        "full_round",
+        "result = box(40, 10, 10).faces(\"|Y\").full_round(zz_unknown=1)",
+    ),
+    (
+        "group",
+        "result = box(30, 10, 10) - group([cylinder(1, 10), cylinder(1, 10).move(10, 5, 0)], zz_unknown=1)",
+    ),
+    (
+        "hole",
+        "b = box(20, 20, 10)\nresult = b.hole(b.face(\">Z\"), at=[10, 10, 10], diameter=4, through=true, zz_unknown=1)",
+    ),
+    (
+        "hull",
+        "result = extrude(hull([circle(10), circle(5, at=[30, 0])], zz_unknown=1), 5)",
+    ),
+    (
+        "loft",
+        "result = loft([rect(10, 10), circle(3, plane=XY.offset(10))], zz_unknown=1)",
+    ),
+    (
+        "loft_add",
+        "result = loft_add(box(20, 20, 5).move(-10, -10, -5), [rect(10, 10), circle(3, plane=XY.offset(10))], zz_unknown=1)",
+    ),
+    (
+        "loft_cut",
+        "result = loft_cut(box(20, 20, 20).move(-10, -10, 0), [rect(10, 10, plane=XY.offset(5)), circle(3, plane=XY.offset(15))], zz_unknown=1)",
+    ),
+    ("mirror", "result = box(10, 10, 10).mirror(YZ, zz_unknown=1)"),
+    ("move", "result = box(10, 10, 10).move(1, 2, 3, zz_unknown=1)"),
+    (
+        "offset",
+        "result = extrude(rect(10, 10, plane=XY.offset(5, zz_unknown=1)), 5)",
+    ),
+    (
+        "offset2d",
+        "result = extrude(offset2d(rect(10, 10), 1, zz_unknown=1), 5)",
+    ),
+    (
+        "outline",
+        "result = extrude(outline(box(10, 10, 10).face(\">Z\"), zz_unknown=1), 5)",
+    ),
+    (
+        "pad",
+        "result = box(10, 10, 10).pad(circle(2, at=[5, 5], plane=XY.offset(10)), 3, zz_unknown=1)",
+    ),
+    (
+        "path3d",
+        "result = sweep(circle(2), path3d([[0, 0, 0], [0, 0, 10], [10, 0, 10]], zz_unknown=1))",
+    ),
+    (
+        "pattern_circular",
+        "result = cylinder(1, 5).move(10, 0, 0).pattern_circular(6, zz_unknown=1)",
+    ),
+    (
+        "pattern_linear",
+        "result = cylinder(1, 5).pattern_linear(X, 3, 10, zz_unknown=1)",
+    ),
+    (
+        "plane",
+        "result = extrude(rect(10, 10, plane=plane(origin=[0, 0, 5], normal=[0, 0, 1], zz_unknown=1)), 5)",
+    ),
+    (
+        "polyline",
+        "result = extrude(polyline([[0, 0], [10, 0], [0, 10]], zz_unknown=1), 5)",
+    ),
+    (
+        "radius_arc",
+        "result = extrude(polyline([[0, 0], [30, 0], radius_arc([30, 20], 10, zz_unknown=1), [0, 20]]), 5)",
+    ),
+    ("rect", "result = extrude(rect(10, 10, zz_unknown=1), 5)"),
+    (
+        "regular_polygon",
+        "result = extrude(regular_polygon(10, 6, zz_unknown=1), 5)",
+    ),
+    (
+        "rib",
+        "result = box(100, 10, 10).rib([[0, 30], [100, 20]], 3, plane=XZ, direction=[0, -1], zz_unknown=1)",
+    ),
+    (
+        "rotate",
+        "result = box(10, 10, 10).rotate(45, axis=Z, zz_unknown=1)",
+    ),
+    (
+        "shell",
+        "result = box(10, 10, 10).faces(\">Z\").shell(1, zz_unknown=1)",
+    ),
+    ("slot", "result = extrude(slot(20, 5, zz_unknown=1), 5)"),
+    (
+        "slot_center",
+        "result = extrude(slot_center(20, 5, zz_unknown=1), 5)",
+    ),
+    ("sphere", "result = sphere(5, zz_unknown=1)"),
+    (
+        "spline",
+        "result = extrude(polyline([[0, 0], [10, 0], spline([[5, 5], [0, 10]], zz_unknown=1)]), 5)",
+    ),
+    (
+        "sweep",
+        "result = sweep(circle(2), path3d([[0, 0, 0], [0, 0, 10]]), zz_unknown=1)",
+    ),
+    (
+        "sweep_add",
+        "result = sweep_add(box(10, 10, 2).move(-5, -5, -2), circle(2), path3d([[0, 0, 0], [0, 0, 10]]), zz_unknown=1)",
+    ),
+    (
+        "sweep_cut",
+        "result = sweep_cut(box(10, 10, 10).move(-5, -5, 0), circle(2), path3d([[0, 0, 0], [0, 0, 10]]), zz_unknown=1)",
+    ),
+    (
+        "tangent_arc",
+        "result = extrude(polyline([[0, 0], [10, 0], tangent_arc([15, 5], zz_unknown=1), [0, 10]]), 5)",
+    ),
+    (
+        "thread",
+        "result = cylinder(3, 10).thread(\"M6\", 10, zz_unknown=1)",
+    ),
+    (
+        "threaded_rod",
+        "result = threaded_rod(\"M6\", 20, zz_unknown=1)",
+    ),
+];
+
+/// Names called on the card that are not built-in functions, with the reason. Each must be
+/// an unknown function to `cad eval`.
+const CARD_NAMES_NOT_BUILTIN: &[(&str, &str)] = &[(
+    "f",
+    "placeholder in `a.f(x)` = `f(a, x)`, the method-call notation",
+)];
+
+/// T294: the loop's claim holds. Every built-in function called on the language card,
+/// given the unknown keyword `zz_unknown=1`, fails with an error that prints its usage.
+#[test]
+fn every_card_function_prints_its_usage_on_an_unknown_keyword() {
+    let card = card_section(&modeling_file("SKILL.md"));
+    let names = called_names(&card);
+    assert!(names.len() > 20, "too few card calls found: {names:?}");
+    let dir = std::env::temp_dir().join(format!("cadai-skills-usage-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut failures = Vec::new();
+    for name in &names {
+        let file = dir.join(format!("{name}.cad"));
+        if let Some((_, reason)) = CARD_NAMES_NOT_BUILTIN.iter().find(|(n, _)| n == name) {
+            std::fs::write(&file, format!("result = box(1, 1, 1).{name}(2)\n")).unwrap();
+            let out = cad(&["eval", file.to_str().unwrap()]);
+            let err = text(&out.stderr);
+            if !err.contains(&format!("unknown function `{name}`")) {
+                failures.push(format!(
+                    "`{name}` is excluded ({reason}) but is known:\n{err}"
+                ));
+            }
+            continue;
+        }
+        let Some((_, program)) = UNKNOWN_KEYWORD_PROGRAMS.iter().find(|(n, _)| n == name) else {
+            failures.push(format!("card function `{name}` has no program in the test"));
+            continue;
+        };
+        std::fs::write(&file, format!("{program}\n")).unwrap();
+        let out = cad(&["eval", file.to_str().unwrap()]);
+        let err = text(&out.stderr);
+        let usage = err.find("Usage:").map(|i| &err[i..]);
+        if out.status.success()
+            || !err.contains(&format!("`{name}` has no argument `zz_unknown`"))
+            || !usage.is_some_and(|u| u.contains(&format!("{name}(")))
+        {
+            failures.push(format!(
+                "`{name}`: no usage on an unknown keyword:\n{program}\n{err}{}",
+                text(&out.stdout)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
