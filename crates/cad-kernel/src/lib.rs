@@ -171,6 +171,15 @@ pub mod testing {
         crate::ffi::bridge::test_inject_unmeshable_boolean(results);
     }
 
+    /// Makes the next `runs` triangulation runs on this thread that test whether each face's
+    /// triangles cover it (the face check of fillet, chamfer and boolean results, and
+    /// `mesh` / `mesh_solids` for STL, 3MF and PNG) see every face's triangles with twice
+    /// their area, so every face fails that test.
+    pub fn inject_mesh_area_miss(runs: usize) {
+        let _ = runs;
+        todo!()
+    }
+
     /// Leaves the next `faces` invalid faces of profile booleans on this thread as they are:
     /// a boundary that touches itself is not split into simple wires.
     pub fn inject_unsplit_profile(faces: usize) {
