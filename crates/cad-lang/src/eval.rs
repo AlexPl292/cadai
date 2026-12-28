@@ -10017,7 +10017,9 @@ impl<K: Kernel> Ev<'_, K> {
     /// tries each split in both orders with `size`. Then it tries at most
     /// [`MAX_OPEN_SPLITS`] open face groups first (the selected edges on one face whose
     /// tangent chains reach selected edges off it; the largest face first), each followed by
-    /// the edges still sharp after it. Then, on the orders whose first step
+    /// the edges still sharp after it, then at most [`MAX_CHAIN_SPLITS`] single tangent
+    /// chains of those groups first (the fewest selected edges first). Then, on the orders
+    /// whose first step
     /// works, it searches the largest radius for the second step; then one smaller radius for
     /// the whole selection. Every build counts against [`MAX_ORDER_BUILDS`]. The way out is
     /// written as statements that replace the failing one. `None` when no statement can be
@@ -10095,6 +10097,43 @@ impl<K: Kernel> Ev<'_, K> {
                 taken += 1;
             }
         }
+        // The single tangent chains of the open face groups taken: the group's edges on one
+        // chain, the chain with the fewest selected edges first.
+        let face_splits = splits.len();
+        let mut chains: Vec<(Vec<usize>, usize, usize)> = Vec::new();
+        for (g, f, reach) in &splits {
+            if *reach == g.len() {
+                continue;
+            }
+            for &i in g {
+                let first: Vec<usize> = g
+                    .iter()
+                    .copied()
+                    .filter(|&j| chain[j] == chain[i])
+                    .collect();
+                if first.len() == g.len() || chains.iter().any(|(h, _, _)| *h == first) {
+                    continue;
+                }
+                chains.push((first, *f, chain[i].len()));
+            }
+        }
+        chains.sort_by_key(|(_, _, reach)| *reach);
+        let mut taken = 0;
+        for c in chains {
+            if taken == MAX_CHAIN_SPLITS {
+                break;
+            }
+            // A plain split's other side first was tried already, too.
+            let rest: Vec<usize> = (0..n).filter(|i| !c.0.contains(i)).collect();
+            if splits
+                .iter()
+                .any(|(h, _, r)| *h == c.0 || (*r == h.len() && *h == rest))
+            {
+                continue;
+            }
+            splits.push(c);
+            taken += 1;
+        }
         let idx = |g: &[usize]| -> Vec<usize> { g.iter().map(|&i| sharp.indices[i]).collect() };
         let lhs = format!("{} = ", self.stmt);
         let o = self.fresh_name("o");
@@ -10147,11 +10186,33 @@ impl<K: Kernel> Ev<'_, K> {
             // The outcome of each first step tried.
             let mut firsts: Vec<FirstStep<K::Shape>> = Vec::new();
             let mut viable: Vec<Viable<K::Shape>> = Vec::new();
-            'splits: for (g, f, reach) in &splits {
+            'splits: for (s, (g, f, reach)) in splits.iter().enumerate() {
                 let rest: Vec<usize> = (0..n).filter(|i| !g.contains(i)).collect();
                 let face = describe_item(&faces[*f], "area");
-                let open = *reach > g.len();
-                let on = if open {
+                // A single chain of an open face group: tried with its edges first only.
+                let single = s >= face_splits;
+                let open = single || *reach > g.len();
+                let on = if single {
+                    // Named by its first edge, so that two chains of one face read apart.
+                    let edges = describe_item(&all[sharp.indices[g[0]]], "length");
+                    let edges = if g.len() == 1 {
+                        edges
+                    } else {
+                        format!(
+                            "{edges} and {} more on its tangent chain",
+                            count_edges(g.len() - 1)
+                        )
+                    };
+                    if *reach > g.len() {
+                        format!(
+                            "the {edges} on the {face} (the fillet runs on along its tangent \
+                             chain to {} more selected)",
+                            reach - g.len()
+                        )
+                    } else {
+                        format!("the {edges} on the {face}")
+                    }
+                } else if open {
                     format!(
                         "the {} on the {face} (the fillet runs on along their tangent chains \
                          to {} more selected)",
@@ -14977,9 +15038,10 @@ thread_local! {
 /// At most this many kernel fillet builds in one search for an order of a fail-together
 /// selection that works ([`Ev::order_search`]): the first and second steps of each order,
 /// the radius search of the second step and the one-statement radius search. Two builds of
-/// it are for each of the [`MAX_OPEN_SPLITS`] open face splits, so that those leave the
-/// radius searches the builds they have without them.
-pub const MAX_ORDER_BUILDS: usize = 20 + 2 * MAX_OPEN_SPLITS;
+/// it are for each of the [`MAX_OPEN_SPLITS`] open face splits and the [`MAX_CHAIN_SPLITS`]
+/// single-chain splits, so that those leave the radius searches the builds they have
+/// without them.
+pub const MAX_ORDER_BUILDS: usize = 20 + 2 * (MAX_OPEN_SPLITS + MAX_CHAIN_SPLITS);
 
 /// At most this many splits of a selection into two groups (by the faces the edges lie on)
 /// in one [`Ev::order_search`]; each split is tried in both orders.
@@ -14992,6 +15054,13 @@ const MAX_ORDER_SPLITS: usize = 3;
 /// only (the other edges first would round the group too), after the plain face splits,
 /// the group on the largest face first.
 const MAX_OPEN_SPLITS: usize = 2;
+
+/// At most this many more splits in one [`Ev::order_search`] whose first group is a single
+/// tangent chain of an open face group (the group's edges on that chain), after the open
+/// face groups: where the whole group fails as the first step, one of its chains often
+/// works. Each is tried with its chain first only, the chain with the fewest selected edges
+/// first.
+const MAX_CHAIN_SPLITS: usize = 2;
 
 /// The kernel fillet builds of the trial of an earlier-round order hint
 /// ([`Ev::earlier_order_fails`]): the edges on the round's input, then the round's edges.
