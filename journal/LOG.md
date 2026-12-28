@@ -4532,3 +4532,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - The reviewer's gate hit its 10-minute tool limit. My gate was green before the review and after the fix.
 - Process slip: I used a bare `git stash push` (the shared stash) while preparing the red run. I restored it right away with `git stash apply <sha>` and dropped the entry by its tag. I also killed my own gate run, found by its cwd, before editing a file it was building.
 - Retro: a plan that puts a function name in the acceptance criteria should check that name with `cad spec`. This is a single slip that review caught, so no workflow change.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 624edfa (T293 closed). `origin/master` has nothing newer, and no bench run since -0155 (the newest local transcripts are still those of run 48591).
+- T293 landed after the last plan. Its checks replay the list-comprehension and `for` slips of the -0155, -1614 and -0551 transcripts, so a replay gives no new evidence. The top failed-call causes of trace-0155 are covered by T291, T292 and T293, all done and not yet measured. Every other cause appears once. The worst units in `advantage.md` have no newer data than the plans that triaged them.
+- No new evidence, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
