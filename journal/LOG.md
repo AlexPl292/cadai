@@ -4498,3 +4498,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   → T292 (p2, cad-lang): after the open face groups, the order search tries single tangent chains of them first. This is the second task with this goal (rule 8): if it fails, it is blocked with no further task.
 - Other causes of -0155 are unchanged from the last plans.
 - Backlog: T292 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base d54f577 (T292 planned). `origin/master` has nothing newer, and no bench run since -0155.
+- No task has landed since the T292 plan, which replayed the -0155 programs at HEAD, so a replay would give the same results. The top failed-call causes of trace-0155 (`fillet/edges-fail-alone`, `fillet/fail-together`) are covered by T291 (done, not yet measured) and T292 (ready). Every other cause appears once. The worst units in `advantage.md` (speaker-wall-mount, 2009 P1, l_bracket_countersunk, 2008 P1) have no newer data than the plans that triaged them.
+- No new evidence, so no new task until a task lands or the next bench run.
+- Backlog: T292 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
