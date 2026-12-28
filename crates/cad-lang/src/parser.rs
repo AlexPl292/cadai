@@ -9,6 +9,12 @@ use crate::{Arg, BinOp, Expr, ExprKind, LangError, Pos, Program, Stmt};
 /// overflow the stack.
 const MAX_DEPTH: usize = 100;
 
+/// What to write instead of a Python loop or list comprehension.
+const NO_LOOPS_HINT: &str = "For copies of a shape use `pattern_linear(shape, direction, count, \
+     spacing)` or `pattern_circular(shape, count)` for polar copies (alias `polar_pattern`; \
+     there is no `pattern_polar`; see `cad spec patterns`). Else write the items out in an \
+     explicit list, e.g. `[a.move(0, 0, 0), a.move(10, 0, 0)]`.";
+
 /// Functions that form a statement without `name =`: they check or describe the model and
 /// have no value.
 pub(crate) const BARE_STATEMENTS: &[&str] = &["expect", "material"];
@@ -179,6 +185,14 @@ impl Parser {
             });
         }
         if self.toks.get(self.i + 1).map(|(t, _)| t) != Some(&Tok::Sym('=')) {
+            if name == "for" {
+                return Err(LangError {
+                    line: pos.line,
+                    col: pos.col,
+                    message: "cad has no loops: a `for` statement is Python syntax.".into(),
+                    hint: NO_LOOPS_HINT.into(),
+                });
+            }
             return Err(LangError {
                 line: pos.line,
                 col: pos.col,
@@ -426,6 +440,14 @@ impl Parser {
                     } else {
                         break;
                     }
+                }
+                if matches!(self.peek(), Tok::Ident(n) if n == "for") {
+                    return Err(self.error_here(
+                        "cad has no list comprehensions or loops: `[... for ...]` is Python \
+                         syntax."
+                            .into(),
+                        NO_LOOPS_HINT.into(),
+                    ));
                 }
                 self.expect_sym(']', "to close the vector `[`")?;
                 Self::node(ExprKind::Vector(items), pos, 1 + depth)
