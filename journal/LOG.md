@@ -4474,3 +4474,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2025 P2 (`cadai-job-48591-8`): the 84-edge R2 fillet got `fillet/fail-together` ("tried 10 ways"); the agent spent 9 calls splitting the edges by hand (the run's `edges-fail-alone` 6 and `fail-together` 2 calls). Replayed with the release `cad` at HEAD: the same error. Fillet the 4 lines where the hook cuts meet the slot's flat faces first, then the rest: valid. Reduced to 9 lines (no pockets, drafts, mirror or Ø35 hole). There the top line first works: its face group (1 edge on the top plane) is never tried, because its tangent chain reaches 2 selected edges on other faces and the order search skips such face groups. → T291 (p2, cad-lang): try face groups closed over their tangent chains.
 - 2026: no failed call. The extra cost is turns (16 vs 11) and per-turn context; no defect found.
 - Backlog: T291 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 5e27a0d (T291 planned). `origin/master` has nothing newer, and no bench run since -0155.
+- No task has landed since the last plan, which read every transcript of -0155, so a replay would give the same results. `trace_report` on trace-0155: the top failed-call causes are `fillet/edges-fail-alone` (6) and `fillet/fail-together` (2), both from the 2025 P2 session that T291 covers. Every other cause appears once (syntax, unknown name, edges, no-sharp-edge), with no pattern across sessions.
+- No new evidence, so no new task until a task lands or the next bench run.
+- Backlog: T291 in progress (`host:server`). Blocked: T158, T044–T047. All open tasks have `area:` labels.
