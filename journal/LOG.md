@@ -4503,3 +4503,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No task has landed since the T292 plan, which replayed the -0155 programs at HEAD, so a replay would give the same results. The top failed-call causes of trace-0155 (`fillet/edges-fail-alone`, `fillet/fail-together`) are covered by T291 (done, not yet measured) and T292 (ready). Every other cause appears once. The worst units in `advantage.md` (speaker-wall-mount, 2009 P1, l_bracket_countersunk, 2008 P1) have no newer data than the plans that triaged them.
 - No new evidence, so no new task until a task lands or the next bench run.
 - Backlog: T292 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 T292 The fillet order search tries single tangent chains of an open face group — done
+- Trigger: parallel autopilot `T292 base-green` (worktree w2). Gate not run first. Base d54f577.
+- T and S reproduced at base with the release `cad` (9 / 12 ways tried, budget spent, no statements).
+- Built 6a95650: after the open face groups, at most 2 single tangent chains of them are tried with the chain first, fewest selected edges first. Each is named by its first edge, so two chains of one face read differently. `MAX_ORDER_BUILDS` went from 24 to 28 (2 per chain split, the T291 accounting) so the radius searches keep their builds. T and S get R2 statements at build 17. The full 2025 P2 session program (scratch only, not committed) gets R2 statements too.
+- Checks f12297c (`fillet_open_chain.rs`). The T and S checks failed first. The budget/no-repeat check is a guard that passes at base. The criteria name `fillet_order_trace.rs`, but that file does not exist. The other listed checks pass unchanged.
+- Review: 2 minor findings, both confirmed and fixed with no check, because no known fixture triggers them. (1) A chain with several group edges had a generic name, so two chains could read the same; each chain is now named by its first edge. (2) A chain equal to the other side of a plain split repeated an order already tried; it is now skipped. The reviewer's gate hit its 10-minute tool limit. My gate was green before the review and after the fixes.
+- Rule 8: this was the second task with this goal. The core goal is now met, so no follow-up is needed.
+- Retro: no workflow change.
