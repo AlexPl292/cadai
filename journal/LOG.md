@@ -4537,3 +4537,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - T293 landed after the last plan. Its checks replay the list-comprehension and `for` slips of the -0155, -1614 and -0551 transcripts, so a replay gives no new evidence. The top failed-call causes of trace-0155 are covered by T291, T292 and T293, all done and not yet measured. Every other cause appears once. The worst units in `advantage.md` have no newer data than the plans that triaged them.
 - No new evidence, so no new task until the next bench run.
 - Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 6df5b86 (bench run 2026-12-28-1323). `origin/master` has nothing newer.
+- The new run (job 50276) covered 6 small tasks: rounded_block, filleted_plate, flanged_bushing, shelled_box, slot_plate, l_bracket. It ran no ModelMania year. Both backends passed all 6. `bench_failures` lists nothing, and `trace_report` shows 0 failed calls on each side.
+- Costs: cadai used 3 turns on 5 tasks. On slot_plate it used 4 turns, because of one `cad spec slot_center pocket` lookup (I read the transcript; the session was clean). build123d used 4 turns on shelled_box. Each cadai session sends about 4–5k more input tokens than build123d. Most of that is the skill text (5.2k chars) that every later call sends again. That cost is the product's skill, which T131 already budgeted, so it is no new lever.
+- The run measured none of the units T291–T293 target (fillet causes in ModelMania 2025 P2, the list-comprehension slip in 2026). The worst units in `advantage.md` (speaker-wall-mount, 2009 P1, l_bracket_countersunk) have no new data.
+- No new evidence of a defect, so no new task until a run covers those units.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
