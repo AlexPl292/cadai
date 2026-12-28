@@ -4522,3 +4522,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - No task has landed since the T293 plan, which read the -0155 transcripts again and whose predecessors replayed them at this code. The top failed-call causes of trace-0155 are covered by T291 and T292 (done, not yet measured) and the list-comprehension slip by T293 (ready). Every other cause appears once. The worst units in `advantage.md` have no newer data than the plans that triaged them.
 - No new evidence, so no new task until a task lands or the next bench run.
 - Backlog: T293 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-28 T293 A list comprehension or for statement names patterns, not a missing ] — done
+- Trigger: parallel autopilot `T293 base-green` (worktree w2). Gate not run first. Base add1dff.
+- Built 5773dda: the parser stops at a `for` after a list item (the comprehension error, at the `for`) and at a statement that starts with `for` (the loop error, at 1:1). `for = 2` stays a valid assignment, so the grammar is unchanged. Both errors share one hint: `pattern_linear`, `pattern_circular` (alias `polar_pattern`), `cad spec patterns`, an explicit list. A list that is really missing its `]` keeps its old error byte for byte. `grammar/check` pytest: 29 passed.
+- Checks 2cbc3ab (`no_loops_error.rs`). Five failed first. The missing-`]` guard passes at base by design.
+- Review: 1 major and 1 minor finding.
+  - Major, confirmed: my hint offered `pattern_polar` as an alias, but the real alias is `polar_pattern`. The mistake was in the plan's criteria, and I did not check it against `cad spec patterns`. Review check 4ce8646 was red first. Fix: the hint names `polar_pattern` and says there is no `pattern_polar`. The test commit's check for the literal text `pattern_polar` still holds.
+  - Minor, accepted as a known limit: `p = [1, 2` followed by a `for` line gets the loop error.
+  - The reviewer's gate hit its 10-minute tool limit. My gate was green before the review and after the fix.
+- Process slip: I used a bare `git stash push` (the shared stash) while preparing the red run. I restored it right away with `git stash apply <sha>` and dropped the entry by its tag. I also killed my own gate run, found by its cwd, before editing a file it was building.
+- Retro: a plan that puts a function name in the acceptance criteria should check that name with `cad spec`. This is a single slip that review caught, so no workflow change.
