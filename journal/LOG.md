@@ -4789,3 +4789,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Same cause in 1 other of 636 local transcripts (ModelMania 2019, `cadai-job-9831-4`: `bar.move(L - bbox(bar)[1][0], 0, 0)` after an `XZ` extrusion). `skills/cadai-modeling/SKILL.md` names `XZ` but not its −Y normal or that `symmetric=true` centres the extrusion. The language has no bbox query, and the hint points to `box`.
   → T301 (p3, cad-lang + cad-cli): a bbox query gives a hint that points to the eval's `bbox` line, to `cad inspect`, and to the `XZ` direction; the skill card states where an `XZ` extrusion goes. Small and rare (2 of 636), but it is the only failed-call cause of the newest run, and no open task covers it.
 - Backlog: T300 in progress (`host:laptop`), T301 ready (no shared area with T300). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base f4a0919 (plan T301). `origin/master` has nothing newer.
+- The newest bench run is still -0118, which the T301 plan triaged in full (its one cadai failed call, `unknown-name` on `bbox`, has T301). No task landed since, so there is nothing to replay and no new evidence.
+- The open causes of the earlier runs have tasks: `face` (-2043) has T300; the T299 effect (2018 P1 stall) waits for a ModelMania run.
+- No new task until T300 or T301 lands or the next bench run.
+- Backlog: T300 and T301 in progress (`host:laptop`). Blocked: T158, T044–T047. All open tasks have `area:` labels.
