@@ -4616,3 +4616,16 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   → T297 (p2, cad-kernel, cad-lang): the empty-result text looks at the operands (union, difference, intersection); checks through a fault hook.
 - `trace_report` -2354, cadai failed calls 34: `+/empty-result` 6 (T297), `fillet/contact-at-earlier-round` 3 and `fillet/junction-at-earlier-round` 2 (all 2013 P2, on the way to the round that T296 covers), `+/wrong-solid` 2 (same session, hand-built rings), the rest 1–2 each from the agent's own geometry.
 - Backlog: T296, T297 ready (they share areas, so they run one after the other). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 T296 A face whose triangulation does not cover it is refused, never exported silently — done
+- Trigger: parallel autopilot `T296 base-green` (worktree w1). Gate not run first. Base 143a03f. Scratch /tmp/t296, /tmp/t296s.
+- Cause: the ring path adds each clipped ring with `k.union`. The union's face merge joined the unselected R10 boss wall (3 faces, axes +Z and −Z) into one face. OCCT 7.9 meshes that face twisted: triangle area 1064.7 against a face area of 869.6. The T275 face check meshed the face but looked only for a face with no triangles.
+- Built d2581f9:
+  - An area test in `first_unmeshable`: |mesh − A| > 0.02·A + 2·perimeter·tolerance fails the face. It uses the same run, so a good fillet still makes 1 triangulation run. On the reproducer, every other face stayed below 0.28 of the perimeter term.
+  - When a face that the merge made fails, the boolean uses the unmerged General Fuse result. A face failed by the `inject_unmeshable_boolean` hook does not take this fallback.
+  - The same area test runs in `mesh`, `mesh_solids` and `mesh_with_edges` (STL, GLB, 3MF, PNG). Hook: `testing::inject_mesh_area_miss`. Spec line extended. `grammar/check` pytest: 29 passed.
+- Numbers: the reproducer's STL went from −5.7 % to −0.056 %; the full session part's from −10.9 % to +0.16 %. Volume 48431.8; the oracle gives 48431.830.
+- Checks bb042f1: `boss_ring_merged_wall.rs` (6) and `cad-cli/tests/export_area_miss.rs` (2). They failed first on the open STL and on the `todo!()` hook stub. The good-fillet guard and the good-export test pass at base by design.
+- Oracle: `tests/oracle/boss_ring_merged_wall.py`. OCP cannot fillet the 5 edges, so build123d clips the revolved R1.5 section to the plane face of cadai's STEP of `f1` and adds it. Cross-check: a polar sum gives 30.097 against build123d's 30.131 for the ring.
+- Review: 2 minor findings. (1) A stale comment; fixed. (2) The fallback leaves the whole result unmerged and gives no note. That is not a geometry error, so it is listed as a limit in the issue and gets no task: it fires rarely, and the ring note already explains the statement.
+- Not yet measured: the 2013 P2 round should now export correctly with no detour; that session spent 3.1M tokens against build123d's 1.1M.
+- Retro: no workflow change.
