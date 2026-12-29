@@ -4679,3 +4679,13 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -0735 again: the top cadai failed-call causes (fillet edges-fail-alone 6, overlapping-rounds 3, end-wall 2) come from the 2020 session. T298 covers its misplaced `fillet2d` corner; the rest are the unscored P2 pocket-rim rounds, where each error named the fix. No cause repeats across sessions.
 - No new evidence, so no new task until T298 lands or the next bench run.
 - Backlog: T298 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 T298 fillet2d at= points are read in the profile's drawing plane — done
+- Trigger: parallel autopilot `T298 base-green` (worktree w1). Gate not run first. Base 0d6c139. Scratch /tmp/t298.
+- Cause: `move`/`rotate`/`mirror` of a profile moved its plane frame with it, and `fillet2d` read `at=` in that frame. A union keeps the frame of its first operand, so the 2020 star (`arm.rotate(180) + ...`) read the points turned by 180°. The match radius max(R, 1) = 22 let a wrong corner match with no error.
+- Built ca8dbf9: a transform that leaves the profile in its plane with the same normal keeps the plane frame (`in_plane_keeps`; `move` adds only the normal part of the offset). Two `at=` points at one corner are now an error. Spec lines updated. `grammar/check` pytest: 29 passed.
+- Checks 2278e06: `fillet2d_drawing_frame.rs` (8) and `cad-cli/tests/fillet2d_spec.rs` (1), all red at base for the expected reason. Analytic values: R1 corner volume 39.785398 and round-face centre (2/π offsets); star area 1926.5223 (shoelace + R6 segments + R22 gains, re-derived in the check). At base the star gave 1920.368 with 2 rounds; now 3 rounds and the analytic volume.
+- The existing T223 check `the_way_out_of_the_corner_error_works` gave its `at=` in the moved frame. The criteria change that output, so I changed it in the test commit to the XY points (10 − √1551, ∓7).
+- Review: 1 minor finding (raw number formatting in the new error), fixed; gate green before and after.
+- Known limits (in the issue): a flip within the plane takes the new frame; profiles drawn with different explicit frames keep the first operand's frame in a union.
+- Not yet measured: the 2020 P1 star should now round in one call, with no R1 cone-edge retries.
+- Retro: no workflow change.
