@@ -140,10 +140,7 @@ impl<K: Kernel> Faulty<K> {
     /// An injected failure of every boolean, unless the run is the retry the fault allows.
     fn booleans_fail(&self, op: &str, retry: Option<BooleanRetry>) -> Result<(), KernelError> {
         if self.is(Fault::BooleansEmpty) {
-            return Err(KernelError {
-                op: op.to_string(),
-                message: format!("{}.", crate::EMPTY_RESULT),
-            });
+            return Err(KernelError::empty_result(op));
         }
         let allowed = match self.fault {
             Fault::BooleansFailUnlessGlue => Some(BooleanRetry::Glue),

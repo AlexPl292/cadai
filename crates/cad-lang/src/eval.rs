@@ -6745,6 +6745,8 @@ impl<K: Kernel> Ev<'_, K> {
         let mut unmeshable: Option<String> = None;
         // Volume of the plain shape, when a retry must agree with it.
         let mut reference: Option<f64> = None;
+        // Whether the plain run gave a result with no solid.
+        let mut plain_empty = false;
         let (first, plain_failed) = match plain {
             Ok(r) => {
                 let volume = k.volume(&r).ok();
@@ -6783,7 +6785,10 @@ impl<K: Kernel> Ev<'_, K> {
                 unmeshable = Some(face);
                 (error, true)
             }
-            Err(e) => (kernel_err(pos, what, e), true),
+            Err(e) => {
+                plain_empty = e.is_empty_result();
+                (kernel_err(pos, what, e), true)
+            }
         };
         let reason = match &unmeshable {
             Some(face) => {
@@ -6835,10 +6840,16 @@ impl<K: Kernel> Ev<'_, K> {
             let area = |s: &K::Shape| k.metrics(s).map_or(f64::NAN, |m| m.area);
             area(a) + area(b)
         };
+        // The retries that ran, for the error of an empty result.
+        let mut tried: Vec<BooleanRetry> = Vec::new();
         for (retry, label, hint) in fuzzy.chain(others) {
+            tried.push(retry);
             let r = match k.boolean_retry(op, a, b, retry) {
                 Ok(r) => r,
-                Err(e) if e.is_deadline() => break,
+                Err(e) if e.is_deadline() => {
+                    tried.pop();
+                    break;
+                }
                 Err(_) => continue,
             };
             if let Some(plain_volume) = reference {
@@ -6878,7 +6889,181 @@ impl<K: Kernel> Ev<'_, K> {
                 }
             }
         }
-        Err(rejected.unwrap_or(first))
+        if let Some(e) = rejected {
+            return Err(e);
+        }
+        if plain_empty {
+            return Err(self.empty_result_err(pos, what, op, a, b, &tried, size));
+        }
+        Err(first)
+    }
+
+    /// The error of a boolean whose plain run gave no solid and whose `tried` retries
+    /// gave no accepted shape. It says why the result is empty only when the operands show
+    /// it (an operand with no volume, a tool whose box contains the part's, boxes that do
+    /// not overlap); otherwise it calls the empty result a kernel fault (an intersection
+    /// of overlapping boxes: a touch only, or a kernel fault).
+    #[allow(clippy::too_many_arguments)]
+    fn empty_result_err(
+        &self,
+        pos: Pos,
+        what: &str,
+        op: BooleanOp,
+        a: &K::Shape,
+        b: &K::Shape,
+        tried: &[BooleanRetry],
+        size: f64,
+    ) -> LangError {
+        let empty = "the result is empty (no solid)";
+        let fuzzy: Vec<&str> = FUZZY_STEPS
+            .iter()
+            .filter(|(rel, _)| {
+                tried
+                    .iter()
+                    .any(|t| matches!(t, BooleanRetry::Fuzzy(d) if *d == rel * size))
+            })
+            .map(|&(_, label)| label)
+            .collect();
+        let mut names: Vec<String> = Vec::new();
+        if !fuzzy.is_empty() {
+            names.push(format!(
+                "fuzzy values {} of the model size {}",
+                fuzzy.join(", "),
+                num(size)
+            ));
+        }
+        if tried.contains(&BooleanRetry::Glue) {
+            names.push("glue mode".to_string());
+        }
+        if tried.contains(&BooleanRetry::SplitSeams) {
+            names.push("split seams".to_string());
+        }
+        let retries = if names.is_empty() {
+            "no retry ran".to_string()
+        } else {
+            format!(
+                "the retries ({}) gave no solid that passed the checks either",
+                names.join(", ")
+            )
+        };
+        let fault = |why: String| {
+            err(
+                pos,
+                format!(
+                    "{what} in `{}` gives no solid ({empty}), although {why}. The kernel \
+                     returned an empty result: a kernel fault; {retries}.",
+                    self.stmt
+                ),
+                BOOLEAN_FAULT_HINT,
+            )
+        };
+        let boxes = (self.k.metrics(a).ok(), self.k.metrics(b).ok());
+        match op {
+            BooleanOp::Union => {
+                let volume = |s: &K::Shape| self.k.volume(s).ok().filter(|v| v.is_finite());
+                let operand = |s: &K::Shape, nth: &str| {
+                    let name = self.name_of_shape(s);
+                    let v = volume(s).map_or("unknown".to_string(), num);
+                    if name == "an unnamed shape" {
+                        format!("the {nth} operand (volume {v})")
+                    } else {
+                        format!("the {nth} operand {name} (volume {v})")
+                    }
+                };
+                // Only a measured volume of 0 or less makes an operand empty: an operand
+                // whose volume cannot be measured is not blamed.
+                let hollow = |s: &K::Shape| self.k.volume(s).is_ok_and(|v| v <= 0.0);
+                let (ea, eb) = (hollow(a), hollow(b));
+                let (which, hint) = match (ea, eb) {
+                    (false, false) => {
+                        return fault(format!(
+                            "both operands are solids: {} and {}",
+                            operand(a, "first"),
+                            operand(b, "second")
+                        ))
+                    }
+                    (true, true) => (
+                        "both operands are empty".to_string(),
+                        "Check how the operands were built: a solid has a positive volume.",
+                    ),
+                    (true, false) => (
+                        format!("{} has no volume", operand(a, "first")),
+                        "Check how that operand was built: a solid has a positive volume.",
+                    ),
+                    (false, true) => (
+                        format!("{} has no volume", operand(b, "second")),
+                        "Check how that operand was built: a solid has a positive volume.",
+                    ),
+                };
+                err(pos, format!("{what} failed: {empty}: {which}."), hint)
+            }
+            BooleanOp::Difference => {
+                let (part, tool) = (self.bbox_text(a), self.bbox_text(b));
+                let contains = match boxes {
+                    (Some(ma), Some(mb)) => (0..3).all(|i| {
+                        let tol = 1e-9 * (ma.bbox.max[i] - ma.bbox.min[i]).abs().max(1.0);
+                        mb.bbox.min[i] <= ma.bbox.min[i] + tol
+                            && mb.bbox.max[i] >= ma.bbox.max[i] - tol
+                    }),
+                    _ => false,
+                };
+                if contains {
+                    return err(
+                        pos,
+                        format!(
+                            "{what} failed: {empty}: the tool removes all of the first shape \
+                             (the tool's bounding box {tool} contains the part's {part}). \
+                             Check the sizes and positions."
+                        ),
+                        "Check the tool's sizes and `.move(...)` offsets against the part's \
+                         sizes, so that material remains.",
+                    );
+                }
+                fault(format!(
+                    "the tool's bounding box ({tool}) does not contain the first operand's \
+                     ({part}), so some material must remain"
+                ))
+            }
+            BooleanOp::Intersection => {
+                let (ta, tb) = (self.bbox_text(a), self.bbox_text(b));
+                let overlap = match boxes {
+                    (Some(ma), Some(mb)) => (0..3).all(|i| {
+                        let depth =
+                            ma.bbox.max[i].min(mb.bbox.max[i]) - ma.bbox.min[i].max(mb.bbox.min[i]);
+                        let size =
+                            (ma.bbox.max[i] - ma.bbox.min[i]).max(mb.bbox.max[i] - mb.bbox.min[i]);
+                        depth > 1e-9 * size.max(1.0)
+                    }),
+                    _ => true,
+                };
+                if !overlap {
+                    return err(
+                        pos,
+                        format!(
+                            "{what} failed: {empty}: the shapes do not overlap (bounding boxes \
+                             {ta} and {tb}). Compare their bounding boxes (metrics)."
+                        ),
+                        "Move or resize one operand so that the two share volume (check the \
+                         `.move(...)` offsets).",
+                    );
+                }
+                err(
+                    pos,
+                    format!(
+                        "{what} in `{}` gives no solid ({empty}), although the operands' \
+                         bounding boxes overlap ({ta} and {tb}). Either the shapes share no \
+                         volume there (they only touch, with faces, edges or points that meet, \
+                         or they miss each other inside the overlap of the boxes), or the empty \
+                         result is a kernel fault; {retries}.",
+                        self.stmt
+                    ),
+                    "If the shapes must share volume, move or resize one so that they overlap \
+                     clearly (check the `.move(...)` offsets). If they already do, this is a \
+                     kernel fault: move or resize one operand slightly (coincident faces and \
+                     tangent contacts often cause it), or build the part in another order.",
+                )
+            }
+        }
     }
 
     /// Diagonal of the common bounding box of `a` and `b`; 0 if it cannot be measured.
@@ -7029,7 +7214,7 @@ impl<K: Kernel> Ev<'_, K> {
         // Only the volume counts: the faces need not triangulate.
         match self.k.piece_boolean(BooleanOp::Intersection, a, b, None) {
             Ok(s) => self.k.volume(&s).ok(),
-            Err(e) if e.message.contains("the result is empty") => Some(0.0),
+            Err(e) if e.is_empty_result() => Some(0.0),
             Err(_) => None,
         }
     }

@@ -459,6 +459,20 @@ impl KernelError {
         self.message.starts_with(UNMESHABLE_MARK)
     }
 
+    /// The error of a boolean `op` whose result holds no solid. The message states only
+    /// that fact: why it is empty depends on the operands, which the caller can measure.
+    pub fn empty_result(op: impl Into<String>) -> Self {
+        KernelError {
+            op: op.into(),
+            message: format!("{EMPTY_RESULT}."),
+        }
+    }
+
+    /// True when a boolean gave a result with no solid ([`KernelError::empty_result`]).
+    pub fn is_empty_result(&self) -> bool {
+        self.message.starts_with(EMPTY_RESULT)
+    }
+
     /// The contours that OCCT reports as failed in a failed fillet
     /// (`BRepFilletAPI_MakeFillet::FaultyContour`), in OCCT's order; empty when OCCT
     /// reports none or the error is not a fillet failure.
@@ -1071,7 +1085,7 @@ pub trait Kernel {
     fn common_volume(&self, a: &Self::Shape, b: &Self::Shape) -> Result<f64, KernelError> {
         match self.intersection(a, b) {
             Ok(s) => self.volume(&s),
-            Err(e) if e.message.contains("the result is empty") => Ok(0.0),
+            Err(e) if e.is_empty_result() => Ok(0.0),
             Err(e) => Err(e),
         }
     }
@@ -1661,18 +1675,10 @@ impl OcctKernel {
         retry: Option<BooleanRetry>,
         mesh_check: bool,
     ) -> Result<OcctShape, KernelError> {
-        let (name, code, empty_hint) = match kind {
-            BooleanOp::Union => ("union", BOOL_UNION, "both operands are empty."),
-            BooleanOp::Difference => (
-                "difference",
-                BOOL_DIFFERENCE,
-                "the tool removes all of the first shape. Check the sizes and positions.",
-            ),
-            BooleanOp::Intersection => (
-                "intersection",
-                BOOL_INTERSECTION,
-                "the shapes do not overlap. Compare their bounding boxes (metrics).",
-            ),
+        let (name, code) = match kind {
+            BooleanOp::Union => ("union", BOOL_UNION),
+            BooleanOp::Difference => ("difference", BOOL_DIFFERENCE),
+            BooleanOp::Intersection => ("intersection", BOOL_INTERSECTION),
         };
         let op = name.to_string();
         let (fuzzy, glue, split) = match retry {
@@ -1700,10 +1706,7 @@ impl OcctKernel {
         let solids =
             ffi::bridge::solid_count(shape.inner()).map_err(|e| occt_err(op.clone(), e, ""))?;
         if solids == 0 {
-            return Err(KernelError {
-                op,
-                message: format!("the result is empty (no solid): {empty_hint}"),
-            });
+            return Err(KernelError::empty_result(op));
         }
         Ok(shape)
     }
@@ -1907,10 +1910,7 @@ impl Kernel for OcctKernel {
         let solids =
             ffi::bridge::solid_count(shape.inner()).map_err(|e| occt_err(op.clone(), e, ""))?;
         if solids == 0 {
-            return Err(KernelError {
-                op,
-                message: "the result is empty (no solid): all operands are empty.".into(),
-            });
+            return Err(KernelError::empty_result(op));
         }
         Ok(shape)
     }
