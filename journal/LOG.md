@@ -4775,3 +4775,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top causes of -2043: `face` has T300 (in progress, `host:laptop`). Each `fail-together`, `edges-fail-alone` and `tangent-contact` error named a fix that the agent then used, as the T300 plan found. No new evidence since then.
 - No new task until T300 lands or the next bench run.
 - Backlog: T300 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 820023a = new bench run 2026-12-30-0044: tasks stock, pin, chamfered_block, plate_with_holes, rounded_block, filleted_plate. No ModelMania year. `origin/master` has nothing newer.
+- `bench_failures`: none. Both backends pass all 6 tasks, each with 3 turns and 2 calls. cadai has ~86k input tokens against ~81k, from the two skill reads every session makes (a fixed cost that T131 already judged).
+- `trace_report` -0044: 0 failed calls on both sides, so there is no cad error to trace. T299 affects only stalled fillets, and no task in this run has one, so its effect is still unmeasured.
+- `advantage.md` totals are unchanged (tasks 1.14× input tokens, all 1.18×). The worst units were triaged in earlier plans, and the only open engine cause (`face`, -2043) has T300 (in progress, `host:laptop`).
+- No engine defect and no new cost lever, so no new task until T300 lands or the next bench run.
+- Backlog: T300 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
