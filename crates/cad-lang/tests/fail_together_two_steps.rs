@@ -141,7 +141,8 @@ fn one_call_fillet_is_unchanged() {
 
 /// The two steps run under the kernel time window: when the window ends in the user's fillet
 /// (call 1), in the first diagnosis probe (call 2) or in one of the two steps (the last two
-/// calls of an eval that succeeds), that call is stopped and no further fillet runs. The
+/// calls of an eval that succeeds), that call is stopped and no further fillet runs, except
+/// the one trial at a quarter of the radius after a stop in the user's fillet (T299). The
 /// number of fillet calls is the one of the same eval without a window.
 #[test]
 fn two_steps_stay_in_the_time_window() {
@@ -168,7 +169,8 @@ fn two_steps_stay_in_the_time_window() {
             .recv_timeout(HANG_GUARD)
             .unwrap_or_else(|_| panic!("window end in call {nth}: the eval did not return"));
         assert!(out.is_err(), "window end in call {nth}: the eval succeeds");
-        assert_eq!(ran, nth, "window end in call {nth}: fillet calls that ran");
+        let want = if nth == 1 { 2 } else { nth };
+        assert_eq!(ran, want, "window end in call {nth}: fillet calls that ran");
         assert!(
             started >= tries,
             "window end in call {nth}: {started} two-step orders started"

@@ -124,7 +124,8 @@ fn one_call_fillet_is_unchanged() {
 
 /// The two steps run under the kernel time window: when the window ends in the user's fillet
 /// (call 1) or in a later one (a probe or a step), that call is stopped and no further
-/// fillet runs. The number of fillet calls is the one of the same eval without a window.
+/// fillet runs, except the one trial at a quarter of the radius after a stop in the user's
+/// fillet (T299). The number of fillet calls is the one of the same eval without a window.
 #[test]
 fn two_steps_stay_in_the_time_window() {
     let src = format!("{YOKE}result = (cut.edges(created_by=hub) - cut.edges(\">Z\")).fillet(2)\n");
@@ -149,6 +150,7 @@ fn two_steps_stay_in_the_time_window() {
         let (_, ran) = rx
             .recv_timeout(HANG_GUARD)
             .unwrap_or_else(|_| panic!("window end in call {nth}: the eval did not return"));
-        assert_eq!(ran, nth, "window end in call {nth}: fillet calls that ran");
+        let want = if nth == 1 { 2 } else { nth };
+        assert_eq!(ran, want, "window end in call {nth}: fillet calls that ran");
     }
 }

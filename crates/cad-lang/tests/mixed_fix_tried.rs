@@ -110,8 +110,9 @@ fn no_fix_is_proposed_when_neither_works() {
 }
 
 /// The probes run under the kernel time window: when the window ends in the user's chamfer
-/// (call 1) or in a probe (each later call), that call is stopped, no further chamfer runs,
-/// and a stopped eval gives no hint of its own. The number of chamfer calls is the one of the
+/// (call 1) or in a probe (each later call), that call is stopped, no further chamfer runs
+/// (except the one trial at a quarter of the distance after a stop in the user's chamfer,
+/// T299), and a stopped eval gives no hint of its own. The number of chamfer calls is the one of the
 /// same eval without a window.
 #[test]
 fn probes_stay_in_the_time_window() {
@@ -135,7 +136,11 @@ fn probes_stay_in_the_time_window() {
         let (out, ran) = rx
             .recv_timeout(HANG_GUARD)
             .unwrap_or_else(|_| panic!("window end in call {nth}: the eval did not return"));
-        assert_eq!(ran, nth, "window end in call {nth}: chamfer calls that ran");
+        let want = if nth == 1 { 2 } else { nth };
+        assert_eq!(
+            ran, want,
+            "window end in call {nth}: chamfer calls that ran"
+        );
         let e = out.expect_err("the selection chamfer fails");
         if e.message.contains("did not finish") {
             assert!(!proposes_two_steps(&e), "window end in call {nth}: {e}");
