@@ -374,6 +374,14 @@ void deadline_probe_unstop();
 // True when the open window has run out.
 bool deadline_window_spent();
 void deadline_probe_close();
+// Opens an overtime trial in a spent window: each long operation gets
+// `seconds` from the start of its call, as in a probe. False (nothing changes) without a window, in a
+// probe or overtime trial, or while the window has time left.
+bool deadline_overtime_open(double seconds);
+// Ends the overtime trial; the window is spent again.
+void deadline_overtime_close();
+// The limit of the open window in seconds; 0 without one.
+double deadline_limit();
 // Test hook: call number `nth` (1 = the next) of the long operation `op`
 // spins inside its guard.
 void test_inject_hang(rust::Str op, std::size_t nth);

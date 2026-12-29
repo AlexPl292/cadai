@@ -4175,11 +4175,21 @@ impl<K: Kernel> Ev<'_, K> {
                 };
                 let done = |s: K::Shape| done_with(s, size);
                 let started = Instant::now();
+                // A window spent before the call refuses it: it did not run, so it did not
+                // stall, and its stop is not its own.
+                let refused = deadline::window_spent();
                 let e = match edge_feature(&sharp.indices) {
                     Ok(s) => return done(s),
                     Err(e) => e,
                 };
                 let first_call = started.elapsed();
+                if e.is_deadline() && !refused {
+                    if let Some(stall) =
+                        self.stall_at_any_size(a.call, fname, &part, &sharp, op, size, &e)
+                    {
+                        return Err(stall);
+                    }
+                }
                 // The cause group that the diagnosis names, when the search for the other
                 // groups can start from it (`with_cause_groups`).
                 let first_group: std::cell::RefCell<Option<CauseGroup>> =
@@ -10910,6 +10920,71 @@ impl<K: Kernel> Ev<'_, K> {
             relieved = set;
             blocked = b;
         }
+    }
+
+    /// The error of a `fillet` or `chamfer` stopped at the end of the time window (`e`), when
+    /// a trial of the same edges at a quarter of `size`, run past the window
+    /// ([`deadline::overtime`]), is stopped too: the kernel does not finish these edges at
+    /// either size, so the error advises a change of the construction, not more time or a
+    /// smaller size. `None` when the trial finishes (it works or fails) or cannot run.
+    #[allow(clippy::too_many_arguments)]
+    fn stall_at_any_size(
+        &self,
+        pos: Pos,
+        fname: &str,
+        part: &K::Shape,
+        sharp: &Selection,
+        op: Op,
+        size: f64,
+        e: &KernelError,
+    ) -> Option<LangError> {
+        let small = size / 4.0;
+        let budget = deadline::overtime_budget()?;
+        let (_, stopped) = deadline::overtime(budget, || {
+            if op == Op::Fillet {
+                self.k.fillet(part, &sharp.indices, small, &self.stmt)
+            } else {
+                self.k.chamfer(part, &sharp.indices, small, &self.stmt)
+            }
+        })?;
+        if !stopped {
+            return None;
+        }
+        // The stop is this error's own: the statement's check of the window must not put
+        // the stop's message, with its advice of more time, in its place.
+        let _ = deadline::take_hit();
+        let size_name = if op == Op::Fillet {
+            "radius"
+        } else {
+            "distance"
+        };
+        let stop = e
+            .message
+            .split_once(" Way out:")
+            .map_or(e.message.as_str(), |(stop, _)| stop)
+            .trim_end_matches('.');
+        let mut lists = Lists::default();
+        lists.edges("Selected", sharp);
+        Some(lists.err(
+            pos,
+            format!(
+                "{}: {} failed: {stop}. A trial of the same edges with {size_name} {} did not \
+                 finish within {} s either: the kernel does not finish these edges at \
+                 {size_name} {} nor at {size_name} {}, so more time is unlikely to help.",
+                fail_head(fname, &self.stmt, sharp),
+                e.op,
+                short(small),
+                sig3(budget.as_secs_f64()),
+                short(size),
+                short(small),
+            ),
+            "",
+            format!(
+                "Change the construction: leave these edges out of this `{fname}`, or round \
+                 them before the boolean or earlier `fillet` that made the faces they run \
+                 along."
+            ),
+        ))
     }
 
     /// The error of a fillet or chamfer whose result has a face that cannot be triangulated

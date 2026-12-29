@@ -802,6 +802,10 @@ struct Probe {
   bool stopped = false;
 };
 thread_local Probe probe;
+// An overtime trial (deadline_overtime_open) runs past the end of a spent
+// window, as a probe with its own end; this holds the window's end until the
+// trial closes.
+thread_local std::optional<Clock::time_point> overtime_end;
 // Depth of timed() calls on this thread: a nested long operation runs under
 // the watchdog of the outer one.
 thread_local int timed_depth = 0;
@@ -10557,6 +10561,7 @@ void deadline_open(double seconds) {
 void deadline_close() {
   window = Window();
   probe = Probe();
+  overtime_end.reset();
   injected_hang.clear();
   injected_skip = 0;
   injected_hang_repeat = false;
@@ -10589,6 +10594,33 @@ bool deadline_window_spent() {
 }
 
 void deadline_probe_close() { probe = Probe(); }
+
+bool deadline_overtime_open(double seconds) {
+  if (!window.open || probe.open || overtime_end ||
+      Clock::now() < window.end) {
+    return false;
+  }
+  overtime_end = window.end;
+  // Only the probe's call limit stops a call of the trial: it counts from the
+  // start of the call, after the lock of its operation, which another thread
+  // may hold.
+  window.end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                  std::chrono::duration<double>(LIFTED_S));
+  probe.open = true;
+  probe.call_limit_s = seconds;
+  probe.stopped = false;
+  return true;
+}
+
+void deadline_overtime_close() {
+  if (overtime_end) {
+    window.end = *overtime_end;
+    overtime_end.reset();
+    probe = Probe();
+  }
+}
+
+double deadline_limit() { return window.open ? window.limit_s : 0.0; }
 
 bool deadline_is_open() { return window.open; }
 

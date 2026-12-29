@@ -329,7 +329,8 @@ pub mod deadline {
     /// `CADAI_LIFT_TIME_LIMITS=1` (set by `scripts/gate.sh`, so a check does not depend on
     /// the machine's load), or this thread's override
     /// ([`crate::testing::set_limits_lifted`]). Lifted: the default window, the probe
-    /// limits of a diagnosis, the radius-note search budget, the draft's own limit, the
+    /// limits of a diagnosis, the overtime trial budget, the radius-note search budget, the
+    /// draft's own limit, the
     /// self-intersection check budgets and the slicer `--help` limit. Limits a caller sets
     /// (`Scope::start`, `--timeout`, a test hook) stay in force.
     pub fn limits_lifted() -> bool {
@@ -443,6 +444,51 @@ pub mod deadline {
             bridge::deadline_probe_unstop();
         }
         (out, here)
+    }
+
+    /// True when a window is active on this thread and has no time left: every long
+    /// operation is refused before it starts.
+    pub fn window_spent() -> bool {
+        crate::ffi::bridge::deadline_window_spent()
+    }
+
+    /// The longest trial after a long operation used up the window ([`overtime_budget`]).
+    pub const OVERTIME_MAX: Duration = Duration::from_secs(15);
+
+    /// The time of one trial after a long operation used up the active window ([`overtime`]):
+    /// a quarter of the window's limit, at most [`OVERTIME_MAX`]; [`LIFTED`] while
+    /// [`limits_lifted`]. `None` without a window.
+    pub fn overtime_budget() -> Option<Duration> {
+        let limit = crate::ffi::bridge::deadline_limit();
+        if limit <= 0.0 {
+            return None;
+        }
+        if limits_lifted() {
+            return Some(LIFTED);
+        }
+        Some(Duration::from_secs_f64(limit / 4.0).min(OVERTIME_MAX))
+    }
+
+    /// Runs `f` as one trial past the end of a window that ran out: each long operation of
+    /// `f` gets `limit` from the start of its call, as in a [`Probe`] (a stop is not the window's hit, and after one stop
+    /// every further long operation of `f` fails at once). The window is spent again
+    /// afterwards. Returns the output of `f` and whether a long operation of `f` was stopped;
+    /// `None`, and `f` does not run, without a window, inside a probe, or while the window has
+    /// time left.
+    pub fn overtime<R>(limit: Duration, f: impl FnOnce() -> R) -> Option<(R, bool)> {
+        use crate::ffi::bridge;
+        if !bridge::deadline_overtime_open(limit.as_secs_f64()) {
+            return None;
+        }
+        struct Close;
+        impl Drop for Close {
+            fn drop(&mut self) {
+                crate::ffi::bridge::deadline_overtime_close();
+            }
+        }
+        let _close = Close;
+        let out = f();
+        Some((out, bridge::deadline_probe_stopped()))
     }
 
     /// The first deadline error of the active window, if one happened; it is returned once.

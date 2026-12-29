@@ -388,6 +388,9 @@ pub(crate) mod bridge {
         fn deadline_probe_unstop();
         fn deadline_window_spent() -> bool;
         fn deadline_probe_close();
+        fn deadline_overtime_open(seconds: f64) -> bool;
+        fn deadline_overtime_close();
+        fn deadline_limit() -> f64;
         fn test_inject_hang(op: &str, nth: usize);
         fn test_inject_window_end(op: &str, nth: usize);
         fn test_inject_window_end_repeat(op: &str, nth: usize);
