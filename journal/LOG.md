@@ -4704,3 +4704,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `trace_report` -1309: cadai has 1 failed call, an `ls scripts` exit 1 and no cad error. build123d has 0. 2026 cost 0.50M tokens and 13 turns, against 0.40M and 11.
 - No engine defect and no new cost lever, so no new task until the next bench run.
 - Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 63056a9 = new bench run 2026-12-29-1349: tasks filleted_plate, flanged_bushing, shelled_box, slot_plate, l_bracket, pipe_elbow. No ModelMania year.
+- `bench_failures`: none. cadai: 3 turns and 2 calls in every session. build123d needed 4 turns and 3 calls on shelled_box and pipe_elbow. cadai input tokens are ~86k vs ~81k on the other four, from the two skill reads every session makes, a fixed cost that T131 already judged.
+- `trace_report` -1349: cadai 0 failed calls, build123d 2 (AttributeError, TypeError). No cad error to trace.
+- No engine defect and no new cost lever, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
