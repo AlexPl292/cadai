@@ -4743,3 +4743,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   → T299 (p2, cad-lang + cad-kernel): when a stalled `fillet`/`chamfer` also stalls in a trial at a clearly smaller size, the error drops the `--timeout` and smaller-size advice, names both sizes, and advises a construction change.
 - `trace_report` -1848: cadai 32 failed calls, build123d 22. cadai: `fillet/edges-fail-alone` 5, `contact-at-earlier-round` 4, `kernel` 4, `end-wall` 3, `tangent-junction` 3, `timeout` 1. Most are in 2018 (above) and in the unscored 2020 P2 pocket rims, where each error named the fix. 2020 cost 1.23M vs 0.45M tokens (both pass P1); 2015 0.67M vs 0.21M (cadai passes, build123d fails).
 - Backlog: T299 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 91affa3 (plan T299). `origin/master` has nothing newer, and no bench run since -1848, which the T299 plan triaged in full.
+- No task landed since -1848, so nothing to replay at HEAD. The only new cause from that run is T299, now in progress on another host (`host:laptop`).
+- No new evidence, so no new task until T299 lands or the next bench run.
+- Backlog: T299 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
