@@ -4726,3 +4726,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - 2001 (both pass): cadai 0.78M vs 0.40M tokens, with no failed calls. The extra cost is drawing crops (PIL missing, then ffmpeg) and the P2 render, not the engine.
 - No engine defect and no new cost lever, so no new task until the next bench run.
 - Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base c0ecb9a = new bench run 2026-12-29-1717 (job 32851): ModelMania 2008–2011, 2013, 2014 (P1; 2008 also P2), no tasks file. No task landed since -1501, so nothing to replay at HEAD. I read the failed cad calls of all 6 cadai transcripts (`cadai-job-32851-{0,2,4,6,8,10}`) and the 2014 session in full.
+- Score: cadai P1 4/6 + P2 1/1, build123d P1 3/6 + P2 0/1. `mania_failures` (cadai): 2009 P1, 2014 P1.
+  - 2009 P1: 226.95 g vs official 228.56 (−0.7 %), 84054.7 mm³. One `faces(type="cylinder")` slip on a drafted (cone) part and one overlapping-rounds error; each named the fix and was fixed in the next call. The rest is the reading spread triaged on 2026-12-25. No task.
+  - 2014 P1: 602.77 g vs community 547.38 (+10 %), 77278 mm³ (build123d 68785, −2 %). The agent's own reading: it measured the pocket, recess and web depths from the section and put R18 tubes 5.57 apart on the recess floor. The overlapping-rounds errors on that floor gave the largest radius that fits (R2.7, R2.2), and the agent used it; that changes only a few mm³. The +10 % is the section reading, which the agent's final message lists as measured, not dimensioned. No engine defect.
+- `trace_report` -1717: cadai 15 failed calls, build123d 15. cadai: `fillet/overlapping-rounds` 4 (2014 ×2, 2009), the rest singletons. The one `fillet/other` is the 2008 tangent-junction-at-the-wall-of-`ring` error, whose hint names the restructure; 2008 passed both phases. 2008 cost 1.73M vs 0.85M input tokens (build123d failed both phases). No cause repeats across sessions, and each error named a fix.
+- `advantage.md` totals: ModelMania 1.18× input tokens, all 1.18×; success ratio 1.21 (ModelMania). The worst units were triaged in earlier plans.
+- No engine defect and no new cost lever, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
