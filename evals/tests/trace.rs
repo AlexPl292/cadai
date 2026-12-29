@@ -1285,6 +1285,29 @@ fn faulty_contours_of_a_stopped_search_have_their_cause() {
     );
 }
 
+/// T299: a stopped fillet whose quarter-size trial stalls too keeps the cause `timeout`. The
+/// hook of `crates/cad-lang/tests/fillet_stall_any_size.rs` stops the fillet and its trial.
+#[test]
+fn a_fillet_that_stalls_at_any_size_is_a_timeout() {
+    use cad_kernel::deadline::Scope;
+    use cad_kernel::testing::{self, HANG_GUARD};
+    let src = "a = box(10, 10, 10)\nr = a.fillet(a.edges(\"|Z\"), 1)\n";
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        testing::set_limits_lifted(Some(false));
+        let _scope = Scope::start(2 * HANG_GUARD);
+        testing::inject_window_end_then_hangs("fillet", 1);
+        let _ = tx.send(cad_error(&cad_kernel::OcctKernel, src));
+    });
+    let output = rx.recv_timeout(HANG_GUARD).expect("eval returns");
+    assert!(output.contains("unlikely to help"), "{output}");
+    assert_eq!(
+        cad_diagnostics(&output),
+        vec![Diagnostic::with_cause("error", "fillet", "timeout")],
+        "{output}"
+    );
+}
+
 #[test]
 fn unknown_fillet_message_is_other_and_other_ops_have_no_cause() {
     // A fillet that returns its input (injected; OCCT does not do it here) has no key.

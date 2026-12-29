@@ -82,6 +82,17 @@ pub mod testing {
         crate::ffi::bridge::test_inject_window_end(op, nth);
     }
 
+    /// As [`inject_window_end_at`], and every later call of `op` on this thread spins too,
+    /// until the window closes: a trial of `op` after the stop never finishes on its own.
+    pub fn inject_window_end_then_hangs(op: &str, nth: usize) {
+        assert!(
+            crate::deadline::OPS.contains(&op),
+            "`{op}` is not a long operation"
+        );
+        assert!(nth >= 1, "calls count from 1");
+        crate::ffi::bridge::test_inject_window_end_repeat(op, nth);
+    }
+
     /// Makes the `nth` call (1 = the next one) of the long kernel operation `op` on this
     /// thread spin inside its deadline guard, with a call limit of 50 ms in the open probe
     /// ([`crate::deadline::Probe`]): the probe stops that call as a trial that ran too long,

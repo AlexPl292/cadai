@@ -809,6 +809,9 @@ thread_local int timed_depth = 0;
 // guard (testing::inject_hang_at).
 thread_local std::string injected_hang;
 thread_local std::size_t injected_skip = 0;
+// Every call of `injected_hang` after the injected one spins too
+// (testing::inject_window_end_then_hangs).
+thread_local bool injected_hang_repeat = false;
 // The injected hang loops through error-handler scopes
 // (testing::inject_scope_loop) or throws and catches an OCCT exception
 // (testing::inject_throw_loop) instead of a bare spin.
@@ -933,7 +936,9 @@ bool take_injected_hang(const std::string &op) {
     --injected_skip;
     return false;
   }
-  injected_hang.clear();
+  if (!injected_hang_repeat) {
+    injected_hang.clear();
+  }
   return true;
 }
 
@@ -10554,6 +10559,7 @@ void deadline_close() {
   probe = Probe();
   injected_hang.clear();
   injected_skip = 0;
+  injected_hang_repeat = false;
   injected_window_end = false;
   injected_probe_stop = false;
   injected_stop_window = StopWindow::None;
@@ -10595,6 +10601,7 @@ rust::String deadline_take_hit() {
 void test_inject_hang(rust::Str op, std::size_t nth) {
   injected_hang = std::string(op);
   injected_skip = nth - 1;
+  injected_hang_repeat = false;
   injected_scope_loop = false;
   injected_throw_loop = false;
   injected_allocator_wait = false;
@@ -10615,6 +10622,11 @@ std::uint64_t test_live_watchdogs() { return live_watchdog_count.load(); }
 void test_inject_window_end(rust::Str op, std::size_t nth) {
   test_inject_hang(op, nth);
   injected_window_end = true;
+}
+
+void test_inject_window_end_repeat(rust::Str op, std::size_t nth) {
+  test_inject_window_end(op, nth);
+  injected_hang_repeat = true;
 }
 
 void test_inject_probe_stop(rust::Str op, std::size_t nth) {
