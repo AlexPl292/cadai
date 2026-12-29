@@ -4795,3 +4795,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The open causes of the earlier runs have tasks: `face` (-2043) has T300; the T299 effect (2018 P1 stall) waits for a ModelMania run.
 - No new task until T300 or T301 lands or the next bench run.
 - Backlog: T300 and T301 in progress (`host:laptop`). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 T300 A face that fails the mesh check is meshed again finer — done
+- Trigger: parallel autopilot `T300 base-green` (worktree w1). Gate not run first. Base eff382d. Scratch /tmp/t300 (not committed).
+- At this base the failure had flipped: `rotate(0)` passed (split-seams retry) and no transform failed. The transform is not the cause. A temporary dump of the failing face showed the cause. The side plane y = −15 holds a 0.04 strip between the R2 and R1.98 rounds. At the export tolerance (0.12), BRepMesh 7.9.3 meshes it as a 0.154 sliver of 413.77. The face alone fails the same way. At 0.5× and 0.25× of the tolerance it is covered. After a BREP round-trip it meshes at 1×, so the result depends on the last bits of the edges.
+- Built 8344634: the result check and the export mesh try 0.5× and 0.25× before they refuse a face. All three variants of A give a plain cut: 50552.2, 37 faces. Both variants of B give 50549.6, 33 faces. These are build123d's values on cadai's STEP (checks 3da8ee0).
+- The `rotate(0)` check passed at base because of the flip. The other two A and B checks were red.
+- Review: 2 minor findings. (1) Criterion 5 had no check, because the existing counters count checks, not meshes. I added `testing::check_meshings` and a check. A mutation that runs every scale makes it red (3 runs instead of 1). This fix changes no behaviour, so it went into the feat commit. (2) An unguarded `SurfaceProperties` in `first_uncovered`: I added a `try`. A face with no triangulation in an export now gets the named cover error instead of "a face could not be triangulated."
+- Not yet measured: the 2023 session's slit cut (calls 45–46) should now pass at once.
+- Retro: I appended the review check with a shell `>>` heredoc, against the skill rule. Nothing broke, and the rule is already explicit, so no workflow change.
