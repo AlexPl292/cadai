@@ -88,7 +88,8 @@ fn assert_stalls_at_any_size(e: &LangError, op: &str, sizes: [&str; 2]) {
         e.message.contains("more time is unlikely to help"),
         "says more time does not help: {e}"
     );
-    assert!(e.message.contains("Selected:"), "names the edges: {e}");
+    // The edge lists of an error follow its hint (`Lists::err`).
+    assert!(e.hint.contains("Selected:"), "names the edges: {e}");
     assert!(e.hint.contains("leave these edges out"), "hint: {e}");
     assert!(
         e.hint.contains("before the boolean or earlier `fillet`"),
@@ -121,7 +122,7 @@ fn a_fillet_that_stalls_at_a_quarter_size_too_advises_a_new_construction() {
     assert_eq!((e.line, e.col), (9, 17), "position: {e}");
     assert_eq!(fillets, 3, "the trial ran, and no other fillet: {e}");
     assert_stalls_at_any_size(&e, "fillet", ["radius 2", "radius 0.5"]);
-    assert!(e.message.contains("Selected: 7 edges"), "{e}");
+    assert!(e.hint.contains("Selected: 7 edges"), "{e}");
 }
 
 #[test]
