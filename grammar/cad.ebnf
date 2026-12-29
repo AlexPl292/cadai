@@ -54,8 +54,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        win = rect(30, 20).fillet2d(5); part.pocket(win.move(0, 0, 20), 5) pockets from the top
        (z = 20); profile.mirror(XY) flips the normal to -Z (pocket from the bottom);
        profile.rotate(90, X) turns an XY profile onto the plane y = 0 with normal -Y;
-       profile.move(0, 0, 5) is on XY.offset(5). Plane coordinates (at= of fillet2d) move
-       with the profile: after a mirror the x axis is mirrored too. profile.mirror(plane, keep=true) is the 2D
+       profile.move(0, 0, 5) is on XY.offset(5). Plane coordinates (at= of fillet2d) stay
+       those of the plane the profile was drawn on while it stays in that plane (a move,
+       rotate or mirror within it); out of it they are those of the new plane (after
+       rotate(90, X): local y = Z). profile.mirror(plane, keep=true) is the 2D
        union of the profile and its image: the mirror plane must be perpendicular to the
        profile plane (YZ for a profile on XY) and the two must touch.
    Patterns (copies of a feature; the original is copy 0; faces keep their created_by tags):
@@ -226,10 +228,13 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        Error if the planes differ or nothing remains.
      fillet2d(profile, radius, at=none)  [fillet_2d, sketch_fillet, round_corners]   rounds
        corners of a profile (convex and concave), like a sketch fillet. at=[x, y] or a list of
-       points (plane coordinates) rounds only the nearest corners (within max(radius, 1));
-       no at= rounds every corner. profile.fillet(r) on a profile is fillet2d.
-       Error if the radius does not fit an edge, the profile has no corners, or a point is
-       not at a corner.
+       points rounds only the nearest corners (within max(radius, 1)); no at= rounds every
+       corner. The points are in the coordinates of the plane the profile was drawn on (XY
+       by default); a move or rotate of the profile within that plane and the operand order
+       of a profile union do not change them (rect(10, 4).move(5, 0): at=[15, 4]); a profile
+       moved out of its plane takes them in its new plane. profile.fillet(r) on a profile is
+       fillet2d. Error if the radius does not fit an edge, the profile has no corners, a
+       point is not at a corner, or two points pick one corner.
      hull(items, radius=none, plane=none)  [convex_hull, belt]   convex hull of 2D points
        and one-region profiles of lines and arcs (circle, rect, polygon, slot, ...; no
        spline or ellipse). Two bosses joined by tangent lines:

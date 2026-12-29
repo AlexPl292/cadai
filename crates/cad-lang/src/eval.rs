@@ -3983,7 +3983,10 @@ impl<K: Kernel> Ev<'_, K> {
                     let moved = k
                         .translate(&face, offset)
                         .map_err(|e| kernel_err(a.call, "`move` of a profile", e))?;
-                    let origin = add3(pl.origin, offset);
+                    // Only the part of the move along the normal moves the plane: plane
+                    // coordinates (`at=` of `fillet2d`) stay those the profile was drawn in.
+                    let n = unit3(pl.normal);
+                    let origin = add3(pl.origin, scale3(n, dot3(offset, n)));
                     return Ok(Value::Profile(Rc::new(moved), Plane { origin, ..pl }));
                 }
                 let s = a.shape(0)?;
@@ -4003,7 +4006,7 @@ impl<K: Kernel> Ev<'_, K> {
                         x_dir: turn(pl.x_dir),
                         normal: turn(pl.normal),
                     };
-                    return Ok(Value::Profile(Rc::new(turned), plane));
+                    return Ok(Value::Profile(Rc::new(turned), in_plane_keeps(pl, plane)));
                 }
                 let s = a.shape(0)?;
                 shape(k.rotate(&s, origin, axis, angle))
@@ -5372,6 +5375,8 @@ impl<K: Kernel> Ev<'_, K> {
                     ));
                 }
                 let mut picked: Vec<usize> = Vec::new();
+                // The `at=` point that picked each corner of `picked`.
+                let mut by: Vec<[f64; 2]> = Vec::new();
                 match a.slot(2) {
                     None => picked.extend(0..corners.len()),
                     Some((v, at_pos)) => {
@@ -5401,9 +5406,11 @@ impl<K: Kernel> Ev<'_, K> {
                                         tidy(d)
                                     ),
                                     format!(
-                                        "Give the corner point in plane coordinates (within \
-                                         max(radius, 1) of it). The corners are: {}. Leave \
-                                         out `at=` to round every corner.",
+                                        "Give the corner point in the coordinates of the plane \
+                                         the profile was drawn on (within max(radius, 1) of \
+                                         it); a `move` or `rotate` in that plane does not \
+                                         change them. The corners are: {}. Leave out `at=` to \
+                                         round every corner.",
                                         corners
                                             .iter()
                                             .map(|c| format!("[{}, {}]", tidy(c[0]), tidy(c[1])))
@@ -5412,9 +5419,33 @@ impl<K: Kernel> Ev<'_, K> {
                                     ),
                                 ));
                             }
-                            if !picked.contains(&i) {
-                                picked.push(i);
+                            if let Some(k) = picked.iter().position(|&j| j == i) {
+                                let q = by[k];
+                                return Err(err(
+                                    ppos,
+                                    format!(
+                                        "`{fname}` points [{}, {}] and [{}, {}] both pick the \
+                                         corner [{}, {}]; each point rounds one corner.",
+                                        tidy(q[0]),
+                                        tidy(q[1]),
+                                        tidy(p[0]),
+                                        tidy(p[1]),
+                                        tidy(near[0]),
+                                        tidy(near[1])
+                                    ),
+                                    format!(
+                                        "Give each corner once, in the coordinates of the \
+                                         plane the profile was drawn on. The corners are: {}.",
+                                        corners
+                                            .iter()
+                                            .map(|c| format!("[{}, {}]", tidy(c[0]), tidy(c[1])))
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    ),
+                                ));
                             }
+                            picked.push(i);
+                            by.push(p);
                         }
                     }
                 }
@@ -13020,11 +13051,14 @@ impl<K: Kernel> Ev<'_, K> {
             .map_err(|e| kernel_err(a.call, "`mirror` of a profile", e))?;
         let m = unit3(mirror.normal);
         let reflect_point = |p| sub3(p, scale3(m, 2.0 * dot3(sub3(p, mirror.origin), m)));
-        let image_plane = Plane {
-            origin: reflect_point(pl.origin),
-            x_dir: reflect_vec(pl.x_dir, m),
-            normal: reflect_vec(pl.normal, m),
-        };
+        let image_plane = in_plane_keeps(
+            pl,
+            Plane {
+                origin: reflect_point(pl.origin),
+                x_dir: reflect_vec(pl.x_dir, m),
+                normal: reflect_vec(pl.normal, m),
+            },
+        );
         if !a.bool(2)? {
             return Ok(Value::Profile(Rc::new(image), image_plane));
         }
@@ -13171,6 +13205,17 @@ fn cross3(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
         p[2] * q[0] - p[0] * q[2],
         p[0] * q[1] - p[1] * q[0],
     ]
+}
+
+/// The plane of a profile after a rigid transform took its plane `before` to `after`: `before`
+/// itself when the profile stays in that plane with the same normal direction, so its plane
+/// coordinates stay those it was drawn in; else `after`.
+fn in_plane_keeps(before: Plane, after: Plane) -> Plane {
+    if same_plane(&before, &after) && dot3(before.normal, after.normal) > 0.0 {
+        before
+    } else {
+        after
+    }
 }
 
 /// True when the two planes are the same geometric plane (normals of either sign).
