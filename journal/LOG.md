@@ -4697,3 +4697,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The other failed calls of -0735 were triaged in the T298 plan: the agent's own geometry, with errors that named the fix, or drawing readings (2021, 2022, 2023 P1). The worst units in `advantage.md` have no newer data.
 - No new evidence, so no new task until the next bench run.
 - Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 57971f3 = new bench run 2026-12-29-1309 (job 10508): tasks stock, pin, chamfered_block, plate_with_holes, rounded_block and ModelMania 2026. I read the cadai 2026 transcript (`cadai-job-10508-10`) and replayed its programs with the release `cad` at HEAD. Scratch /tmp/plan1309 (not committed).
+- `bench_failures`: none. Both backends pass all 5 tasks with the same turns and calls (3, 2). cadai has 6 % more input tokens, from the two skill reads every session makes; T131 already judged that fixed cost.
+- `mania_failures` (cadai): 2026 P1 + P2, 308.98 g / 256.84 g vs official 300.9 / 248.21. build123d passes both. Cause: the agent drew the section's R30 underside arc as `radius_arc(..., 30)`, which is counterclockwise and so tangent to the bottom face. Its final message lists that as a guess. The drawing shows the arc tangent to the z = 10 underside, and build123d's centre (12.5, −20) is that reading. I changed only the sign to −30 in the agent's own programs: P1 300.897 g, P2 248.21 g, both within 0.01 % of official. `cad spec radius_arc` and the skill card both say that r > 0 is counterclockwise, so the engine did not mislead the agent. Cadai passed this year in -0155 with the same docs, so this is a one-off reading slip and no task.
+- `trace_report` -1309: cadai has 1 failed call, an `ls scripts` exit 1 and no cad error. build123d has 0. 2026 cost 0.50M tokens and 13 turns, against 0.40M and 11.
+- No engine defect and no new cost lever, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
