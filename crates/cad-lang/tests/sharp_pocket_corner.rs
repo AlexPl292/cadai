@@ -252,8 +252,10 @@ fn the_way_out_of_the_corner_error_works() {
     let round_end = "(rect(30, 14).move(-30, -7) & circle(40, at=[10, 0]))";
     let e = error(&window(round_end, "top"));
     assert!(e.hint.contains("fillet2d"), "{e}");
-    // `at=` is in the plane of the profile, which `move` moves by (-30, -7).
-    let rounded = "fillet2d(rect(30, 14).move(-30, -7) & circle(40, at=[10, 0]), 2, at=[[40 - sqrt(1551), 0], [40 - sqrt(1551), 14]])";
+    // `at=` is in the coordinates of the plane the profile was drawn on (XY); the in-plane
+    // `move` does not change them (T298). The corners: circle r 40 at (10, 0) meets y = ±7 at
+    // x = 10 − √(1600 − 49).
+    let rounded = "fillet2d(rect(30, 14).move(-30, -7) & circle(40, at=[10, 0]), 2, at=[[10 - sqrt(1551), -7], [10 - sqrt(1551), 7]])";
     let m = model(&window(rounded, "top"));
     assert!(OcctKernel.is_valid(m.result()).unwrap());
 }
