@@ -406,6 +406,7 @@ pub(crate) mod bridge {
         fn test_boolean_mesh_check_runs() -> u64;
         fn test_boolean_mesh_check_faces() -> u64;
         fn test_inject_unmeshable_boolean(results: usize);
+        fn test_inject_mesh_area_miss(runs: usize);
         fn test_inject_unsplit_profile(faces: usize);
         fn test_inject_scope_loop(op: &str);
         fn test_inject_throw_loop(op: &str);

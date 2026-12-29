@@ -176,8 +176,7 @@ pub mod testing {
     /// `mesh` / `mesh_solids` for STL, 3MF and PNG) see every face's triangles with twice
     /// their area, so every face fails that test.
     pub fn inject_mesh_area_miss(runs: usize) {
-        let _ = runs;
-        todo!()
+        crate::ffi::bridge::test_inject_mesh_area_miss(runs);
     }
 
     /// Leaves the next `faces` invalid faces of profile booleans on this thread as they are:
@@ -1496,7 +1495,10 @@ pub trait Kernel {
     fn import_step(&self, path: &Path) -> Result<Self::Shape, KernelError>;
 
     /// Triangle mesh of the surface of `shape`. Every mesh point is on the surface, and the
-    /// mesh is within `tolerance` (linear deflection, model units) of it.
+    /// mesh is within `tolerance` (linear deflection, model units) of it. A face whose
+    /// triangles do not cover it (their area differs from the face's by more than the chord
+    /// error allows, as in the face check of features) is an error that names the face; so
+    /// for `mesh_solids` and `mesh_with_edges`.
     fn mesh(&self, shape: &Self::Shape, tolerance: f64) -> Result<Mesh, KernelError>;
 
     /// One triangle mesh per solid of `shape`, in the solids' order, each as `mesh` gives it.

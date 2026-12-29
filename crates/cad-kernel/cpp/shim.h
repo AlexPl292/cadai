@@ -428,6 +428,9 @@ void test_inject_unmeshable(std::size_t results);
 std::uint64_t test_boolean_mesh_check_runs();
 std::uint64_t test_boolean_mesh_check_faces();
 void test_inject_unmeshable_boolean(std::size_t results);
+// Test hook: the next `runs` triangulation runs on this thread that test
+// whether each face's triangles cover it see them with twice their area.
+void test_inject_mesh_area_miss(std::size_t runs);
 // Test hook: the next `faces` invalid faces of profile booleans on this thread
 // whose boundary touches itself are not split into simple wires.
 void test_inject_unsplit_profile(std::size_t faces);
