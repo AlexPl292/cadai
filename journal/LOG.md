@@ -4650,3 +4650,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The gate passed before and after the review fixes.
 - Not yet measured: the next `+/empty-result` in a bench run should name the operands' volumes.
 - Retro: no workflow change.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base fef377c (T297 closed). `origin/master` has nothing newer, and no bench run since -2354 (job 76483). Scratch /tmp/plan2354.
+- T297 landed after the T296–T297 plan, so I replayed the 2013 P2 empty union (`result = f3 + filB`, `r13/u.cad`) with a release `cad` rebuilt at HEAD. At -2354 the plain union and every retry gave no solid. Now the result is valid: 1 solid, volume 24906.7 (operands 24892.9 and 18.3), in 7.3 s. Its STL holds 24941.2 (+0.14 %). The fix comes from T296's General Fuse fallback, not from T297's new text. The cut-down variants `v1`–`v3` are valid too. So the top failed-call cause of -2354 (`+/empty-result` 6) no longer fails here.
+- The other failed calls of -2354 were triaged in the T296–T297 plan: the fillet contact and junction calls and the hand-built rings were the detour to the round that T296 fixed, and the rest came from the agent's own geometry, with errors that named the fix. 2008, 2009 P1 and 2010 P1 come from reading the drawing. The worst units in `advantage.md` have no newer data.
+- No new evidence, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
