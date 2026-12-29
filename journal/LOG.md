@@ -4782,3 +4782,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals are unchanged (tasks 1.14× input tokens, all 1.18×). The worst units were triaged in earlier plans, and the only open engine cause (`face`, -2043) has T300 (in progress, `host:laptop`).
 - No engine defect and no new cost lever, so no new task until T300 lands or the next bench run.
 - Backlog: T300 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 Plan task T301
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 00fcd89 = new bench run 2026-12-30-0118 (job 87963): tasks flanged_bushing, shelled_box, slot_plate, l_bracket, pipe_elbow, stepped_shaft. No ModelMania year. No task landed since -0044, so nothing to replay.
+- `bench_failures`: none. Both backends pass all 6 tasks. cadai uses 2 calls in 5 tasks; l_bracket took 4 calls and 150k input tokens against 81k (unit ratio 1.02 → 1.08).
+- `trace_report` -0118: 1 failed call per side. cadai: `unknown-name`. In l_bracket (transcript `cadai-job-87963-6`), the agent extruded the L profile on `XZ` and tried to centre it with `body.move(0, -body.bbox()[0][1] - 10, 0)`. The error was "unknown function `bbox`. Hint: Did you mean `box`?". It dropped the move, the next eval showed `y -20..0`, and a third eval moved the part by +10.
+- Same cause in 1 other of 636 local transcripts (ModelMania 2019, `cadai-job-9831-4`: `bar.move(L - bbox(bar)[1][0], 0, 0)` after an `XZ` extrusion). `skills/cadai-modeling/SKILL.md` names `XZ` but not its −Y normal or that `symmetric=true` centres the extrusion. The language has no bbox query, and the hint points to `box`.
+  → T301 (p3, cad-lang + cad-cli): a bbox query gives a hint that points to the eval's `bbox` line, to `cad inspect`, and to the `XZ` direction; the skill card states where an `XZ` extrusion goes. Small and rare (2 of 636), but it is the only failed-call cause of the newest run, and no open task covers it.
+- Backlog: T300 in progress (`host:laptop`), T301 ready (no shared area with T300). Blocked: T158, T044–T047. All open tasks have `area:` labels.
