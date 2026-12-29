@@ -438,6 +438,9 @@ void test_inject_unmeshable(std::size_t results);
 // results (the faces the boolean made or changed).
 std::uint64_t test_boolean_mesh_check_runs();
 std::uint64_t test_boolean_mesh_check_faces();
+// Test hook: BRepMesh runs of the face checks of features and booleans on this
+// thread, one per deflection tried.
+std::uint64_t test_check_meshings();
 void test_inject_unmeshable_boolean(std::size_t results);
 // Test hook: the next `runs` triangulation runs on this thread that test
 // whether each face's triangles cover it see them with twice their area.

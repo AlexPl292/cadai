@@ -207,6 +207,9 @@ thread_local std::size_t injected_unmeshable = 0;
 thread_local std::uint64_t boolean_mesh_run_count = 0;
 thread_local std::uint64_t boolean_mesh_face_count = 0;
 thread_local std::size_t injected_unmeshable_boolean = 0;
+// BRepMesh runs of the face checks of features and booleans on this thread, one
+// per deflection tried (testing::check_meshings).
+thread_local std::uint64_t check_mesh_count = 0;
 // Triangulation runs (face checks of features and booleans, export meshes) on
 // this thread that still see every face's triangles with twice their area
 // (testing::inject_mesh_area_miss).
@@ -6003,9 +6006,20 @@ std::string area_miss_text(const AreaMiss &miss) {
   return out.str();
 }
 
+// The linear deflections of a triangulation, as fractions of the export
+// tolerance: when a face fails the check (`area_miss`) at the export
+// tolerance, the faces are meshed again finer. A flat strip narrower than the
+// deflection (0.04 between two rounds of a ring wall, tolerance 0.12) can mesh
+// as a sliver of 0.15 of its 414 area; at half the tolerance it is covered.
+// Which runs give the sliver depends on the face's edges to the last bit, so an
+// identity transform of an operand could decide it.
+constexpr double kMeshScales[] = {1.0, 0.5, 0.25};
+
 // The first of `faces` (faces of `out`) that has no triangulation or one that
 // does not cover it (`area_miss`). One triangulation of a copy of those faces,
-// with the tolerance of an export.
+// with the tolerance of an export; when a face fails, again at the finer
+// deflections of `kMeshScales`. A face fails only when it fails at all of
+// them; the error names the failure at the export tolerance.
 Unmeshable first_unmeshable(const TopoDS_Shape &out,
                             const std::vector<TopoDS_Face> &faces) {
   BRep_Builder builder;
@@ -6016,26 +6030,43 @@ Unmeshable first_unmeshable(const TopoDS_Shape &out,
   }
   Bnd_Box bounds;
   BRepBndLib::Add(out, bounds, Standard_False);
-  const double tolerance = 1e-3 * std::sqrt(bounds.SquareExtent());
-  const TopoDS_Shape copy =
-      BRepBuilderAPI_Copy(changed, Standard_True, Standard_False).Shape();
-  BRepMesh_IncrementalMesh(copy, tolerance, Standard_False, 0.3, Standard_False);
+  const double export_tolerance = 1e-3 * std::sqrt(bounds.SquareExtent());
   const bool doubled = take_area_miss();
-  // The copy keeps the order of the faces.
-  std::size_t i = 0;
-  for (TopoDS_Iterator it(copy); it.More() && i < faces.size(); it.Next(), ++i) {
-    const TopoDS_Face &face = TopoDS::Face(it.Value());
-    TopLoc_Location loc;
-    const Handle(Poly_Triangulation) mesh = BRep_Tool::Triangulation(face, loc);
-    if (mesh.IsNull() || mesh->NbTriangles() == 0) {
-      return Unmeshable{&faces[i], std::nullopt};
+  std::optional<Unmeshable> first;
+  for (const double scale : kMeshScales) {
+    const double tolerance = scale * export_tolerance;
+    const TopoDS_Shape copy =
+        BRepBuilderAPI_Copy(changed, Standard_True, Standard_False).Shape();
+    BRepMesh_IncrementalMesh(copy, tolerance, Standard_False, 0.3,
+                             Standard_False);
+    ++check_mesh_count;
+    Unmeshable bad;
+    // The copy keeps the order of the faces.
+    std::size_t i = 0;
+    for (TopoDS_Iterator it(copy); it.More() && i < faces.size();
+         it.Next(), ++i) {
+      const TopoDS_Face &face = TopoDS::Face(it.Value());
+      TopLoc_Location loc;
+      const Handle(Poly_Triangulation) mesh =
+          BRep_Tool::Triangulation(face, loc);
+      if (mesh.IsNull() || mesh->NbTriangles() == 0) {
+        bad = Unmeshable{&faces[i], std::nullopt};
+        break;
+      }
+      if (std::optional<AreaMiss> miss =
+              area_miss(face, *mesh, loc, tolerance, doubled)) {
+        bad = Unmeshable{&faces[i], miss};
+        break;
+      }
     }
-    if (std::optional<AreaMiss> miss =
-            area_miss(face, *mesh, loc, tolerance, doubled)) {
-      return Unmeshable{&faces[i], miss};
+    if (bad.face == nullptr) {
+      return Unmeshable{};
+    }
+    if (!first) {
+      first = bad;
     }
   }
-  return Unmeshable{};
+  return *first;
 }
 
 // The error of a result whose face `bad.face` fails the triangulation check.
@@ -10710,6 +10741,7 @@ void test_inject_unmeshable(std::size_t results) {
 }
 
 std::uint64_t test_boolean_mesh_check_runs() { return boolean_mesh_run_count; }
+std::uint64_t test_check_meshings() { return check_mesh_count; }
 
 std::uint64_t test_boolean_mesh_check_faces() {
   return boolean_mesh_face_count;
@@ -10873,19 +10905,63 @@ static void push_mesh_point(rust::Vec<double> &out, const gp_Pnt &node,
   }
 }
 
-// How `face_triangles` checks the triangles of each face: not at all, or by the
-// area test of the face checks (`area_miss`) at linear deflection `tolerance`.
-struct CoverCheck {
-  bool on = false;
-  double tolerance = 0.0;
-  // The test hook doubles every face's triangle area (take_area_miss).
-  bool doubled = false;
-};
+// The first face of the triangulated `shape` whose triangles do not cover it
+// (`area_miss` at linear deflection `tolerance`; `doubled`: the test hook
+// doubles every face's triangle area), with its miss. A face with no
+// triangulation counts as one whose triangles have area 0.
+static std::optional<std::pair<TopoDS_Face, AreaMiss>>
+first_uncovered(const TopoDS_Shape &shape, double tolerance, bool doubled) {
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(ex.Current());
+    TopLoc_Location loc;
+    const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+    if (tri.IsNull()) {
+      double area = 0.0;
+      try {
+        GProp_GProps surface;
+        BRepGProp::SurfaceProperties(face, surface);
+        area = surface.Mass();
+      } catch (const Standard_Failure &) {
+      }
+      return std::make_pair(face, AreaMiss{0.0, area});
+    }
+    if (const std::optional<AreaMiss> miss =
+            area_miss(face, *tri, loc, tolerance, doubled)) {
+      return std::make_pair(face, *miss);
+    }
+  }
+  return std::nullopt;
+}
 
-// Triangles of the faces of the triangulated `shape`, wound outward. With
-// `cover.on`, a face whose triangles do not cover it is an error that names it.
-static RawMesh face_triangles(const TopoDS_Shape &shape,
-                              const CoverCheck &cover = {}) {
+// Triangulated copy of `s` whose triangles cover every face: meshed at
+// `tolerance` and, when a face fails, again at the finer deflections of
+// `kMeshScales` (the whole copy, so neighbouring faces share their edge
+// nodes and the mesh stays closed). A face that fails at all of them is an
+// error that names its failure at `tolerance`.
+static TopoDS_Shape covered_copy(const Shape &s, double tolerance) {
+  const bool doubled = take_area_miss();
+  std::optional<std::pair<TopoDS_Face, AreaMiss>> first;
+  for (const double scale : kMeshScales) {
+    const TopoDS_Shape shape = meshed_copy(s, scale * tolerance);
+    const auto miss = first_uncovered(shape, scale * tolerance, doubled);
+    if (!miss) {
+      return shape;
+    }
+    if (!first) {
+      first = miss;
+    }
+  }
+  throw UserError(
+      "the triangulation of a face does not cover it: " +
+      face_on_edge_text(first->first) + " (" + area_miss_text(first->second) +
+      "). The STL, 3MF or PNG would show a wrong surface there. The "
+      "B-rep can still be right: STEP export writes it exactly. Rebuild "
+      "the feature that made this face another way (e.g. another order "
+      "of the operations or another radius).");
+}
+
+// Triangles of the faces of the triangulated `shape`, wound outward.
+static RawMesh face_triangles(const TopoDS_Shape &shape) {
   RawMesh out;
   for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
     const TopoDS_Face &face = TopoDS::Face(ex.Current());
@@ -10893,18 +10969,6 @@ static RawMesh face_triangles(const TopoDS_Shape &shape,
     const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
     if (tri.IsNull()) {
       throw UserError("a face could not be triangulated.");
-    }
-    if (cover.on) {
-      if (const std::optional<AreaMiss> miss =
-              area_miss(face, *tri, loc, cover.tolerance, cover.doubled)) {
-        throw UserError(
-            "the triangulation of a face does not cover it: " +
-            face_on_edge_text(face) + " (" + area_miss_text(*miss) +
-            "). The STL, 3MF or PNG would show a wrong surface there. The "
-            "B-rep can still be right: STEP export writes it exactly. Rebuild "
-            "the feature that made this face another way (e.g. another order "
-            "of the operations or another radius).");
-      }
     }
     const gp_Trsf trsf = loc.Transformation();
     const std::uint32_t base =
@@ -10929,21 +10993,19 @@ static RawMesh face_triangles(const TopoDS_Shape &shape,
 
 RawMesh mesh(const Shape &s, double tolerance) {
   return guarded_op("mesh", [&] {
-    const CoverCheck cover{true, tolerance, take_area_miss()};
-    return face_triangles(meshed_copy(s, tolerance), cover);
+    return face_triangles(covered_copy(s, tolerance));
   });
 }
 
 rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance) {
   return guarded_op("mesh_solids", [&] {
-    const CoverCheck cover{true, tolerance, take_area_miss()};
-    const TopoDS_Shape shape = meshed_copy(s, tolerance);
+    const TopoDS_Shape shape = covered_copy(s, tolerance);
     rust::Vec<RawMesh> out;
     for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
-      out.push_back(face_triangles(ex.Current(), cover));
+      out.push_back(face_triangles(ex.Current()));
     }
     if (out.empty()) {
-      out.push_back(face_triangles(shape, cover));
+      out.push_back(face_triangles(shape));
     }
     return out;
   });
@@ -11032,10 +11094,9 @@ RawLines edge_lines(const Shape &s, double tolerance) {
 
 RawPart mesh_with_edges(const Shape &s, double tolerance) {
   return guarded_op("mesh_with_edges", [&] {
-    const CoverCheck cover{true, tolerance, take_area_miss()};
-    const TopoDS_Shape shape = meshed_copy(s, tolerance);
+    const TopoDS_Shape shape = covered_copy(s, tolerance);
     RawPart out;
-    out.mesh = face_triangles(shape, cover);
+    out.mesh = face_triangles(shape);
     out.lines = edge_polylines(shape);
     return out;
   });

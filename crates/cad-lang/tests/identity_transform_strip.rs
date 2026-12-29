@@ -18,6 +18,7 @@
 //! - The three variants of A (and the two of B) are the same solid, so they must agree with
 //!   each other: one volume (1e-6 relative) and one face count.
 
+use cad_kernel::testing::check_meshings;
 use cad_kernel::{Kernel, OcctKernel, OcctShape};
 use cad_lang::{eval, Model};
 
@@ -132,4 +133,22 @@ fn b_cuts_the_slit_with_and_without_the_identity_transform() {
             "`ra = {arm}`: volume {got}, expected {B_VOLUME}"
         );
     }
+}
+
+/// Review check: a boolean whose faces all mesh at the export tolerance runs one BRepMesh
+/// run in its face check; the finer deflections run only for a face that fails (program A
+/// without the transform, whose strip face fails at the export tolerance).
+#[test]
+fn finer_meshes_run_only_for_a_face_that_fails() {
+    let a = ok("a", "result = box(20, 20, 10)\n");
+    let b = ok("b", "result = box(10, 10, 10).move(5, 5, 10)\n");
+    let before = check_meshings();
+    K.union(a.result(), b.result()).unwrap();
+    assert_eq!(check_meshings() - before, 1);
+    let src = program(ARMS[2], true).replace("result = rs - box", "slit = box");
+    let rs = ok("rs", &format!("{src}result = rs\n"));
+    let slit = ok("slit", "result = box(30, 40, 2).move(15, -20, -1)\n");
+    let before = check_meshings();
+    K.difference(rs.result(), slit.result()).unwrap();
+    assert!(check_meshings() - before > 1, "no finer mesh ran");
 }

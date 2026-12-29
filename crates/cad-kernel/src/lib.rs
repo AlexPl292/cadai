@@ -175,6 +175,12 @@ pub mod testing {
         )
     }
 
+    /// The BRepMesh runs of the face checks of features and booleans on this thread: one per
+    /// check whose faces all mesh at the export tolerance, more when finer deflections ran.
+    pub fn check_meshings() -> u64 {
+        crate::ffi::bridge::test_check_meshings()
+    }
+
     /// Makes the face check of the next `results` union, difference or intersection results
     /// on this thread report a face the boolean made or changed as one that cannot be
     /// triangulated.
