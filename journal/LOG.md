@@ -4634,3 +4634,19 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - T296 landed after the T296–T297 plan. Its iteration already replayed its target at this code: the full 2013 P2 session part now exports within +0.16 % (was −10.9 %). The other failed calls of -2354 were triaged in that plan: `+/empty-result` is T297 (in progress, `host:server`); the fillet contact/junction calls and the hand-built rings were the detour to the round T296 fixed; the rest came from the agent's own geometry with errors that named the fix. 2008, 2009 P1 and 2010 P1 are reading spreads. The worst units in `advantage.md` have no newer data.
 - No new evidence, so no new task until T297 lands or the next bench run.
 - Backlog: T297 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-29 T297 An empty boolean result says the operands are empty only when they are — done
+- Trigger: parallel autopilot `T297 base-green` (worktree w2). Gate not run first. Base 143a03f.
+- Built bf2a873. The kernel's empty-result error now states only the fact: `KernelError::empty_result` gives "the result is empty (no solid).", and `is_empty_result()` replaces two `contains` matches. When the plain run and every retry give no solid, `boolean_ladder` measures the operands:
+  - A union of two solids names both operands with their volumes and calls the result a kernel fault. It lists the retries that ran and adds `BOOLEAN_FAULT_HINT`.
+  - A difference keeps "the tool removes all of the first shape" only when the tool's bbox contains the part's.
+  - An intersection keeps "the shapes do not overlap" only for disjoint boxes. With overlapping boxes it says the shapes share no volume there or the result is a kernel fault, and gives both remedies.
+  - The trace key text stays in every message.
+- Checks 4c17ed0 (`boolean_empty_result.rs`, 7 tests, new `Fault::BooleansEmpty`). 6 failed first. The trace-key check passed at base by design. Real cases: `sphere(5) & box(10³).move(3,3,3)` said "do not overlap" at base, and a cut by a containing box keeps its text. The language cannot build a union operand with no volume (Research), so that branch has no check.
+- Review: 4 minor findings, all confirmed.
+  - (1) "gave no solid" was wrong for a retry that failed some other way. It now says "gave no solid that passed the checks".
+  - (2) An operand whose volume could not be measured was called empty. Only a measured volume ≤ 0 counts now. There is no check for this: no hook makes `volume` fail.
+  - (4) The hint said "operand" in the singular for two empty operands.
+  - (3) Kernel calls outside the ladder (the rib tool `union_all`, the `full_round` steps) now get the bare text. Recorded as a known limit in the issue; no task, since the old texts there were often false.
+- The gate passed before and after the review fixes.
+- Not yet measured: the next `+/empty-result` in a bench run should name the operands' volumes.
+- Retro: no workflow change.
