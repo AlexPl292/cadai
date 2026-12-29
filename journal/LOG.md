@@ -4769,3 +4769,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major finding (a call refused by a window spent before it also ran the trial and could take another operation's hit), fixed with review check 1dc6027 (red first); 2 minor (journal proof, here; 15 s wall time of the reproducer check, accepted). Gate green.
 - Not yet measured: the 2018 P1 session should now stop after one stall instead of a `--timeout 200` retry.
 - Retro: no workflow change. Phase 3 already says to grep for assertions on a changed output; call-count assertions are such an output, and the four were found by `--no-fail-fast` in one run.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base eff382d (T299 closed). `origin/master` has nothing newer. The newest bench run is still -2043 (job 48524); the T300 plan triaged it in full.
+- T299 landed after -2043. It changes only the error of a fillet/chamfer that stalls. No failed call of -2043 was a stall (its keys were `fail-together`, `face`, `edges-fail-alone` and `tangent-contact`), so a replay at HEAD would show nothing new. The effect of T299 (2018 P1) waits for the next bench run.
+- Top causes of -2043: `face` has T300 (in progress, `host:laptop`). Each `fail-together`, `edges-fail-alone` and `tangent-contact` error named a fix that the agent then used, as the T300 plan found. No new evidence since then.
+- No new task until T300 lands or the next bench run.
+- Backlog: T300 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
