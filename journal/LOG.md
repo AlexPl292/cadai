@@ -4629,3 +4629,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor findings. (1) A stale comment; fixed. (2) The fallback leaves the whole result unmerged and gives no note. That is not a geometry error, so it is listed as a limit in the issue and gets no task: it fires rarely, and the ring note already explains the statement.
 - Not yet measured: the 2013 P2 round should now export correctly with no detour; that session spent 3.1M tokens against build123d's 1.1M.
 - Retro: no workflow change.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 5b8f754 (T296 closed). `origin/master` has nothing newer, and no bench run since -2354 (job 76483).
+- T296 landed after the T296–T297 plan. Its iteration already replayed its target at this code: the full 2013 P2 session part now exports within +0.16 % (was −10.9 %). The other failed calls of -2354 were triaged in that plan: `+/empty-result` is T297 (in progress, `host:server`); the fillet contact/junction calls and the hand-built rings were the detour to the round T296 fixed; the rest came from the agent's own geometry with errors that named the fix. 2008, 2009 P1 and 2010 P1 are reading spreads. The worst units in `advantage.md` have no newer data.
+- No new evidence, so no new task until T297 lands or the next bench run.
+- Backlog: T297 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
