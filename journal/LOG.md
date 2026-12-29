@@ -4689,3 +4689,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Known limits (in the issue): a flip within the plane takes the new frame; profiles drawn with different explicit frames keep the first operand's frame in a union.
 - Not yet measured: the 2020 P1 star should now round in one call, with no R1 cone-edge retries.
 - Retro: no workflow change.
+## 2026-12-29 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 83fefda (T298 closed). `origin/master` has nothing newer, and no bench run since -0735 (job 91888). Scratch /tmp/plan_post298 (not committed).
+- T298 landed after -0735, so I replayed its target with a release `cad` rebuilt at HEAD (transcript `cadai-job-91888-0-2020`):
+  - The agent's first full P1 program (call 7: the original star, then `fillet(edges(min_z=0.5) − top circles, 1)`) is now valid in one call: 182.931 g, 23452.7 mm³. The community value is 182.93 g (volumes 23452.95 and 23452.679). In the session, this program and its edits failed 5 times (end-wall, edges-fail-alone ×3), and the agent rewrote the arm polygons. The call-8 edit (cone edges only) gives the same value.
+  - The unscored P2: in the session, `fillet2d` R30 failed at the wrong corner (−7.69, 7.92) because the points were read in the turned frame. At HEAD the original star rounds. The later pocket-rim round (call 20, rebuilt with that star) still fails, with a tangent-junction error that names the corners and a nudge. These are the agent's pocket walls; the T298 plan triaged them, and P2 is not scored. No task.
+- The other failed calls of -0735 were triaged in the T298 plan: the agent's own geometry, with errors that named the fix, or drawing readings (2021, 2022, 2023 P1). The worst units in `advantage.md` have no newer data.
+- No new evidence, so no new task until the next bench run.
+- Backlog: no ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
