@@ -155,3 +155,30 @@ fn a_fillet_whose_quarter_size_fails_fast_keeps_the_timeout_advice() {
     assert!(fillets >= 2, "the trial ran: {e}");
     assert_deadline_advice(&e, "fillet");
 }
+
+/// Review check: a fillet that the spent window refuses before it runs did not stall, so no
+/// trial runs past the window. The window of 1 ns is spent before the fillet: building the box
+/// alone takes longer, and `box` and `edges` are no long operations.
+#[test]
+fn a_fillet_refused_by_a_spent_window_runs_no_trial() {
+    let src = "a = box(10, 10, 10)\nr = a.fillet(a.edges(\"|Z\"), 1)\n";
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        testing::set_limits_lifted(Some(false));
+        let _scope = Scope::start(std::time::Duration::from_nanos(1));
+        let out = eval(&OcctKernel, src).map(|_| ());
+        let _ = tx.send((out, long_calls("fillet")));
+    });
+    let (out, fillets) = rx.recv_timeout(HANG_GUARD).expect("eval returns");
+    let e = out.expect_err("the spent window stops the fillet");
+    assert_eq!((e.line, e.col), (2, 7), "position: {e}");
+    assert_eq!(fillets, 0, "no fillet call ran: {e}");
+    assert!(
+        e.message.contains("the kernel did not finish `fillet`"),
+        "{e}"
+    );
+    assert!(
+        !e.message.contains("unlikely to help"),
+        "claims a stall of a fillet that never ran: {e}"
+    );
+}
