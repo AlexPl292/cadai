@@ -2005,9 +2005,34 @@ impl<'k, K: Kernel> Run<'k, K> {
                     )
                 })?
         };
-        // A loose union is a tool; the output must be one part.
-        if let Some((_, Value::Shape(s))) = ev.env.iter().find(|(n, _)| *n == result_name) {
-            if let Some(mut e) = ev.loose_error(s) {
+        // A loose union is a tool; the output must be one part. A part named by `--part` is
+        // shown as it is, with a note that it is a tool.
+        let mut tool_note = None;
+        let loose = match ev.env.iter().find(|(n, _)| *n == result_name) {
+            Some((_, Value::Shape(s))) => ev.loose_error(s).map(|e| (Rc::clone(s), e)),
+            _ => None,
+        };
+        if let Some((s, mut e)) = loose {
+            if cut.is_some() {
+                let solids =
+                    ev.k.metrics(&s)
+                        .map_or(String::new(), |m| format!("{} ", m.solids));
+                let line = program
+                    .statements
+                    .iter()
+                    .rev()
+                    .find(|st| st.name.as_deref() == Some(result_name.as_str()))
+                    .map_or(e.line, |st| st.pos.line);
+                tool_note = Some((
+                    line,
+                    format!(
+                        "`{result_name}` is a tool of {solids}separate solids: use it only \
+                         joined to a part (`part + {result_name}`, every member touching it) \
+                         or cut from one (`part - {result_name}`); as the output it is an \
+                         error."
+                    ),
+                ));
+            } else {
                 e.hint = format!(
                     "{} A shape of separate solids (a union of disjoint shapes, a cut or `&` \
                      that splits) works only as a tool: join it to the part (`part + tool`, \
@@ -2047,6 +2072,7 @@ impl<'k, K: Kernel> Run<'k, K> {
                     })
                     .chain(ev.call_notes.into_inner())
                     .chain(unweighed)
+                    .chain(tool_note)
                     .collect();
                 notes.sort_by_key(|(line, _)| *line);
                 notes
