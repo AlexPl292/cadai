@@ -55,6 +55,7 @@
 #include <GCE2d_MakeSegment.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_SphericalSurface.hxx>
 #include <gp_Lin2d.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_TVertex.hxx>
@@ -10185,6 +10186,159 @@ std::unique_ptr<Shape> shell_by_extended_face(const Shape &s,
   return out;
 }
 
+// `face` (on a sphere, holding a pole) on the same sphere with its axis
+// turned at right angles to the face's mean direction, so that both poles
+// and the seam lie off the face. The boundary edges are kept (they get a
+// pcurve on the new surface); the seam and the pole's degenerated edge go.
+// A null face when the face spans too much of the sphere for that.
+TopoDS_Face face_off_the_poles(const TopoDS_Face &face) {
+  BRepAdaptor_Surface surf(face);
+  const gp_Sphere sphere = surf.Sphere();
+  const gp_Pnt centre = sphere.Location();
+  const double radius = sphere.Radius();
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  const gp_Vec to_middle(centre, props.CentreOfMass());
+  if (to_middle.Magnitude() < 1e-6 * radius) {
+    return TopoDS_Face();
+  }
+  const gp_Dir mean(to_middle);
+  // The face's boundary (sampled along each edge) lies within 80° of its mean
+  // direction: no pole comes near it.
+  for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+    const TopoDS_Edge edge = TopoDS::Edge(e.Current());
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    const BRepAdaptor_Curve curve(edge);
+    const double a = curve.FirstParameter();
+    const double b = curve.LastParameter();
+    for (int k = 0; k <= 16; ++k) {
+      const gp_Vec to(centre, curve.Value(a + (b - a) * k / 16.0));
+      if (to.Magnitude() < 1e-9 ||
+          to.Angle(gp_Vec(mean)) > 80.0 * M_PI / 180.0) {
+        return TopoDS_Face();
+      }
+    }
+  }
+  gp_Vec side = gp_Vec(mean).Crossed(gp_Vec(gp::DZ()));
+  if (side.Magnitude() < 0.5) {
+    side = gp_Vec(mean).Crossed(gp_Vec(gp::DX()));
+  }
+  // Seam (u = 0) opposite the face: the face lies around u = π.
+  gp_Ax3 axes(centre, gp_Dir(side), mean.Reversed());
+  if (!sphere.Position().Direct()) {
+    axes.YReverse();
+  }
+  Handle(Geom_SphericalSurface) turned = new Geom_SphericalSurface(axes, radius);
+  BRep_Builder builder;
+  TopoDS_Face out;
+  builder.MakeFace(out, turned, Precision::Confusion());
+  const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+  std::vector<TopoDS_Edge> kept;
+  for (TopoDS_Iterator w(forward); w.More(); w.Next()) {
+    if (w.Value().ShapeType() != TopAbs_WIRE) {
+      continue;
+    }
+    TopoDS_Wire wire;
+    builder.MakeWire(wire);
+    int edges = 0;
+    for (TopoDS_Iterator e(w.Value()); e.More(); e.Next()) {
+      const TopoDS_Edge edge = TopoDS::Edge(e.Value());
+      if (BRep_Tool::Degenerated(edge) || BRep_Tool::IsClosed(edge, forward)) {
+        continue;
+      }
+      builder.Add(wire, edge);
+      kept.push_back(edge);
+      ++edges;
+    }
+    if (edges > 0) {
+      wire.Closed(Standard_True);
+      builder.Add(out, wire);
+    }
+  }
+  if (kept.empty()) {
+    return TopoDS_Face();
+  }
+  ShapeFix_Edge fix;
+  for (const TopoDS_Edge &edge : kept) {
+    fix.FixAddPCurve(edge, out, Standard_False, Precision::Confusion());
+    if (fix.Status(ShapeExtend_FAIL)) {
+      return TopoDS_Face();
+    }
+    fix.FixSameParameter(edge);
+  }
+  out.Orientation(face.Orientation());
+  return out;
+}
+
+// `s` with every sphere face that holds a pole of its sphere rebuilt by
+// face_off_the_poles (the same solid; the offset cannot follow a sphere
+// around its pole), and `open` mapped into it. Null when no face holds a pole
+// or a rebuilt face does not give back a valid solid of the same volume.
+std::unique_ptr<Shape> without_sphere_poles(const Shape &s,
+                                            const TopTools_ListOfShape &open,
+                                            TopTools_ListOfShape &open_out) {
+  BRepBuilderAPI_Copy copy(s.shape, Standard_True);
+  Shape copied{copy.Shape(), TagMap()};
+  copied.tags = propagate(copy, {&s}, copied.shape);
+  BRepTools_ReShape reshape;
+  bool changed = false;
+  for (TopExp_Explorer ex(copied.shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const TopoDS_Face face = TopoDS::Face(ex.Current());
+    if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Sphere) {
+      continue;
+    }
+    bool pole = false;
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      pole = pole || BRep_Tool::Degenerated(TopoDS::Edge(e.Current()));
+    }
+    if (!pole) {
+      continue;
+    }
+    const TopoDS_Face turned = face_off_the_poles(face);
+    if (turned.IsNull()) {
+      return nullptr;
+    }
+    reshape.Replace(face, turned);
+    changed = true;
+  }
+  if (!changed) {
+    return nullptr;
+  }
+  Handle(BRepTools_History) history = new BRepTools_History;
+  auto out = std::make_unique<Shape>(
+      Shape{reshape.Apply(copied.shape), TagMap()});
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(copied.shape, TopAbs_FACE, faces);
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const TopoDS_Shape image = reshape.Value(faces(i));
+    if (!image.IsSame(faces(i))) {
+      history->AddModified(faces(i), image);
+    }
+  }
+  ReShapeHistory images{history};
+  out->tags = propagate(images, {&copied}, out->shape);
+  if (!analyzed_valid(out->shape)) {
+    return nullptr;
+  }
+  GProp_GProps a;
+  GProp_GProps b;
+  BRepGProp::VolumeProperties(out->shape, a);
+  BRepGProp::VolumeProperties(s.shape, b);
+  if (std::abs(a.Mass() - b.Mass()) > 1e-7 * std::abs(b.Mass())) {
+    return nullptr;
+  }
+  open_out.Clear();
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    for (TopTools_ListOfShape::Iterator m(copy.Modified(it.Value())); m.More();
+         m.Next()) {
+      open_out.Append(reshape.Value(m.Value()));
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 std::unique_ptr<Shape> shell(const Shape &s,
@@ -10346,6 +10500,54 @@ std::unique_ptr<Shape> shell(const Shape &s,
         !has_thin_wall(remade->shape, s.shape, open, thickness,
                        kSplineRoundOff)) {
       return checked(std::move(remade));
+    }
+    // A sphere face that holds its pole: the same part with the sphere's axis
+    // turned off the face, its open faces run out first as above.
+    {
+      TopTools_ListOfShape turned_open;
+      std::unique_ptr<Shape> turned;
+      try {
+        turned = without_sphere_poles(s, open, turned_open);
+      } catch (...) {
+      }
+      if (turned && turned_open.Extent() == open.Extent()) {
+        TopTools_IndexedMapOfShape open_map;
+        for (TopTools_ListOfShape::Iterator it(turned_open); it.More();
+             it.Next()) {
+          open_map.Add(it.Value());
+        }
+        for (int pass = 0; pass < 2; ++pass) {
+          for (int i = 1; i <= open_map.Extent(); ++i) {
+            const TopoDS_Face face = TopoDS::Face(open_map(i));
+            if (has_slanted_kept_neighbour(*turned, face, open_map) !=
+                (pass == 0)) {
+              continue;
+            }
+            std::unique_ptr<Shape> run_out;
+            try {
+              run_out = shell_by_extended_face(*turned, turned_open, face,
+                                               thickness, tag);
+            } catch (...) {
+            }
+            if (run_out && is_hollow_of(run_out->shape, s.shape) &&
+                !has_thin_wall(run_out->shape, s.shape, open, thickness)) {
+              return checked(std::move(run_out));
+            }
+          }
+        }
+        // The plain offset ends the inner sphere flat on an open face that
+        // the sphere slopes down to: it keeps the wedge next to that edge as
+        // wall (thicker than t there), not the cavity of the run-out above.
+        std::unique_ptr<Shape> plain;
+        try {
+          plain = thick_solid(*turned, turned_open, thickness, tag);
+        } catch (...) {
+        }
+        if (plain && is_hollow_of(plain->shape, s.shape) &&
+            !has_thin_wall(plain->shape, s.shape, open, thickness)) {
+          return checked(std::move(plain));
+        }
+      }
     }
     if (failure) {
       std::rethrow_exception(failure);
