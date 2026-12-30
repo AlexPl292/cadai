@@ -278,6 +278,9 @@ fn the_cover_check_runs_at_the_requested_deflection() {
         panic!("the export succeeded");
     };
     assert!(e.contains("does not cover"), "{e}");
+    // The failed mesh call names the deflection it ran with: 0.01 mm and 5° in rad.
+    assert!(e.contains("tolerance 0.01"), "{e}");
+    assert!(e.contains(&format!("{:?}", 5f64.to_radians())), "{e}");
     assert!(!path.exists());
 }
 
@@ -364,4 +367,25 @@ fn mcp_export_takes_tolerance_and_angle() {
     assert!(r[3].0 && r[3].1.contains("angle"), "{}", r[3].1);
     assert!(r[3].1.contains("90"), "{}", r[3].1);
     assert!(!bad.exists());
+}
+
+/// Review: an MCP export that cannot use `tolerance` or `angle` (no `path`: the inline
+/// preview; a slicing path) says so in its text instead of ignoring them.
+#[test]
+fn mcp_export_does_not_drop_the_deflection_silently() {
+    let d = dir("mcp_unused");
+    let gcode = d.join("c.gcode");
+    let r = mcp_calls(&[
+        ("eval", json!({"source": CYL})),
+        ("export", json!({"tolerance": 0.001})),
+        ("export", json!({"angle": 5})),
+        (
+            "export",
+            json!({"path": gcode.to_str().unwrap(), "printer": "P", "tolerance": 0.01}),
+        ),
+    ]);
+    assert!(!r[0].0, "{}", r[0].1);
+    assert!(r[1].1.contains("tolerance"), "preview: {}", r[1].1);
+    assert!(r[2].1.contains("angle"), "preview: {}", r[2].1);
+    assert!(r[3].1.contains("tolerance"), "slice: {}", r[3].1);
 }
