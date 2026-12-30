@@ -4875,3 +4875,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   → T304 (p2, cad-kernel): `shell` opens a face that a sloped face runs down to. Checks: s1 volume, analytic for the intersection join (72102.771), and the arc-join value derived in the task and confirmed by a build123d construction without `offset`. The convex ramp is a guard (88640.304).
 - `trace_report` -0905: cadai 20 failed calls, build123d 21. The top cadai keys are fillet families: contact-at-earlier-round 7, end-wall 6, junction-at-earlier-round 6. The end-wall calls are the 2004 extension above. The other two come from 2003 (14 errors), which passed and used fewer turns than build123d (48 vs 53). Each of its errors named a fix that the agent then used. No task.
 - Backlog: T304 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base b501dee (plan T304). `origin/master` has nothing newer.
+- The newest bench run is still -0905, which the T304 plan triaged in full (ModelMania failures, failed calls of all 6 cadai transcripts, `trace_report`). No task landed since, so there is nothing to replay. `advantage.md` totals are unchanged; its worst units (speaker-wall-mount, 2009, 2004) have landed tasks that wait for a bench run (T303; T299/T300) or the ready T304.
+- No new task until T304 lands or the next bench run.
+- Backlog: T304 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
