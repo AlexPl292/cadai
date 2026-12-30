@@ -4935,3 +4935,8 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no blocker or major. 2 minor, fixed: a comment that the plain path keeps the wedge as wall; the 80° check samples edges, not only vertices.
 - 2004 phase-2 replay not done: the transcript is on the bench host, not on this worker. A reduced dome + 20° boss part now shells. Follow-up T307 (p2, cad-kernel): replay there, fix the drafted-boss cause if it remains.
 - Retro: no workflow change. The replay criterion needs a transcript that only the bench host has; T307 states the host.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 35ba761 (T306 closed). `origin/master` has nothing newer.
+- The newest bench run is still -1839, triaged in full by the plan after it: every top failed-call cause is non-product or the triaged 2018 hub-junction OCCT limit. Since then only T306 landed; its open evidence (the 2004 phase-2 replay) is T307, in progress on the bench host (`host:server`). T305 and T303 are still not measured by a bench run.
+- No new task until T307 lands or the next bench run.
+- Backlog: T307 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
