@@ -10,11 +10,20 @@
 //!   top of lowb add spandrels to the cavity (area S = 16·(1 − π/4)): 42·S along y = 25, two
 //!   corner pieces ∫₀⁴ (4 − √(16 − w²))² dw = 128 − 64/3 − 32π, and along each side wall
 //!   (71 − 4/sin α)·S + (32/3)/tan α (the spandrel is cut by the inner ramp near the back).
-//!   Shell = 72102.7714264456 − 622.3579764264 = 71480.4134500192.
+//!   The back is open, so near the ramp's back edge E3 (y = 100, z = 20) a point whose foot
+//!   on the ramp plane lies past E3 needs only to be 4 from E3: the cavity keeps a wedge
+//!   above the inner ramp plane and z = 16, outside r = 4 around E3 (and around E1 at
+//!   x = ±25). Cross-section a₀ = 16·(cot 80° − π/18) = 0.0287049 for |x| ≤ 25 − 4·sin α;
+//!   at u = 25 − |x| < 4·sin α the lower bound w = 20 − z ≥ √(16 − u²) cuts it:
+//!   a(u) = ∫ ((4 − w·cos α)/sin α − √(16 − w²)) dw over w ∈ [max(√(16 − u²), 4·cos α), 4]
+//!   (Simpson in u). Wedge 1.4033846, so
+//!   shell = 72102.7714264456 − 622.3579764264 − 1.4033846 = 71479.01006542669.
 //!   Cross-check: build123d of boxes and cylinders, no `offset` (q minus the cavity
 //!   92 × 96 × 16 ∪ ((x ±21, y ≥ 29) ∪ (x ±25, y ≥ 25, z ≤ 20) minus r = 4 cylinders on the
-//!   three concave edges) under the inner ramp plane), `oracle/measure.py`:
-//!   71480.41345000877, valid, bbox z max 20 + 75·tan α = 47.29776756996517.
+//!   three concave edges) under the inner ramp plane ∪ the wedge (a slab above the inner
+//!   ramp plane and z = 16, past the plane through E3 normal to the ramp, minus r = 4
+//!   cylinders on E3 and E1)), `oracle/measure.py`: 71479.01006076249, valid, bbox z max
+//!   20 + 75·tan α = 47.29776756996517.
 //! - Convex ramp control: box(100, 100, 80) ∩ the same cut, analytic
 //!   100·(20·100 + tan α·100²/2) − 92·((20 − 4/cos α)·96 + tan α·96²/2) = 88640.30424525344.
 
@@ -59,7 +68,7 @@ fn measure(src: &str) -> (f64, [f64; 3], [f64; 3]) {
 
 fn assert_s1(src: &str) {
     let (v, lo, hi) = measure(src);
-    assert_rel(v, 71480.4134500192);
+    assert_rel(v, 71479.01006542669);
     let top = 20.0 + 75.0 * (20f64).to_radians().tan();
     for (got, want) in lo.iter().zip([-50.0, 0.0, 0.0]) {
         assert_near(*got, want);
