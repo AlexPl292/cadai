@@ -9694,6 +9694,216 @@ std::unique_ptr<Shape> shell_past_deep_recesses(const Shape &s,
   return out;
 }
 
+// The images of `x` in the result of `algo` (`x` itself if the algorithm
+// left it unchanged), added to `out`.
+template <typename Algo>
+void add_images(Algo &algo, const TopoDS_Shape &x,
+                TopTools_IndexedMapOfShape &out) {
+  if (algo.IsDeleted(x)) {
+    return;
+  }
+  const TopTools_ListOfShape &modified = algo.Modified(x);
+  if (modified.IsEmpty()) {
+    out.Add(x);
+    return;
+  }
+  for (TopTools_ListOfShape::Iterator m(modified); m.More(); m.Next()) {
+    out.Add(m.Value());
+  }
+}
+
+// True if a kept face of `s` meets the open face `face` at an angle other
+// than 90° (a slope that runs down to it).
+bool has_slanted_kept_neighbour(const Shape &s, const TopoDS_Face &face,
+                                const TopTools_IndexedMapOfShape &open_map) {
+  BRepAdaptor_Surface surf(face);
+  if (surf.GetType() != GeomAbs_Plane) {
+    return false;
+  }
+  const gp_Dir n = face_normal(face);
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                      faces_of_edge);
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(face, TopAbs_EDGE, edges);
+  for (int i = 1; i <= edges.Extent(); ++i) {
+    const TopoDS_Edge edge = TopoDS::Edge(edges(i));
+    const TopTools_ListOfShape *faces = faces_of_edge.Seek(edge);
+    if (faces == nullptr || BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    const gp_Pnt middle = edge_middle(edge);
+    for (TopTools_ListOfShape::Iterator f(*faces); f.More(); f.Next()) {
+      if (f.Value().IsSame(face) || open_map.Contains(f.Value())) {
+        continue;
+      }
+      const TopoDS_Face other = TopoDS::Face(f.Value());
+      GeomAPI_ProjectPointOnSurf proj(middle, BRep_Tool::Surface(other));
+      if (!proj.IsDone() || proj.NbPoints() == 0) {
+        continue;
+      }
+      double u = 0.0;
+      double v = 0.0;
+      proj.LowerDistanceParameters(u, v);
+      BRepLProp_SLProps props(BRepAdaptor_Surface(other), u, v, 1, 1e-9);
+      if (props.IsNormalDefined() &&
+          std::abs(gp_Vec(props.Normal()).Dot(gp_Vec(n))) > 1e-6) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// The shell of `s` with the planar open face `face` run out: the part is
+// extended by a prism of the face along its outward normal, the extended
+// part is shelled with the prism's end open, and the material in front of
+// the face's plane is cut off again. The prism's side faces stand at right
+// angles on the face, so inside the part they are never nearer than the
+// kept faces at the face's edges: the cavity in the part is the cavity of
+// the part itself. A slope that runs down to the open face then meets the
+// prism's side at an edge the offset can follow. Returns null when the part
+// does not lie behind the face's plane or the prism touches it elsewhere;
+// throws when a step fails.
+std::unique_ptr<Shape> shell_by_extended_face(const Shape &s,
+                                              const TopTools_ListOfShape &open,
+                                              const TopoDS_Face &face,
+                                              double thickness, rust::Str tag) {
+  BRepAdaptor_Surface surf(face);
+  if (surf.GetType() != GeomAbs_Plane) {
+    return nullptr;
+  }
+  const gp_Dir n = face_normal(face);
+  const gp_Pln plane = surf.Plane();
+  const gp_Pnt on_plane = plane.Location();
+  Bnd_Box bounds;
+  BRepBndLib::Add(s.shape, bounds);
+  if (bounds.IsVoid()) {
+    return nullptr;
+  }
+  double x0, y0, z0, x1, y1, z1;
+  bounds.Get(x0, y0, z0, x1, y1, z1);
+  const gp_Pnt lo(x0, y0, z0);
+  const gp_Pnt hi(x1, y1, z1);
+  const double size = std::max(1.0, lo.Distance(hi));
+  GProp_GProps part_props;
+  BRepGProp::VolumeProperties(s.shape, part_props);
+  const double part_volume = part_props.Mass();
+  // A box that holds everything in front of the plane near the part.
+  const gp_Pnt centre((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  const double ahead = gp_Vec(on_plane, centre).Dot(gp_Vec(n));
+  const gp_Pnt foot = centre.Translated(gp_Vec(n) * -ahead);
+  const gp_Dir xd = plane.Position().XDirection();
+  const gp_Dir yd = gp_Vec(n).Crossed(gp_Vec(xd));
+  const double reach = 2.0 * size + 4.0 * thickness;
+  const gp_Pnt corner = foot.Translated(gp_Vec(xd) * -reach)
+                            .Translated(gp_Vec(yd) * -reach);
+  BRepPrimAPI_MakeBox front_box(gp_Ax2(corner, n, xd), 2.0 * reach,
+                                2.0 * reach, reach);
+  const TopoDS_Shape front = front_box.Shape();
+  BRepAlgoAPI_Common in_front(s.shape, front);
+  if (!in_front.IsDone() || in_front.HasErrors()) {
+    throw std::runtime_error("the material in front of an open face is unknown");
+  }
+  GProp_GProps front_props;
+  BRepGProp::VolumeProperties(in_front.Shape(), front_props);
+  if (front_props.Mass() > 1e-9 * part_volume) {
+    return nullptr;
+  }
+  const double length = 2.0 * thickness;
+  BRepPrimAPI_MakePrism prism(face, gp_Vec(n) * length);
+  if (!prism.IsDone()) {
+    throw std::runtime_error("the prism of an open face failed");
+  }
+  TopTools_ListOfShape args;
+  args.Append(s.shape);
+  TopTools_ListOfShape tools;
+  tools.Append(prism.Shape());
+  BRepAlgoAPI_Fuse fuse;
+  fuse.SetArguments(args);
+  fuse.SetTools(tools);
+  fuse.SetRunParallel(Standard_False);
+  fuse.Build();
+  if (!fuse.IsDone() || fuse.HasErrors()) {
+    throw std::runtime_error("the extension of an open face did not fuse");
+  }
+  fuse.SimplifyResult();
+  Shape extended{fuse.Shape(), TagMap()};
+  extended.tags = propagate(fuse, {&s}, extended.shape);
+  GProp_GProps extended_props;
+  BRepGProp::VolumeProperties(extended.shape, extended_props);
+  GProp_GProps face_props;
+  BRepGProp::SurfaceProperties(face, face_props);
+  const double want = part_volume + face_props.Mass() * length;
+  if (std::abs(extended_props.Mass() - want) > 1e-7 * want) {
+    return nullptr;
+  }
+  // Open: the prism's end, the other open faces, and the prism's sides on
+  // edges of the face that border only open faces. An image of a kept face
+  // stays closed.
+  TopTools_IndexedMapOfShape open_map;
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    open_map.Add(it.Value());
+  }
+  TopTools_IndexedMapOfShape kept_images;
+  TopTools_IndexedMapOfShape open_images;
+  TopTools_IndexedMapOfShape part_faces;
+  TopExp::MapShapes(s.shape, TopAbs_FACE, part_faces);
+  for (int i = 1; i <= part_faces.Extent(); ++i) {
+    if (part_faces(i).IsSame(face)) {
+      continue;
+    }
+    add_images(fuse, part_faces(i),
+               open_map.Contains(part_faces(i)) ? open_images : kept_images);
+  }
+  add_images(fuse, prism.LastShape(), open_images);
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                      faces_of_edge);
+  TopTools_IndexedMapOfShape face_edges;
+  TopExp::MapShapes(face, TopAbs_EDGE, face_edges);
+  for (int i = 1; i <= face_edges.Extent(); ++i) {
+    bool kept_side = false;
+    if (const TopTools_ListOfShape *faces = faces_of_edge.Seek(face_edges(i))) {
+      for (TopTools_ListOfShape::Iterator f(*faces); f.More(); f.Next()) {
+        if (!f.Value().IsSame(face) && !open_map.Contains(f.Value())) {
+          kept_side = true;
+        }
+      }
+    }
+    const TopTools_ListOfShape &sides = prism.Generated(face_edges(i));
+    for (TopTools_ListOfShape::Iterator g(sides); g.More(); g.Next()) {
+      if (g.Value().ShapeType() == TopAbs_FACE) {
+        add_images(fuse, g.Value(), kept_side ? kept_images : open_images);
+      }
+    }
+  }
+  TopTools_ListOfShape extended_open;
+  TopTools_IndexedMapOfShape extended_faces;
+  TopExp::MapShapes(extended.shape, TopAbs_FACE, extended_faces);
+  for (int i = 1; i <= extended_faces.Extent(); ++i) {
+    if (open_images.Contains(extended_faces(i)) &&
+        !kept_images.Contains(extended_faces(i))) {
+      extended_open.Append(extended_faces(i));
+    }
+  }
+  if (extended_open.IsEmpty()) {
+    throw std::runtime_error("the extended part has no open face");
+  }
+  std::unique_ptr<Shape> hollow =
+      thick_solid(extended, extended_open, thickness, tag);
+  if (!is_hollow_of(hollow->shape, extended.shape)) {
+    throw std::runtime_error("the extended part did not shell");
+  }
+  BRepAlgoAPI_Cut back(hollow->shape, front);
+  if (!back.IsDone() || back.HasErrors()) {
+    throw std::runtime_error("the extension could not be cut off the shell");
+  }
+  auto out = std::make_unique<Shape>(Shape{back.Shape(), TagMap()});
+  out->tags = propagate(back, {hollow.get()}, out->shape);
+  return out;
+}
+
 } // namespace
 
 std::unique_ptr<Shape> shell(const Shape &s,
@@ -9806,6 +10016,34 @@ std::unique_ptr<Shape> shell(const Shape &s,
     }
     if (past && is_hollow_of(past->shape, s.shape)) {
       return plain_checked(std::move(past));
+    }
+    // An open face that a slope runs down to: the offset cannot end the slope
+    // on it, so the face is run out first. Faces with such a slope go first.
+    {
+      TopTools_IndexedMapOfShape open_map;
+      for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+        open_map.Add(it.Value());
+      }
+      std::vector<TopoDS_Face> order;
+      for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 1; i <= open_map.Extent(); ++i) {
+          const TopoDS_Face face = TopoDS::Face(open_map(i));
+          if (has_slanted_kept_neighbour(s, face, open_map) == (pass == 0)) {
+            order.push_back(face);
+          }
+        }
+      }
+      for (const TopoDS_Face &face : order) {
+        std::unique_ptr<Shape> run_out;
+        try {
+          run_out = shell_by_extended_face(s, open, face, thickness, tag);
+        } catch (...) {
+        }
+        if (run_out && is_hollow_of(run_out->shape, s.shape) &&
+            !has_thin_wall(run_out->shape, s.shape, open, thickness)) {
+          return checked(std::move(run_out));
+        }
+      }
     }
     if (failure) {
       std::rethrow_exception(failure);
