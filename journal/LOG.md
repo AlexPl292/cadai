@@ -4860,3 +4860,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: no blocker or major findings. 2 minor findings, both fixed: a failed measurement would print "0 separate solids" (the count is now left out in that case), and `loose_error` was looked up twice. Gate green.
 - Not yet measured: snapfit_box should skip the group rewrite it needed only to look at the tool.
 - Retro: no workflow change.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 4e5e8e2 (T302 closed). `origin/master` has nothing newer. The newest bench run is still -0407, and the T302–T303 plan triaged it in full.
+- Replay at HEAD (scratch /tmp/plan0430, release `cad`): the snapfit_box lid of `cadai-job-49415-6`, run as `cad eval lid.cad --part beads`. At -0407 it failed with the separate-solids error, and the agent rewrote the union as `group([...])`. Now it exits 0: "valid, 2 solids", volume 5, bbox y −13.7..13.7, and the tool note. T302 removed that cost.
+- Every cause of the recent runs has a landed task that waits for a bench run: T299 and T300 (ModelMania), T301, T302 and T303 (tasks). No open ready task, and no new evidence.
+- No new task until the next bench run.
+- Backlog: no open ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
