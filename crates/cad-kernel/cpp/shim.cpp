@@ -8953,12 +8953,12 @@ void tag_new_faces(Algo &algo, const Shape &s, Shape &out, rust::Str tag) {
 // `s` made hollow by BRepOffsetAPI_MakeThickSolid with the faces `open`
 // removed, at the offset tolerance `tol`; the new inner faces and their edges
 // carry `tag`. `intersection` makes OCCT intersect every pair of offset faces,
-// not only the neighbours of an edge.
-std::unique_ptr<Shape> thick_solid(const Shape &s,
-                                   const TopTools_ListOfShape &open,
-                                   double thickness, rust::Str tag,
-                                   double tol = 1e-6,
-                                   bool intersection = false) {
+// not only the neighbours of an edge. `images`, if given, receives the faces
+// of the result made from each face of `s` (its offset image).
+std::unique_ptr<Shape> thick_solid(
+    const Shape &s, const TopTools_ListOfShape &open, double thickness,
+    rust::Str tag, double tol = 1e-6, bool intersection = false,
+    TopTools_IndexedDataMapOfShapeListOfShape *images = nullptr) {
   BRepOffsetAPI_MakeThickSolid mk;
   mk.MakeThickSolidByJoin(s.shape, open, -thickness, tol, BRepOffset_Skin,
                           intersection ? Standard_True : Standard_False,
@@ -8966,6 +8966,19 @@ std::unique_ptr<Shape> thick_solid(const Shape &s,
   mk.Build();
   if (!mk.IsDone()) {
     throw std::runtime_error("BRepOffsetAPI_MakeThickSolid did not finish");
+  }
+  if (images != nullptr) {
+    images->Clear();
+    for (TopExp_Explorer ex(s.shape, TopAbs_FACE); ex.More(); ex.Next()) {
+      if (!images->Contains(ex.Current())) {
+        TopTools_ListOfShape made = mk.Modified(ex.Current());
+        for (TopTools_ListOfShape::Iterator g(mk.Generated(ex.Current()));
+             g.More(); g.Next()) {
+          made.Append(g.Value());
+        }
+        images->Add(ex.Current(), made);
+      }
+    }
   }
   auto out = std::make_unique<Shape>(Shape{mk.Shape(), TagMap()});
   out->tags = propagate(mk, {&s}, out->shape);
@@ -9031,6 +9044,105 @@ double convex_round_radius(const TopoDS_Face &face) {
   return radius;
 }
 
+bool is_analytic(const TopoDS_Face &face) {
+  switch (BRepAdaptor_Surface(face).GetType()) {
+  case GeomAbs_Plane:
+  case GeomAbs_Cylinder:
+  case GeomAbs_Cone:
+  case GeomAbs_Sphere:
+  case GeomAbs_Torus:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Approximate radius of `face` if it is a convex rolling-ball round made as a
+// spline (a fillet between two curved faces), else 0: its larger principal
+// curvature is nearly the same at every sampled point, with the centre inside
+// the material, and it meets two different analytic faces (its supports)
+// tangentially. The spline only approximates the round, and a tangent contact
+// line is ill-conditioned, so the geometry gives the radius to about 1e-3
+// only (`solve_blend_radius` finds it exactly). `faces_of_edge` maps the
+// edges of the part to their faces.
+double spline_round_radius(
+    const TopoDS_Face &face,
+    const TopTools_IndexedDataMapOfShapeListOfShape &faces_of_edge) {
+  BRepAdaptor_Surface surf(face);
+  if (surf.GetType() != GeomAbs_BSplineSurface &&
+      surf.GetType() != GeomAbs_BezierSurface) {
+    return 0.0;
+  }
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(face, u0, u1, v0, v1);
+  std::vector<double> radii;
+  for (double fu : {0.2, 0.5, 0.8}) {
+    for (double fv : {0.2, 0.5, 0.8}) {
+      const double u = u0 + fu * (u1 - u0);
+      const double v = v0 + fv * (v1 - v0);
+      BRepLProp_SLProps props(surf, u, v, 2, 1e-9);
+      if (!props.IsCurvatureDefined() || !props.IsNormalDefined()) {
+        return 0.0;
+      }
+      const double kmax = props.MaxCurvature();
+      const double kmin = props.MinCurvature();
+      const double k = std::abs(kmax) >= std::abs(kmin) ? kmax : kmin;
+      if (std::abs(k) < 1e-9) {
+        return 0.0;
+      }
+      // The centre of curvature lies at p + N / k (N the surface normal).
+      gp_Vec to_centre = gp_Vec(props.Normal()) / k;
+      gp_Dir n = props.Normal();
+      if (face.Orientation() == TopAbs_REVERSED) {
+        n.Reverse();
+      }
+      if (to_centre.Dot(gp_Vec(n)) >= 0.0) {
+        return 0.0;
+      }
+      radii.push_back(1.0 / std::abs(k));
+    }
+  }
+  const auto [lo, hi] = std::minmax_element(radii.begin(), radii.end());
+  if (*hi - *lo > 1e-2 * *hi) {
+    return 0.0;
+  }
+  const double guess = 0.5 * (*lo + *hi);
+  // The support faces: analytic neighbours across smooth edges.
+  std::vector<TopoDS_Face> supports;
+  for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+    if (BRep_Tool::Degenerated(edge) || !faces_of_edge.Contains(edge)) {
+      continue;
+    }
+    const TopTools_ListOfShape &faces = faces_of_edge.FindFromKey(edge);
+    if (faces.Extent() != 2) {
+      continue;
+    }
+    const TopoDS_Face other = TopoDS::Face(
+        faces.First().IsSame(face) ? faces.Last() : faces.First());
+    if (other.IsSame(face) || !is_analytic(other)) {
+      continue;
+    }
+    // The spline meets its support only nearly tangent (BRepLib's
+    // continuity test calls it C0).
+    double t0, t1;
+    BRep_Tool::Range(edge, t0, t1);
+    gp_Dir n_round, n_other;
+    if (!normal_on_edge(edge, face, 0.5 * (t0 + t1), n_round) ||
+        !normal_on_edge(edge, other, 0.5 * (t0 + t1), n_other) ||
+        n_round.Angle(n_other) > 1e-3) {
+      continue;
+    }
+    supports.push_back(other);
+  }
+  for (const TopoDS_Face &support : supports) {
+    if (!support.IsSame(supports.front())) {
+      return guess;
+    }
+  }
+  return 0.0;
+}
+
 // True if `hollow` is one valid solid with less volume than `part`. An
 // offset that left the part unchanged differs from it only by noise.
 bool is_hollow_of(const TopoDS_Shape &hollow, const TopoDS_Shape &part) {
@@ -9046,12 +9158,19 @@ bool is_hollow_of(const TopoDS_Shape &hollow, const TopoDS_Shape &part) {
   return a.Mass() > 0.0 && a.Mass() < b.Mass() * (1.0 - 1e-6);
 }
 
+// How far a spline round may lie off the true round it stands for (5e-4 for
+// an R3 blend between two cylinders).
+constexpr double kSplineRoundOff = 1e-3;
+
 // True if a face of `hollow` that does not touch a kept face of `part` (an
 // inner face of the shell) comes closer to a kept face than `thickness`. The
 // offset without the full intersection can drop the step of the cavity under
-// a recess floor and leave a wall thinner than asked.
+// a recess floor and leave a wall thinner than asked. `slack` is how far a
+// kept face may lie off the surface it stands for (a spline round off the
+// true round).
 bool has_thin_wall(const TopoDS_Shape &hollow, const TopoDS_Shape &part,
-                   const TopTools_ListOfShape &open, double thickness) {
+                   const TopTools_ListOfShape &open, double thickness,
+                   double slack = 0.0) {
   TopTools_IndexedMapOfShape open_map;
   for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
     open_map.Add(it.Value());
@@ -9079,7 +9198,7 @@ bool has_thin_wall(const TopoDS_Shape &hollow, const TopoDS_Shape &part,
       continue;
     }
     const double d = dist.Value();
-    if (d > 1e-4 * t && d < t * (1.0 - 1e-4)) {
+    if (d > 1e-4 * t + slack && d < t * (1.0 - 1e-4) - slack) {
       return true;
     }
   }
@@ -9108,39 +9227,117 @@ gp_Pnt edge_middle(const TopoDS_Edge &edge) {
   return curve.Value(0.5 * (curve.FirstParameter() + curve.LastParameter()));
 }
 
+// The radius R of the spline rounds of `part`, removed in `sharp`: the R at
+// which rounding the sharp edges again gives back the volume of `part`. Each
+// sharp edge has its radius (a first guess for a blend) and whether it is a
+// blend. All blends must have one radius (their guesses agree to 2%); the
+// other rounds keep theirs. Throws when no R reproduces the part.
+double solve_blend_radius(
+    const Shape &part, const Shape &sharp,
+    const std::vector<std::tuple<TopoDS_Edge, double, bool>> &edges) {
+  double lo = std::numeric_limits<double>::max();
+  double hi = 0.0;
+  for (const auto &[edge, radius, blend] : edges) {
+    if (blend) {
+      lo = std::min(lo, radius);
+      hi = std::max(hi, radius);
+    }
+  }
+  if (hi == 0.0 || hi - lo > 2e-2 * hi) {
+    throw std::runtime_error("the spline rounds have different radii");
+  }
+  const double target = precise_volume(part.shape);
+  auto f = [&](double r) {
+    BRepFilletAPI_MakeFillet mk(sharp.shape);
+    for (const auto &[edge, radius, blend] : edges) {
+      mk.Add(blend ? r : radius, edge);
+    }
+    mk.Build();
+    if (!mk.IsDone()) {
+      throw std::runtime_error("the sharp part could not be rounded again");
+    }
+    return precise_volume(mk.Shape()) - target;
+  };
+  const double guess = 0.5 * (lo + hi);
+  double r0 = guess;
+  double r1 = guess * (1.0 + 1e-3);
+  double f0 = f(r0);
+  double f1 = f(r1);
+  for (int i = 0; i < 30 && std::abs(r1 - r0) > 1e-12 * guess; ++i) {
+    if (f1 == f0) {
+      break;
+    }
+    const double r2 = r1 - f1 * (r1 - r0) / (f1 - f0);
+    r0 = r1;
+    f0 = f1;
+    r1 = r2;
+    f1 = f(r1);
+  }
+  if (std::abs(f1) > 1e-9 * target || std::abs(r1 - guess) > 2e-2 * guess) {
+    throw std::runtime_error("no radius rounds the sharp part back to the part");
+  }
+  return r1;
+}
+
 // The shell of a part whose convex rounds are not larger than the wall: the
 // inward offset of such a round collapses, so BRepOffsetAPI_MakeThickSolid
-// fails. The rounds are removed (their neighbours extended to sharp edges),
-// the sharp part is shelled (sharp inner corners, as a CAD system makes
-// them) and the outer sharp edges are rounded again with the same radii.
+// fails. The rounds (cylinders, tori, spheres and spline blends) are removed
+// (their neighbours extended to sharp edges), the sharp part is shelled
+// (sharp inner corners, as a CAD system makes them) and the outer sharp
+// edges are rounded again with the same radii. With `larger`, the spline
+// rounds larger than the wall are removed too, and the inner sharp edge under such
+// a round R gets the round R − t, the offset of the outer round.
+// `blended`, if given, is set when spline rounds were removed and remade.
 // Returns null when the part has no such round; throws when a step fails.
 std::unique_ptr<Shape> shell_without_small_rounds(
     const Shape &s, const TopTools_ListOfShape &open, double thickness,
-    rust::Str tag) {
+    rust::Str tag, bool larger = false, bool *blended = nullptr) {
   TopTools_IndexedMapOfShape open_map;
   for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
     open_map.Add(it.Value());
   }
+  TopTools_IndexedDataMapOfShapeListOfShape faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(s.shape, TopAbs_EDGE, TopAbs_FACE,
+                                      faces_of_edge);
   TopTools_IndexedMapOfShape all_faces;
   TopExp::MapShapes(s.shape, TopAbs_FACE, all_faces);
-  std::vector<std::pair<TopoDS_Face, double>> rounds;
+  struct Round {
+    TopoDS_Face face;
+    double radius; // approximate for a blend
+    bool blend;
+  };
+  std::vector<Round> rounds;
+  bool has_blend = false;
   for (int i = 1; i <= all_faces.Extent(); ++i) {
     const TopoDS_Face face = TopoDS::Face(all_faces(i));
     if (open_map.Contains(face)) {
       continue;
     }
-    const double r = convex_round_radius(face);
-    if (r > 0.0 && r <= thickness + 1e-7) {
-      rounds.emplace_back(face, r);
+    // A cylinder, torus or sphere larger than the wall may be a plain face
+    // of the part, not a round; a spline round is a blend by its supports.
+    double r = convex_round_radius(face);
+    if (r > 0.0) {
+      if (r <= thickness + 1e-7) {
+        rounds.push_back({face, r, false});
+      }
+      continue;
+    }
+    r = spline_round_radius(face, faces_of_edge);
+    if (r > 0.0 && (larger || r <= thickness * (1.0 + 1e-2))) {
+      rounds.push_back({face, r, true});
+      has_blend = true;
     }
   }
-  if (rounds.empty()) {
+  if (rounds.empty() || (larger && !has_blend)) {
     return nullptr;
+  }
+  if (blended != nullptr) {
+    *blended = has_blend;
   }
   BRepAlgoAPI_Defeaturing defeat;
   defeat.SetShape(s.shape);
-  for (const auto &round : rounds) {
-    defeat.AddFaceToRemove(round.first);
+  for (const Round &round : rounds) {
+    defeat.AddFaceToRemove(round.face);
   }
   defeat.SetRunParallel(Standard_False);
   defeat.SetToFillHistory(Standard_True);
@@ -9166,14 +9363,20 @@ std::unique_ptr<Shape> shell_without_small_rounds(
     }
   }
   struct Sharp {
+    TopoDS_Edge edge; // on the sharp part
     gp_Pnt middle;
     double length;
     double radius;
+    bool blend;
     std::vector<std::string> tags;
+    TopoDS_Shape faces[2];
   };
   std::vector<Sharp> sharp_edges;
   TopTools_IndexedMapOfShape new_edges;
   TopExp::MapShapes(sharp.shape, TopAbs_EDGE, new_edges);
+  TopTools_IndexedDataMapOfShapeListOfShape sharp_faces_of_edge;
+  TopExp::MapShapesAndUniqueAncestors(sharp.shape, TopAbs_EDGE, TopAbs_FACE,
+                                      sharp_faces_of_edge);
   for (int i = 1; i <= new_edges.Extent(); ++i) {
     const TopoDS_Edge edge = TopoDS::Edge(new_edges(i));
     if (images.Contains(edge) || BRep_Tool::Degenerated(edge)) {
@@ -9181,9 +9384,9 @@ std::unique_ptr<Shape> shell_without_small_rounds(
     }
     // The radius and tags of the nearest removed round.
     double best = std::numeric_limits<double>::max();
-    const std::pair<TopoDS_Face, double> *nearest = nullptr;
-    for (const auto &round : rounds) {
-      BRepExtrema_DistShapeShape dist(edge, round.first);
+    const Round *nearest = nullptr;
+    for (const Round &round : rounds) {
+      BRepExtrema_DistShapeShape dist(edge, round.face);
       if (dist.IsDone() && dist.Value() < best) {
         best = dist.Value();
         nearest = &round;
@@ -9193,14 +9396,41 @@ std::unique_ptr<Shape> shell_without_small_rounds(
       throw std::runtime_error("no round found for a sharp edge");
     }
     std::vector<std::string> tags;
-    if (const std::vector<std::string> *t = s.tags.Seek(nearest->first)) {
+    if (const std::vector<std::string> *t = s.tags.Seek(nearest->face)) {
       tags = *t;
     }
-    sharp_edges.push_back(
-        {edge_middle(edge), edge_length(edge), nearest->second, tags});
+    const TopTools_ListOfShape &faces = sharp_faces_of_edge.FindFromKey(edge);
+    if (faces.Extent() != 2) {
+      throw std::runtime_error("a sharp edge has not two faces");
+    }
+    sharp_edges.push_back({edge,
+                           edge_middle(edge),
+                           edge_length(edge),
+                           nearest->radius,
+                           nearest->blend,
+                           tags,
+                           {faces.First(), faces.Last()}});
   }
   if (sharp_edges.empty()) {
     throw std::runtime_error("the rounds left no sharp edge");
+  }
+  if (has_blend) {
+    const double blend_radius = solve_blend_radius(s, sharp, [&] {
+      std::vector<std::tuple<TopoDS_Edge, double, bool>> edges;
+      for (const Sharp &e : sharp_edges) {
+        edges.emplace_back(e.edge, e.radius, e.blend);
+      }
+      return edges;
+    }());
+    for (Sharp &e : sharp_edges) {
+      if (e.blend) {
+        e.radius = blend_radius;
+      }
+    }
+    // A blend larger than the wall waits for the pass with `larger`.
+    if (!larger && blend_radius > thickness * (1.0 + 1e-6)) {
+      return nullptr;
+    }
   }
   TopTools_ListOfShape sharp_open;
   for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
@@ -9216,12 +9446,45 @@ std::unique_ptr<Shape> shell_without_small_rounds(
   if (sharp_open.IsEmpty()) {
     throw std::runtime_error("the open faces were removed with the rounds");
   }
-  std::unique_ptr<Shape> hollow = thick_solid(sharp, sharp_open, thickness, tag);
+  TopTools_IndexedDataMapOfShapeListOfShape offset_images;
+  std::unique_ptr<Shape> hollow = thick_solid(sharp, sharp_open, thickness, tag,
+                                              1e-6, false, &offset_images);
   if (!is_hollow_of(hollow->shape, sharp.shape) &&
       without_tangent_contact(sharp)) {
     // A face flush across two steps (see `shell`).
-    hollow = thick_solid(sharp, sharp_open, thickness, tag, 1e-6, true);
+    hollow = thick_solid(sharp, sharp_open, thickness, tag, 1e-6, true,
+                         &offset_images);
   }
+  // The inner edge under a sharp edge whose round is larger than the wall:
+  // the edge that the offset images of its two faces share.
+  auto inner_edges = [&](const Sharp &want) {
+    std::vector<TopoDS_Edge> out;
+    if (want.radius <= thickness * (1.0 + 1e-6)) {
+      return out;
+    }
+    TopTools_IndexedMapOfShape first;
+    for (TopTools_ListOfShape::Iterator m(
+             offset_images.FindFromKey(want.faces[0]));
+         m.More(); m.Next()) {
+      TopExp::MapShapes(m.Value(), TopAbs_EDGE, first);
+    }
+    TopTools_IndexedMapOfShape second;
+    for (TopTools_ListOfShape::Iterator m(
+             offset_images.FindFromKey(want.faces[1]));
+         m.More(); m.Next()) {
+      TopExp::MapShapes(m.Value(), TopAbs_EDGE, second);
+    }
+    for (int i = 1; i <= first.Extent(); ++i) {
+      if (second.Contains(first(i)) &&
+          !BRep_Tool::Degenerated(TopoDS::Edge(first(i)))) {
+        out.push_back(TopoDS::Edge(first(i)));
+      }
+    }
+    if (out.empty()) {
+      throw std::runtime_error("no inner edge under a round larger than the wall");
+    }
+    return out;
+  };
   // The same sharp edges on the outside of the hollow part (outer faces keep
   // their place, so their edges keep middle and length).
   TopTools_IndexedMapOfShape hollow_edges;
@@ -9246,6 +9509,13 @@ std::unique_ptr<Shape> shell_without_small_rounds(
     }
     mk.Add(want.radius, *found);
     picked.emplace_back(*found, &want);
+  }
+  std::vector<TopoDS_Edge> inner;
+  for (const Sharp &want : sharp_edges) {
+    for (const TopoDS_Edge &edge : inner_edges(want)) {
+      mk.Add(want.radius - thickness, edge);
+      inner.push_back(edge);
+    }
   }
   mk.Build();
   if (!mk.IsDone()) {
@@ -9280,6 +9550,17 @@ std::unique_ptr<Shape> shell_without_small_rounds(
     TopExp::MapShapes(pick.first, TopAbs_VERTEX, vertices);
     for (int i = 1; i <= vertices.Extent(); ++i) {
       tag_generated(vertices(i), pick.second->tags);
+    }
+  }
+  if (!tag.empty()) {
+    const std::vector<std::string> inner_tags{std::string(tag)};
+    for (const TopoDS_Edge &edge : inner) {
+      tag_generated(edge, inner_tags);
+      TopTools_IndexedMapOfShape vertices;
+      TopExp::MapShapes(edge, TopAbs_VERTEX, vertices);
+      for (int i = 1; i <= vertices.Extent(); ++i) {
+        tag_generated(vertices(i), inner_tags);
+      }
     }
   }
   return out;
@@ -9989,12 +10270,20 @@ std::unique_ptr<Shape> shell(const Shape &s,
       return checked(std::move(first));
     }
     // A failure of the fallback keeps the shell's own result or error.
+    // A spline round lies only near the true round, so its result also gets
+    // the thin-wall guard. Without a spline round it is left out: the sharp
+    // inner corners under cylinder and torus rounds can come slightly nearer
+    // a kept face where a round ends on it (3.91 at t = 4).
     std::unique_ptr<Shape> other;
+    bool blended = false;
     try {
-      other = shell_without_small_rounds(s, open, thickness, tag);
+      other = shell_without_small_rounds(s, open, thickness, tag, false,
+                                         &blended);
     } catch (...) {
     }
-    if (other && is_hollow_of(other->shape, s.shape)) {
+    if (other && is_hollow_of(other->shape, s.shape) &&
+        (!blended || !has_thin_wall(other->shape, s.shape, open, thickness,
+                                    kSplineRoundOff))) {
       return checked(std::move(other));
     }
     if (has_smooth_open_edge(s, open)) {
@@ -10044,6 +10333,19 @@ std::unique_ptr<Shape> shell(const Shape &s,
           return checked(std::move(run_out));
         }
       }
+    }
+    // Rounds larger than the wall that the offset cannot follow (a spline
+    // blend between two curved faces): remade with R on the outside and
+    // R − t on the inside.
+    std::unique_ptr<Shape> remade;
+    try {
+      remade = shell_without_small_rounds(s, open, thickness, tag, true);
+    } catch (...) {
+    }
+    if (remade && is_hollow_of(remade->shape, s.shape) &&
+        !has_thin_wall(remade->shape, s.shape, open, thickness,
+                       kSplineRoundOff)) {
+      return checked(std::move(remade));
     }
     if (failure) {
       std::rethrow_exception(failure);
