@@ -675,12 +675,20 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.import_step(path)
     }
 
-    fn mesh(&self, shape: &Self::Shape, tolerance: f64) -> Result<Mesh, KernelError> {
-        self.inner.mesh(shape, tolerance)
+    fn mesh_deflected(
+        &self,
+        shape: &Self::Shape,
+        deflection: crate::Deflection,
+    ) -> Result<Mesh, KernelError> {
+        self.inner.mesh_deflected(shape, deflection)
     }
 
-    fn mesh_solids(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
-        self.inner.mesh_solids(shape, tolerance)
+    fn mesh_solids_deflected(
+        &self,
+        shape: &Self::Shape,
+        deflection: crate::Deflection,
+    ) -> Result<Vec<Mesh>, KernelError> {
+        self.inner.mesh_solids_deflected(shape, deflection)
     }
 
     fn face_meshes(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
@@ -695,11 +703,11 @@ impl<K: Kernel> Kernel for Faulty<K> {
         self.inner.edge_lines(shape, tolerance)
     }
 
-    fn mesh_with_edges(
+    fn mesh_with_edges_deflected(
         &self,
         shape: &Self::Shape,
-        tolerance: f64,
+        deflection: crate::Deflection,
     ) -> Result<crate::MeshEdges, KernelError> {
-        self.inner.mesh_with_edges(shape, tolerance)
+        self.inner.mesh_with_edges_deflected(shape, deflection)
     }
 }

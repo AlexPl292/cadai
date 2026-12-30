@@ -298,8 +298,29 @@ impl<'k> Server<'k> {
                     || path
                         .as_deref()
                         .is_some_and(|p| crate::slice::Output::of(Path::new(p)).is_ok());
+                let tolerance = number_text(args, "tolerance", name)?;
+                let angle = number_text(args, "angle", name)?;
+                let unused = if tolerance.is_some() {
+                    Some("tolerance")
+                } else {
+                    angle.is_some().then_some("angle")
+                };
+                if let Some(arg) = unused.filter(|_| slicing || path.is_none()) {
+                    let what = if slicing {
+                        "slicing (the slicer meshes the part at its default deflection)"
+                    } else {
+                        "the preview without a `path`"
+                    };
+                    return Ok(Err(format!(
+                        "`{arg}` does not apply to {what}. It sets the mesh of a file export: \
+                         give a `path` ending in .stl, .3mf, .glb or .png, or drop `{arg}`."
+                    )));
+                }
                 if !slicing {
-                    return Ok(self.export(path.as_deref(), view.as_deref(), step_check));
+                    let mesh = crate::mesh_options(tolerance.as_deref(), angle.as_deref(), "");
+                    return Ok(mesh.and_then(|mesh| {
+                        self.export(path.as_deref(), view.as_deref(), step_check, mesh)
+                    }));
                 }
                 let presets = crate::slice::Presets {
                     printer: printer.unwrap_or_default(),
@@ -369,14 +390,18 @@ impl<'k> Server<'k> {
         path: Option<&str>,
         view: Option<&str>,
         step_check: bool,
+        mesh: crate::MeshOptions,
     ) -> Result<Vec<Output>, String> {
         let layout = crate::layout(view.unwrap_or("iso"))?;
+        if let Some(p) = path {
+            crate::check_mesh_format(Path::new(p), mesh)?;
+        }
         let model = self.session.model().ok_or_else(no_model)?;
         let shape = model.result();
         match path {
             Some(p) => {
                 let report =
-                    crate::export_to(self.kernel, shape, Path::new(p), layout, step_check)?;
+                    crate::export_with(self.kernel, shape, Path::new(p), layout, step_check, mesh)?;
                 Ok(vec![Output::Text(report)])
             }
             None => crate::preview(self.kernel, shape, layout)
@@ -511,6 +536,20 @@ fn string_arg(args: &Value, arg: &str, tool: &str) -> Result<Option<String>, Rpc
     }
 }
 
+/// Optional number argument `arg` as text (a string passes as it is, for the caller to
+/// parse); another type is a protocol error.
+fn number_text(args: &Value, arg: &str, tool: &str) -> Result<Option<String>, RpcError> {
+    match args.get(arg) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(Some(n.to_string())),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(other) => Err((
+            INVALID_PARAMS,
+            format!("tool `{tool}`: argument `{arg}` must be a number, got {other}."),
+        )),
+    }
+}
+
 /// Optional list-of-strings argument `arg` (empty if absent); another type is a protocol error.
 fn strings_arg(args: &Value, arg: &str, tool: &str) -> Result<Vec<String>, RpcError> {
     let bad = |v: &Value| {
@@ -605,7 +644,10 @@ fn tools() -> Value {
                 `path`: write the result part; format from the extension (.step/.stp, .stl, \
                 .3mf, .glb, .png). `view` for PNG: front, top, right, iso (default), sheet (all four). \
                 A STEP file is re-read and compared with the part; `step_check: false` skips \
-                that for very large parts. A `path` ending in .gcode.3mf, .gcode or .bgcode \
+                that for very large parts. Mesh fineness (.stl, .3mf, .glb, .png): \
+                `tolerance` (mm, largest distance mesh to surface; default 1e-3 of the bbox \
+                diagonal) and `angle` (degrees, 0 < angle <= 90; default 17.19). \
+                A `path` ending in .gcode.3mf, .gcode or .bgcode \
                 with `printer` slices the part (as `cad slice`; see `cad help`) and reports \
                 time, filament, layers, warnings.",
             "inputSchema": {
@@ -614,6 +656,8 @@ fn tools() -> Value {
                     "path": {"type": "string"},
                     "view": {"type": "string", "enum": ["front", "top", "right", "iso", "sheet"]},
                     "step_check": {"type": "boolean"},
+                    "tolerance": {"type": "number", "description": "Mesh linear deflection, mm."},
+                    "angle": {"type": "number", "description": "Mesh angular deflection, degrees."},
                     "printer": {"type": "string", "description": "Slicer system preset name or profile file."},
                     "process": {"type": "string"},
                     "filaments": {"type": "array", "items": {"type": "string"}},

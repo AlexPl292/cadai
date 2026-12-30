@@ -373,11 +373,11 @@ pub(crate) mod bridge {
 
         fn export_step(s: &Shape, path: &str) -> Result<()>;
         fn import_step(path: &str) -> Result<UniquePtr<Shape>>;
-        fn mesh(s: &Shape, tolerance: f64) -> Result<RawMesh>;
-        fn mesh_solids(s: &Shape, tolerance: f64) -> Result<Vec<RawMesh>>;
+        fn mesh(s: &Shape, tolerance: f64, angle: f64) -> Result<RawMesh>;
+        fn mesh_solids(s: &Shape, tolerance: f64, angle: f64) -> Result<Vec<RawMesh>>;
         fn face_meshes(s: &Shape, tolerance: f64) -> Result<Vec<RawMesh>>;
         fn edge_lines(s: &Shape, tolerance: f64) -> Result<RawLines>;
-        fn mesh_with_edges(s: &Shape, tolerance: f64) -> Result<RawPart>;
+        fn mesh_with_edges(s: &Shape, tolerance: f64, angle: f64) -> Result<RawPart>;
 
         fn deadline_open(seconds: f64);
         fn deadline_close();

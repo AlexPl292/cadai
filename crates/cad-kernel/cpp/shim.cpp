@@ -10879,12 +10879,13 @@ std::unique_ptr<Shape> import_step(rust::Str path) {
   });
 }
 
-// Triangulated copy of `s`: triangulations attach to faces, which other shapes
-// may share.
-static TopoDS_Shape meshed_copy(const Shape &s, double tolerance) {
+// Triangulated copy of `s` (linear deflection `tolerance`, angular `angle`
+// rad): triangulations attach to faces, which other shapes may share.
+static TopoDS_Shape meshed_copy(const Shape &s, double tolerance,
+                                double angle = 0.3) {
   BRepBuilderAPI_Copy copy(s.shape, Standard_True, Standard_False);
   const TopoDS_Shape shape = copy.Shape();
-  BRepMesh_IncrementalMesh mesher(shape, tolerance, Standard_False, 0.3,
+  BRepMesh_IncrementalMesh mesher(shape, tolerance, Standard_False, angle,
                                   Standard_False);
   if (!mesher.IsDone()) {
     throw std::runtime_error("BRepMesh_IncrementalMesh did not finish");
@@ -10934,15 +10935,16 @@ first_uncovered(const TopoDS_Shape &shape, double tolerance, bool doubled) {
 }
 
 // Triangulated copy of `s` whose triangles cover every face: meshed at
-// `tolerance` and, when a face fails, again at the finer deflections of
-// `kMeshScales` (the whole copy, so neighbouring faces share their edge
-// nodes and the mesh stays closed). A face that fails at all of them is an
-// error that names its failure at `tolerance`.
-static TopoDS_Shape covered_copy(const Shape &s, double tolerance) {
+// `tolerance` (angular deflection `angle` rad) and, when a face fails, again
+// at the finer linear deflections of `kMeshScales` (the whole copy, so
+// neighbouring faces share their edge nodes and the mesh stays closed). A face
+// that fails at all of them is an error that names its failure at `tolerance`.
+static TopoDS_Shape covered_copy(const Shape &s, double tolerance,
+                                 double angle) {
   const bool doubled = take_area_miss();
   std::optional<std::pair<TopoDS_Face, AreaMiss>> first;
   for (const double scale : kMeshScales) {
-    const TopoDS_Shape shape = meshed_copy(s, scale * tolerance);
+    const TopoDS_Shape shape = meshed_copy(s, scale * tolerance, angle);
     const auto miss = first_uncovered(shape, scale * tolerance, doubled);
     if (!miss) {
       return shape;
@@ -10991,15 +10993,16 @@ static RawMesh face_triangles(const TopoDS_Shape &shape) {
   return out;
 }
 
-RawMesh mesh(const Shape &s, double tolerance) {
+RawMesh mesh(const Shape &s, double tolerance, double angle) {
   return guarded_op("mesh", [&] {
-    return face_triangles(covered_copy(s, tolerance));
+    return face_triangles(covered_copy(s, tolerance, angle));
   });
 }
 
-rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance) {
+rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance,
+                               double angle) {
   return guarded_op("mesh_solids", [&] {
-    const TopoDS_Shape shape = covered_copy(s, tolerance);
+    const TopoDS_Shape shape = covered_copy(s, tolerance, angle);
     rust::Vec<RawMesh> out;
     for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
       out.push_back(face_triangles(ex.Current()));
@@ -11092,9 +11095,9 @@ RawLines edge_lines(const Shape &s, double tolerance) {
   });
 }
 
-RawPart mesh_with_edges(const Shape &s, double tolerance) {
+RawPart mesh_with_edges(const Shape &s, double tolerance, double angle) {
   return guarded_op("mesh_with_edges", [&] {
-    const TopoDS_Shape shape = covered_copy(s, tolerance);
+    const TopoDS_Shape shape = covered_copy(s, tolerance, angle);
     RawPart out;
     out.mesh = face_triangles(shape);
     out.lines = edge_polylines(shape);

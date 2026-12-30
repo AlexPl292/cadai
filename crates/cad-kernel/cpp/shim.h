@@ -337,13 +337,15 @@ struct RawMesh;
 void export_step(const Shape &s, rust::Str path);
 // Shape of a STEP file; a compound of only one solid becomes that solid. No tags.
 std::unique_ptr<Shape> import_step(rust::Str path);
-// Triangulation of a copy of `s` with linear deflection `tolerance`;
-// triangles wind outward. The caller checks the tolerance.
-RawMesh mesh(const Shape &s, double tolerance);
+// Triangulation of a copy of `s` with linear deflection `tolerance` and
+// angular deflection `angle` (rad); triangles wind outward. The caller checks
+// both.
+RawMesh mesh(const Shape &s, double tolerance, double angle);
 // As `mesh`, one mesh per solid of `s`; a shape without a solid gives one mesh
 // of all its faces.
-rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance);
-// As `mesh`, one mesh per face of `s`, in the order of `sub_shapes(s, true)`.
+rust::Vec<RawMesh> mesh_solids(const Shape &s, double tolerance, double angle);
+// As `mesh` (angle 0.3 rad), one mesh per face of `s`, in the order of
+// `sub_shapes(s, true)`.
 rust::Vec<RawMesh> face_meshes(const Shape &s, double tolerance);
 struct RawLines;
 struct RawPart;
@@ -351,7 +353,7 @@ struct RawPart;
 // edges left out.
 RawLines edge_lines(const Shape &s, double tolerance);
 // `mesh` and `edge_lines` from one triangulation.
-RawPart mesh_with_edges(const Shape &s, double tolerance);
+RawPart mesh_with_edges(const Shape &s, double tolerance, double angle);
 
 // The time window of this thread: long operations stop `seconds` after
 // deadline_open. deadline_close ends it and drops its recorded hit.

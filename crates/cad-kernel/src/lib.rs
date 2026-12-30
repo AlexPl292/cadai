@@ -1578,12 +1578,31 @@ pub trait Kernel {
     /// mesh is within `tolerance` (linear deflection, model units) of it. A face whose
     /// triangles do not cover it (their area differs from the face's by more than the chord
     /// error allows, as in the face check of features) is an error that names the face; so
-    /// for `mesh_solids` and `mesh_with_edges`.
-    fn mesh(&self, shape: &Self::Shape, tolerance: f64) -> Result<Mesh, KernelError>;
+    /// for `mesh_solids` and `mesh_with_edges`. Angular deflection
+    /// [`Deflection::DEFAULT_ANGULAR`].
+    fn mesh(&self, shape: &Self::Shape, tolerance: f64) -> Result<Mesh, KernelError> {
+        self.mesh_deflected(shape, Deflection::linear(tolerance))
+    }
+
+    /// `mesh` with the linear and angular deflection of `deflection`.
+    fn mesh_deflected(
+        &self,
+        shape: &Self::Shape,
+        deflection: Deflection,
+    ) -> Result<Mesh, KernelError>;
 
     /// One triangle mesh per solid of `shape`, in the solids' order, each as `mesh` gives it.
     /// A shape without a solid gives one mesh of all its faces.
-    fn mesh_solids(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError>;
+    fn mesh_solids(&self, shape: &Self::Shape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
+        self.mesh_solids_deflected(shape, Deflection::linear(tolerance))
+    }
+
+    /// `mesh_solids` with the linear and angular deflection of `deflection`.
+    fn mesh_solids_deflected(
+        &self,
+        shape: &Self::Shape,
+        deflection: Deflection,
+    ) -> Result<Vec<Mesh>, KernelError>;
 
     /// One triangle mesh per face of `shape`, in the order of [`Kernel::faces`], each as
     /// `mesh` gives it (linear deflection `tolerance`, triangles wound outward).
@@ -1605,15 +1624,46 @@ pub trait Kernel {
         shape: &Self::Shape,
         tolerance: f64,
     ) -> Result<MeshEdges, KernelError> {
+        self.mesh_with_edges_deflected(shape, Deflection::linear(tolerance))
+    }
+
+    /// `mesh_with_edges` with the linear and angular deflection of `deflection`.
+    fn mesh_with_edges_deflected(
+        &self,
+        shape: &Self::Shape,
+        deflection: Deflection,
+    ) -> Result<MeshEdges, KernelError> {
         Ok((
-            self.mesh(shape, tolerance)?,
-            self.edge_lines(shape, tolerance)?,
+            self.mesh_deflected(shape, deflection)?,
+            self.edge_lines(shape, deflection.linear)?,
         ))
     }
 }
 
 /// A mesh and the edge polylines of the same triangulation (see [`Kernel::edge_lines`]).
 pub type MeshEdges = (Mesh, Vec<Vec<[f64; 3]>>);
+
+/// Deflection of a triangulation: `linear`, the largest distance between mesh and surface
+/// (model units), and `angular`, the largest angle between the normals of neighbouring
+/// triangles (rad).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Deflection {
+    pub linear: f64,
+    pub angular: f64,
+}
+
+impl Deflection {
+    /// Angular deflection of [`Kernel::mesh`], rad.
+    pub const DEFAULT_ANGULAR: f64 = 0.3;
+
+    /// Linear deflection `linear` with [`Deflection::DEFAULT_ANGULAR`].
+    pub fn linear(linear: f64) -> Deflection {
+        Deflection {
+            linear,
+            angular: Self::DEFAULT_ANGULAR,
+        }
+    }
+}
 
 /// Triangle mesh of a shape surface. Triangles wind counter-clockwise seen from outside, so
 /// their normals point out of the solid.
@@ -3104,18 +3154,22 @@ impl Kernel for OcctKernel {
         self.checked(op.clone(), built)
     }
 
-    fn mesh(&self, shape: &OcctShape, tolerance: f64) -> Result<Mesh, KernelError> {
-        let op = format!("mesh(tolerance {tolerance:?})");
-        check_mesh_tolerance(&op, tolerance)?;
-        let raw = ffi::bridge::mesh(shape.inner(), tolerance)
+    fn mesh_deflected(&self, shape: &OcctShape, d: Deflection) -> Result<Mesh, KernelError> {
+        let op = deflection_op("mesh", d);
+        check_deflection(&op, d)?;
+        let raw = ffi::bridge::mesh(shape.inner(), d.linear, d.angular)
             .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
         Ok(Mesh::from_raw(&raw))
     }
 
-    fn mesh_solids(&self, shape: &OcctShape, tolerance: f64) -> Result<Vec<Mesh>, KernelError> {
-        let op = format!("mesh_solids(tolerance {tolerance:?})");
-        check_mesh_tolerance(&op, tolerance)?;
-        let raw = ffi::bridge::mesh_solids(shape.inner(), tolerance)
+    fn mesh_solids_deflected(
+        &self,
+        shape: &OcctShape,
+        d: Deflection,
+    ) -> Result<Vec<Mesh>, KernelError> {
+        let op = deflection_op("mesh_solids", d);
+        check_deflection(&op, d)?;
+        let raw = ffi::bridge::mesh_solids(shape.inner(), d.linear, d.angular)
             .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
         Ok(raw.iter().map(Mesh::from_raw).collect())
     }
@@ -3140,13 +3194,46 @@ impl Kernel for OcctKernel {
         Ok(lines_from_raw(&raw))
     }
 
-    fn mesh_with_edges(&self, shape: &OcctShape, tolerance: f64) -> Result<MeshEdges, KernelError> {
-        let op = format!("mesh_with_edges(tolerance {tolerance:?})");
-        check_mesh_tolerance(&op, tolerance)?;
-        let raw = ffi::bridge::mesh_with_edges(shape.inner(), tolerance)
+    fn mesh_with_edges_deflected(
+        &self,
+        shape: &OcctShape,
+        d: Deflection,
+    ) -> Result<MeshEdges, KernelError> {
+        let op = deflection_op("mesh_with_edges", d);
+        check_deflection(&op, d)?;
+        let raw = ffi::bridge::mesh_with_edges(shape.inner(), d.linear, d.angular)
             .map_err(|e| user_or_occt_err(op, e, "Try a larger tolerance."))?;
         Ok((Mesh::from_raw(&raw.mesh), lines_from_raw(&raw.lines)))
     }
+}
+
+/// Operation name of a mesh call: `name(tolerance T)`, plus the angle when it is not the
+/// default.
+fn deflection_op(name: &str, d: Deflection) -> String {
+    if d.angular == Deflection::DEFAULT_ANGULAR {
+        format!("{name}(tolerance {:?})", d.linear)
+    } else {
+        format!(
+            "{name}(tolerance {:?}, angle {:?} rad)",
+            d.linear, d.angular
+        )
+    }
+}
+
+/// [`check_mesh_tolerance`] of the linear deflection; the angular one must lie in (0, π].
+fn check_deflection(op: &str, d: Deflection) -> Result<(), KernelError> {
+    check_mesh_tolerance(op, d.linear)?;
+    if d.angular.is_finite() && d.angular > 0.0 && d.angular <= std::f64::consts::PI {
+        return Ok(());
+    }
+    Err(KernelError {
+        op: op.into(),
+        message: format!(
+            "angle = {:?} rad is not valid. The angular deflection (largest angle between \
+             neighbouring triangles) must lie in (0, π], e.g. 0.1.",
+            d.angular
+        ),
+    })
 }
 
 fn lines_from_raw(raw: &ffi::bridge::RawLines) -> Vec<Vec<[f64; 3]>> {

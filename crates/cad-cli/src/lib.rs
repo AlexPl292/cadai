@@ -13,7 +13,7 @@ use cad_core::select::Entity;
 use cad_kernel::deadline;
 use cad_kernel::preview::{encode_png, render_part, Layout, View};
 use cad_kernel::step_check::step_roundtrip;
-use cad_kernel::{export, Kernel, KernelError, Mesh, OcctKernel, SubShape};
+use cad_kernel::{export, Deflection, Kernel, KernelError, OcctKernel, SubShape};
 use cad_lang::{PartEvalError, Session};
 
 /// The language reference.
@@ -257,13 +257,19 @@ commands:
                                       selector as written after a part (faces(\">Z\"),
                                       edges(\"|Z\", min_x=10)), lists only those
   export <file.cad> <out> [--part NAME] [--view V] [--no-step-check]
+         [--tolerance T] [--angle A]
                                       write the result part, or NAME (evaluated only up to
                                       it); format from the extension:
                                       .step/.stp, .stl, .3mf, .glb, .png (V: front, top,
                                       right, iso, sheet; default iso). 3MF: mm, one object
                                       per solid (slicer input). A STEP file is re-read and
                                       compared with the part (validity, solids, volume,
-                                      bbox); --no-step-check skips that for very large parts
+                                      bbox); --no-step-check skips that for very large parts.
+                                      Mesh fineness (.stl, .3mf, .glb, .png): --tolerance T,
+                                      largest distance mesh to surface in mm (default 1e-3
+                                      of the bbox diagonal; e.g. 0.01 for a fine print);
+                                      --angle A, largest angle between neighbouring
+                                      triangles in degrees, 0 < A <= 90 (default 17.19)
   slice <file.cad> --printer P [--process Q] [--filament F]... -o <out>
                                       slice the result part into G-code with OrcaSlicer,
                                       Bambu Studio or PrusaSlicer; P, Q, F: exact system
@@ -350,11 +356,6 @@ fn mesh_tolerance<K: Kernel>(kernel: &K, shape: &K::Shape) -> Result<f64, Kernel
     Ok((diag * 1e-3).max(1e-6))
 }
 
-/// Triangle mesh of `shape` with the tolerance of `mesh_tolerance`.
-fn mesh<K: Kernel>(kernel: &K, shape: &K::Shape) -> Result<Mesh, KernelError> {
-    kernel.mesh(shape, mesh_tolerance(kernel, shape)?)
-}
-
 /// PNG preview of `shape`.
 pub fn preview<K: Kernel>(
     kernel: &K,
@@ -386,8 +387,32 @@ pub fn mesh_options(
     angle: Option<&str>,
     prefix: &'static str,
 ) -> Result<MeshOptions, String> {
-    let _ = (tolerance, angle, prefix);
-    todo!()
+    let tolerance = tolerance
+        .map(|v| match v.trim().parse::<f64>() {
+            Ok(t) if t.is_finite() && t > 0.0 => Ok(t),
+            _ => Err(format!(
+                "`{prefix}tolerance {v}` is not valid: the linear deflection (largest distance \
+                 between mesh and surface, mm) must be a number greater than 0, e.g. 0.01 for a \
+                 fine mesh. The default is 1e-3 of the bounding-box diagonal."
+            )),
+        })
+        .transpose()?;
+    let angle = angle
+        .map(|v| match v.trim().parse::<f64>() {
+            Ok(a) if a > 0.0 && a <= 90.0 => Ok(a),
+            _ => Err(format!(
+                "`{prefix}angle {v}` is not valid: the angular deflection (largest angle \
+                 between neighbouring triangles, degrees) must lie in (0, 90], e.g. 5 for a \
+                 fine mesh. The default is {}°.",
+                num(Deflection::DEFAULT_ANGULAR.to_degrees())
+            )),
+        })
+        .transpose()?;
+    Ok(MeshOptions {
+        tolerance,
+        angle,
+        prefix,
+    })
 }
 
 /// [`export_to`] with the mesh deflection `mesh`. The report line of a mesh format names
@@ -400,8 +425,65 @@ pub fn export_with<K: Kernel>(
     step_check: bool,
     mesh: MeshOptions,
 ) -> Result<String, String> {
-    let _ = (kernel, shape, path, layout, step_check, mesh);
-    todo!()
+    let format = check_mesh_format(path, mesh)?;
+    if format == Format::Step {
+        return export_to(kernel, shape, path, layout, step_check);
+    }
+    let deflection = Deflection {
+        linear: match mesh.tolerance {
+            Some(t) => t,
+            None => mesh_tolerance(kernel, shape).map_err(|e| e.to_string())?,
+        },
+        angular: mesh
+            .angle
+            .map_or(Deflection::DEFAULT_ANGULAR, f64::to_radians),
+    };
+    let r = match format {
+        Format::Step => unreachable!("STEP is written above"),
+        Format::Stl => kernel
+            .mesh_deflected(shape, deflection)
+            .and_then(|m| export::write_stl(&m, path)),
+        Format::ThreeMf => kernel
+            .mesh_solids_deflected(shape, deflection)
+            .and_then(|m| export::write_3mf(&m, path)),
+        Format::Glb => kernel
+            .mesh_deflected(shape, deflection)
+            .and_then(|m| export::write_glb(&m, path)),
+        Format::Png => kernel
+            .mesh_with_edges_deflected(shape, deflection)
+            .and_then(|(m, edges)| {
+                cad_kernel::preview::write_part_png(&m, &edges, layout, PREVIEW_PX, path)
+            }),
+    };
+    r.map_err(|e| e.to_string())?;
+    Ok(format!(
+        "wrote {}; mesh: linear deflection {} mm, angular deflection {}°",
+        path.display(),
+        num(deflection.linear),
+        num(deflection.angular.to_degrees())
+    ))
+}
+
+/// The format of `path`; a deflection in `mesh` with a STEP path is an error.
+pub fn check_mesh_format(path: &Path, mesh: MeshOptions) -> Result<Format, String> {
+    let format = Format::of(path)?;
+    let name = if mesh.tolerance.is_some() {
+        "tolerance"
+    } else if mesh.angle.is_some() {
+        "angle"
+    } else {
+        return Ok(format);
+    };
+    if format != Format::Step {
+        return Ok(format);
+    }
+    Err(format!(
+        "`{p}{name}` does not apply to `{}`: STEP is exact (it stores the B-rep, not a \
+         mesh). The flag applies to the mesh formats .stl, .3mf, .glb and .png. Hint: drop \
+         `{p}{name}`, or export to .stl.",
+        path.display(),
+        p = mesh.prefix
+    ))
 }
 
 /// Writes `shape` to `path` in the format of its extension; `layout` applies to PNG. A STEP
@@ -414,34 +496,27 @@ pub fn export_to<K: Kernel>(
     layout: Layout,
     step_check: bool,
 ) -> Result<String, String> {
-    let format = Format::of(path)?;
-    let r = match format {
-        Format::Step => kernel.export_step(shape, path).and_then(|()| {
+    if Format::of(path)? != Format::Step {
+        return export_with(
+            kernel,
+            shape,
+            path,
+            layout,
+            step_check,
+            MeshOptions::default(),
+        );
+    }
+    kernel
+        .export_step(shape, path)
+        .and_then(|()| {
             if step_check {
                 step_roundtrip(kernel, shape, path)
-                    .map(|()| "; STEP re-read: valid, same solids, volume and bbox".to_string())
+                    .map(|()| "; STEP re-read: valid, same solids, volume and bbox")
             } else {
-                Ok("; STEP round-trip check skipped".to_string())
+                Ok("; STEP round-trip check skipped")
             }
-        }),
-        Format::Stl => mesh(kernel, shape)
-            .and_then(|m| export::write_stl(&m, path))
-            .map(|()| String::new()),
-        Format::ThreeMf => mesh_tolerance(kernel, shape)
-            .and_then(|tol| kernel.mesh_solids(shape, tol))
-            .and_then(|m| export::write_3mf(&m, path))
-            .map(|()| String::new()),
-        Format::Glb => mesh(kernel, shape)
-            .and_then(|m| export::write_glb(&m, path))
-            .map(|()| String::new()),
-        Format::Png => mesh_tolerance(kernel, shape)
-            .and_then(|tol| kernel.mesh_with_edges(shape, tol))
-            .and_then(|(m, edges)| {
-                cad_kernel::preview::write_part_png(&m, &edges, layout, PREVIEW_PX, path)
-            })
-            .map(|()| String::new()),
-    };
-    r.map(|note| format!("wrote {}{note}", path.display()))
+        })
+        .map(|note| format!("wrote {}{note}", path.display()))
         .map_err(|e| e.to_string())
 }
 
@@ -651,6 +726,8 @@ pub fn run(args: &[String]) -> i32 {
             let mut part = None;
             let mut view = "iso";
             let mut step_check = true;
+            let mut tolerance = None;
+            let mut angle = None;
             let mut opts = rest;
             loop {
                 match opts {
@@ -667,14 +744,23 @@ pub fn run(args: &[String]) -> i32 {
                         step_check = false;
                         opts = more;
                     }
+                    ["--tolerance", v, more @ ..] => {
+                        tolerance = Some(*v);
+                        opts = more;
+                    }
+                    ["--angle", v, more @ ..] => {
+                        angle = Some(*v);
+                        opts = more;
+                    }
                     _ => return usage(&format!("unexpected arguments {rest:?}")),
                 }
             }
             layout(view).and_then(|lay| {
-                Format::of(Path::new(out))?;
+                let mesh = mesh_options(tolerance, angle, "--")?;
+                check_mesh_format(Path::new(out), mesh)?;
                 let (s, _) = load_part(&kernel, file, part).map_err(|e| e.message)?;
                 let shape = s.model().expect("a model is committed").result();
-                let report = export_to(&kernel, shape, Path::new(out), lay, step_check)?;
+                let report = export_with(&kernel, shape, Path::new(out), lay, step_check, mesh)?;
                 println!("{report}");
                 Ok(())
             })
