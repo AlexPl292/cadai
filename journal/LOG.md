@@ -4838,3 +4838,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The effects of T299, T300 and T301 still wait for a bench run (T299/T300 need a ModelMania run).
 - No new task until T302 or T303 lands or the next bench run.
 - Backlog: T302 in progress (`host:server`), T303 in progress (`host:laptop`). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 T303 Mesh export takes a linear and angular deflection — done
+- Trigger: parallel autopilot `T303 base-green` (worktree w1). Gate not run first. Base e7f0a32. Scratch /tmp/t303.
+- Built 500a375: `cad export --tolerance T --angle A` (mm; degrees in (0, 90]) for STL, 3MF, GLB, PNG; MCP `export` `tolerance`, `angle`. The angle goes through the FFI into `covered_copy`, so the cover check runs at the requested deflection. The report line names the deflection used. Default mesh unchanged. `cad export --help` (the agent's lookup in the bench) lists the flags.
+- Criterion error: the issue said the default mesh of `cylinder(10, 10)` lies below π·9.99²·10 (~41 sides). Measured in phase 3: V 3135.45, above it (~57 sides). The checks keep the 0.01 bound and add `--tolerance 0.002` (bound ≈ 3140.3) to tell the flags from the default.
+- Checks 8ffc662 (8 tests, analytic bounds), red first on the `todo!()` stubs.
+- Review: 2 minor. (1) MCP preview (no `path`) and slicing ignored `tolerance`/`angle` silently: now an error (check a182a82, red first). (2) The cover check test passed with any deflection: it now asserts the error names 0.01 mm and 5° in rad.
+- Limit: slicing still meshes at the default deflection. Not yet measured: speaker-wall-mount should skip the help/spec calls.
+- Retro: no workflow change. The issue's analytic estimate of the default mesh was wrong; phase 3 caught it, as the criterion asked.
