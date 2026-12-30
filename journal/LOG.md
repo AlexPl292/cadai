@@ -4911,3 +4911,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The newest bench run is still -1114. The T305 plan triaged it in full. The T306 plan replayed the 2004 phase-2 part at HEAD after T304 landed. No task landed after that replay, so no new evidence exists. `advantage.md` totals are unchanged. Its worst units are speaker-wall-mount (T303 landed, not measured yet), 2009 (passes in -1114) and 2004 (T304 landed; T306 covers the rest).
 - No new task until T305 or T306 lands or the next bench run.
 - Backlog: T305 ready, T306 waits for T305. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 T305 Shell a part whose round is a spline blend — done
+- Trigger: parallel autopilot `T305 base-green` (worktree w2). Gate not run first. Base 9a97d0c. Scratch /tmp/t305.
+- Resumed: an earlier session had committed the checks (bff0bb0) and left its implementation with debug prints in /tmp/t305/shim.impl.cpp; its gate was killed. I applied it and removed the prints.
+- Built 7240bac: the round fallback of `shell` also removes spline rounds (constant larger curvature, tangent to two analytic faces), solves R so that refilleting the sharp part gives back its precise volume (2.9999953 for R3), shells the sharp part, remakes R outside, and for R > t (a new last pass after T304's) rounds the inner edge with R − t. s1: t = 3 → 23455.36793, t = 2 → 16113.2636, both at the oracle within 1e-6.
+- First gate red: T231 `rounded_stepped_block_with_flush_back_shells`. The thin-wall guard, newly put on the whole round fallback, rejected the cylinder-round result (a 3.91 wall at t = 4 where a round ends on the step top; that check accepts it). The guard now runs only on results with spline rounds.
+- Review: no blocker or major. 3 minor, left as limits in the issue Result: the inner R − t round could take an extra edge if two faces share more than one edge (not reproduced); a solved R just above t fails with the error; no check makes the guard reject a spline result.
+- Not yet measured: ModelMania 2011 phase 2 should shell without the hand-cut cavity.
+- Retro: no workflow change. An earlier session left the implementation only in scratch; the resume rule (`git log master..HEAD`) covered the commits, and the scratch copy saved the work.
