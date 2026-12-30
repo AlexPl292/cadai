@@ -4817,3 +4817,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major (my first trim dropped `revolution`, a separate add operation, not an alias; restored, other wording cut), 1 minor (the const split `suggest` from its doc comment; moved). Gate green.
 - Not yet measured: l_bracket and similar sessions should skip the `bbox` call.
 - Retro: no workflow change. The card size limit cost two rounds of trimming; it is a check, not waste.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 874489a (T301 closed). `origin/master` has nothing newer. The newest bench run is still -0118, and the T301 plan triaged it in full.
+- Replay at HEAD (scratch /tmp/plan0240, release `cad`): the failed call 2 of l_bracket (`cadai-job-87963-6`, `body.bbox()` after an `XZ` extrusion) now gives "the language has no bounding-box query" with the hint to the eval `bbox`, `--part`, and the `XZ` → −Y direction (y = −d..0). The agent then needed two more evals to learn this; the hint gives it at once. This was the only cadai failed call of -0118.
+- The other open causes have tasks that landed (T299, T300, T301) and wait for a bench run to be measured. The -2043 keys `fail-together`, `edges-fail-alone` and `tangent-contact` were triaged in the T300 plan (each error named a fix the agent used).
+- No new task until the next bench run.
+- Backlog: no open ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
