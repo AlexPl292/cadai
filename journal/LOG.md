@@ -4852,3 +4852,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Still not measured: T299, T300 (need a ModelMania run), T301, T303 (need a bench run). T302 (snapfit_box `--part`) is in progress (`host:server`).
 - No new task until T302 lands or the next bench run.
 - Backlog: T302 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 T302 `--part` shows a tool of separate solids — done
+- Trigger: parallel autopilot `T302 base-green` (worktree w1). Gate not run first. Base e7f0a32. Scratch /tmp/t302, /tmp/t302s.
+- Cause: `Run::finish` refused a loose output name for a `--part` run too, so `--part beads` (a disjoint union) and `--part cut` (a splitting cut) failed, and the error's own `inspect:` line failed the same way.
+- Built 15ffeeb: a `--part` run reports a loose part like a group, plus one `note: line N: \`beads\` is a tool of 2 separate solids: ...` line. The whole program's output still gets the existing error. `inspect`/`export --part` follow, because they use the same path. MCP `inspect` with `part` already worked (it reads the whole model).
+- Checks 9010cd9 (4 CLI tests, 1 MCP test, analytic: volume 5 and 3252.48, bbox, 10 faces, report lines equal to `group([...])`). Red first: exit 1 with the separate-solids error.
+- Review: no blocker or major findings. 2 minor findings, both fixed: a failed measurement would print "0 separate solids" (the count is now left out in that case), and `loose_error` was looked up twice. Gate green.
+- Not yet measured: snapfit_box should skip the group rewrite it needed only to look at the tool.
+- Retro: no workflow change.
