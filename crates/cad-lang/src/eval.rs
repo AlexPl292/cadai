@@ -1341,6 +1341,9 @@ fn distance(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
+/// Names an agent tries for a bounding-box query, which the language does not have.
+const BBOX_QUERIES: &[&str] = &["bbox", "bounding_box", "bounds", "boundingbox"];
+
 /// The closest candidate within a small edit distance, if any.
 fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let lower = name.to_lowercase();
@@ -3329,6 +3332,17 @@ impl<K: Kernel> Ev<'_, K> {
                         "Use it without `(...)`, or call one of: {}.",
                         known_functions()
                     ),
+                ));
+            }
+            if BBOX_QUERIES.contains(&name.to_lowercase().as_str()) {
+                return Err(err(
+                    pos,
+                    format!("unknown function `{name}`: the language has no bounding-box query."),
+                    "Every `cad eval` prints the `bbox` of each part; `cad eval <file> --part \
+                     <name>` or `cad inspect <file> --part <name>` prints one part. Place parts \
+                     from known sizes. A profile on `XZ` extrudes toward −Y: `extrude(p, d)` \
+                     spans y = −d..0; `symmetric=true` centres it on the plane."
+                        .to_string(),
                 ));
             }
             let all = BUILTINS
