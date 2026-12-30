@@ -365,6 +365,45 @@ pub fn preview<K: Kernel>(
     encode_png(&render_part(&m, &edges, layout, PREVIEW_PX)?)
 }
 
+/// Deflection of a mesh export (STL, 3MF, GLB, PNG): linear in mm, angular in degrees;
+/// `None` takes the default (1e-3 of the bbox diagonal; 0.3 rad).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MeshOptions {
+    /// Linear deflection, mm.
+    pub tolerance: Option<f64>,
+    /// Angular deflection, degrees.
+    pub angle: Option<f64>,
+    /// Prefix of the option names in error messages: `--` for the CLI flags, empty for
+    /// the MCP arguments.
+    pub prefix: &'static str,
+}
+
+/// [`MeshOptions`] from the raw option values; a value that is not a number, a tolerance
+/// that is not above 0 or an angle outside (0, 90] is an error that names the option
+/// (`prefix` + `tolerance` or `angle`) and the valid range.
+pub fn mesh_options(
+    tolerance: Option<&str>,
+    angle: Option<&str>,
+    prefix: &'static str,
+) -> Result<MeshOptions, String> {
+    let _ = (tolerance, angle, prefix);
+    todo!()
+}
+
+/// [`export_to`] with the mesh deflection `mesh`. The report line of a mesh format names
+/// the linear and angular deflection used. A deflection with a STEP path is an error.
+pub fn export_with<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    path: &Path,
+    layout: Layout,
+    step_check: bool,
+    mesh: MeshOptions,
+) -> Result<String, String> {
+    let _ = (kernel, shape, path, layout, step_check, mesh);
+    todo!()
+}
+
 /// Writes `shape` to `path` in the format of its extension; `layout` applies to PNG. A STEP
 /// file is re-read and compared with `shape` unless `step_check` is false. Returns the
 /// report line (`wrote <path>`, plus the STEP check result).
