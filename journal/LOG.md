@@ -4832,3 +4832,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - speaker-wall-mount: the prompt asks for "STL, high resolution". cadai's mesh export has a fixed deflection (1e-3 × bbox diagonal, 0.3 rad in the shim) and no flag; the agent spent two calls on `cad export --help` and `cad spec export` and reported that it could not make a finer mesh (also in job 40354). build123d used `tolerance=0.01, angular_tolerance=0.1`. The other extra calls were agent choices (previews, a zsh word-split slip in an export loop).
   → T303 (p3, cad-cli + cad-kernel): `cad export --tolerance/--angle` for STL, 3MF, GLB and MCP; analytic cylinder volume bounds as the check.
 - Backlog: T302 and T303 ready (no shared area). Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base e7f0a32 (plan T302–T303). `origin/master` has nothing newer.
+- The newest bench run is still -0407, which the T302–T303 plan triaged in full: its only cadai failed call (`hole` in l_bracket_countersunk) named its fix, and the two cost levers (snapfit_box `--part`, speaker-wall-mount mesh resolution) have T302 and T303. No task landed since, so there is nothing to replay and no new evidence.
+- The effects of T299, T300 and T301 still wait for a bench run (T299/T300 need a ModelMania run).
+- No new task until T302 or T303 lands or the next bench run.
+- Backlog: T302 in progress (`host:server`), T303 in progress (`host:laptop`). Blocked: T158, T044–T047. All open tasks have `area:` labels.
