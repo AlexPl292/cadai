@@ -4809,3 +4809,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - The other -2043 causes (`fail-together`, `edges-fail-alone`, `tangent-contact`) were triaged in the T300 plan: each error named a fix that the agent then used. The only failed call of -0118 (`unknown-name` on `bbox`) has T301 (ready).
 - No new task until T301 lands or the next bench run. The effects of T299 (2018 P1 stall) and T300 still need a ModelMania run to be measured.
 - Backlog: T301 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-30 T301 A bbox query names the eval's bbox and the XZ extrude direction — done
+- Trigger: parallel autopilot `T301 base-green` (worktree w2). Gate not run first. Base 00fcd89. Scratch /tmp/t301.
+- Built c67eab1: `bbox`/`bounding_box`/`bounds`/`boundingbox` (method or function) give "the language has no bounding-box query" at the name, with a hint to the eval `bbox`, `--part`, and the `XZ` → −Y extrude direction. Other unknown names keep `Did you mean`. The modeling card states `XZ` depth d spans y = −d..0, `symmetric=true` −d/2..d/2.
+- Checks b9d3b5c (6 tests, analytic bbox). Red first: no message, no card text.
+- The card was at its size limit (`skills.rs`, 5042 + 200): wording cut elsewhere to fit (5237). The note avoids writing `extrude(...)`, because every call on the card needs a program in the usage test.
+- Review: 1 major (my first trim dropped `revolution`, a separate add operation, not an alias; restored, other wording cut), 1 minor (the const split `suggest` from its doc comment; moved). Gate green.
+- Not yet measured: l_bracket and similar sessions should skip the `bbox` call.
+- Retro: no workflow change. The card size limit cost two rounds of trimming; it is a check, not waste.
