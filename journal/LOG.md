@@ -4846,3 +4846,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 2 minor. (1) MCP preview (no `path`) and slicing ignored `tolerance`/`angle` silently: now an error (check a182a82, red first). (2) The cover check test passed with any deflection: it now asserts the error names 0.01 mm and 5° in rad.
 - Limit: slicing still meshes at the default deflection. Not yet measured: speaker-wall-mount should skip the help/spec calls.
 - Retro: no workflow change. The issue's analytic estimate of the default mesh was wrong; phase 3 caught it, as the criterion asked.
+## 2026-12-30 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 2f7f9d9 (T303 closed). `origin/master` has nothing newer.
+- The newest bench run is still -0407, which the T302–T303 plan triaged in full. T303 landed. I replayed its lever against the speaker-wall-mount transcript (`cadai-job-49415-10`): the agent's lookup `cad export --help | grep -i -E "tol|resol|angular|quality"` found nothing at -0407. At HEAD, `crates/cad-cli/src/lib.rs` usage lists `[--tolerance T] [--angle A]` and a "Mesh fineness" line, so the same grep now matches. The other extra calls in that session were agent choices (previews, a zsh word-split slip), as triaged before.
+- Still not measured: T299, T300 (need a ModelMania run), T301, T303 (need a bench run). T302 (snapfit_box `--part`) is in progress (`host:server`).
+- No new task until T302 lands or the next bench run.
+- Backlog: T302 in progress. Blocked: T158, T044–T047. All open tasks have `area:` labels.
