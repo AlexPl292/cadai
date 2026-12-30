@@ -2,35 +2,35 @@
   "groups": [
     {
       "build123d": {
-        "input_tokens": 25490935,
-        "output_tokens": 258238,
-        "passed": 287,
-        "scored": 312,
-        "tokens": 25749173,
-        "tool_calls": 791,
-        "turns": 681,
-        "wall_ms": 6031596
+        "input_tokens": 26090741,
+        "output_tokens": 273087,
+        "passed": 292,
+        "scored": 318,
+        "tokens": 26363828,
+        "tool_calls": 806,
+        "turns": 702,
+        "wall_ms": 6205086
       },
       "cadai": {
-        "input_tokens": 29061719,
-        "output_tokens": 245397,
-        "passed": 296,
-        "scored": 312,
-        "tokens": 29307116,
-        "tool_calls": 798,
-        "turns": 759,
-        "wall_ms": 5026762
+        "input_tokens": 30113994,
+        "output_tokens": 260449,
+        "passed": 302,
+        "scored": 318,
+        "tokens": 30374443,
+        "tool_calls": 824,
+        "turns": 791,
+        "wall_ms": 5249362
       },
       "group": "tasks",
-      "pairs": 312,
+      "pairs": 318,
       "ratio": {
-        "input_tokens": 1.1400805423575087,
-        "output_tokens": 0.9502745529317916,
-        "success": 1.0313588850174216,
-        "tokens": 1.1381769814510159,
-        "tool_calls": 1.008849557522124,
-        "turns": 1.1145374449339207,
-        "wall_ms": 0.8334049561674887
+        "input_tokens": 1.1542023279446145,
+        "output_tokens": 0.9537217077341653,
+        "success": 1.0342465753424657,
+        "tokens": 1.152125670065819,
+        "tool_calls": 1.022332506203474,
+        "turns": 1.1267806267806268,
+        "wall_ms": 0.8459773160275297
       }
     },
     {
@@ -167,35 +167,35 @@
     },
     {
       "build123d": {
-        "input_tokens": 246126994,
-        "output_tokens": 4168497,
-        "passed": 608,
-        "scored": 822,
-        "tokens": 254082112,
-        "tool_calls": 6538,
-        "turns": 4405,
-        "wall_ms": 87837112
+        "input_tokens": 246726800,
+        "output_tokens": 4183346,
+        "passed": 613,
+        "scored": 828,
+        "tokens": 254696767,
+        "tool_calls": 6553,
+        "turns": 4426,
+        "wall_ms": 88010602
       },
       "cadai": {
-        "input_tokens": 290874065,
-        "output_tokens": 3793920,
-        "passed": 685,
-        "scored": 822,
-        "tokens": 299486486,
-        "tool_calls": 7512,
-        "turns": 5000,
-        "wall_ms": 83123674
+        "input_tokens": 291926340,
+        "output_tokens": 3808972,
+        "passed": 691,
+        "scored": 828,
+        "tokens": 300553813,
+        "tool_calls": 7538,
+        "turns": 5032,
+        "wall_ms": 83346274
       },
       "group": "all",
-      "pairs": 690,
+      "pairs": 696,
       "ratio": {
-        "input_tokens": 1.1818048084559145,
-        "output_tokens": 0.9101409932644787,
-        "success": 1.1266447368421053,
-        "tokens": 1.178699608731212,
-        "tool_calls": 1.148975221780361,
-        "turns": 1.1350737797956867,
-        "wall_ms": 0.9463388778082776
+        "input_tokens": 1.1831967179892902,
+        "output_tokens": 0.9105084781416598,
+        "success": 1.1272430668841764,
+        "tokens": 1.1800456540541797,
+        "tool_calls": 1.1503128338165725,
+        "turns": 1.1369182105738815,
+        "wall_ms": 0.9470026577025346
       }
     }
   ],
@@ -287,7 +287,8 @@
     "2026-12-29-1848",
     "2026-12-29-2043",
     "2026-12-30-0044",
-    "2026-12-30-0118"
+    "2026-12-30-0118",
+    "2026-12-30-0407"
   ],
   "skipped": [],
   "units": [
@@ -1903,34 +1904,34 @@
     },
     {
       "build123d": {
-        "input_tokens": 1215378,
-        "output_tokens": 9452,
-        "passed": 17,
-        "scored": 17,
-        "tokens": 1224830,
-        "tool_calls": 37,
-        "turns": 33,
-        "wall_ms": 245427
+        "input_tokens": 1296649,
+        "output_tokens": 10303,
+        "passed": 18,
+        "scored": 18,
+        "tokens": 1306952,
+        "tool_calls": 39,
+        "turns": 36,
+        "wall_ms": 261979
       },
       "cadai": {
-        "input_tokens": 1267076,
-        "output_tokens": 8872,
-        "passed": 17,
-        "scored": 17,
-        "tokens": 1275948,
-        "tool_calls": 33,
-        "turns": 33,
-        "wall_ms": 195769
+        "input_tokens": 1353419,
+        "output_tokens": 9594,
+        "passed": 18,
+        "scored": 18,
+        "tokens": 1363013,
+        "tool_calls": 35,
+        "turns": 36,
+        "wall_ms": 205369
       },
-      "pairs": 17,
+      "pairs": 18,
       "ratio": {
-        "input_tokens": 1.042536560642039,
-        "output_tokens": 0.9386373254337707,
+        "input_tokens": 1.0437820875194443,
+        "output_tokens": 0.931185091720858,
         "success": 1.0,
-        "tokens": 1.041734771356025,
-        "tool_calls": 0.8918918918918919,
+        "tokens": 1.0428944597812315,
+        "tool_calls": 0.8974358974358975,
         "turns": 1.0,
-        "wall_ms": 0.7976669233621403
+        "wall_ms": 0.7839139778379183
       },
       "suite": "tasks",
       "tier": null,
@@ -2008,34 +2009,34 @@
     },
     {
       "build123d": {
-        "input_tokens": 1252464,
-        "output_tokens": 14271,
-        "passed": 16,
-        "scored": 17,
-        "tokens": 1266735,
-        "tool_calls": 39,
-        "turns": 33,
-        "wall_ms": 296562
+        "input_tokens": 1333964,
+        "output_tokens": 15607,
+        "passed": 17,
+        "scored": 18,
+        "tokens": 1349571,
+        "tool_calls": 41,
+        "turns": 36,
+        "wall_ms": 313126
       },
       "cadai": {
-        "input_tokens": 1484365,
-        "output_tokens": 11859,
-        "passed": 17,
-        "scored": 17,
-        "tokens": 1496224,
-        "tool_calls": 40,
-        "turns": 38,
-        "wall_ms": 235944
+        "input_tokens": 1571162,
+        "output_tokens": 12992,
+        "passed": 18,
+        "scored": 18,
+        "tokens": 1584154,
+        "tool_calls": 42,
+        "turns": 41,
+        "wall_ms": 247613
       },
-      "pairs": 17,
+      "pairs": 18,
       "ratio": {
-        "input_tokens": 1.1851558208459485,
-        "output_tokens": 0.8309859154929577,
-        "success": 1.0625,
-        "tokens": 1.1811657529001724,
-        "tool_calls": 1.0256410256410255,
-        "turns": 1.1515151515151516,
-        "wall_ms": 0.7955975478989217
+        "input_tokens": 1.1778143937917365,
+        "output_tokens": 0.8324469789197155,
+        "success": 1.0588235294117647,
+        "tokens": 1.1738204214524468,
+        "tool_calls": 1.024390243902439,
+        "turns": 1.1388888888888888,
+        "wall_ms": 0.7907775144829877
       },
       "suite": "tasks",
       "tier": null,
@@ -2043,34 +2044,34 @@
     },
     {
       "build123d": {
-        "input_tokens": 2230389,
-        "output_tokens": 33141,
+        "input_tokens": 2343995,
+        "output_tokens": 35204,
         "passed": 0,
-        "scored": 15,
-        "tokens": 2263530,
-        "tool_calls": 80,
-        "turns": 55,
-        "wall_ms": 836504
+        "scored": 16,
+        "tokens": 2379199,
+        "tool_calls": 83,
+        "turns": 59,
+        "wall_ms": 862586
       },
       "cadai": {
-        "input_tokens": 1588931,
-        "output_tokens": 11420,
-        "passed": 14,
-        "scored": 15,
-        "tokens": 1600351,
-        "tool_calls": 50,
-        "turns": 42,
-        "wall_ms": 309904
+        "input_tokens": 1709523,
+        "output_tokens": 12685,
+        "passed": 15,
+        "scored": 16,
+        "tokens": 1722208,
+        "tool_calls": 53,
+        "turns": 46,
+        "wall_ms": 336821
       },
-      "pairs": 15,
+      "pairs": 16,
       "ratio": {
-        "input_tokens": 0.7124008412882237,
-        "output_tokens": 0.34458827434295886,
+        "input_tokens": 0.7293202417240651,
+        "output_tokens": 0.3603283717759346,
         "success": null,
-        "tokens": 0.707015590692414,
-        "tool_calls": 0.625,
-        "turns": 0.7636363636363637,
-        "wall_ms": 0.3704752158985492
+        "tokens": 0.7238604252943953,
+        "tool_calls": 0.6385542168674698,
+        "turns": 0.7796610169491526,
+        "wall_ms": 0.39047816681467123
       },
       "suite": "tasks",
       "tier": null,
@@ -2113,34 +2114,34 @@
     },
     {
       "build123d": {
-        "input_tokens": 1395169,
-        "output_tokens": 21253,
-        "passed": 14,
-        "scored": 15,
-        "tokens": 1416422,
-        "tool_calls": 47,
-        "turns": 39,
-        "wall_ms": 352919
+        "input_tokens": 1508517,
+        "output_tokens": 23419,
+        "passed": 15,
+        "scored": 16,
+        "tokens": 1531936,
+        "tool_calls": 50,
+        "turns": 43,
+        "wall_ms": 378510
       },
       "cadai": {
-        "input_tokens": 1647285,
-        "output_tokens": 20884,
-        "passed": 14,
-        "scored": 15,
-        "tokens": 1668169,
-        "tool_calls": 50,
-        "turns": 46,
-        "wall_ms": 306733
+        "input_tokens": 1767226,
+        "output_tokens": 22901,
+        "passed": 15,
+        "scored": 16,
+        "tokens": 1790127,
+        "tool_calls": 53,
+        "turns": 50,
+        "wall_ms": 328497
       },
-      "pairs": 15,
+      "pairs": 16,
       "ratio": {
-        "input_tokens": 1.1807064233795332,
-        "output_tokens": 0.9826377452594928,
+        "input_tokens": 1.1714988959355446,
+        "output_tokens": 0.9778812075665059,
         "success": 1.0,
-        "tokens": 1.1777344604927062,
-        "tool_calls": 1.0638297872340425,
-        "turns": 1.1794871794871795,
-        "wall_ms": 0.8691314437590495
+        "tokens": 1.168539025128987,
+        "tool_calls": 1.06,
+        "turns": 1.1627906976744187,
+        "wall_ms": 0.8678687485139098
       },
       "suite": "tasks",
       "tier": null,
@@ -2358,34 +2359,34 @@
     },
     {
       "build123d": {
-        "input_tokens": 1159781,
-        "output_tokens": 18236,
-        "passed": 15,
-        "scored": 15,
-        "tokens": 1178017,
-        "tool_calls": 38,
-        "turns": 32,
-        "wall_ms": 336830
+        "input_tokens": 1242837,
+        "output_tokens": 19822,
+        "passed": 16,
+        "scored": 16,
+        "tokens": 1262659,
+        "tool_calls": 40,
+        "turns": 35,
+        "wall_ms": 356538
       },
       "cadai": {
-        "input_tokens": 1499253,
-        "output_tokens": 19191,
-        "passed": 15,
-        "scored": 15,
-        "tokens": 1518444,
-        "tool_calls": 44,
-        "turns": 42,
-        "wall_ms": 281062
+        "input_tokens": 1655047,
+        "output_tokens": 21185,
+        "passed": 16,
+        "scored": 16,
+        "tokens": 1676232,
+        "tool_calls": 48,
+        "turns": 47,
+        "wall_ms": 301727
       },
-      "pairs": 15,
+      "pairs": 16,
       "ratio": {
-        "input_tokens": 1.292703536271072,
-        "output_tokens": 1.0523689405571397,
+        "input_tokens": 1.3316685937093924,
+        "output_tokens": 1.0687619816365654,
         "success": 1.0,
-        "tokens": 1.2889830961692403,
-        "tool_calls": 1.1578947368421053,
-        "turns": 1.3125,
-        "wall_ms": 0.8344327999287474
+        "tokens": 1.327541323508564,
+        "tool_calls": 1.2,
+        "turns": 1.3428571428571427,
+        "wall_ms": 0.8462688409089634
       },
       "suite": "tasks",
       "tier": null,
@@ -2393,34 +2394,34 @@
     },
     {
       "build123d": {
-        "input_tokens": 2253071,
-        "output_tokens": 68338,
-        "passed": 9,
-        "scored": 17,
-        "tokens": 2321409,
-        "tool_calls": 66,
-        "turns": 43,
-        "wall_ms": 1005950
+        "input_tokens": 2380096,
+        "output_tokens": 75185,
+        "passed": 10,
+        "scored": 18,
+        "tokens": 2455281,
+        "tool_calls": 69,
+        "turns": 47,
+        "wall_ms": 1074943
       },
       "cadai": {
-        "input_tokens": 4938022,
-        "output_tokens": 81546,
-        "passed": 3,
-        "scored": 17,
-        "tokens": 5019568,
-        "tool_calls": 133,
-        "turns": 104,
-        "wall_ms": 1393668
+        "input_tokens": 5420830,
+        "output_tokens": 89467,
+        "passed": 4,
+        "scored": 18,
+        "tokens": 5510297,
+        "tool_calls": 145,
+        "turns": 117,
+        "wall_ms": 1525653
       },
-      "pairs": 17,
+      "pairs": 18,
       "ratio": {
-        "input_tokens": 2.191685037888287,
-        "output_tokens": 1.1932746056366883,
-        "success": 0.33333333333333337,
-        "tokens": 2.1622936759528373,
-        "tool_calls": 2.015151515151515,
-        "turns": 2.4186046511627906,
-        "wall_ms": 1.3854247228987524
+        "input_tokens": 2.277567795584716,
+        "output_tokens": 1.1899581033450821,
+        "success": 0.39999999999999997,
+        "tokens": 2.244263283917401,
+        "tool_calls": 2.101449275362319,
+        "turns": 2.4893617021276597,
+        "wall_ms": 1.4192873482593962
       },
       "suite": "tasks",
       "tier": null,
