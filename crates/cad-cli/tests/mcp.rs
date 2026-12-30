@@ -224,6 +224,26 @@ fn inspect_lists_tagged_faces() {
     contains(&text, &["nope", "plate", "hole", "result"]);
 }
 
+/// T302: `inspect` with `part` lists a tool of separate solids (a disjoint union, a cut
+/// that splits) like `cad inspect --part`. Provenance: 2 triangular prisms of 5 faces each;
+/// the plate cut in two: 2 boxes of 6 faces.
+#[test]
+fn inspect_part_lists_a_tool_of_separate_solids() {
+    let mut s = Server::initialized();
+    s.ok(
+        "eval",
+        json!({"source": "plate = box(54.8, 30.8, 2).move(-27.4, -15.4, 25)\n\
+            bead = polygon([[13.2, 21], [13.7, 22], [13.2, 22]], plane=YZ).extrude(10).move(-5, 0, 0)\n\
+            beads = bead + bead.mirror(XZ)\n\
+            cut = plate - box(2, 40, 2).move(-1, -20, 25)\n\
+            result = plate + beads.move(0, 0, 4)\n"}),
+    );
+    let text = s.ok("inspect", json!({"part": "beads"}));
+    assert!(text.lines().any(|l| l == "faces 10"), "{text}");
+    let text = s.ok("inspect", json!({"part": "cut"}));
+    assert!(text.lines().any(|l| l == "faces 12"), "{text}");
+}
+
 #[test]
 fn export_writes_files_and_returns_inline_preview() {
     let d = out_dir("export");
