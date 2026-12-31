@@ -4978,3 +4978,12 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Review: 1 major, confirmed and fixed: on a 4×4 top (2R both ways) `round_sides` picked the end faces, so the `|X` edges stayed sharp and the `|Y` ones were rounded. Check 497b17e (red: cylinder axis Y), fix: the side pair must run along the edges; the square top now keeps the error. 2 minor: the test-fix-commit point (above), the note wording (fixed).
 - Not yet measured: 2023 P1/P2 and 2024 P1 should no longer hit `face-two-radii-wide`.
 - Retro: no workflow change.
+## 2026-12-31 Plan tasks T309, T310
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base dde1cae (T308 closed). `origin/master` has nothing newer. The newest bench run is still -0330 (triaged by the T308 plan); T308 landed after it, so I replayed its `face-two-radii-wide` programs with the release `cad` of dde1cae (rebuilt). Scratch /tmp/plan0331 (not committed).
+- Replay: all 3 calls still fail. T308's guard rejects each one:
+  - 2024 P1 (`cadai-job-61944-6`, call Y4EjC3): the 4 wide sloped rib top ends at the plate and at the Ø20 boss. Those end edges are selected too ("all edges"). The agent's rewrite (full round, then fillet the rest including the round's new end edges) works at HEAD. Reduced to a rib between two walls (5 lines), analytic 26337.66 (half tori by Pappus + straight runs); manual full round + fillet gives 26337.7.
+    → T309 (p2, cad-lang): the fallback also takes concave end edges. Free convex ends keep the error (the existing checks stay unchanged).
+  - 2023 P1/P2 (`cadai-job-61944-4`, calls DgtLNT, the P2 twin): the ring wall end at the arm window is 4 thick between the R25 outside and the R21 bore. The sides are coaxial cylinders, so neither T308 nor `full_round` takes it ("no two of its neighbour faces are parallel ... planes"). The window walls also give concave end edges. Reduced to a 3/4 tube (3 lines). The limit is exact: a half cylinder of R2 on the mid radius, analytic 6045.379971772549.
+    → T310 (p2, cad-lang, depends on T309): `full_round` and the fallback take coaxial cylinder sides.
+- Side finding (no task): on the 2023 window, `full_round` of the end face rounds it across the 14 wide window (r = 7, axis Z, a slot end) and not across the 4 thick wall. That is one valid reading of a face between two facing walls.
+- Backlog: T309 ready, T310 waits for T309. Blocked: T158, T044–T047. All open tasks have `area:` labels.
