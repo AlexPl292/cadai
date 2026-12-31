@@ -7089,6 +7089,7 @@ double shape_max_tolerance(const Shape &s) {
 // OCCT's fillet and chamfer code keeps state between calls that is not
 // thread-local: two at once in one process can give different results on a
 // close case. One at a time keeps the result the same as in a single thread.
+// Fillet, chamfer and shell (whose fallbacks build fillets) take this lock.
 static std::mutex edge_feature_mutex;
 
 // The test hook testing::hold_shell_fillet: 1 armed, 2 a shell fallback waits
@@ -10479,6 +10480,8 @@ with_edges_in_first_period(const Shape &s, const TopTools_ListOfShape &open,
 std::unique_ptr<Shape> shell(const Shape &s,
                              rust::Slice<const std::size_t> faces,
                              double thickness, rust::Str tag) {
+  // The fallbacks build fillets (see edge_feature_mutex).
+  const std::lock_guard<std::mutex> lock(edge_feature_mutex);
   return guarded_op("shell", [&]() -> std::unique_ptr<Shape> {
     TopTools_IndexedMapOfShape all;
     TopExp::MapShapes(s.shape, TopAbs_FACE, all);
