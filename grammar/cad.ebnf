@@ -105,6 +105,10 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
      A fillet that fails at radius R is tried once at a radius 1e-4 smaller (R·(1 − 1e-4)); a
        result from it gets the note "R2 rounded as R1.9998" (not tried for two selected edges
        2R apart on one face, where it would leave a strip about 2e-4·R wide: use full_round).
+     A failed fillet whose selection holds both long edges of a plane face exactly 2R wide
+       between parallel side planes (no other selected edge on that face) is made as the
+       full_round of that face, then the other selected edges are rounded on it; a note says
+       "made as the full round". Drafted sides or selected end edges keep the error.
        A result with a face that cannot be triangulated, or whose triangles do not cover it,
        counts as failed (chamfer: an error).
      Seams (the line closing a cylinder face) and smooth edges (tangent faces) are skipped;

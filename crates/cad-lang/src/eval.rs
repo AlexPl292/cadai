@@ -4240,6 +4240,10 @@ impl<K: Kernel> Ev<'_, K> {
                 // in two steps) returns its result.
                 let probe = deadline::Probe::start(probe_limit(started.elapsed()));
                 if op == Op::Fillet && !e.is_deadline() {
+                    if let Some((s, note)) = self.full_round_limit(a, &part, &sharp, size) {
+                        self.call_notes.borrow_mut().push((a.call.line, note));
+                        return done(s);
+                    }
                     if let Some((s, used)) = self.nudged_fillet(&part, &sharp.indices, size) {
                         let at = radius_text(size);
                         let reason = if e.is_unmeshable() {
@@ -12831,6 +12835,128 @@ impl<K: Kernel> Ev<'_, K> {
         self.k.fillet(shape, &idx, radius, "").is_ok()
     }
 
+    /// The limit shape of a fillet of `sharp` with `radius` that failed, when the selection
+    /// holds both long edges of planar faces exactly 2·`radius` wide: each such face (no
+    /// other selected edge bounds it, its side faces are parallel planes facing away from each
+    /// other, so its full round has radius `radius`) replaced by its full round, then the other
+    /// selected edges filleted on that result. With the note that says so. `None` when there
+    /// is no such face or a step fails.
+    fn full_round_limit(
+        &self,
+        a: &Args<K::Shape>,
+        part: &K::Shape,
+        sharp: &Selection,
+        radius: f64,
+    ) -> Option<(K::Shape, String)> {
+        let k = self.k;
+        let all = k.faces(part).ok()?;
+        let tol = 1e-6 * (2.0 * radius).max(1.0);
+        let mut used: Vec<usize> = Vec::new();
+        let mut faces = Selection {
+            entity: Entity::Face,
+            indices: Vec::new(),
+            items: Vec::new(),
+        };
+        let mut pairs = Vec::new();
+        for (f, face) in all.iter().enumerate() {
+            if flat_face(face).is_none() {
+                continue;
+            }
+            let bound = k.face_edges(part, f).ok()?;
+            let on: Vec<usize> = (0..sharp.indices.len())
+                .filter(|&i| bound.contains(&sharp.indices[i]))
+                .collect();
+            let [i, j] = on[..] else {
+                continue;
+            };
+            let (p, q) = (&sharp.items[i], &sharp.items[j]);
+            let line = |e: &cad_kernel::SubShape| e.kind == cad_kernel::GeomKind::Line;
+            let (Some(d), Some(e)) = (p.direction, q.direction) else {
+                continue;
+            };
+            if !line(p) || !line(q) || dot3(d, e).abs() < 1.0 - 1e-9 {
+                continue;
+            }
+            let v = sub3(q.center, p.center);
+            let across = sub3(v, scale3(d, dot3(v, d)));
+            if (dot3(across, across).sqrt() - 2.0 * radius).abs() > tol {
+                continue;
+            }
+            let Ok(Ok(sides)) = self.round_sides(part, f, &all) else {
+                continue;
+            };
+            // The side pair must run along the selected edges: a face 2R wide both ways (a
+            // square top) can have its round picked across the other two edges.
+            if sides.concave
+                || dot3(sides.across, d).abs() > 1e-9
+                || sides.sin_draft.abs() > 1e-9
+                || (sides.width - 2.0 * radius).abs() > tol
+            {
+                continue;
+            }
+            if used.contains(&i) || used.contains(&j) {
+                return None;
+            }
+            used.extend([i, j]);
+            pairs.push(edges_text(p, q));
+            faces.indices.push(f);
+            faces.items.push(face.clone());
+        }
+        if faces.indices.is_empty() {
+            return None;
+        }
+        let rounded = self.full_round_faces(a, part, &faces, a.call).ok()?;
+        let solids = |s: &K::Shape| k.metrics(s).ok().map(|m| m.solids);
+        if solids(&rounded)? > solids(part)? {
+            return None;
+        }
+        // The other selected edges, found again on the rounded part (same kind, length and
+        // centre).
+        let now = k.edges(&rounded).ok()?;
+        let rest = (0..sharp.indices.len())
+            .filter(|i| !used.contains(i))
+            .map(|i| {
+                let item = &sharp.items[i];
+                let tol = 1e-6 * item.size.max(1.0);
+                now.iter().position(|e| {
+                    let d = sub3(e.center, item.center);
+                    e.kind == item.kind
+                        && (e.size - item.size).abs() <= tol
+                        && dot3(d, d).sqrt() <= tol
+                })
+            })
+            .collect::<Option<Vec<usize>>>()?;
+        let out = if rest.is_empty() {
+            rounded
+        } else {
+            k.fillet(&rounded, &rest, radius, &self.stmt).ok()?
+        };
+        let note = format!(
+            "fillet in `{}`: the {} are {} apart, twice the radius, so the two rounds use up \
+             the face between them; made as the full round (radius {}) of the face {}{}",
+            self.stmt,
+            pairs.join("; the "),
+            short(2.0 * radius),
+            short(radius),
+            faces
+                .items
+                .iter()
+                .map(|f| describe_item(f, "area"))
+                .collect::<Vec<_>>()
+                .join(" and the "),
+            if rest.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", then the other {} edge{} rounded on that result",
+                    rest.len(),
+                    if rest.len() == 1 { "" } else { "s" }
+                )
+            }
+        );
+        Some((out, note))
+    }
+
     /// True when a planar face of `part` holds the two parallel line edges `p` and `q`
     /// (centres, common direction `d`) and `full_round` can round it.
     fn full_round_face_between(
@@ -12871,25 +12997,45 @@ impl<K: Kernel> Ev<'_, K> {
     /// rounded so far (so its checks see side faces that an earlier round shortened). Selected
     /// faces must not share an edge.
     fn full_round(&self, a: &Args<K::Shape>) -> Result<Value<K::Shape>, LangError> {
-        let k = self.k;
         let part = a.shape(0)?;
         let (faces, src, faces_pos) = a.faces(1)?;
         self.same_part("full_round", &part, &src, faces_pos)?;
         self.echo("full_round", &faces, &[], 0);
+        let rounded = self.full_round_faces(a, &part, &faces, faces_pos)?;
+        self.not_split(
+            a.call,
+            "`full_round`",
+            &part,
+            rounded,
+            "The round cuts the part apart: check that each selected face is the top of a rib \
+             or wall that is at least half its width tall.",
+        )
+    }
+
+    /// The part `part` with each face of `faces` replaced by its full round (see
+    /// [`Self::full_round`]); `faces_pos` is where the selection is written.
+    fn full_round_faces(
+        &self,
+        a: &Args<K::Shape>,
+        part: &K::Shape,
+        faces: &Selection,
+        faces_pos: Pos,
+    ) -> Result<K::Shape, LangError> {
+        let k = self.k;
         let example = "Select the faces to replace, e.g. the tops of ribs: \
                        `part.faces(\">Z\").full_round()` or \
                        `part.faces(\"#Y\", created_by=rib, min_x=10).full_round()`; or the \
                        end faces of slots or windows with parallel sides: \
                        `slotted.faces(\"|X\", created_by=slot).full_round()`.";
         let kernel = |e: KernelError| kernel_err(a.call, "`full_round`", e);
-        let all = k.faces(&part).map_err(kernel)?;
+        let all = k.faces(part).map_err(kernel)?;
         let one = |i: usize| Selection {
             entity: Entity::Face,
             indices: vec![faces.indices[i]],
             items: vec![faces.items[i].clone()],
         };
         for i in 0..faces.indices.len() {
-            let touching = k.face_neighbours(&part, faces.indices[i]).map_err(kernel)?;
+            let touching = k.face_neighbours(part, faces.indices[i]).map_err(kernel)?;
             if let Some(j) =
                 (i + 1..faces.indices.len()).find(|&j| touching.contains(&faces.indices[j]))
             {
@@ -12909,7 +13055,7 @@ impl<K: Kernel> Ev<'_, K> {
         }
         let mut rounded: Option<K::Shape> = None;
         for i in 0..faces.indices.len() {
-            let base = rounded.as_ref().unwrap_or(&part);
+            let base = rounded.as_ref().unwrap_or(part);
             // The face in the part rounded so far: an earlier round leaves it unchanged.
             let (now, index) = match &rounded {
                 None => (all.clone(), faces.indices[i]),
@@ -12969,14 +13115,7 @@ impl<K: Kernel> Ev<'_, K> {
                 example,
             ));
         };
-        self.not_split(
-            a.call,
-            "`full_round`",
-            &part,
-            rounded,
-            "The round cuts the part apart: check that each selected face is the top of a rib \
-             or wall that is at least half its width tall.",
-        )
+        Ok(rounded)
     }
 
     /// The corners S − C of the `full_round` of the one face in `faces` (see `full_round`), if
@@ -14786,15 +14925,20 @@ fn edges_two_radii_apart(
             if (gap - 2.0 * radius).abs() <= 1e-6 * (2.0 * radius).max(1.0)
                 && roundable(p.center, q.center, d)
             {
-                let line = |x: &cad_kernel::SubShape| {
-                    let [cx, cy, cz] = x.center.map(short);
-                    format!("line (length {}) at ({cx}, {cy}, {cz})", short(x.size))
-                };
-                return Some(format!("edges {} and {}", line(p), line(q)));
+                return Some(edges_text(p, q));
             }
         }
     }
     None
+}
+
+/// "edges line (length 40) at (20, 0, 10) and line (length 40) at (20, 4, 10)".
+fn edges_text(p: &cad_kernel::SubShape, q: &cad_kernel::SubShape) -> String {
+    let line = |x: &cad_kernel::SubShape| {
+        let [cx, cy, cz] = x.center.map(short);
+        format!("line (length {}) at ({cx}, {cy}, {cz})", short(x.size))
+    };
+    format!("edges {} and {}", line(p), line(q))
 }
 
 /// Error for a fillet or chamfer whose selection has only seams and smooth edges.
