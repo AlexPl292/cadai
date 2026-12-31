@@ -4970,3 +4970,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals are unchanged; its worst units (speaker-wall-mount, 2009 P1, 2004 P1) wait for a bench run to measure T303, T305 and T307.
 - No new task until T308 lands or the next bench run.
 - Backlog: T308 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-31 T308 A fillet on both edges of a face exactly 2R wide succeeds as a full round — done
+- Trigger: parallel autopilot `T308 base-green` (worktree w2). Gate not run first. Base 22b56b3. Scratch /tmp/t308.
+- Built 72117ff: `full_round_limit`, the first retry of a failed fillet (before the T207 nudge). Faces whose only selected edges are two parallel lines 2R apart, between undrafted side planes facing away and running along those edges, get the `full_round` core (split out as `full_round_faces`); the other selected edges are filleted on that result. A note names the edges and the face. Any failing step keeps the original error.
+- Checks a890247 (8 tests, analytic): free rib 1280 + 80π, rib on a plate + concave edge 11160 + 60π, two ribs 14400 + 200π; end edges, overhanging 5° draft, bore side and a failing plate edge keep errors; R1.9 stays plain. The usual 5° draft (wider at the bottom) fillets fine at R2 (setback 1.83), so the drafted check overhangs. Red first: the fillet errors.
+- The same commit changed T068's `fillet_of_both_sides_of_a_strip_points_to_full_round` from "error with a full_round hint" to "succeeds with the full round's volume" (1280 + 80π and the build123d `RIB_VOLUME`). That is no loosening: the T308 criterion reverses that output, and the skill asks to extend such assertions in the test commit.
+- Review: 1 major, confirmed and fixed: on a 4×4 top (2R both ways) `round_sides` picked the end faces, so the `|X` edges stayed sharp and the `|Y` ones were rounded. Check 497b17e (red: cylinder axis Y), fix: the side pair must run along the edges; the square top now keeps the error. 2 minor: the test-fix-commit point (above), the note wording (fixed).
+- Not yet measured: 2023 P1/P2 and 2024 P1 should no longer hit `face-two-radii-wide`.
+- Retro: no workflow change.
