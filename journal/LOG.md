@@ -4995,3 +4995,15 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - `advantage.md` totals are unchanged; its worst units (speaker-wall-mount, 2009 P1, 2004 P1) wait for a bench run to measure T303, T305, T307 and T308.
 - No new task until T309/T310 land or the next bench run.
 - Backlog: T309 in progress, T310 waits for T309. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-31 T309 Full-round fallback with concave end edges selected — done
+- Trigger: parallel autopilot `T309 base-green` (worktree w1). Gate not run first. Base dde1cae. Scratch /tmp/t309.
+- Built 0d0cd7c: `full_round_limit` splits a face's selected edges by `edge_concavity`. The non-concave ones must be the 2R pair; the concave ones are end edges. After the full round, it fillets the other edges together with the round's edges on the faces past the end edges (edges shared by the round cylinder and a face on the end face's surface).
+- Checks 8c64fe6, 7a65e38 (4 tests, analytic Pappus volumes): both ends 26337.6567…, one end 26317.3239…, a failing fillet after the round keeps the error, a nudge case.
+- The 2024 P1 replay (transcript `cadai-job-61944-6-2024`, call Y4EjC3) still failed after the first version, for two reasons:
+  - Selected rib-side/boss lines that the round shortened were not found again. They are now matched as their remaining piece.
+  - The fillet after the round fails at exactly R2. The agent's hand rewrite had got R1.9998 from the T207 nudge, so the fallback now tries the nudge too, and the note says so. I wrote a ledge reproducer for that check and saw it red before the fix.
+  - Now: exit 0, volume 20020.2, the same as the agent's rewrite.
+- Review: 1 minor finding, fixed: a doc comment ended up above the wrong function.
+- Gate: `shell_spline_round.rs` (T305) failed in 2 of 4 full gate runs (mine and the reviewer's) with "BRepOffsetAPI_MakeThickSolid did not finish". Run alone, it passes. Parallel worktrees were building at the time, so the check depends on load. Follow-up T311 (p2, cad-kernel + cad-lang).
+- Not yet measured: 2024 P1 in a bench run.
+- Retro: no workflow change. The replay criterion found the two real gaps that the reduced reproducer missed.
