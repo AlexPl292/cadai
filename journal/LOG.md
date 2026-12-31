@@ -5013,3 +5013,11 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Top failed-call causes of -0330: `face-two-radii-wide` has T309 (done, not yet measured) and T310 (ready, 2023 P1/P2 reductions); `flush-cut-junction` is the triaged T212/T223 limit; the rest are singletons whose error named the fix.
 - `advantage.md` totals are unchanged; its worst units wait for a bench run to measure T303, T305, T307, T308 and T309.
 - Backlog: T310 and T311 (gate load flake) ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-31 T311 shell_spline_round fails under machine load — done
+- Trigger: parallel autopilot `T311 base-green` (worktree w1). Gate not run first. Base d882db9. Scratch /tmp/t311.
+- Cause: a data race, not a clock. With limits lifted, the `shell` path reads no wall clock. But the T305 fallback (`solve_blend_radius`, the remake of the rounds) builds `BRepFilletAPI_MakeFillet` without `edge_feature_mutex`, and OCCT's fillet state is not thread-local. The tests of one binary run as threads; under load the other test's fillet lands inside the fallback, every fallback fails, and `shell` rethrows "MakeThickSolid did not finish".
+- Repro: 24 parallel copies of the binary → 7 failures; `--test-threads=1`, 36 copies → 0. Only `wall_as` + `wall_thinner` together fail.
+- Check 2dd484c: test hooks hold the shell at its first fallback fillet; `edge_feature_locked` (`try_lock`) must be true there; T305 volumes after release. No clock. Red: the lock was free.
+- Fix 5cad590: `shell` takes the lock (outside its guard, like fillet and chamfer; no re-entry). After it: 24/24 pass; 5 copies next to `cargo test -p cad-lang` → 5/5.
+- Review: no findings. Known limit (no task, no evidence): `fillet2d` runs without the lock.
+- Retro: no workflow change. The task text guessed a clock; the repro with `--test-threads=1` settled it in minutes. Other "fails under load" flakes may be races too.
