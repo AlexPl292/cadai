@@ -60,6 +60,8 @@
 #include <BRep_TEdge.hxx>
 #include <BRep_TVertex.hxx>
 #include <GeomProjLib.hxx>
+#include <GeomLib.hxx>
+#include <Geom_Curve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Precision.hxx>
 #include <gp_Vec2d.hxx>
@@ -10339,6 +10341,121 @@ std::unique_ptr<Shape> without_sphere_poles(const Shape &s,
   return out;
 }
 
+// `s` with every edge on a periodic curve (a circle) whose parameter range
+// starts a whole period or more off [0, period) moved back by those periods,
+// its curves on the faces reparametrised to match: the same solid. A boolean
+// can leave such an edge, and the offset then cannot build the round along it
+// ("Geom_BSplineSurface: Weights values too small"). `open` is mapped into it.
+// Null when no edge moved or the result is not a valid solid of the same
+// volume.
+std::unique_ptr<Shape>
+with_edges_in_first_period(const Shape &s, const TopTools_ListOfShape &open,
+                           TopTools_ListOfShape &open_out) {
+  BRepBuilderAPI_Copy copy(s.shape, Standard_True);
+  auto out = std::make_unique<Shape>(Shape{copy.Shape(), TagMap()});
+  out->tags = propagate(copy, {&s}, out->shape);
+  TopTools_IndexedDataMapOfShapeListOfShape edge_faces;
+  TopExp::MapShapesAndAncestors(out->shape, TopAbs_EDGE, TopAbs_FACE,
+                                edge_faces);
+  BRep_Builder builder;
+  bool moved = false;
+  for (int i = 1; i <= edge_faces.Extent(); ++i) {
+    const TopoDS_Edge edge =
+        TopoDS::Edge(edge_faces.FindKey(i).Oriented(TopAbs_FORWARD));
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    double first = 0.0;
+    double last = 0.0;
+    const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+    if (curve.IsNull() || !curve->IsPeriodic()) {
+      continue;
+    }
+    const double period = curve->Period();
+    const double turns = std::floor((first + Precision::PConfusion()) / period);
+    if (turns == 0.0) {
+      continue;
+    }
+    const double new_first = first - turns * period;
+    const double new_last = last - turns * period;
+    const double tol = BRep_Tool::Tolerance(edge);
+    // The curves on the faces first (the 3D range still holds), then the range.
+    std::vector<std::pair<TopoDS_Face, std::array<Handle(Geom2d_Curve), 2>>>
+        on_faces;
+    for (TopTools_ListOfShape::Iterator it(edge_faces(i)); it.More();
+         it.Next()) {
+      const TopoDS_Face face = TopoDS::Face(it.Value());
+      bool seen = false;
+      for (const auto &entry : on_faces) {
+        seen = seen || entry.first.IsSame(face);
+      }
+      if (seen) {
+        continue;
+      }
+      std::array<Handle(Geom2d_Curve), 2> curves;
+      const bool seam = BRep_Tool::IsClosed(edge, face);
+      for (int k = 0; k < (seam ? 2 : 1); ++k) {
+        const TopoDS_Edge side = TopoDS::Edge(
+            edge.Oriented(k == 0 ? TopAbs_FORWARD : TopAbs_REVERSED));
+        double a = 0.0;
+        double b = 0.0;
+        const Handle(Geom2d_Curve) on =
+            BRep_Tool::CurveOnSurface(side, face, a, b);
+        // Only an edge whose face curves share its 3D range.
+        if (on.IsNull() || std::abs(a - first) > Precision::PConfusion() ||
+            std::abs(b - last) > Precision::PConfusion()) {
+          return nullptr;
+        }
+        GeomLib::SameRange(Precision::PConfusion(), on, first, last, new_first,
+                           new_last, curves[k]);
+        if (curves[k].IsNull()) {
+          return nullptr;
+        }
+      }
+      on_faces.emplace_back(face, curves);
+    }
+    for (const auto &entry : on_faces) {
+      if (entry.second[1].IsNull()) {
+        builder.UpdateEdge(edge, entry.second[0], entry.first, tol);
+      } else {
+        builder.UpdateEdge(edge, entry.second[0], entry.second[1], entry.first,
+                           tol);
+      }
+    }
+    builder.Range(edge, new_first, new_last);
+    for (TopExp_Explorer v(edge, TopAbs_VERTEX); v.More(); v.Next()) {
+      const TopoDS_Vertex vertex = TopoDS::Vertex(v.Current());
+      // Only the end vertices; an inner vertex is not moved.
+      if (vertex.Orientation() != TopAbs_FORWARD &&
+          vertex.Orientation() != TopAbs_REVERSED) {
+        return nullptr;
+      }
+      builder.UpdateVertex(
+          vertex, vertex.Orientation() == TopAbs_FORWARD ? new_first : new_last,
+          edge, BRep_Tool::Tolerance(vertex));
+    }
+    moved = true;
+  }
+  if (!moved || !analyzed_valid(out->shape)) {
+    return nullptr;
+  }
+  GProp_GProps a;
+  GProp_GProps b;
+  BRepGProp::VolumeProperties(out->shape, a);
+  BRepGProp::VolumeProperties(s.shape, b);
+  if (std::abs(a.Mass() - b.Mass()) > 1e-7 * std::abs(b.Mass())) {
+    return nullptr;
+  }
+  open_out.Clear();
+  for (TopTools_ListOfShape::Iterator it(open); it.More(); it.Next()) {
+    for (TopTools_ListOfShape::Iterator m(copy.Modified(it.Value())); m.More();
+         m.Next()) {
+      open_out.Append(m.Value());
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 std::unique_ptr<Shape> shell(const Shape &s,
@@ -10501,8 +10618,50 @@ std::unique_ptr<Shape> shell(const Shape &s,
                        kSplineRoundOff)) {
       return checked(std::move(remade));
     }
+    // `part`, the same solid as `s` rebuilt, shelled with `part_open`: its open
+    // faces run out first as above, then the plain offset. Null when neither
+    // gives a hollow solid without a thin wall.
+    auto shell_rebuilt =
+        [&](const Shape &part,
+            const TopTools_ListOfShape &part_open) -> std::unique_ptr<Shape> {
+      TopTools_IndexedMapOfShape open_map;
+      for (TopTools_ListOfShape::Iterator it(part_open); it.More(); it.Next()) {
+        open_map.Add(it.Value());
+      }
+      for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 1; i <= open_map.Extent(); ++i) {
+          const TopoDS_Face face = TopoDS::Face(open_map(i));
+          if (has_slanted_kept_neighbour(part, face, open_map) != (pass == 0)) {
+            continue;
+          }
+          std::unique_ptr<Shape> run_out;
+          try {
+            run_out =
+                shell_by_extended_face(part, part_open, face, thickness, tag);
+          } catch (...) {
+          }
+          if (run_out && is_hollow_of(run_out->shape, s.shape) &&
+              !has_thin_wall(run_out->shape, s.shape, open, thickness)) {
+            return run_out;
+          }
+        }
+      }
+      // The plain offset ends an inner sphere flat on an open face that the
+      // sphere slopes down to: it keeps the wedge next to that edge as wall
+      // (thicker than t there), not the cavity of the run-out above.
+      std::unique_ptr<Shape> plain;
+      try {
+        plain = thick_solid(part, part_open, thickness, tag);
+      } catch (...) {
+      }
+      if (plain && is_hollow_of(plain->shape, s.shape) &&
+          !has_thin_wall(plain->shape, s.shape, open, thickness)) {
+        return plain;
+      }
+      return nullptr;
+    };
     // A sphere face that holds its pole: the same part with the sphere's axis
-    // turned off the face, its open faces run out first as above.
+    // turned off the face.
     {
       TopTools_ListOfShape turned_open;
       std::unique_ptr<Shape> turned;
@@ -10511,41 +10670,30 @@ std::unique_ptr<Shape> shell(const Shape &s,
       } catch (...) {
       }
       if (turned && turned_open.Extent() == open.Extent()) {
-        TopTools_IndexedMapOfShape open_map;
-        for (TopTools_ListOfShape::Iterator it(turned_open); it.More();
-             it.Next()) {
-          open_map.Add(it.Value());
+        std::unique_ptr<Shape> hollow = shell_rebuilt(*turned, turned_open);
+        if (hollow) {
+          return checked(std::move(hollow));
         }
-        for (int pass = 0; pass < 2; ++pass) {
-          for (int i = 1; i <= open_map.Extent(); ++i) {
-            const TopoDS_Face face = TopoDS::Face(open_map(i));
-            if (has_slanted_kept_neighbour(*turned, face, open_map) !=
-                (pass == 0)) {
-              continue;
-            }
-            std::unique_ptr<Shape> run_out;
-            try {
-              run_out = shell_by_extended_face(*turned, turned_open, face,
-                                               thickness, tag);
-            } catch (...) {
-            }
-            if (run_out && is_hollow_of(run_out->shape, s.shape) &&
-                !has_thin_wall(run_out->shape, s.shape, open, thickness)) {
-              return checked(std::move(run_out));
-            }
-          }
-        }
-        // The plain offset ends the inner sphere flat on an open face that
-        // the sphere slopes down to: it keeps the wedge next to that edge as
-        // wall (thicker than t there), not the cavity of the run-out above.
-        std::unique_ptr<Shape> plain;
+      }
+    }
+    // An edge on a circle whose parameters lie a whole period past [0, 2π):
+    // the offset cannot build the round along it. The same part with those
+    // edges moved back into the first period.
+    {
+      TopTools_ListOfShape moved_open;
+      std::unique_ptr<Shape> moved;
+      try {
+        moved = with_edges_in_first_period(s, open, moved_open);
+      } catch (...) {
+      }
+      if (moved && moved_open.Extent() == open.Extent()) {
+        std::unique_ptr<Shape> hollow;
         try {
-          plain = thick_solid(*turned, turned_open, thickness, tag);
+          hollow = shell_rebuilt(*moved, moved_open);
         } catch (...) {
         }
-        if (plain && is_hollow_of(plain->shape, s.shape) &&
-            !has_thin_wall(plain->shape, s.shape, open, thickness)) {
-          return checked(std::move(plain));
+        if (hollow) {
+          return checked(std::move(hollow));
         }
       }
     }
