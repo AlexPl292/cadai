@@ -12836,11 +12836,13 @@ impl<K: Kernel> Ev<'_, K> {
     }
 
     /// The limit shape of a fillet of `sharp` with `radius` that failed, when the selection
-    /// holds both long edges of planar faces exactly 2·`radius` wide: each such face (no
-    /// other selected edge bounds it, its side faces are parallel planes facing away from each
-    /// other, so its full round has radius `radius`) replaced by its full round, then the other
-    /// selected edges filleted on that result. With the note that says so. `None` when there
-    /// is no such face or a step fails.
+    /// holds both long edges of planar faces exactly 2·`radius` wide: each such face (its
+    /// other selected edges are concave edges at its ends, where it meets other material; its
+    /// side faces are parallel planes facing away from each other, so its full round has
+    /// radius `radius`) replaced by its full round, then the other selected edges and the
+    /// round's edges on the faces past the selected end edges filleted on that result (at the
+    /// T207 nudged radius when the exact one fails). With the note that says so. `None` when
+    /// there is no such face or a step fails.
     fn full_round_limit(
         &self,
         a: &Args<K::Shape>,
@@ -12858,6 +12860,12 @@ impl<K: Kernel> Ev<'_, K> {
             items: Vec::new(),
         };
         let mut pairs = Vec::new();
+        // Per rounded face: a point on the round's axis, the axis direction, and the faces
+        // past its selected concave end edges.
+        let mut rounds: Vec<([f64; 3], [f64; 3], Vec<cad_kernel::SubShape>)> = Vec::new();
+        let kinds = k.edge_concavity(part).unwrap_or_default();
+        let concave =
+            |i: usize| kinds.get(sharp.indices[i]).copied().flatten() == Some(Concavity::Concave);
         for (f, face) in all.iter().enumerate() {
             if flat_face(face).is_none() {
                 continue;
@@ -12866,7 +12874,10 @@ impl<K: Kernel> Ev<'_, K> {
             let on: Vec<usize> = (0..sharp.indices.len())
                 .filter(|&i| bound.contains(&sharp.indices[i]))
                 .collect();
-            let [i, j] = on[..] else {
+            // Concave selected edges are the face's ends against other material; the round
+            // replaces them, and its own edges there are filleted after it.
+            let (ends, pair): (Vec<usize>, Vec<usize>) = on.into_iter().partition(|&i| concave(i));
+            let [i, j] = pair[..] else {
                 continue;
             };
             let (p, q) = (&sharp.items[i], &sharp.items[j]);
@@ -12894,10 +12905,32 @@ impl<K: Kernel> Ev<'_, K> {
             {
                 continue;
             }
-            if used.contains(&i) || used.contains(&j) {
+            // An end edge runs across the face, not along it; the face past it is where the
+            // round's new edge lies.
+            let mut end_faces = Vec::new();
+            for &x in &ends {
+                let along = sharp.items[x]
+                    .direction
+                    .is_some_and(|e| dot3(d, e).abs() > 1.0 - 1e-9);
+                if along {
+                    return None;
+                }
+                let edge = sharp.indices[x];
+                let g = (0..all.len())
+                    .filter(|&g| g != f)
+                    .find(|&g| k.face_edges(part, g).is_ok_and(|b| b.contains(&edge)))?;
+                end_faces.push(all[g].clone());
+            }
+            if [i, j].iter().chain(&ends).any(|x| used.contains(x)) {
                 return None;
             }
             used.extend([i, j]);
+            used.extend(&ends);
+            rounds.push((
+                sub3(sides.middle, scale3(sides.normal, radius)),
+                d,
+                end_faces,
+            ));
             pairs.push(edges_text(p, q));
             faces.indices.push(f);
             faces.items.push(face.clone());
@@ -12910,26 +12943,48 @@ impl<K: Kernel> Ev<'_, K> {
         if solids(&rounded)? > solids(part)? {
             return None;
         }
-        // The other selected edges, found again on the rounded part (same kind, length and
-        // centre).
+        // The other selected edges, found again on the rounded part: the same edge (same kind,
+        // length and centre), or the part of it that the round left (a line or circle edge
+        // that ran up a side face to the round's end).
         let now = k.edges(&rounded).ok()?;
         let rest = (0..sharp.indices.len())
             .filter(|i| !used.contains(i))
             .map(|i| {
                 let item = &sharp.items[i];
                 let tol = 1e-6 * item.size.max(1.0);
-                now.iter().position(|e| {
-                    let d = sub3(e.center, item.center);
-                    e.kind == item.kind
-                        && (e.size - item.size).abs() <= tol
-                        && dot3(d, d).sqrt() <= tol
-                })
+                now.iter()
+                    .position(|e| {
+                        let d = sub3(e.center, item.center);
+                        e.kind == item.kind
+                            && (e.size - item.size).abs() <= tol
+                            && dot3(d, d).sqrt() <= tol
+                    })
+                    .or_else(|| {
+                        let left: Vec<usize> = (0..now.len())
+                            .filter(|&n| edge_piece_of(&now[n], item))
+                            .collect();
+                        match left[..] {
+                            [n] => Some(n),
+                            _ => None,
+                        }
+                    })
             })
             .collect::<Option<Vec<usize>>>()?;
-        let out = if rest.is_empty() {
-            rounded
+        let made = self.round_end_edges(&rounded, &rounds, radius)?;
+        let mut again = rest.clone();
+        again.extend(made.iter().filter(|e| !rest.contains(e)));
+        // The fillet after the round may meet the same exact-radius limits as any other
+        // (T207): a round that reaches exactly the edge of a face takes the nudged radius.
+        let (out, nudged) = if again.is_empty() {
+            (rounded, None)
         } else {
-            k.fillet(&rounded, &rest, radius, &self.stmt).ok()?
+            match k.fillet(&rounded, &again, radius, &self.stmt) {
+                Ok(s) => (s, None),
+                Err(_) => {
+                    let (s, used) = self.nudged_fillet(&rounded, &again, radius)?;
+                    (s, Some(used))
+                }
+            }
         };
         let note = format!(
             "fillet in `{}`: the {} are {} apart, twice the radius, so the two rounds use up \
@@ -12944,17 +12999,125 @@ impl<K: Kernel> Ev<'_, K> {
                 .map(|f| describe_item(f, "area"))
                 .collect::<Vec<_>>()
                 .join(" and the "),
-            if rest.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    ", then the other {} edge{} rounded on that result",
-                    rest.len(),
-                    if rest.len() == 1 { "" } else { "s" }
-                )
+            {
+                let plural = |n: usize| if n == 1 { "" } else { "s" };
+                let mut then = Vec::new();
+                if !rest.is_empty() {
+                    then.push(format!(
+                        "the other {} edge{}",
+                        rest.len(),
+                        plural(rest.len())
+                    ));
+                }
+                if !made.is_empty() {
+                    let ends = used.len() - 2 * faces.indices.len();
+                    then.push(format!(
+                        "the {} edge{} where the round meets the face{} past the selected end \
+                         edge{}",
+                        made.len(),
+                        plural(made.len()),
+                        plural(ends),
+                        plural(ends)
+                    ));
+                }
+                let at = match nudged {
+                    Some(used) => format!(
+                        " as R{} (OCCT fails at exactly R{})",
+                        radius_text(used),
+                        radius_text(radius)
+                    ),
+                    None => String::new(),
+                };
+                if then.is_empty() {
+                    String::new()
+                } else {
+                    format!(", then {} rounded on that result{at}", then.join(" and "))
+                }
             }
         );
         Some((out, note))
+    }
+
+    /// The edges of `rounded` (the part after its full rounds) where each round meets the
+    /// faces past its selected concave end edges: edges shared by a round face (a cylinder of
+    /// radius `radius` about the axis through `rounds[i].0` along `rounds[i].1`) and a face
+    /// on the same surface as an end face. `None` when an end face has no such edge.
+    fn round_end_edges(
+        &self,
+        rounded: &K::Shape,
+        rounds: &[([f64; 3], [f64; 3], Vec<cad_kernel::SubShape>)],
+        radius: f64,
+    ) -> Option<Vec<usize>> {
+        let k = self.k;
+        if rounds.iter().all(|r| r.2.is_empty()) {
+            return Some(Vec::new());
+        }
+        let now = k.faces(rounded).ok()?;
+        let tol = 1e-6 * radius.max(1.0);
+        // Distance of `x` from the line through `o` along the unit `d`.
+        let off_line = |x: [f64; 3], o: [f64; 3], d: [f64; 3]| {
+            let v = sub3(x, o);
+            let w = sub3(v, scale3(d, dot3(v, d)));
+            dot3(w, w).sqrt()
+        };
+        let same_surface = |a: &cad_kernel::SubShape, b: &cad_kernel::SubShape| {
+            if a.kind != b.kind {
+                return false;
+            }
+            let scale = 1.0 + dot3(a.center, a.center).sqrt();
+            match a.kind {
+                cad_kernel::GeomKind::Plane => match (flat_face(a), flat_face(b)) {
+                    (Some(p), Some(q)) => {
+                        dot3(p.normal, q.normal) > 1.0 - 1e-9
+                            && (p.offset - q.offset).abs() <= 1e-7 * scale
+                    }
+                    _ => false,
+                },
+                cad_kernel::GeomKind::Cylinder => match (a.axis, a.origin, a.radius, b) {
+                    (Some(d), Some(o), Some(r), b) => {
+                        b.radius.is_some_and(|s| (s - r).abs() <= 1e-7 * r.max(1.0))
+                            && b.axis.is_some_and(|e| dot3(d, e).abs() > 1.0 - 1e-9)
+                            && b.origin.is_some_and(|p| off_line(p, o, d) <= 1e-7 * scale)
+                    }
+                    _ => false,
+                },
+                _ => false,
+            }
+        };
+        let mut made = Vec::new();
+        for (point, d, ends) in rounds {
+            let round_faces: Vec<usize> = (0..now.len())
+                .filter(|&g| {
+                    let s = &now[g];
+                    s.kind == cad_kernel::GeomKind::Cylinder
+                        && s.radius.is_some_and(|r| (r - radius).abs() <= tol)
+                        && s.axis.is_some_and(|e| dot3(*d, e).abs() > 1.0 - 1e-9)
+                        && s.origin.is_some_and(|o| off_line(o, *point, *d) <= tol)
+                })
+                .collect();
+            let round_edges: Vec<usize> = round_faces
+                .iter()
+                .map(|&g| k.face_edges(rounded, g).ok())
+                .collect::<Option<Vec<_>>>()?
+                .concat();
+            for end in ends {
+                let mut found = false;
+                for g in (0..now.len()).filter(|&g| same_surface(end, &now[g])) {
+                    for e in k.face_edges(rounded, g).ok()? {
+                        if round_edges.contains(&e) {
+                            found = true;
+                            if !made.contains(&e) {
+                                made.push(e);
+                            }
+                        }
+                    }
+                }
+                if !found {
+                    return None;
+                }
+            }
+        }
+        Some(made)
     }
 
     /// True when a planar face of `part` holds the two parallel line edges `p` and `q`
@@ -14930,6 +15093,44 @@ fn edges_two_radii_apart(
         }
     }
     None
+}
+
+/// True when edge `e` is a shorter piece of edge `of`: both lines on one line, or both circles
+/// on one circle, with `e` inside the box of `of`.
+fn edge_piece_of(e: &cad_kernel::SubShape, of: &cad_kernel::SubShape) -> bool {
+    use cad_kernel::GeomKind;
+    if e.kind != of.kind || e.size >= of.size {
+        return false;
+    }
+    let scale = 1.0 + dot3(of.center, of.center).sqrt() + of.size;
+    let tol = 1e-7 * scale;
+    let off_line = |x: [f64; 3], o: [f64; 3], d: [f64; 3]| {
+        let v = sub3(x, o);
+        let w = sub3(v, scale3(d, dot3(v, d)));
+        dot3(w, w).sqrt()
+    };
+    let same_carrier = match (e.kind, of.kind) {
+        (GeomKind::Line, GeomKind::Line) => match (e.direction, of.direction) {
+            (Some(a), Some(b)) => {
+                dot3(a, b).abs() > 1.0 - 1e-9 && off_line(e.center, of.center, b) <= tol
+            }
+            _ => false,
+        },
+        (GeomKind::Circle, GeomKind::Circle) => {
+            match (e.radius, of.radius, e.axis, of.axis, e.origin, of.origin) {
+                (Some(r), Some(s), Some(a), Some(b), Some(o), Some(p)) => {
+                    (r - s).abs() <= tol
+                        && dot3(a, b).abs() > 1.0 - 1e-9
+                        && dot3(sub3(o, p), sub3(o, p)).sqrt() <= tol
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    };
+    same_carrier
+        && (0..3)
+            .all(|j| e.bbox.min[j] >= of.bbox.min[j] - tol && e.bbox.max[j] <= of.bbox.max[j] + tol)
 }
 
 /// "edges line (length 40) at (20, 0, 10) and line (length 40) at (20, 4, 10)".

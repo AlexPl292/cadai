@@ -106,9 +106,11 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        result from it gets the note "R2 rounded as R1.9998" (not tried for two selected edges
        2R apart on one face, where it would leave a strip about 2e-4·R wide: use full_round).
      A failed fillet whose selection holds both long edges of a plane face exactly 2R wide
-       between parallel side planes (no other selected edge on that face) is made as the
-       full_round of that face, then the other selected edges are rounded on it; a note says
-       "made as the full round". Drafted sides or selected end edges keep the error.
+       between parallel side planes (other selected edges on that face only at its ends, where
+       it meets other material at a concave edge) is made as the full_round of that face, then
+       the other selected edges, and the round's edges in place of the selected end edges, are
+       rounded on it; a note says "made as the full round". Drafted sides or selected free
+       (convex) end edges keep the error.
        A result with a face that cannot be triangulated, or whose triangles do not cover it,
        counts as failed (chamfer: an error).
      Seams (the line closing a cylinder face) and smooth edges (tangent faces) are skipped;
