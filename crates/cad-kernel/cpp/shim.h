@@ -466,6 +466,16 @@ bool test_stopped_in_allocator();
 // operation `op` sleep `seconds` inside their guard.
 void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,
                        double seconds);
+// Test hook: the next shell fallback (in any thread) that builds a fillet
+// waits before it until test_release_shell_fillet.
+void test_hold_shell_fillet();
+// Test hook: true while a shell fallback waits at that hold.
+bool test_shell_fillet_held();
+// Test hook: ends the wait of the held shell fallback.
+void test_release_shell_fillet();
+// Test hook: true when a thread holds the lock of the fillet, chamfer and
+// shell builds.
+bool test_edge_feature_locked();
 // Test hook: the next `results` profile booleans on this thread see every
 // merged result, and every repair of it, as one with another area.
 void test_inject_profile_area_change(std::size_t results);

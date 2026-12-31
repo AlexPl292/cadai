@@ -291,6 +291,30 @@ pub mod testing {
         crate::ffi::bridge::test_inject_stall(op, calls.start, calls.end, seconds.max(0.0));
     }
 
+    /// Makes the next `shell` fallback, on any thread, that builds a fillet wait before it
+    /// until [`release_shell_fillet`]: a point where another thread can look at the shell
+    /// in the middle of its fallbacks.
+    pub fn hold_shell_fillet() {
+        crate::ffi::bridge::test_hold_shell_fillet();
+    }
+
+    /// True while a `shell` fallback waits at the hold of [`hold_shell_fillet`].
+    pub fn shell_fillet_held() -> bool {
+        crate::ffi::bridge::test_shell_fillet_held()
+    }
+
+    /// Ends the wait of the `shell` fallback held by [`hold_shell_fillet`].
+    pub fn release_shell_fillet() {
+        crate::ffi::bridge::test_release_shell_fillet();
+    }
+
+    /// True when some thread holds the lock that makes fillet, chamfer and shell builds
+    /// run one at a time in this process (OCCT's fillet code keeps state that is not
+    /// thread-local).
+    pub fn edge_feature_locked() -> bool {
+        crate::ffi::bridge::test_edge_feature_locked()
+    }
+
     /// Whether two different faces or edges of `shape` cross or touch away from their common
     /// boundaries (OCCT's self-interference check, with no time budget). `BRepCheck_Analyzer`,
     /// and so [`crate::Metrics::valid`], does not see this. A face that OCCT reports against

@@ -418,6 +418,10 @@ pub(crate) mod bridge {
         fn test_inject_allocator_wait(op: &str);
         fn test_stopped_in_allocator() -> bool;
         fn test_inject_stall(op: &str, from: usize, to: usize, seconds: f64);
+        fn test_hold_shell_fillet();
+        fn test_shell_fillet_held() -> bool;
+        fn test_release_shell_fillet();
+        fn test_edge_feature_locked() -> bool;
         fn test_inject_profile_area_change(results: usize);
         fn limits_lifted() -> bool;
         fn set_limits_lifted(mode: i8);

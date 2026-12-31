@@ -7091,6 +7091,23 @@ double shape_max_tolerance(const Shape &s) {
 // close case. One at a time keeps the result the same as in a single thread.
 static std::mutex edge_feature_mutex;
 
+// The test hook testing::hold_shell_fillet: 1 armed, 2 a shell fallback waits
+// before its first fillet, 3 released; 0 none.
+static std::atomic<int> shell_fillet_hold{0};
+
+// Where a shell fallback builds its first fillet: waits while the test hook
+// holds it.
+static void shell_fillet_checkpoint() {
+  int armed = 1;
+  if (!shell_fillet_hold.compare_exchange_strong(armed, 2)) {
+    return;
+  }
+  while (shell_fillet_hold.load() == 2) {
+    std::this_thread::yield();
+  }
+  shell_fillet_hold.store(0);
+}
+
 std::unique_ptr<Shape> fillet_relieved(const Shape &s,
                                        rust::Slice<const std::size_t> edges,
                                        double radius,
@@ -9251,6 +9268,7 @@ double solve_blend_radius(
   }
   const double target = precise_volume(part.shape);
   auto f = [&](double r) {
+    shell_fillet_checkpoint();
     BRepFilletAPI_MakeFillet mk(sharp.shape);
     for (const auto &[edge, radius, blend] : edges) {
       mk.Add(blend ? r : radius, edge);
@@ -11677,6 +11695,23 @@ void test_inject_stall(rust::Str op, std::size_t from, std::size_t to,
   injected_stall_to = to;
   injected_stall_calls = 0;
   injected_stall_s = seconds;
+}
+
+void test_hold_shell_fillet() { shell_fillet_hold.store(1); }
+
+bool test_shell_fillet_held() { return shell_fillet_hold.load() == 2; }
+
+void test_release_shell_fillet() {
+  int held = 2;
+  shell_fillet_hold.compare_exchange_strong(held, 3);
+}
+
+bool test_edge_feature_locked() {
+  if (!edge_feature_mutex.try_lock()) {
+    return true;
+  }
+  edge_feature_mutex.unlock();
+  return false;
 }
 
 void test_inject_profile_area_change(std::size_t results) {
