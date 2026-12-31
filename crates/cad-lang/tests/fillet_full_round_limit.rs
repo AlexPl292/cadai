@@ -161,3 +161,22 @@ fn working_fillet_is_not_a_full_round() {
     // 1600 − 2·40·1.9²(1 − π/4)
     assert_close(volume(&m), 1600.0 - 80.0 * 1.9 * 1.9 * (1.0 - PI / 4.0));
 }
+
+/// Review check: a square pillar top is 2R wide both ways. A result of the `|X` edges must
+/// round those edges: its round is a cylinder along X (or the statement is an error), never
+/// the round across the other two edges (axis along Y).
+#[test]
+fn square_top_rounds_the_selected_edges() {
+    let Ok(m) = eval(
+        &OcctKernel,
+        "result = box(4, 4, 10).edges(\">Z\", \"|X\").fillet(2)\n",
+    ) else {
+        return;
+    };
+    for f in OcctKernel.faces(m.result()).unwrap() {
+        if f.kind == GeomKind::Cylinder {
+            let axis = f.axis.unwrap();
+            assert!(axis[0].abs() > 1.0 - 1e-9, "cylinder axis {axis:?}");
+        }
+    }
+}
