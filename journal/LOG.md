@@ -4964,3 +4964,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
   - `face-two-radii-wide` has no open task: T207 kept the error on purpose, and the agent then rewrites the statement into `full_round` plus a fillet (2024) or leaves the edges sharp (2023). It shows up in 6 local cadai sessions (2023, 2024). The limit of two R rounds on a face exactly 2R wide between parallel side planes is the full round of radius R, so a fallback gives the exact shape. → T308 (p2, cad-lang): such a fillet succeeds as a full round, with a `full round` note; no fallback where the limit is not a radius-R full round (other selected edges bound the face, drafted or cylindrical sides); analytic volumes.
 - `advantage.md`: the worst units (speaker-wall-mount, 2009 P1, 2004 P1) are not in this run; T303, T305 and T307 are still not measured.
 - Backlog: T308 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+## 2026-12-31 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w1). Gate not run first. Base 22b56b3 (plan T308). `origin/master` has nothing newer.
+- The newest bench run is still -0330, which the T308 plan triaged in full (ModelMania failures, failed calls of all 6 cadai transcripts, `trace_report`). No task landed since, so there is nothing to replay and no new evidence. Its top failed-call cause has T308 (ready); the second (`flush-cut-junction`) is the triaged T212/T223 limit; the rest are singletons whose error named the fix.
+- `advantage.md` totals are unchanged; its worst units (speaker-wall-mount, 2009 P1, 2004 P1) wait for a bench run to measure T303, T305 and T307.
+- No new task until T308 lands or the next bench run.
+- Backlog: T308 ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
