@@ -4988,3 +4988,10 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Side finding (no task): on the 2023 window, `full_round` of the end face rounds it across the 14 wide window (r = 7, axis Z, a slot end) and not across the 4 thick wall. That is one valid reading of a face between two facing walls.
 - Backlog: T309 ready, T310 waits for T309. Blocked: T158, T044–T047. All open tasks have `area:` labels.
 - Retro: T308 targeted the 3 bench calls, but its own guards (no other selected edge on the face; planar sides) rejected all 3. The plan reduced none of them. Workflow change: a task made from failed bench calls includes a reduction of each targeted call, or names the calls it leaves out, and its guards are checked against those calls (Plan step 3 of the skill).
+## 2026-12-31 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 7da5efe (plan T309–T310 and its workflow commit). `origin/master` has nothing newer.
+- The newest bench run is still -0330, triaged in full by the T308 plan and replayed at HEAD by the T309–T310 plan. No product task landed since, so a replay has nothing new to show.
+- Top failed-call causes of -0330: `face-two-radii-wide` has T309 (in progress) and T310 (waits for T309), each with reductions of the bench calls; `flush-cut-junction` is the triaged T212/T223 limit; the rest are singletons whose error named the fix.
+- `advantage.md` totals are unchanged; its worst units (speaker-wall-mount, 2009 P1, 2004 P1) wait for a bench run to measure T303, T305, T307 and T308.
+- No new task until T309/T310 land or the next bench run.
+- Backlog: T309 in progress, T310 waits for T309. Blocked: T158, T044–T047. All open tasks have `area:` labels.
