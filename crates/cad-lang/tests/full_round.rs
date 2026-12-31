@@ -183,19 +183,28 @@ fn fillet_of_slot_end_edges_points_to_full_round() {
     assert_mentions_all(&e, &["full_round"]);
 }
 
+/// T308: a fillet of both sides of a strip 2r wide between parallel side planes is made as
+/// the full round of the strip (the same volume as `full_round` on it).
 #[test]
-fn fillet_of_both_sides_of_a_strip_points_to_full_round() {
-    for src in [
-        format!("{BOX}result = b.edges(\"|X\", min_z=9).fillet(2)\n"),
-        format!(
-            "{RIB}result = part.edges(created_by=rib, min_x=6, min_z=0.5, max_z=19.5).fillet(2)\n"
+fn fillet_of_both_sides_of_a_strip_is_the_full_round() {
+    for (src, want) in [
+        (
+            format!("{BOX}result = b.edges(\"|X\", min_z=9).fillet(2)\n"),
+            1280.0 + 80.0 * PI,
+        ),
+        (
+            format!(
+                "{RIB}result = part.edges(created_by=rib, min_x=6, min_z=0.5, max_z=19.5).fillet(2)\n"
+            ),
+            RIB_VOLUME,
         ),
     ] {
-        let e = err(&src);
-        assert_mentions_all(&e, &["full_round"]);
+        let m = ok(&src);
+        assert_close(volume(&m), want);
         assert!(
-            !e.to_string().contains("in groups"),
-            "the hint still suggests groups: {e}"
+            m.notes.iter().any(|n| n.contains("full round")),
+            "notes: {:?}",
+            m.notes
         );
     }
 }
