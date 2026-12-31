@@ -5007,3 +5007,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Gate: `shell_spline_round.rs` (T305) failed in 2 of 4 full gate runs (mine and the reviewer's) with "BRepOffsetAPI_MakeThickSolid did not finish". Run alone, it passes. Parallel worktrees were building at the time, so the check depends on load. Follow-up T311 (p2, cad-kernel + cad-lang).
 - Not yet measured: 2024 P1 in a bench run.
 - Retro: no workflow change. The replay criterion found the two real gaps that the reduced reproducer missed.
+## 2026-12-31 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 2837800 (T309 closed). `origin/master` has nothing newer.
+- The newest bench run is still -0330 (triaged by the T308 plan, replayed by the T309–T310 plan). T309 landed since and already replayed its target call (2024 P1, `cadai-job-61944-6-2024` Y4EjC3): exit 0. Nothing else landed, so a replay has nothing new to show.
+- Top failed-call causes of -0330: `face-two-radii-wide` has T309 (done, not yet measured) and T310 (ready, 2023 P1/P2 reductions); `flush-cut-junction` is the triaged T212/T223 limit; the rest are singletons whose error named the fix.
+- `advantage.md` totals are unchanged; its worst units wait for a bench run to measure T303, T305, T307, T308 and T309.
+- Backlog: T310 and T311 (gate load flake) ready. Blocked: T158, T044–T047. All open tasks have `area:` labels.
