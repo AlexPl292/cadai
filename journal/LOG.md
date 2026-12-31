@@ -4987,3 +4987,4 @@ Append-only. One entry per iteration, newest at the bottom. Format:
     → T310 (p2, cad-lang, depends on T309): `full_round` and the fallback take coaxial cylinder sides.
 - Side finding (no task): on the 2023 window, `full_round` of the end face rounds it across the 14 wide window (r = 7, axis Z, a slot end) and not across the 4 thick wall. That is one valid reading of a face between two facing walls.
 - Backlog: T309 ready, T310 waits for T309. Blocked: T158, T044–T047. All open tasks have `area:` labels.
+- Retro: T308 targeted the 3 bench calls, but its own guards (no other selected edge on the face; planar sides) rejected all 3. The plan reduced none of them. Workflow change: a task made from failed bench calls includes a reduction of each targeted call, or names the calls it leaves out, and its guards are checked against those calls (Plan step 3 of the skill).
