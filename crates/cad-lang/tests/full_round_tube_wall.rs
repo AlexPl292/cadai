@@ -134,10 +134,26 @@ fn fillet_between_cylinders_that_are_not_coaxial_keeps_its_error() {
 /// such a solid.
 #[test]
 fn window_wall_end_with_concave_ends_keeps_an_error() {
-    fails(
+    let e = fails(
         "tube = (cylinder(25, 30) - cylinder(21, 30)).rotate(-90, X)\n\
          q = tube - box(30, 14, 30).move(-30, 8, -30)\n\
          result = q.fillet(q.face(min_x=-0.1, max_x=0.1, max_z=-1).edges(), 2)\n",
+    );
+    assert!(e.contains("twice the radius"), "{e}");
+}
+
+/// Review check: the end face x = 0 of a through arc slot (r 21..25) in a disk also lies
+/// between coaxial cylinders in a plane through their axis, but the slot is in front of it
+/// and solid disk behind it: no tube wall end. The base gave an error; it must not carve the
+/// tube-wall round into the disk.
+#[test]
+fn arc_slot_end_is_no_tube_wall_end() {
+    fails(
+        "disk = cylinder(40, 10)\n\
+         groove = (cylinder(25, 20) - cylinder(21, 20)).move(0, 0, -5)\n\
+         arc = groove - box(30, 60, 30).move(-30, -30, -10)\n\
+         p = disk - arc\n\
+         result = p.face(min_x=-0.1, max_x=0.1, max_y=-1).full_round()\n",
     );
 }
 
