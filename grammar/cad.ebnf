@@ -106,7 +106,8 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        result from it gets the note "R2 rounded as R1.9998" (not tried for two selected edges
        2R apart on one face, where it would leave a strip about 2e-4·R wide: use full_round).
      A failed fillet whose selection holds both long edges of a plane face exactly 2R wide
-       between parallel side planes (other selected edges on that face only at its ends, where
+       between parallel side planes, or of the radial end of a tube wall 2R thick (between
+       coaxial cylinders), (other selected edges on that face only at its ends, where
        it meets other material at a concave edge) is made as the full_round of that face, then
        the other selected edges, and the round's edges in place of the selected end edges, are
        rounded on it; a note says "made as the full round". Drafted sides or selected free
@@ -367,6 +368,9 @@ comment     = "#" , ? any characters up to the end of the line ? ;   (* skipped 
        faces that face each other (slot floor and roof, or its two walls), perpendicular to
        it, becomes a half round of radius w/2 in the slot (adds material); the slot must
        reach at least w/2 past the end: s.face("+X", max_x=11).full_round().
+       Tube wall end: a face between two coaxial cylinders (radii r and r + w) in a plane
+       through their axis becomes a half round of radius w/2 on the mid radius, tangent to
+       both cylinders and to the face's plane: (tube - box(...)).face(min_x=-0.1, max_x=0.1).full_round().
        Several faces ("6X FULL ROUND") in one statement: each face is rounded as above, e.g.
        the 4 ends of two windows: p.faces("|X", created_by=win).full_round(). The faces must
        not share an edge; an error names the face that cannot be rounded and why.

@@ -8581,7 +8581,9 @@ const FULL_ROUND_NEEDS: &str = "`full_round` needs a planar face between two sid
      are parallel planes facing away from each other (the top of a rib or wall), each \
      perpendicular to the face, or planes drafted by the same angle (at most 10°) about the \
      face, with the face at least as long as its width; or a slot or window end: a face \
-     between two parallel planes facing each other, each perpendicular to the face";
+     between two parallel planes facing each other, each perpendicular to the face; or the \
+     radial end of a tube wall: a face between two coaxial cylinders in a plane through \
+     their axis";
 
 /// The largest side draft (degrees) that `full_round` takes. Moulding drafts are 0.5–10°;
 /// a steeper section is a wedge, not a drafted rib.
@@ -8632,6 +8634,46 @@ impl SidePair {
     /// for a rib, in front of it for a slot end): R·(1 − sin α).
     fn tangent_depth(&self) -> f64 {
         self.radius() * (1.0 - self.sin_draft)
+    }
+}
+
+/// The side faces of a `full_round` face at the radial end of a tube wall: two coaxial
+/// cylinders, the face in a plane through their axis.
+struct CoaxialSides {
+    /// Point on the cylinder axis, the foot of the face centre.
+    origin: [f64; 3],
+    /// Unit direction of the cylinder axis.
+    axis: [f64; 3],
+    inner: f64,
+    outer: f64,
+    /// Unit direction in the face plane from the axis toward the face.
+    radial: [f64; 3],
+    /// Unit direction from the face into the wall (minus the face normal).
+    into: [f64; 3],
+    /// Extent of the face along `axis`, measured from `origin`.
+    span: [f64; 2],
+    /// The face's other neighbours (its ends): the round ends on their planes.
+    clips: Vec<FlatFace>,
+}
+
+impl CoaxialSides {
+    /// Radius of the round: half the wall thickness.
+    fn radius(&self) -> f64 {
+        (self.outer - self.inner) / 2.0
+    }
+
+    /// A point on the round's axis: at distance inner + R from the cylinder axis and R from
+    /// the face plane, inside the wall.
+    fn round_axis_point(&self) -> [f64; 3] {
+        let r = self.radius();
+        let mid = self.inner + r;
+        add3(
+            self.origin,
+            add3(
+                scale3(self.radial, (mid * mid - r * r).sqrt()),
+                scale3(self.into, r),
+            ),
+        )
     }
 }
 
@@ -8881,6 +8923,101 @@ impl<K: Kernel> Ev<'_, K> {
             )));
         }
         Ok(Ok(pair))
+    }
+
+    /// The side faces of face `index` of `part` when it is the radial end of a tube wall: a
+    /// planar face whose cylinder neighbours are coaxial with exactly two radii, the face in
+    /// a plane through their axis and reaching from the inner to the outer radius, and whose
+    /// other neighbours are planes. `None` when the face is not such an end. (That the wall
+    /// reaches past the round is checked on the built corners.)
+    fn coaxial_sides(
+        &self,
+        part: &K::Shape,
+        index: usize,
+        all: &[cad_kernel::SubShape],
+    ) -> Result<Option<CoaxialSides>, KernelError> {
+        let k = self.k;
+        let face = &all[index];
+        let Some(top) = flat_face(face) else {
+            return Ok(None);
+        };
+        let (n, c) = (top.normal, face.center);
+        let scale = 1.0 + dot3(c, c).sqrt();
+        let mut radii: Vec<f64> = Vec::new();
+        let mut clips = Vec::new();
+        let mut axis: Option<([f64; 3], [f64; 3])> = None;
+        let own = k.face_edges(part, index)?;
+        let kinds = k.edge_concavity(part)?;
+        for g in k.face_neighbours(part, index)? {
+            let s = &all[g];
+            if let Some(p) = flat_face(s) {
+                clips.push(p);
+                continue;
+            }
+            let (cad_kernel::GeomKind::Cylinder, Some(r), Some(d), Some(o)) =
+                (s.kind, s.radius, s.axis, s.origin)
+            else {
+                return Ok(None);
+            };
+            let d = unit3(d);
+            match axis {
+                None => axis = Some((o, d)),
+                Some((o0, d0)) => {
+                    let v = sub3(o, o0);
+                    let off = sub3(v, scale3(d0, dot3(v, d0)));
+                    if dot3(d, d0).abs() < 1.0 - 1e-9 || dot3(off, off).sqrt() > 1e-7 * scale {
+                        return Ok(None);
+                    }
+                }
+            }
+            // The wall lies behind the face: it meets each side at a convex edge (an arc
+            // slot's end meets them at concave edges, with the slot in front).
+            let convex = k
+                .face_edges(part, g)?
+                .iter()
+                .filter(|e| own.contains(e))
+                .all(|&e| kinds.get(e).copied().flatten() == Some(Concavity::Convex));
+            if !convex {
+                return Ok(None);
+            }
+            radii.push(r);
+        }
+        let Some((o, a)) = axis else {
+            return Ok(None);
+        };
+        radii.sort_by(f64::total_cmp);
+        radii.dedup_by(|x, y| (*x - *y).abs() <= 1e-7 * y.max(1.0));
+        let [inner, outer] = radii[..] else {
+            return Ok(None);
+        };
+        // The face plane holds the axis.
+        if dot3(n, a).abs() > 1e-7 || (dot3(n, o) - top.offset).abs() > 1e-7 * scale {
+            return Ok(None);
+        }
+        let origin = add3(o, scale3(a, dot3(sub3(c, o), a)));
+        let to_face = sub3(c, origin);
+        if dot3(to_face, to_face).sqrt() < 1e-9 {
+            return Ok(None);
+        }
+        let radial = unit3(to_face);
+        let profile = k.face_profile(part, index)?;
+        let across = k.extent(&profile, origin, radial)?;
+        let tol = 1e-6 * outer.max(1.0);
+        if (across[0] - inner).abs() > tol || (across[1] - outer).abs() > tol {
+            return Ok(None);
+        }
+        let into = scale3(n, -1.0);
+        let span = k.extent(&profile, origin, a)?;
+        Ok(Some(CoaxialSides {
+            origin,
+            axis: a,
+            inner,
+            outer,
+            radial,
+            into,
+            span,
+            clips,
+        }))
     }
 
     /// An earlier round as the text names it: its statement, or the round inside the failing
@@ -12838,8 +12975,9 @@ impl<K: Kernel> Ev<'_, K> {
     /// The limit shape of a fillet of `sharp` with `radius` that failed, when the selection
     /// holds both long edges of planar faces exactly 2·`radius` wide: each such face (its
     /// other selected edges are concave edges at its ends, where it meets other material; its
-    /// side faces are parallel planes facing away from each other, so its full round has
-    /// radius `radius`) replaced by its full round, then the other selected edges and the
+    /// side faces are parallel planes facing away from each other, or coaxial cylinders 2·`radius`
+    /// apart with the face through their axis, so its full round has radius `radius`, along
+    /// the selected edges) replaced by its full round, then the other selected edges and the
     /// round's edges on the faces past the selected end edges filleted on that result (at the
     /// T207 nudged radius when the exact one fails). With the note that says so. `None` when
     /// there is no such face or a step fails.
@@ -12893,18 +13031,33 @@ impl<K: Kernel> Ev<'_, K> {
             if (dot3(across, across).sqrt() - 2.0 * radius).abs() > tol {
                 continue;
             }
-            let Ok(Ok(sides)) = self.round_sides(part, f, &all) else {
-                continue;
-            };
             // The side pair must run along the selected edges: a face 2R wide both ways (a
             // square top) can have its round picked across the other two edges.
-            if sides.concave
-                || dot3(sides.across, d).abs() > 1e-9
-                || sides.sin_draft.abs() > 1e-9
-                || (sides.width - 2.0 * radius).abs() > tol
-            {
-                continue;
-            }
+            let planar = match self.round_sides(part, f, &all) {
+                Ok(Ok(sides))
+                    if !sides.concave
+                        && dot3(sides.across, d).abs() <= 1e-9
+                        && sides.sin_draft.abs() <= 1e-9
+                        && (sides.width - 2.0 * radius).abs() <= tol =>
+                {
+                    Some(sub3(sides.middle, scale3(sides.normal, radius)))
+                }
+                _ => None,
+            };
+            // Else the radial end of a tube wall 2R thick, the edges along the tube axis (a
+            // window end in a tube can also read as a slot end across the window).
+            let round_axis = match planar {
+                Some(p) => p,
+                None => match self.coaxial_sides(part, f, &all) {
+                    Ok(Some(sides))
+                        if dot3(sides.axis, d).abs() > 1.0 - 1e-9
+                            && (sides.radius() - radius).abs() <= tol =>
+                    {
+                        sides.round_axis_point()
+                    }
+                    _ => continue,
+                },
+            };
             // An end edge runs across the face, not along it; the face past it is where the
             // round's new edge lies.
             let mut end_faces = Vec::new();
@@ -12926,11 +13079,7 @@ impl<K: Kernel> Ev<'_, K> {
             }
             used.extend([i, j]);
             used.extend(&ends);
-            rounds.push((
-                sub3(sides.middle, scale3(sides.normal, radius)),
-                d,
-                end_faces,
-            ));
+            rounds.push((round_axis, d, end_faces));
             pairs.push(edges_text(p, q));
             faces.indices.push(f);
             faces.items.push(face.clone());
@@ -12938,7 +13087,10 @@ impl<K: Kernel> Ev<'_, K> {
         if faces.indices.is_empty() {
             return None;
         }
-        let rounded = self.full_round_faces(a, part, &faces, a.call).ok()?;
+        let along: Vec<[f64; 3]> = rounds.iter().map(|r| r.1).collect();
+        let rounded = self
+            .full_round_faces(a, part, &faces, a.call, &along)
+            .ok()?;
         let solids = |s: &K::Shape| k.metrics(s).ok().map(|m| m.solids);
         if solids(&rounded)? > solids(part)? {
             return None;
@@ -13164,7 +13316,7 @@ impl<K: Kernel> Ev<'_, K> {
         let (faces, src, faces_pos) = a.faces(1)?;
         self.same_part("full_round", &part, &src, faces_pos)?;
         self.echo("full_round", &faces, &[], 0);
-        let rounded = self.full_round_faces(a, &part, &faces, faces_pos)?;
+        let rounded = self.full_round_faces(a, &part, &faces, faces_pos, &[])?;
         self.not_split(
             a.call,
             "`full_round`",
@@ -13176,13 +13328,15 @@ impl<K: Kernel> Ev<'_, K> {
     }
 
     /// The part `part` with each face of `faces` replaced by its full round (see
-    /// [`Self::full_round`]); `faces_pos` is where the selection is written.
+    /// [`Self::full_round`]); `faces_pos` is where the selection is written. `along` is empty,
+    /// or holds per face the unit direction its round's axis must run along.
     fn full_round_faces(
         &self,
         a: &Args<K::Shape>,
         part: &K::Shape,
         faces: &Selection,
         faces_pos: Pos,
+        along: &[[f64; 3]],
     ) -> Result<K::Shape, LangError> {
         let k = self.k;
         let example = "Select the faces to replace, e.g. the tops of ribs: \
@@ -13252,7 +13406,8 @@ impl<K: Kernel> Ev<'_, K> {
                 indices: vec![index],
                 items: vec![now[index].clone()],
             };
-            let (corners, concave, r) = self.full_round_corners(a, base, &now, &face, example)?;
+            let (corners, concave, r) =
+                self.full_round_corners(a, base, &now, &face, example, along.get(i).copied())?;
             let step = if concave {
                 k.union(base, &corners)
             } else {
@@ -13281,8 +13436,130 @@ impl<K: Kernel> Ev<'_, K> {
         Ok(rounded)
     }
 
+    /// A box `big` deep on the side of plane `g` that holds the point `c`, `2·big` wide;
+    /// `hints` are two directions not both along the plane normal (for its x axis).
+    fn half_space_holding(
+        &self,
+        g: FlatFace,
+        c: [f64; 3],
+        hints: [[f64; 3]; 2],
+        big: f64,
+    ) -> Result<K::Shape, KernelError> {
+        let k = self.k;
+        let toward = if dot3(g.normal, c) < g.offset {
+            scale3(g.normal, -1.0)
+        } else {
+            g.normal
+        };
+        let foot = add3(c, scale3(g.normal, g.offset - dot3(g.normal, c)));
+        let hint = if dot3(toward, hints[0]).abs() < 0.9 {
+            hints[0]
+        } else {
+            hints[1]
+        };
+        let plane = Plane {
+            origin: foot,
+            x_dir: unit3(cross3(toward, hint)),
+            normal: toward,
+        };
+        let rect = k.make_profile(
+            &plane,
+            [-big, -big],
+            &[
+                Segment::Line([big, -big]),
+                Segment::Line([big, big]),
+                Segment::Line([-big, big]),
+                Segment::Line([-big, -big]),
+            ],
+        )?;
+        k.extrude(&rect, scale3(toward, big))
+    }
+
+    /// The corners S − C of the `full_round` of `face`, the radial end of a tube wall between
+    /// the coaxial `sides`: S is the annular sector of the wall between the face and the
+    /// radial plane through the round's axis (at φ = asin(R/(inner + R)) from the face),
+    /// clipped by the face's end planes; C is the round's cylinder (radius R, tagged with the
+    /// statement name), tangent to both sides and to the face plane.
+    fn coaxial_round_corners(
+        &self,
+        part: &K::Shape,
+        face: &SubShape,
+        sides: &CoaxialSides,
+    ) -> Result<K::Shape, KernelError> {
+        let k = self.k;
+        let r = sides.radius();
+        let (a, u) = (sides.axis, sides.radial);
+        let (lo, hi) = (sides.span[0] - 2.0 * r, sides.span[1] + 2.0 * r);
+        let big = {
+            let b = k.metrics(part)?.bbox;
+            let d = sub3(b.max, b.min);
+            4.0 * dot3(d, d).sqrt() + 4.0 * (hi - lo) + 4.0 * sides.outer
+        };
+        // Section across the axis: local x = radial, local y = axis × radial.
+        let plane = Plane {
+            origin: add3(sides.origin, scale3(a, lo)),
+            x_dir: u,
+            normal: a,
+        };
+        let y = if dot3(cross3(a, u), sides.into) > 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let sin = r / (sides.inner + r);
+        let cos = (1.0 - sin * sin).sqrt();
+        let reach = 2.0 * sides.outer / cos;
+        let wedge = k.make_profile(
+            &plane,
+            [0.0, 0.0],
+            &[
+                Segment::Line([reach, 0.0]),
+                Segment::Line([reach * cos, y * reach * sin]),
+                Segment::Line([0.0, 0.0]),
+            ],
+        )?;
+        let length = scale3(a, hi - lo);
+        let disk = |radius: f64| -> Result<K::Shape, KernelError> {
+            k.extrude(&k.make_circle_profile(&plane, [0.0, 0.0], radius)?, length)
+        };
+        let ring = k.difference(&disk(sides.outer)?, &disk(sides.inner)?)?;
+        let mut sector = k.intersection(&k.extrude(&wedge, length)?, &ring)?;
+        for &g in &sides.clips {
+            let half = self.half_space_holding(g, face.center, [a, u], big)?;
+            sector = k.intersection(&sector, &half)?;
+        }
+        let cyl_plane = Plane {
+            origin: add3(sides.round_axis_point(), scale3(a, lo - 1.0)),
+            x_dir: u,
+            normal: a,
+        };
+        let round = k.extrude(
+            &k.make_circle_profile(&cyl_plane, [0.0, 0.0], r)?,
+            scale3(a, hi - lo + 2.0),
+        )?;
+        let round = k.tagged(&round, &self.stmt)?;
+        let corners = k.difference(&sector, &round)?;
+        // The corners lie in the wall: the sides run on past where the round touches them,
+        // and nothing else lies in the sector.
+        let (whole, inside) = (k.volume(&corners)?, k.common_volume(part, &corners)?);
+        if (whole - inside).abs() > 1e-6 * whole.max(1e-9) {
+            return Err(KernelError {
+                op: "full round of a tube wall end".into(),
+                message: format!(
+                    "the region the round replaces ({} mm³) is not all wall ({} mm³ of it is): \
+                     the wall ends, or something else (an end face, another cut) cuts into it, \
+                     before the round meets its cylinder faces",
+                    short(whole),
+                    short(inside)
+                ),
+            });
+        }
+        Ok(corners)
+    }
+
     /// The corners S − C of the `full_round` of the one face in `faces` (see `full_round`), if
-    /// the round adds them (a slot end), and the radius.
+    /// the round adds them (a slot end), and the radius. With `along`, only a round whose
+    /// axis runs along that unit direction.
     fn full_round_corners(
         &self,
         a: &Args<K::Shape>,
@@ -13290,6 +13567,7 @@ impl<K: Kernel> Ev<'_, K> {
         all: &[SubShape],
         faces: &Selection,
         example: &str,
+        along: Option<[f64; 3]>,
     ) -> Result<(K::Shape, bool, f64), LangError> {
         let k = self.k;
         let kernel = |e: KernelError| kernel_err(a.call, "`full_round`", e);
@@ -13314,9 +13592,38 @@ impl<K: Kernel> Ev<'_, K> {
                 example,
             )
         };
-        let pair = match self.round_sides(part, index, all).map_err(kernel)? {
+        let along_axis = |t: [f64; 3]| along.is_none_or(|d| dot3(t, d).abs() > 1.0 - 1e-9);
+        let planar = match self.round_sides(part, index, all).map_err(kernel)? {
+            Ok(pair) if !along_axis(pair.t) => Err(
+                "the round between its side planes would not run along the selected edges"
+                    .to_string(),
+            ),
+            planar => planar,
+        };
+        let pair = match planar {
             Ok(pair) => pair,
-            Err(why) => return Err(cannot(why)),
+            Err(why) => {
+                return match self.coaxial_sides(part, index, all).map_err(kernel)? {
+                    Some(sides) if along_axis(sides.axis) => {
+                        let r = sides.radius();
+                        let corners = self.coaxial_round_corners(part, face, &sides);
+                        let corners = corners.map_err(|e| {
+                            err(
+                                a.call,
+                                format!(
+                                    "`full_round` in `{}` failed on the {} (radius {}): {e}",
+                                    self.stmt,
+                                    describe_selection(faces),
+                                    short(r)
+                                ),
+                                FULL_ROUND_FAILED,
+                            )
+                        })?;
+                        Ok((corners, false, r))
+                    }
+                    _ => Err(cannot(why)),
+                };
+            }
         };
         let r = pair.radius();
         let SidePair {
@@ -13363,18 +13670,6 @@ impl<K: Kernel> Ev<'_, K> {
                 ],
             )?;
             let mut slab = k.extrude(&section, scale3(t, hi - lo))?;
-            let rect = |plane: &Plane, u: [f64; 2], v: [f64; 2]| {
-                k.make_profile(
-                    plane,
-                    [u[0], v[0]],
-                    &[
-                        Segment::Line([u[1], v[0]]),
-                        Segment::Line([u[1], v[1]]),
-                        Segment::Line([u[0], v[1]]),
-                        Segment::Line([u[0], v[0]]),
-                    ],
-                )
-            };
             for end in &clips {
                 let g = match *end {
                     EndFace::Plane(g) => g,
@@ -13407,27 +13702,7 @@ impl<K: Kernel> Ev<'_, K> {
                         continue;
                     }
                 };
-                // Half-space of the neighbour's plane that holds the face.
-                let toward = if dot3(g.normal, c) < g.offset {
-                    scale3(g.normal, -1.0)
-                } else {
-                    g.normal
-                };
-                let foot = add3(c, scale3(g.normal, g.offset - dot3(g.normal, c)));
-                let x_dir = unit3(cross3(
-                    toward,
-                    if dot3(toward, t).abs() < 0.9 { t } else { n },
-                ));
-                let plane = Plane {
-                    origin: foot,
-                    x_dir,
-                    normal: toward,
-                };
-                let half = k.extrude(
-                    &rect(&plane, [-big, big], [-big, big])?,
-                    scale3(toward, big),
-                )?;
-                slab = k.intersection(&slab, &half)?;
+                slab = k.intersection(&slab, &self.half_space_holding(g, c, [t, n], big)?)?;
             }
             let cyl_plane = Plane {
                 origin: add3(axis_point, scale3(t, lo - 1.0)),
