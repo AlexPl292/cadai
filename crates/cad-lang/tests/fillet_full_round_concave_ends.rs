@@ -113,3 +113,43 @@ fn failing_fillet_after_the_round_gives_the_fillet_error() {
     assert_eq!(e.line, 5, "{e}");
     assert!(e.to_string().contains("twice the radius"), "{e}");
 }
+
+/// Review check (the 2024 P1 replay): the fillet after the full round meets the T207 limit
+/// elsewhere. A ledge 20 × 30 × 23 on the right wall's outer face leaves 2 of that face
+/// below it, so its concave R2 round reaches exactly the plate's bottom edge: OCCT fails at
+/// exactly R2 and works at R2·(1 − 1e-4) (as T207's `STEP`). The statement succeeds with
+/// the full round, then the rest at the nudged radius, and its note says so.
+///
+/// Expected volume (analytic), fillet radius ρ, k = 1 − π/4, c = (10 − 3π)/(12 − 3π):
+/// base + 20·30·23 + 2·π·(2 + cρ)·ρ²k (half tori) + 4·8·ρ²k (straight runs) + 30·ρ²k (the
+/// ledge round). Tolerance: the change of that formula from ρ = 2 to ρ = 1.9998, plus 1e-6
+/// relative.
+#[test]
+fn fillet_after_the_round_takes_the_nudged_radius() {
+    let m = ok("plate = box(80, 30, 5).move(0, 0, -5)\n\
+         walls = box(10, 30, 20) + box(10, 30, 20).move(70, 0, 0)\n\
+         rib = box(60, 4, 10).move(10, 13, 0)\n\
+         ledge = box(20, 30, 23).move(80, 0, -3)\n\
+         b = plate + walls + rib + ledge\n\
+         result = b.fillet(b.face(created_by=rib, min_z=9).edges() + b.edges(\"|Y\", \
+         min_x=79.9, max_x=80.1, min_z=-3.1, max_z=-2.9), 2)\n");
+    let k = 1.0 - PI / 4.0;
+    let c = (10.0 - 3.0 * PI) / (12.0 - 3.0 * PI);
+    let at = |r: f64| {
+        base()
+            + 20.0 * 30.0 * 23.0
+            + 2.0 * PI * (2.0 + c * r) * r * r * k
+            + 4.0 * 8.0 * r * r * k
+            + 30.0 * r * r * k
+    };
+    let want = at(2.0);
+    let tol = (want - at(1.9998)).abs() + 1e-6 * want;
+    let got = volume(&m);
+    assert!(
+        (got - want).abs() <= tol,
+        "volume {got}, expected {want} ± {tol}"
+    );
+    assert_full_round_note(&m);
+    let note = m.notes.iter().find(|n| n.contains("full round")).unwrap();
+    assert!(note.contains("1.9998"), "{note}");
+}
