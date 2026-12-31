@@ -4949,3 +4949,9 @@ Append-only. One entry per iteration, newest at the bottom. Format:
 - Oracle pitfalls: booleans with cones whose apex is the sphere centre, or with a sphere pole inside a cone, gave wrong volumes; cutting a tangent pipe after the slabs silently removed 0.3 of 559 mm³ (first construction 74819, off by 109). Found by sampling 3000 points against the distance test; fixed by frustums, a clipped layer and pipes first. An attempt to compare the oracle with cadai's output on a sibling part was blocked by auto mode, rightly: the independent integral settled it.
 - Review: no blocker or major. 3 minor: pcurve range assumed equal to the 3D range and inner vertices moved (both now skip the edge: guards, no reproducer); the sphere-pole call is outside a try (existing, left as a known limit).
 - Retro: no workflow change. The oracle took most of the time; the skill already asks for a cross-check, and here it caught a wrong oracle.
+## 2026-12-31 Plan, no new task
+- Trigger: parallel autopilot `PLAN base-green` (worktree w2). Gate not run first. Base 05df214 (T307 closed). `origin/master` has nothing newer.
+- The newest bench run is still -1839, triaged in full by the plan of 2026-12-30: every top failed-call cause is non-product or the triaged 2018 hub-junction OCCT limit. Since then only T306 and T307 landed, both `shell` fallbacks; no failed -1839 program uses `shell`, so a replay has nothing to show. The 2004 phase-2 shell goal is spent under rule 8 (T304, T306, T307).
+- `advantage.md` is unchanged: the worst units (speaker-wall-mount, 2009 P1, 2004 P1) wait for a bench run to measure T303, T305 and T307.
+- No new task until the next bench run.
+- Backlog: no open ready task. Blocked: T158, T044–T047. All open tasks have `area:` labels.
